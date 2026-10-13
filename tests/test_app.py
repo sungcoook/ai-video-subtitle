@@ -51,7 +51,7 @@ class AppTests(unittest.TestCase):
 
         class Model:
             def transcribe(self, path, **kwargs):
-                owner.assertEqual(kwargs, {'language': 'ko', 'beam_size': 5, 'vad_filter': True})
+                owner.assertEqual(kwargs, {'language': 'ko', 'task': 'transcribe', 'beam_size': 5, 'vad_filter': True})
                 def generate():
                     owner.active += 1
                     owner.max_active = max(owner.max_active, owner.active)

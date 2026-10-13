@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="/assets/workspace-controls.css">
   <link rel="stylesheet" href="/assets/subtitle-workspace.css">
   <link rel="stylesheet" href="/assets/video-review.css">
+  <link rel="stylesheet" href="/assets/progress-status.css">
+  <script src="/assets/progress-status.js" defer></script>
   <script src="/assets/video-review.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
@@ -50,9 +52,10 @@
    </div><div class="settings-action"><button id="start" class="primary start" disabled><svg><use href="#i-play"/></svg>자막 생성 시작</button><p id="start-reason" class="help">동영상을 먼저 등록해주세요.</p></div>
   </section>
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>
+   <div id="processing-stage" class="processing-stage" hidden><span class="activity-pulse" aria-hidden="true"></span><span id="processing-stage-text"></span></div>
    <div class="progress-label"><span>전체 진행</span><strong id="overall-count">0 / 0개 완료</strong></div><progress id="overall-progress" max="1" value="0"></progress>
    <div class="progress-label"><span id="current-name">현재 영상</span><strong id="current-percent">—</strong></div><progress id="current-progress" max="1" value="0"></progress>
-   <div class="progress-foot"><span id="elapsed">작업 시작 전</span><span id="failed-count">실패 0개</span></div><p class="sr-only">진행률은 처리된 영상 시간 기준의 추정치입니다.</p>
+   <div class="progress-foot"><span id="elapsed">작업 시작 전</span><span id="failed-count">실패 0개</span></div><p id="progress-health" class="progress-health" hidden></p><p class="sr-only">진행률은 처리된 영상 시간 기준의 추정치입니다. 확인된 진행률까지 1퍼센트씩 화면을 갱신하며 임의의 진행률을 만들지 않습니다.</p>
   </section>
   <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2><span class="small-label">파일명 자연 정렬</span></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
  </aside>

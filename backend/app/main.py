@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .config import Settings, MODEL_REPOS
+from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, TURBO_DIRECTORY
 from .store import DomainError, Store, export_text, safe_relative, preview_labels
 from .worker import Worker
 
@@ -159,7 +159,8 @@ def create_app(settings=None, model_factory=None):
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'models': [{'id': m, 'label': label, 'available': settings.model_path(m) is not None}
+        return {'token': token, 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
+                    'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS)}
@@ -170,7 +171,7 @@ def create_app(settings=None, model_factory=None):
 
     @app.get('/api/batches/{batch_id}')
     def batch(batch_id: str):
-        return app.state.store.batch(batch_id)
+        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
 
     @app.get('/api/batches/{batch_id}/events')
     async def events(batch_id: str, request: Request):
@@ -178,6 +179,7 @@ def create_app(settings=None, model_factory=None):
         async def stream():
             while not await request.is_disconnected():
                 result = await asyncio.to_thread(app.state.store.batch, batch_id)
+                result = app.state.worker.progress_snapshot(result)
                 yield 'data: ' + json.dumps(result, ensure_ascii=False) + '\n\n'
                 await asyncio.sleep(1)
         return StreamingResponse(stream(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no'})
@@ -242,9 +244,10 @@ def create_app(settings=None, model_factory=None):
         if body.model not in MODEL_REPOS:
             raise DomainError('모델 선택이 유효하지 않습니다.')
         if not model_factory and not settings.model_path(body.model):
-            raise DomainError('선택한 모델이 로컬에 없습니다. 모델 반입 후 시작해주세요.', 409)
+            location = f'models/{TURBO_DIRECTORY} 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
+            raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
-            app.state.store.start(batch_id, body.model, body.interval_seconds)
+            app.state.store.start(batch_id, body.model, body.interval_seconds, settings.model_identity(body.model))
             app.state.worker.submit_batch(batch_id)
         return app.state.store.batch(batch_id)
 
@@ -252,8 +255,8 @@ def create_app(settings=None, model_factory=None):
     def retry(job_id: str):
         with control:
             job = app.state.store.job(job_id)
-            if not model_factory and not settings.model_path(job['model']):
-                raise DomainError('로컬 모델 파일이 없습니다.', 409)
+            if not model_factory and not settings.model_path(job['model'], job['model_repo']):
+                raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
             job = app.state.store.retry(job_id)
             app.state.worker.submit_batch(job['batch_id'])
         return app.state.store.batch(job['batch_id'])

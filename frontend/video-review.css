@@ -1,3 +1,5 @@
+/* Hide the installed Video Speed Controller's page overlay, including its shadow host. */
+.vsc-controller, vsc-controller { display: none !important; visibility: hidden !important; pointer-events: none !important; }
 .review-player { flex: 0 0 auto; border-bottom: 1px solid var(--color-border); padding: 10px 20px 12px; background: var(--color-surface-subtle); }
 .review-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .review-heading h2 { font-size: 13px; line-height: 20px; color: var(--color-label); }
@@ -24,3 +26,15 @@
 @media (max-width:1100px) and (min-width:901px) { .player-content { grid-template-columns: minmax(180px,45%) minmax(0,1fr); gap: 10px; } .player-tools > .help:last-child { display: none; } }
 @media (max-width:900px) { .results { height: 100dvh; min-height: 650px; } }
 @media (max-width:480px) { .review-player { padding: 10px 12px; } .player-content { grid-template-columns: minmax(0,1fr); gap: 8px; } #review-video { height: 150px; } .player-tools > .help:last-child { display: none; } .results { min-height: 760px; } .player-options { margin-top: 6px; } }
+@media (max-height:700px) and (min-width:901px) {
+  .workspace { padding: 12px 20px; }
+  #review-video { height: 90px; }
+  .player-tools > .help:last-child { display: none; }
+  #player-status:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .player-options { margin-top: 0; }
+  .review-player { padding: 8px 16px; }
+  .result-top { padding: 12px 16px 0; }
+  .results .section-heading { margin-bottom: 6px; }
+  .file-navigation { margin-bottom: 8px; }
+}
+@media (max-width:900px) { #toast { top: 72px; bottom: auto; pointer-events: none; } }

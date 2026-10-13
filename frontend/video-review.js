@@ -66,15 +66,15 @@
       track.addEventListener('error', () => {
         disposeTrack(track);
         if (request !== captionRequest || version !== generation) return;
-        replacingTrack = false; captionKey = null;
-        el('cc-version').textContent = 'CC 트랙을 읽지 못했습니다. 자막 탭과 다운로드는 계속 사용할 수 있습니다.';
+        clearCaptions();
+        el('cc-version').textContent = 'CC 트랙을 읽지 못했습니다. 자막 탭을 다시 선택해 재시도하세요.';
       }, {once: true});
       video.append(track);
       track.track.mode = 'hidden';
     } catch (error) {
       if (request !== captionRequest || version !== generation || error.name === 'AbortError') return;
-      replacingTrack = false; captionKey = null;
-      el('cc-version').textContent = `CC 미리보기 실패: ${error.message}`;
+      clearCaptions();
+      el('cc-version').textContent = `CC 미리보기 실패: ${error.message} 자막 탭을 다시 선택해 재시도하세요.`;
     }
   }
   function draftChanged() {
@@ -135,6 +135,7 @@
     const segment = state.result?.segments.find(s => s.id === id);
     if (!segment) return;
     const version = generation;
+    if (el('player-content').hidden) setExpanded(true);
     video.currentTime = Math.min(segment.start, video.duration);
     try { await video.play(); }
     catch { if (version === generation) status('해당 시점으로 이동했습니다. 영상의 재생 버튼을 눌러주세요.'); }
@@ -156,6 +157,9 @@
     ccButton();
   });
   for (const event of ['wheel', 'touchmove']) el('subtitle-body').addEventListener(event, () => { el('follow-caption').checked = false; }, {passive: true});
+  el('subtitle-body').addEventListener('keydown', event => {
+    if (!event.target.matches('textarea,input,button,select') && ['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) el('follow-caption').checked = false;
+  });
   function status(text, error = false) {
     el('player-status').textContent = text;
     el('player-status').classList.toggle('error', error);
@@ -193,13 +197,14 @@
       if (!response.ok) status(response.status === 404 ? '원본 영상 파일을 찾을 수 없습니다. 자막 편집·다운로드는 계속 사용할 수 있습니다.' : '영상을 불러오지 못했습니다. 서버 연결 상태를 확인해주세요.', true);
     } catch { if (version === generation) status('영상 연결에 실패했습니다. 서버 연결 상태를 확인해주세요.', true); }
   });
-  el('player-toggle').addEventListener('click', () => {
+  function setExpanded(expanded) {
     const content = el('player-content');
-    content.hidden = !content.hidden;
+    content.hidden = !expanded;
     el('player-toggle').setAttribute('aria-expanded', String(!content.hidden));
     el('player-toggle').textContent = content.hidden ? '영상 펼치기' : '영상 접기';
     if (content.hidden) video.pause();
-  });
+  }
+  el('player-toggle').addEventListener('click', () => setExpanded(el('player-content').hidden));
   window.addEventListener('pagehide', () => {video.pause();clearCaptions();});
   window.ReviewPlayer = {sync, rendered, jumpButton, draftChanged};
 })();

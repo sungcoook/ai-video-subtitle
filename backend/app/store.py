@@ -7,6 +7,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import PurePosixPath
+from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
 from .segmentation import regroup, validate_interval
 
 
@@ -237,14 +238,14 @@ class Store:
 
     def batches(self):
         with self.connection() as db:
-            return [dict(r) for r in db.execute('SELECT * FROM batches ORDER BY created DESC')]
+            return [self._with_model_metadata(dict(r)) for r in db.execute('SELECT * FROM batches ORDER BY created DESC')]
 
     def batch(self, batch_id):
         with self.connection() as db:
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
                 raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
-            result = dict(batch)
+            result = self._with_model_metadata(dict(batch))
             rows = db.execute('SELECT * FROM jobs WHERE batch_id=? ORDER BY position', (batch_id,)).fetchall()
             jobs = [self.public_job(dict(r)) for r in rows]
             result['jobs'] = jobs
@@ -253,16 +254,40 @@ class Store:
             result['progress'] = (sum(j['progress'] for j in jobs) / len(jobs)) if jobs else 0
             return result
 
-    @staticmethod
-    def public_job(job):
-        return {k: v for k, v in job.items() if k not in ('path', 'digest')}
+    def _with_model_metadata(self, item):
+        stored = item.get('model')
+        if not stored:
+            return item
+        if stored in LEGACY_MODEL_REPOS:
+            alias, repo = stored, LEGACY_MODEL_REPOS[stored]
+        else:
+            alias = next((name for name in KNOWN_MODEL_REPOS if stored in KNOWN_MODEL_REPOS[name]), None)
+            if not alias:
+                raise DomainError('알 수 없는 모델 이력입니다. 다른 모델로 대체하지 않습니다.', 409)
+            repo = stored
+        item.update(model=alias, model_repo=repo, model_revision=None)
+        # The repository in the existing DB model field remains authoritative,
+        # even when optional revision metadata is not copied to a new PC.
+        metadata = self.path.parent.parent / 'outputs/model_metadata' / (item['id'] + '.json')
+        if metadata.is_file():
+            try:
+                identity = json.loads(metadata.read_text(encoding='utf-8'))
+                if identity['model_repo'] != repo:
+                    raise ValueError('identity mismatch')
+                item['model_revision'] = identity.get('model_revision')
+            except (ValueError, TypeError, KeyError, OSError):
+                raise DomainError('모델 이력 파일이 손상되었습니다. 다른 모델로 대체하지 않습니다.', 409) from None
+        return item
+
+    def public_job(self, job):
+        return self._with_model_metadata({k: v for k, v in job.items() if k not in ('path', 'digest')})
 
     def job(self, job_id):
         with self.connection() as db:
             row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not row:
                 raise DomainError('영상을 찾을 수 없습니다.', 404)
-            return dict(row)
+            return self._with_model_metadata(dict(row))
 
     def segments(self, job_id):
         with self.connection() as db:
@@ -281,7 +306,7 @@ class Store:
             return {'job': self.public_job(dict(row)), 'segments': segments,
                     'recognition_original': recognition}
 
-    def start(self, batch_id, model, interval_seconds=None):
+    def start(self, batch_id, model, interval_seconds=None, model_identity=None):
         try:
             validate_interval(interval_seconds)
         except ValueError:
@@ -298,8 +323,21 @@ class Store:
             if not db.execute('SELECT 1 FROM jobs WHERE batch_id=?', (batch_id,)).fetchone():
                 raise DomainError('등록된 영상이 없습니다.')
             self._sort(db, batch_id)
-            db.execute("UPDATE jobs SET model=?,interval_seconds=?,state='queued' WHERE batch_id=?", (model, interval_seconds, batch_id))
-            db.execute("UPDATE batches SET model=?,interval_seconds=?,state='running' WHERE id=?", (model, interval_seconds, batch_id))
+            stored_model = model
+            if model_identity is not None:
+                if model not in MODEL_REPOS or model_identity.get('model_repo') != MODEL_REPOS[model]:
+                    raise DomainError('모델 식별자가 선택한 모델과 일치하지 않습니다.')
+                stored_model = model_identity['model_repo']
+                folder = self.path.parent.parent / 'outputs/model_metadata'
+                folder.mkdir(parents=True, exist_ok=True)
+                ids = [batch_id] + [r['id'] for r in db.execute('SELECT id FROM jobs WHERE batch_id=?', (batch_id,))]
+                for identifier in ids:
+                    target = folder / (identifier + '.json')
+                    partial = target.with_suffix('.tmp')
+                    partial.write_text(json.dumps(model_identity, ensure_ascii=False, indent=2), encoding='utf-8')
+                    partial.replace(target)
+            db.execute("UPDATE jobs SET model=?,interval_seconds=?,state='queued' WHERE batch_id=?", (stored_model, interval_seconds, batch_id))
+            db.execute("UPDATE batches SET model=?,interval_seconds=?,state='running' WHERE id=?", (stored_model, interval_seconds, batch_id))
 
     def retry(self, job_id):
         with self.connection() as db:
@@ -311,7 +349,7 @@ class Store:
                 raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,finished=NULL WHERE id=?", (job_id,))
             db.execute("UPDATE batches SET state='running' WHERE id=?", (job['batch_id'],))
-            return dict(job)
+            return self._with_model_metadata(dict(job))
 
     def update_job(self, job_id, **fields):
         allowed = {'state', 'processed', 'progress', 'error', 'started', 'finished'}

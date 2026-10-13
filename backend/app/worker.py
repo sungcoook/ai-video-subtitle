@@ -19,7 +19,34 @@ class Worker:
         self.thread = None
         self.model = None
         self.model_name = None
+        self.model_key = None
         self.process = None
+        self.activity_lock = threading.Lock()
+        self.activity = {}
+
+    def set_phase(self, job_id, phase, progress=False):
+        now = time.time()
+        with self.activity_lock:
+            item = self.activity.setdefault(job_id, {})
+            if item.get('processing_phase') != phase:
+                item.update(processing_phase=phase, phase_started=now)
+            if phase == 'model_loading':
+                item.pop('progress_updated', None)
+            if progress:
+                item['progress_updated'] = now
+
+    def progress_snapshot(self, batch):
+        """Read-only telemetry; no database migration or predicted percentages."""
+        with self.activity_lock:
+            activity = {j['id']: dict(self.activity.get(j['id'], {})) for j in batch['jobs']}
+        jobs = []
+        for job in batch['jobs']:
+            status = activity[job['id']]
+            if job['state'] != 'processing':
+                status['processing_phase'] = {'completed': 'completed', 'failed': 'failed',
+                    'waiting': 'queued', 'queued': 'queued'}.get(job['state'], job['state'])
+            jobs.append({**job, **status})
+        return {**batch, 'jobs': jobs}
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name='subtitle-worker', daemon=True)
@@ -40,20 +67,27 @@ class Worker:
     def submit_render(self, render_id, srt):
         self.queue.put(('render', render_id, srt))
 
-    def load_model(self, name):
-        if self.model_name != name or self.model is None:
+    def load_model(self, name, repo_id=None):
+        from .config import MODEL_REPOS
+        repo_id = repo_id or MODEL_REPOS[name]
+        path = self.settings.model_path(name, repo_id)
+        signature = ((path / 'model.bin').stat().st_size, (path / 'model.bin').stat().st_mtime_ns) if path else None
+        key = (name, repo_id, str(path), signature)
+        if self.model_key != key or self.model is None:
             self.model = None
+            self.model_name = None
+            self.model_key = None
             gc.collect()
             if self.model_factory:
                 self.model = self.model_factory(name)
             else:
                 from faster_whisper import WhisperModel
-                path = self.settings.model_path(name)
                 if not path:
-                    raise DomainError('로컬 모델 파일이 없습니다. 승인된 모델 반입 경로를 확인해주세요.')
+                    raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
                 self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
                                          local_files_only=True, cpu_threads=self.settings.cpu_threads)
             self.model_name = name
+            self.model_key = key
         return self.model
 
     def run(self):
@@ -88,19 +122,23 @@ class Worker:
             job = self.store.job(public['id'])
             self.store.update_job(job['id'], state='processing', started=time.time(), error=None)
             try:
-                model = self.load_model(job['model'])
-                options = {'language': 'ko', 'beam_size': 5, 'vad_filter': True}
+                self.set_phase(job['id'], 'model_loading')
+                model = self.load_model(job['model'], job.get('model_repo'))
+                options = {'language': 'ko', 'task': 'transcribe', 'beam_size': 5, 'vad_filter': True}
                 if job['interval_seconds'] is not None:
                     options['word_timestamps'] = True
+                self.set_phase(job['id'], 'audio_analysis')
                 generator, info = model.transcribe(job['path'], **options)
                 segments, processed = [], 0
                 duration = job['duration'] or info.duration
+                self.set_phase(job['id'], 'transcription')
                 for segment in generator:
                     if self.stop_event.is_set():
                         raise InterruptedError()
                     processed = min(max(processed, segment.end), duration)
                     self.store.update_job(job['id'], processed=processed,
                                           progress=min(.99, processed / duration) if duration > 0 else 0)
+                    self.set_phase(job['id'], 'transcription', progress=True)
                     text = segment.text.strip()
                     if text:
                         original = {'start': segment.start, 'end': segment.end, 'text': text}
@@ -108,9 +146,12 @@ class Worker:
                         if words:
                             original['words'] = [{'start': w.start, 'end': w.end, 'word': w.word} for w in words]
                         segments.append(original)
+                self.set_phase(job['id'], 'saving')
                 self.store.complete(job['id'], segments)
+                self.set_phase(job['id'], 'completed', progress=True)
             except Exception as exc:
-                error = ('로컬 모델을 불러올 수 없습니다. 모델 파일과 메모리를 확인해주세요.'
+                self.set_phase(job['id'], 'failed')
+                error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·CPU/int8 지원·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
                          if self.model_name != job['model'] else
                          '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
                 if isinstance(exc, InterruptedError):

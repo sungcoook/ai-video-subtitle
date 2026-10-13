@@ -2,6 +2,8 @@
 
 Windows에서 Chrome/Edge로 사용하는 로컬 자막 생성·검수 도구입니다. HTML/CSS/JavaScript 화면과 Python FastAPI를 사용하며 Node.js가 필요하지 않습니다. 추론은 CPU int8 방식의 faster-whisper로 실행합니다.
 
+현재 Turbo는 한국어 파인튜닝 적용 전의 일반 `mobiuslabsgmbh/faster-whisper-large-v3-turbo` 캐시로 복구했습니다. `turbo` 별칭과 CPU/int8·오프라인 로딩을 유지합니다. 한국어 모델 폴더와 과거 결과/분석 로그는 보존하지만 새 Turbo 작업에서는 사용하지 않습니다.
+
 ## 디자인 개선 1단계: 토큰과 Pretendard
 
 `frontend/tokens.css`에서 색상·간격·모서리·컨트롤 높이·텍스트 역할을 관리하고, `frontend/typography.css`에서 글자 위계를 적용합니다. 기존 `style.css`와 `portal.css`는 같은 색상 토큰을 참조합니다. 1단계는 글꼴과 토큰에 범위를 한정했습니다.
@@ -30,6 +32,10 @@ Pretendard 1.3.9 Variable WOFF2를 `/assets/fonts/pretendard/PretendardVariable.
 
 ## 영상과 자막을 함께 검수
 
+처리 현황은 소수점 없이 정수로 표시하며 확인된 새 진행률까지 1%씩 순차 갱신합니다. 실제 모델 로딩 → 음성 분석 → 자막 인식 → 구간 정리/저장 → 완료 단계와 경과 시간·서버 응답·마지막 진행률 갱신 시각을 함께 표시합니다. 새 세그먼트가 나오지 않을 때 숫자를 임의로 올리지 않습니다. 매우 짧은 단계는 화면 갱신 사이에 끝날 수 있습니다. 상세: `PROGRESS_UI_CHANGE_20261013.md`.
+
+Chrome Video Speed Controller 확장이 추가하는 별도 속도 도구는 이 사이트에서 숨깁니다. 영상 접힘 상태에서 구간 재생을 누르면 플레이어가 펼쳐집니다. 키보드로 자막 목록을 탐색하면 자동 따라가기가 중지됩니다. CC 갱신 실패 시 오래된 트랙을 숨기고 탭 재선택으로 재시도할 수 있습니다. 심층 점검 결과는 `DEEP_AUDIT_20261013.md`, 검증은 `python -B -X utf8 -m tests.video_review_browser --stage 11`을 참조합니다.
+
 완료된 영상을 선택하면 우측 상단에서 원본을 재생할 수 있습니다. 재생 시 현재 자막 구간이 강조되고 각 자막의 ▶ 시간 버튼으로 해당 시점에 이동·재생합니다. CC 버튼으로 한국어 VTT 자막을 켜고 끄며, ‘현재 자막 따라가기’로 목록 자동 스크롤을 조절합니다. 영상 접기는 재생을 멈추고 편집 공간을 넓힙니다.
 
 기존 ‘수정 → 변경 저장’ 기능을 유지합니다. 편집 시작 시 따라가기는 꺼지고 미저장 편집본도 CC에 반영됩니다. 미저장 여부를 표시하며 다운로드는 마지막 저장본을 사용합니다. 저장·취소·영상 전환 시 CC도 일관되게 갱신합니다. Chrome 미지원 원본은 안내를 표시하고 자막 편집/다운로드를 유지합니다. 자동 영상 변환은 하지 않습니다.
@@ -37,6 +43,50 @@ Pretendard 1.3.9 Variable WOFF2를 `/assets/fonts/pretendard/PretendardVariable.
 검증 명령: `python -B -X utf8 -m unittest tests.test_video_review -v`, `python -B -X utf8 -m tests.video_review_browser --stage 10`. 격리 시험 공간에서 동작하며 Whisper 재추론 없이 기존 test_video.mp4 읽기 전용 재생과 합성 시험 자막을 사용합니다. 상세 단계별 완료 기준·변경 파일·결과는 `VIDEO_REVIEW_COMPLETION_20261013.md`를 참조합니다.
 
 ## 실행
+
+### 내일 일반 Windows CMD에서 실행
+
+1. Windows CMD를 실행합니다.
+2. 아래 권장 명령을 입력합니다. 환경 활성화 없이 지정된 Python을 직접 사용합니다.
+
+```bat
+cd /d "C:\Users\40053511\subtitle-ai-project"
+set HF_HUB_OFFLINE=1
+set TRANSFORMERS_OFFLINE=1
+"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+```
+
+3. 필요할 때만 같은 CMD에서 가상환경을 활성화합니다.
+
+```bat
+call "C:\ProgramData\miniforge3\condabin\conda.bat" activate "C:\ProgramData\miniforge3\envs\subtitle-ai"
+python -c "import sys; print(sys.executable)"
+```
+
+출력이 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`인지 확인합니다. 활성화 실패 시 위 절대경로 실행법을 사용하고 임의 재설치하지 않습니다.
+
+4. Chrome에서 **http://127.0.0.1:8000** 접속. 새 코드가 보이지 않으면 Ctrl+F5.
+5. 서버 터미널에 Application startup complete/Uvicorn running 확인. 별도 CMD에서 다음을 실행하면 정상 응답은 200입니다.
+
+```bat
+"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/config').status)"
+```
+
+6. 편집을 저장하고 추론/MP4 완료를 기다린 뒤 서버 실행 터미널에서 Ctrl+C. 프롬프트 복귀·포트 해제를 확인하고 PC를 종료합니다.
+7. 오류 확인: 프로젝트 위치/정확한 Python → 현재 터미널 서버 로그 → 중복 서버/8000 포트 → 모델 파일과 SUBTITLE_MODEL_TURBO 확인. Turbo는 일반 모델 캐시 또는 models/turbo이며 한국어 모델 폴더를 현재 Turbo 환경변수로 지정하지 않습니다. 메모리/디스크 부족, FFmpeg 준비도 확인합니다. 데이터/instance.lock을 임의 삭제하지 말고 다른 프로그램 프로세스를 종료하지 않습니다.
+
+### Codex 대화 재개
+
+별도 CMD에서:
+
+```bat
+cd /d "C:\Users\40053511\subtitle-ai-project"
+"C:\Users\40053511\Tools\codex\codex-x86_64-pc-windows-msvc.exe\codex-x86_64-pc-windows-msvc.exe" resume --last
+```
+
+실행 파일과 --last 지원은 설치된 CLI 도움말로 확인했습니다. 복원에 실패하면 같은 경로로 새 Codex를 실행하고 DEVELOPMENT_STATUS.md, NEXT_STEPS.md, SPEC.md, README.md를 읽도록 요청합니다. 마지막 기록이 이 대화인지 실제 복원 성공 여부는 아직 검증하지 않았습니다. 인증/홈 경고는 일반 CMD의 USERPROFILE을 확인하며 `.codex`를 삭제하거나 초기화하지 않습니다.
+
+아래는 기존 PowerShell/Miniforge 실행법으로 보존합니다.
 
 회사 Windows 클라우드 PC의 **PowerShell**에서 다음 명령을 실행합니다. 이 방법은 Conda 활성화 없이 정확한 환경의 Python을 직접 사용합니다.
 
@@ -160,9 +210,13 @@ test_runs/          실제 통합 테스트 전용 DB·업로드·내보내기·
 | Small | small | 프로젝트 `models/small/` 또는 기존 캐시 |
 | Medium | medium | 기존 Systran/faster-whisper-medium 캐시 |
 | Large | large-v3 | 기존 Systran/faster-whisper-large-v3 캐시 |
-| Turbo | turbo | 기존 mobiuslabsgmbh/faster-whisper-large-v3-turbo 캐시 |
+| Turbo | turbo | 기존 `mobiuslabsgmbh/faster-whisper-large-v3-turbo` 캐시 또는 `models/turbo/` |
 
-로컬 폴더의 model.bin, config.json, tokenizer.json 및 vocabulary 파일을 확인합니다. 기존 캐시는 읽기 전용으로 사용하며 CPU int8, `local_files_only=True`, 한국어, beam_size=5, VAD를 적용합니다. 모델이 없으면 사용할 수 없음을 표시하고 몰래 다운로드하지 않습니다.
+로컬 폴더의 model.bin, config.json, tokenizer.json 및 vocabulary 파일을 확인합니다. 한국어 Turbo는 tokenizer_config.json·preprocessor_config.json까지 6개 파일을 확인합니다. 기존 캐시는 읽기 전용으로 사용하며 CPU int8, `local_files_only=True`, `language="ko"`, `task="transcribe"`, beam_size=5, VAD를 적용합니다. 모델이 없거나 로딩에 실패하면 오류를 표시하며 다운로드하거나 다른 모델로 대체하지 않습니다.
+
+Turbo 버튼 이름과 크기는 유지하며 툴팁에 ‘일반 Whisper Large-v3 Turbo · 기존 모델’을 표시합니다. Large는 일반 Whisper Large-v3입니다. 한국어 모델로 생성된 과거 결과에는 한국어 모델 이력을 그대로 표시합니다. 새 작업은 기존 DB의 model 필드에 정확한 일반 Turbo repo ID를 기록하고 공개 API에는 호환용 별칭과 model_repo/model_revision을 제공합니다. 체크포인트 revision과 실행 옵션은 새 작업의 `outputs/model_metadata/<ID>.json`에 기록합니다. 기존 DB 컬럼·행·자막 결과를 마이그레이션하거나 덮어쓰지 않습니다.
+
+보관된 한국어 모델 출처는 [Hugging Face 모델 저장소](https://huggingface.co/ghost613/faster-whisper-large-v3-turbo-korean)입니다. 해당 모델의 이전 검증 보고서와 원인 분석 로그는 그대로 보존합니다. 현재 운영 Turbo는 일반 모델 캐시이며 다운로드하지 않습니다. 업무망 배치는 [DEPLOYMENT.md](DEPLOYMENT.md)를 참조합니다. 모델 파일은 Git에 포함하지 않습니다.
 
 프로젝트 FFmpeg는 FFmpeg 공식 다운로드 페이지가 안내하는 Gyan 빌드의 GitHub 배포본을 사용하며, 다운로드 SHA-256을 검증합니다. 출처는 `tools/ffmpeg/source.json`, 배포 라이선스는 같은 폴더에 있습니다. 시스템 PATH는 변경하지 않습니다. 이 빌드의 재배포는 포함된 GPL 라이선스 조건을 검토해야 합니다.
 
@@ -181,7 +235,8 @@ FFmpeg의 subtitles/libass 필터와 libx264를 사용합니다. Windows 기본 
 | SUBTITLE_MAX_FILES | 200. 작업당 영상 수 제한 |
 | SUBTITLE_CPU_THREADS | 4. CPU 추론 스레드 수 |
 | SUBTITLE_FFMPEG | 선택적 FFmpeg 실행 파일 절대 경로 |
-| SUBTITLE_MODEL_SMALL / MEDIUM / LARGE_V3 / TURBO | 모델별 로컬 폴더 절대 경로 |
+| SUBTITLE_MODEL_SMALL / MEDIUM / LARGE_V3 / TURBO | 모델별 로컬 폴더. 절대 경로 또는 프로젝트 루트 기준 상대 경로 |
+| SUBTITLE_MODEL_TURBO_LEGACY | 선택 사항. 과거 일반 Turbo 작업 재시도용 로컬 폴더 |
 | HF_HUB_CACHE | Hugging Face 캐시 위치 |
 
 모델 변수의 실제 이름은 `SUBTITLE_MODEL_SMALL`, `SUBTITLE_MODEL_MEDIUM`, `SUBTITLE_MODEL_LARGE_V3`, `SUBTITLE_MODEL_TURBO`입니다. 기존 캐시 기본 위치는 사용자 홈의 `.cache/huggingface/hub`입니다.
@@ -219,7 +274,7 @@ Large와 Turbo는 `python -B -m tests.model_smoke`로 기존 테스트 영상의
 ## 범위와 제한
 
 - 로컬 단일 사용자 MVP입니다. 사용자 인증·권한 분리·사내망 다중 사용자 운영은 별도 단계입니다.
-- 타임코드 편집, ZIP 일괄 다운로드, 영상 플레이어, 완료 결과 덮어쓰기 재추론은 포함하지 않습니다.
+- 타임코드 편집, ZIP 일괄 다운로드, 완료 결과 덮어쓰기 재추론은 포함하지 않습니다. 원본 영상 플레이어와 자막 연결 검수는 제공합니다.
 - 미저장 draft는 브라우저 메모리에만 존재하며 저장 성공 후 서버에 영속화됩니다.
 - 업로드 용량·영상 인코딩 시간이 클 수 있습니다. 디스크 공간을 확보하고 프로젝트 내부 업로드·산출물 보존 기간은 운영 정책으로 관리하세요.
 - MP4는 새 파일로 재인코딩합니다. 기본 자막 스타일은 한국어 폰트, 흰 글자와 외곽선이며 사용자 지정 스타일 편집은 제공하지 않습니다.

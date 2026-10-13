@@ -1,4 +1,88 @@
-# 개발 현황 — 2026-10-12 종료 인수인계
+# 개발 현황 — 2026-10-13 종료 인수인계
+
+## 2026-10-13 종료 시점 최종 상태
+
+이 절이 최신 기준입니다. 아래의 한국어 Turbo 적용/서버 실행 기록은 당시 이력이며 현재 운영 상태가 아닙니다.
+
+**일반 Turbo 복구 완료:** `turbo → mobiuslabsgmbh/faster-whisper-large-v3-turbo`. 기존 캐시 재사용, CPU/int8·ko/transcribe·beam5·VAD·local_files_only 유지. Small/Medium/Large는 변경하지 않았습니다.
+
+복구 후 사용자가 20분 영상의 정상 자막 생성을 직접 확인했다고 보고했습니다. DB에서도 작업 `00a332451c9248088d7475dd238e0ca5` completed 확인: **1,211.743875초, 237구간·원본 문구7,097자, 처리617.04초**, revision0. 정답 자막을 통한 정확도 수치는 아닙니다. 종료 준비에서는 재추론하지 않았습니다.
+
+같은 영상의 한국어 파인튜닝 Turbo는 자동 단위에서도 **2구간·143자**로 상당 부분 누락했습니다. Small은225구간·7,113자였습니다. 짧은 조사에서 직접 호출과 웹 원본 결과가 일치했고 후처리 전 누락을 확인했습니다. **사용자 지시로 분석/비교 중단**, 실험 설정을 운영에 적용하지 않았습니다. 최종 근본 원인과 운영 해결책을 확정한 것은 아닙니다.
+
+한국어 모델 `models/whisper-large-v3-turbo-korean-ct2`, 다른 모델/캐시, 영상·result·data·test_runs·outputs·업로드·백업은 보존했습니다. 분석 로그: `test_runs/omission-investigation-20261013-164648/`. 일반Turbo 복구시험: `test_runs/turbo-restored-20261013-172726/report.json`(12초,2구간84자,CPU/int8 로딩 성공).
+
+### 현재 모델 경로
+
+| 버튼 | 실제 저장소 | 확인된 위치 |
+|---|---|---|
+| Small | Systran/faster-whisper-small | 프로젝트 models/small |
+| Medium | Systran/faster-whisper-medium | 사용자 HF 캐시 snapshots/08e178d48790749d25932bbc082711ddcfdfbc4f |
+| Large | Systran/faster-whisper-large-v3 | 사용자 HF 캐시 snapshots/edaa852ec7e145841d8ffdb056a99866b5f0a478 |
+| Turbo | mobiuslabsgmbh/faster-whisper-large-v3-turbo | 사용자 HF 캐시 snapshots/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf |
+
+캐시: `C:\Users\40053511\.cache\huggingface\hub\models--<조직>--<모델>\snapshots\<revision>`. 종료 전 실제 서버에서 4모델 available 확인. Medium의 과거 실제 추론19구간·저장·TXT/SRT·MP4·복구 성공 보고서 `test_runs/20261012-172426/report.json` 확인. Medium/Large는 이번 종료 준비에서 새 추론하지 않았습니다.
+
+### 구현 및 검증 상태
+
+| 기능 | 확인 근거 |
+|---|---|
+| 파일/폴더/하위 폴더/드롭 업로드·자연 정렬·순차 추론 | API/Chrome 심층15그룹. 등록만으로 추론하지 않음 확인. |
+| 모델선택·오프라인 CPU/int8 STT | Small/일반Turbo 20분 운영 기록, 일반Turbo12초 복구시험. |
+| 자동/3/5/7/10/직접 입력 자막 단위 | 작업/분할16개·실제 추론 보고서. 원본 텍스트 보존, 설정은 목표 길이. |
+| TXT/SRT/VTT/SMI 공통 편집·저장·전체 비교·복원·다운로드 | Chrome12그룹/형식·API 시험. 기본UTF-8,SMI CP949 선택. 다운로드는 마지막 저장본 기준. |
+| 원본 재생·현재 자막 강조·시간 이동·자동 추적·CC | Chrome9그룹/심층15그룹. 미저장 CC·전환/오류/자원정리 검증. |
+| 자막 삽입 MP4 생성/다운로드 | 별도 짧은 영상으로 실제 FFmpeg 출력/다운로드·원본 보존 검증. |
+| 정수1% 목표까지 표시·실제 처리 단계·경과/접속 상태 | Worker/API11개,Chrome8그룹. 확인되지 않은 진행률을 예측하지 않음. |
+| 블루·화이트 UI·Pretendard·방울이·반응형 | 단계별 Chrome 검증. 확장 Video Speed Controller 도구 사이트 내 숨김. |
+
+오늘 추가/수정: 네 형식/SMI·VTT, 영상 검수, 디자인/오류 정리, 진행 상태, 한국어 Turbo 적용 후 일반 Turbo 복구. 상세 기존 보고서는 그대로 보존했습니다. 한국어 모델의 이전 짧은 로딩/전사 성공은 긴 영상 적합성 보증이 아닙니다. 기존 통과 테스트는 종료 작업에서 반복하지 않았습니다.
+
+### 미완료·주의사항
+
+- 한국어 FT의 근본 원인/안전한 운영 프로필은 미확정·연구 중단. 승인 없이 재적용·비교·전체 긴 영상 반복 추론 금지.
+- 실제 교육포털 CC/구형 플레이어CP949 연동, 다중 사용자·인증은 미검증/별도 범위. 대표 저장 오류는 검증했으나 모든 장애 상황 검증은 아님.
+- Chrome 미지원 코덱 자동 변환 없음. 모델별 오인식은 사람이 검수. 마지막 자막 시각/문자 수만으로 정확도·누락을 단정하지 않음.
+- Windows 서버 종료 시 SSE 소켓 WinError10054 로그가 발생하는 현상은 관찰됐고 깔끔한 종료 로그 개선은 미완료. 프로세스/포트 종료 여부를 별도 확인.
+- environment-lock.txt의 일부 file:/// Conda빌드 참조 때문에 새PC 설치 재현성은 미확인. 승인된 wheel/환경 반입 검증이 필요.
+- 완료 결과 덮어쓰기 없이 새 작업으로 다른 모델 시험. 종료 전 편집 저장, 추론/MP4 완료 후 서버 종료. --reload/다중workers 사용 금지.
+
+### 환경·경로·Git
+
+프로젝트 `C:\Users\40053511\subtitle-ai-project`, Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`, FFmpeg `tools/ffmpeg/bin/ffmpeg.exe`. Miniforge conda.bat/activate.bat 실재 확인.
+
+실제 의존성: faster-whisper1.2.1, ctranslate2 4.8.2, av18.1.0, huggingface-hub2.2.0, fastapi0.143.0, uvicorn0.54.0, python-multipart0.0.32, httpx0.28.1. 주요 경로: backend/app/config.py·worker.py·main.py·store.py·segmentation.py, frontend/, data/workspace.sqlite3, outputs/model_metadata/.
+
+Git 브랜치 **main**. PATH에서 Git이 인식되지 않아 `C:\Program Files\Git\cmd\git.exe --no-optional-locks branch/status`로 읽기 전용 확인. 변경 목록은 NEXT_STEPS와 종료 백업 git-status.txt에 기록. add/commit/push/reset/restore 실행 없음.
+
+Codex CLI 실체와 resume --last 도움말 확인. 도구의help에서 홈 경로 경고가 있어 일반CMD USERPROFILE/인증을 확인해야 함. 실제 세션 복원 성공은 미검증. 복원 실패 시 4문서로 재개하는 절차를 NEXT_STEPS에 기록.
+
+진행 중 추론/MP4 없음 확인 후 제가 실행한 FastAPI PID17512를 Ctrl+C로 종료했습니다. 다른 프로그램은 종료하지 않았습니다. 다음 실행은 README의 CMD 절차를 따릅니다. 기존 데이터/모델은 백업ZIP에 넣지 않고 원위치에 보존합니다.
+
+
+
+## 2026-10-13 진행률·실제 처리 단계 개선
+
+- 소수점 없이 확인된 새 진행률까지 1%씩 브라우저에서 이동. 목표를 예측하거나 인위적으로 숫자를 올리지 않음. 실제 Worker 모델 로딩/음성 분석/인식/정리·저장/완료 단계, 전체/단계 경과 시간, 마지막 진행률 갱신 및 서버 응답 표시 추가.
+- 긴 영상이 processing일 때 운영 서버/worker를 재시작하지 않음. 해당 작업 completed/100% 이후 단계 API를 추가하고 다른 추론/MP4가 없는 상태에서 재시작. 재시작 전후 DB 논리 내용·스키마 동일 확인. 기존 결과 보존.
+- worker/API/기존 작업 11개 및 Chrome 8개 그룹 통과(test_runs/progress-ui-20261013-155234/). 실제 장시간 추론 재실행 없음. 초기화 누락은 백업 복구 후 기존 함수 보존 확인.
+- 현재 서버 실행 중. Ctrl+F5 후 새 작업에서 확인. 상세·변경 파일: PROGRESS_UI_CHANGE_20261013.md. 패키지/Git 작업 없음.
+
+## 2026-10-13 한국어 특화 Turbo 교체
+
+- Turbo만 ghost613/faster-whisper-large-v3-turbo-korean으로 연결. 모델 폴더 models/whisper-large-v3-turbo-korean-ct2의 6개 파일 및 다운로드 해시/동일 revision 검증. 재다운로드/패키지 설치 없음.
+- CPU/int8 오프라인 로딩 및 ko/transcribe 실제 추론 성공. test_video.mp4의 20초 clip으로 기존 Turbo 비교: 새 모델 로딩21.24초/전사30.29초, 기존14.51초/11.02초. 정답이 없어 정확도 개선 주장 없음.
+- 새 Turbo API 작업에서 진행률·5초 후처리·편집 저장·TXT/SRT/VTT/SMI 다운로드 통과. 경로/이력/실패7개, 작업/분할16개, 네 형식9개 및 모델 UI Chrome5개 그룹 검증. 전체 브라우저/장시간 추론 미반복.
+- 과거 model alias와 결과 보존, 새 작업의 model 필드에 repo ID 기록 및 outputs/model_metadata에 revision/옵션 저장. DB 컬럼·기존 행 변경 없음. Small/Medium/Large·기존 Turbo 파일/캐시 보존. 누락/로딩 실패에 다른 모델 대체 없음.
+- 상세 및 Git 반영 파일: KOREAN_TURBO_CHANGE_20261013.md. 다운로드/업무망 반입: DEPLOYMENT.md. Git 작업 미실행. 서버 http://127.0.0.1:8000에서 Ctrl+F5 후 새 Turbo 확인.
+- 실제 서버 config의 Turbo repo·4개 준비 상태 검증, 운영 DB 재시작 전후 전체 논리 내용/스키마 일치 확인. 서버 HF/Transformers 오프라인 환경 적용.
+
+## 2026-10-13 사용자 제보 및 심층 점검 완료
+
+- 1.00/화살표/−/+는 설치된 Chrome Video Speed Controller의 주입 도구임을 확장 소스로 확인. 사이트에서 최신/구형 Shadow DOM 호스트를 숨기고 클릭 차단. 브라우저 확장 설정은 변경하지 않음.
+- 다운로드 메뉴 접근성 상태, 접힌 플레이어의 구간 재생, 키보드 따라가기 중지, 낮은 화면 높이 배치, 모바일 알림 가림, CC 실패 시 오래된 트랙 제거/재시도 보완.
+- 심층 Chrome 15개 그룹(test_runs/video-review-stage11-20261013-142628/), 네 형식/MP4 Chrome 12개 그룹(test_runs/four-formats-20261013-142715/), unittest 26개 통과. 실제 Whisper 장시간 재추론 없음. 운영 DB에서 테스트/복원은 하지 않았으며 과거 백업과 차이가 있으므로 불변이라고 단정하지 않음.
+- 상세: DEEP_AUDIT_20261013.md. 현재 서버 실행 중, Ctrl+F5 필요. 원본·모델·result·이전 시험 결과 보존, 패키지/Git 작업 없음.
 
 ## 2026-10-13 영상·자막 연결 검수 완료
 
