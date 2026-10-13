@@ -1,0 +1,323 @@
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import os
+import secrets
+import subprocess
+import threading
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
+
+import av
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .config import Settings, MODEL_REPOS
+from .store import DomainError, Store, export_text, safe_relative, preview_labels
+from .worker import Worker
+
+EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
+
+
+class StartBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    model: str
+    interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
+
+
+class Change(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str
+    text: str = Field(max_length=10000)
+
+
+class SaveBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    changes: list[Change] = Field(max_length=100000)
+
+
+class RenderBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+
+
+def probe(path):
+    try:
+        with av.open(str(path)) as container:
+            if not container.streams.video:
+                raise DomainError('영상 스트림이 없는 파일입니다.')
+            duration = container.duration / av.time_base if container.duration else 0
+            if duration <= 0:
+                video = container.streams.video[0]
+                duration = float(video.duration * video.time_base) if video.duration else 0
+            if not math.isfinite(duration) or duration <= 0:
+                raise DomainError('영상 길이를 확인할 수 없습니다.')
+            return duration
+    except DomainError:
+        raise
+    except Exception:
+        raise DomainError('지원하지 않는 컨테이너이거나 손상된 영상입니다.') from None
+
+
+def ffmpeg_status(settings):
+    executable = settings.ffmpeg()
+    if not executable:
+        return {'available': False, 'reason': 'FFmpeg 준비가 필요합니다. 관리자 승인 후 libass 지원 빌드를 반입해주세요.'}
+    try:
+        result = subprocess.run([executable, '-hide_banner', '-filters'], capture_output=True, text=True,
+                                encoding='utf-8', errors='replace', timeout=15,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if result.returncode or ' subtitles ' not in result.stdout:
+            return {'available': False, 'reason': 'FFmpeg에 subtitles/libass 필터가 필요합니다.'}
+        return {'available': True, 'reason': None}
+    except (OSError, subprocess.TimeoutExpired):
+        return {'available': False, 'reason': 'FFmpeg 실행에 실패했습니다. 설정 경로를 확인해주세요.'}
+
+
+def create_app(settings=None, model_factory=None):
+    settings = settings or Settings()
+    token = secrets.token_urlsafe(32)
+    control = threading.Lock()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        settings.data.mkdir(parents=True, exist_ok=True)
+        # Prevent a second process from recovering or processing the same database.
+        lockfile = open(settings.data / 'instance.lock', 'a+b')
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                lockfile.seek(0)
+                if not lockfile.read(1):
+                    lockfile.write(b'0')
+                    lockfile.flush()
+                lockfile.seek(0)
+                msvcrt.locking(lockfile.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lockfile.close()
+            raise RuntimeError('이 데이터 폴더를 사용하는 앱이 이미 실행 중입니다.') from None
+        worker = None
+        try:
+            settings.uploads.mkdir(parents=True, exist_ok=True)
+            settings.outputs.mkdir(parents=True, exist_ok=True)
+            store = Store(settings.data / 'workspace.sqlite3')
+            store.recover()
+            worker = Worker(store, settings, model_factory)
+            app.state.store, app.state.worker = store, worker
+            app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
+            worker.start()
+            yield
+        finally:
+            if worker:
+                await asyncio.to_thread(worker.close)
+            if os.name == 'nt':
+                lockfile.seek(0)
+                msvcrt.locking(lockfile.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lockfile, fcntl.LOCK_UN)
+            lockfile.close()
+
+    app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]', 'testserver'])
+
+    @app.middleware('http')
+    async def guard(request, call_next):
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            origin = request.headers.get('origin')
+            if origin and urlsplit(origin).netloc != request.headers.get('host'):
+                return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
+            if not secrets.compare_digest(request.headers.get('x-workspace-token', ''), token):
+                return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
+        response = await call_next(request)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.exception_handler(DomainError)
+    async def domain_handler(request, exc):
+        return JSONResponse({'detail': str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(Exception)
+    async def unexpected(request, exc):
+        logging.error('API operation failed (%s)', type(exc).__name__)
+        return JSONResponse({'detail': '요청을 처리하지 못했습니다. 디스크 공간·파일 권한·앱 상태를 확인해주세요.'}, status_code=500)
+
+    @app.get('/api/config')
+    def config():
+        app.state.ffmpeg = ffmpeg_status(settings)
+        return {'token': token, 'models': [{'id': m, 'label': label, 'available': settings.model_path(m) is not None}
+                    for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
+                'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
+                'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS)}
+
+    @app.get('/api/batches')
+    def batches():
+        return app.state.store.batches()
+
+    @app.get('/api/batches/{batch_id}')
+    def batch(batch_id: str):
+        return app.state.store.batch(batch_id)
+
+    @app.get('/api/batches/{batch_id}/events')
+    async def events(batch_id: str, request: Request):
+        app.state.store.batch(batch_id)
+        async def stream():
+            while not await request.is_disconnected():
+                result = await asyncio.to_thread(app.state.store.batch, batch_id)
+                yield 'data: ' + json.dumps(result, ensure_ascii=False) + '\n\n'
+                await asyncio.sleep(1)
+        return StreamingResponse(stream(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no'})
+
+    @app.post('/api/uploads')
+    def uploads(files: list[UploadFile] = File(...), relative_paths: str = Form('[]'), batch_id: str = Form('')):
+        store = app.state.store
+        try:
+            paths = json.loads(relative_paths)
+        except (ValueError, TypeError):
+            raise DomainError('파일 경로 목록이 유효하지 않습니다.')
+        if not isinstance(paths, list) or (paths and len(paths) != len(files)) or not all(isinstance(p, str) for p in paths):
+            raise DomainError('파일 경로와 업로드 파일 수가 일치하지 않습니다.')
+        if len(files) > settings.max_files:
+            raise DomainError(f'한 번에 최대 {settings.max_files}개까지 업로드할 수 있습니다.')
+        entries, rejected, owned = [], [], []
+        try:
+            with control:
+                if batch_id and store.batch(batch_id)['state'] != 'draft':
+                    raise DomainError('이미 시작한 작업입니다. 새 작업을 만들어주세요.', 409)
+                for i, upload in enumerate(files):
+                    path = None
+                    display = upload.filename or '이름 없는 파일'
+                    try:
+                        relative = safe_relative(paths[i] if paths else display)
+                        name = PurePosixPath(relative).name
+                        extension = PurePosixPath(name).suffix.lower()
+                        if extension not in EXTENSIONS:
+                            raise DomainError('지원하지 않는 파일 확장자입니다.')
+                        jid = uuid.uuid4().hex
+                        path = settings.uploads / (jid + extension)
+                        owned.append(path)
+                        digest, size = hashlib.sha256(), 0
+                        with path.open('xb') as output:
+                            while chunk := upload.file.read(1024 * 1024):
+                                size += len(chunk)
+                                if size > settings.max_file_bytes:
+                                    raise DomainError('파일별 업로드 용량 제한을 초과했습니다.')
+                                digest.update(chunk)
+                                output.write(chunk)
+                        duration = probe(path)
+                        entries.append({'id': jid, 'name': name, 'relative_path': relative, 'path': path,
+                                        'duration': duration, 'digest': digest.hexdigest()})
+                    except DomainError as exc:
+                        rejected.append({'name': display, 'reason': str(exc)})
+                        if path and path.is_file():
+                            path.unlink()
+                    finally:
+                        upload.file.close()
+                if not entries:
+                    return {'batch': store.batch(batch_id) if batch_id else None, 'accepted': 0, 'rejected': rejected}
+                bid = store.register(entries, batch_id or None, settings.max_files)
+            return {'batch': store.batch(bid), 'accepted': len(entries), 'rejected': rejected}
+        except Exception:
+            for path in owned:
+                if path.is_file():
+                    path.unlink()
+            raise
+
+    @app.post('/api/batches/{batch_id}/start')
+    def start(batch_id: str, body: StartBody):
+        if body.model not in MODEL_REPOS:
+            raise DomainError('모델 선택이 유효하지 않습니다.')
+        if not model_factory and not settings.model_path(body.model):
+            raise DomainError('선택한 모델이 로컬에 없습니다. 모델 반입 후 시작해주세요.', 409)
+        with control:
+            app.state.store.start(batch_id, body.model, body.interval_seconds)
+            app.state.worker.submit_batch(batch_id)
+        return app.state.store.batch(batch_id)
+
+    @app.post('/api/videos/{job_id}/retry')
+    def retry(job_id: str):
+        with control:
+            job = app.state.store.job(job_id)
+            if not model_factory and not settings.model_path(job['model']):
+                raise DomainError('로컬 모델 파일이 없습니다.', 409)
+            job = app.state.store.retry(job_id)
+            app.state.worker.submit_batch(job['batch_id'])
+        return app.state.store.batch(job['batch_id'])
+
+    @app.get('/api/videos/{job_id}/subtitles')
+    def subtitles(job_id: str):
+        return app.state.store.result(job_id)
+
+    @app.put('/api/videos/{job_id}/subtitles')
+    def save(job_id: str, body: SaveBody):
+        return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes])
+
+    @app.get('/api/videos/{job_id}/download')
+    def download(job_id: str, format: str, encoding: str = 'utf-8'):
+        result = app.state.store.result(job_id)
+        job = result['job']
+        if job['state'] != 'completed':
+            raise DomainError('완료된 결과가 없습니다.', 409)
+        content = export_text(result['segments'], format, encoding)
+        from urllib.parse import quote
+        stem = PurePosixPath(job['name']).stem
+        encoding_suffix = '_cp949' if format == 'smi' and encoding == 'cp949' else ''
+        filename = f"{stem}_{job['model']}_{job['id'][:8]}{encoding_suffix}.{format}"
+        mime = f'application/x-sami; charset={encoding}' if format == 'smi' else ('text/vtt; charset=utf-8' if format == 'vtt' else 'text/plain; charset=utf-8')
+        return Response(content, media_type=mime,
+                        headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})
+
+    @app.post('/api/videos/{job_id}/preview')
+    def preview(job_id: str, body: SaveBody, format: str, encoding: str = 'utf-8'):
+        rows = app.state.store.preview(job_id, body.revision, [c.model_dump() for c in body.changes])
+        content = export_text(rows, format, encoding)
+        return {'format': format, 'encoding': encoding, 'revision': body.revision,
+                'text': content.decode('utf-8-sig' if format == 'txt' else encoding),
+                'cues': preview_labels(rows, format)}
+
+    @app.post('/api/videos/{job_id}/render')
+    def render(job_id: str, body: RenderBody):
+        if not app.state.ffmpeg['available']:
+            raise DomainError(app.state.ffmpeg['reason'], 503)
+        with control:
+            render, srt = app.state.store.create_render(job_id, body.revision)
+            if srt is not None:
+                app.state.worker.submit_render(render['id'], srt)
+        return {k: v for k, v in render.items() if k != 'path'}
+
+    @app.get('/api/renders/{render_id}')
+    def render_status(render_id: str):
+        return {k: v for k, v in app.state.store.render(render_id).items() if k != 'path'}
+
+    @app.get('/api/renders/{render_id}/download')
+    def render_download(render_id: str):
+        render = app.state.store.render(render_id)
+        if render['state'] != 'completed' or not render['path'] or not Path(render['path']).is_file():
+            raise DomainError('완료된 MP4 파일이 없습니다.', 409)
+        job = app.state.store.job(render['job_id'])
+        return FileResponse(render['path'], media_type='video/mp4',
+                            filename=f"{PurePosixPath(job['name']).stem}_subtitled_r{render['revision']}_{render_id[:8]}.mp4")
+
+    @app.get('/')
+    def index():
+        return FileResponse(Path(__file__).resolve().parents[2] / 'frontend/index.html')
+
+    app.mount('/assets', StaticFiles(directory=Path(__file__).resolve().parents[2] / 'frontend'), name='assets')
+    return app
+
+
+app = create_app()

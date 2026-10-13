@@ -1,0 +1,67 @@
+/* Left workspace: setup, persistent progress, independently scrolling files. */
+.setup { display: flex; flex-direction: column; overflow: hidden; }
+.setup > section { padding: 12px 16px; }
+.setup .section-heading { margin-bottom: 6px; min-height: 24px; }
+.setup .section-heading h2 { border-left: 0; padding-left: 0; }
+.settings-section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; max-height: 404px; overflow: hidden; }
+.settings-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
+.settings-action { flex-shrink: 0; background: var(--color-surface); }
+.settings-section .section-heading button { height: 28px; font-size: 12px; padding: 0 10px; }
+.setup .batch-row { align-items: center; margin-bottom: 4px; }
+.setup .batch-row .field-label { margin: 0; flex-shrink: 0; font-size: 12px; }
+.setup .batch-row select { height: 32px; padding: 0 8px; }
+.setup .drop-zone { min-height: 50px; padding: 4px 12px; flex-direction: row; gap: 12px; text-align: left; justify-content: flex-start; border-radius: 6px; }
+.upload-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.setup .drop-zone strong { font-size: 13px; line-height: 20px; }
+.setup .drop-zone[aria-disabled=true] { cursor: not-allowed; border-style: solid; }
+.setup .upload-buttons { margin-top: 6px; gap: 8px; }
+.setup .upload-buttons button { height: 32px; }
+.setup .upload-guide { margin: 0 0 0 auto; color: var(--color-muted); }
+.settings-section .section-heading:has(.upload-guide[open]) { flex-wrap: wrap; }
+.settings-section .upload-guide[open] { order: 3; flex-basis: 100%; margin: 0; padding-bottom: 6px; }
+.upload-guide summary { cursor: pointer; font-size: 12px; line-height: 18px; }
+.setup .model-field { margin-top: 6px; }
+.setup .model-field legend, .setup .interval-field legend { margin-bottom: 4px; }
+.setup .model-grid button { height: 32px; }
+.setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-primary); color: var(--color-primary); }
+.setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-selected); color: var(--color-primary-active); }
+.setup .help { margin-top: 4px; }
+.setup .interval-field { margin-top: 6px; }
+.setup .interval-field legend { float: left; width: 88px; padding-top: 6px; margin: 0; }
+.setup .interval-controls { margin-left: 88px; }
+.setup #interval-help { clear: both; padding-top: 4px; margin-top: 0; }
+.setup #interval-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.setup .interval-field:has(#interval-custom-wrap:not([hidden]) #interval-custom:invalid) #interval-help { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--color-danger); }
+.setup .interval-controls select, .setup #interval-custom { height: 32px; }
+.setup .start { margin-top: 10px; height: 40px; }
+.setup #start-reason { font-size: 12px; }
+.setup .progress-section { flex: 0 0 auto; padding: 10px 16px; border-top: 1px solid var(--color-border); background: var(--color-surface-subtle); }
+.progress-section .section-heading { margin-bottom: 4px; }
+.progress-section .progress-label { margin: 5px 0 3px; line-height: 18px; }
+.progress-section .progress-foot { margin-top: 6px; }
+.progress-section #batch-state { color: var(--color-primary); font-weight: 600; }
+.progress-section #overall-progress { height: 6px; }
+.progress-section #current-progress { height: 4px; }
+.setup .queue-section { flex: 1 0 174px; min-height: 174px; padding: 10px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+.queue-section .section-heading { margin: 0 16px 8px; }
+.queue-section .count { margin-left: 4px; padding: 1px 6px; background: var(--color-selected); border-radius: 4px; line-height: 18px; }
+.queue-section .queue-header { padding: 4px 16px; flex-shrink: 0; border-top: 1px solid var(--color-divider); border-bottom-color: var(--color-divider); }
+.queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.queue-row { min-height: 44px; padding: 8px 12px; gap: 8px; border-left: 3px solid transparent; }
+.queue-row.selected { padding-left: 12px; border-left: 3px solid var(--color-primary); }
+.queue-row.selected:hover { background: var(--color-selected); }
+.queue-row .queue-number { min-width: 20px; text-align: center; }
+.queue-row .queue-name { padding: 0; }
+.queue-row .queue-name span { font-size: 13px; font-weight: 500; }
+.queue-row.selected .queue-name span { color: var(--color-primary); font-weight: 600; }
+.queue-row .queue-name small { font-size: 11px; }
+.queue-row .status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 4px; background: var(--color-surface-subtle); font-size: 11px; }
+.queue-row .status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.queue-row .status.processing, .queue-row .status.queued { background: var(--color-selected); }
+.queue-row .retry { height: 30px; font-size: 12px; padding: 0 7px; }
+.queue-empty { padding: 20px 16px; }
+@media (max-width: 760px) {
+  .settings-section { max-height: none; overflow: visible; }
+  .settings-body { overflow: visible; }
+  .setup .queue-section { flex: none; height: 240px; }
+}

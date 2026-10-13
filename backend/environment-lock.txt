@@ -1,0 +1,65 @@
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.15.1
+asttokens @ file:///C:/Users/task_177313476361522/croot/asttokens_1773135662149/work
+av==18.1.0
+certifi==2026.7.22
+click==8.5.0
+colorama @ file:///C:/Users/dev-admin/perseverance-python-buildout/croot/colorama_1699472650914/work
+comm @ file:///C:/miniconda3/conda-bld/comm_1763119289758/work
+ctranslate2==4.8.2
+debugpy @ file:///C:/Users/task_Zgrxo--2RoqmN_0/croot/debugpy_1783354554848/work
+executing @ file:///C:/Users/task_178782631520319/croot/executing_1787826431763/work
+fastapi==0.143.0
+faster-whisper==1.2.1
+filelock==4.1.1
+flatbuffers==25.12.19
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.7.0
+httpcore==1.0.9
+httpcore2==2.13.1
+httpx==0.28.1
+httpx2==2.13.1
+huggingface_hub==2.2.0
+idna==3.20
+ipykernel @ file:///C:/Users/task_XpcUUV2hTUSCK_0/croot/ipykernel_1785763873743/work
+ipython @ file:///C:/Users/task_179015559801124/croot/ipython_1790155945324/work
+ipython_pygments_lexers @ file:///C:/b/abs_b66hj1lo19/croot/ipython_pygments_lexers_1744753262043/work
+jedi @ file:///C:/Users/task_177868147690414/croot/jedi_1778681783174/work
+jupyter_client @ file:///C:/Users/task_178885721325716/croot/jupyter_client_1788857927492/work
+jupyter_core @ file:///C:/miniconda3/conda-bld/jupyter_core_1764588340612/work
+matplotlib-inline @ file:///C:/Users/task_co0RcJwiSpeRz_0/croot/matplotlib-inline_1784795473136/work
+nest-asyncio2 @ file:///C:/Users/task_PiBcp5WbS1ON-_0/croot/nest-asyncio2_1785322580285/work
+numpy==2.5.4
+onnxruntime==1.31.0
+opentelemetry-api==1.45.1
+packaging==26.3
+parso @ file:///C:/Users/task_177867414302146/croot/parso_1778674212709/work
+platformdirs @ file:///C:/Users/task_179120575254348/croot/platformdirs_1791205827236/work
+prompt_toolkit @ file:///C:/Users/task_XEhYrS5UQT6nU_0/croot/prompt-toolkit-split_1785325265778/work
+protobuf==7.36.2
+psutil @ file:///C:/Users/task_cUNPea7uRE2ln_0/croot/psutil_1784875525622/work
+pure_eval @ file:///C:/Users/task_179120828178285/croot/pure_eval_1791208362571/work
+pydantic==2.14.1
+pydantic_core==2.50.1
+Pygments @ file:///C:/Users/task_179034416338786/croot/pygments_1790344297282/work
+python-dateutil @ file:///C:/b/abs_3au_koqnbs/croot/python-dateutil_1716495777160/work
+python-multipart==0.0.32
+pywin32 @ file:///C:/Users/task_178231570170545/croot/pywin32_1782315860130/work
+PyYAML==6.0.3
+pyzmq @ file:///C:/Users/task_178939049466603/croot/pyzmq_1789390581502/work
+setuptools==84.0.0
+six @ file:///C:/b/abs_149wuyuo1o/croot/six_1744271521515/work
+stack_data @ file:///C:/miniconda3/conda-bld/stack_data_1757067057854/work
+starlette==1.7.0
+tokenizers==0.23.3
+tornado @ file:///C:/Users/task_179085165788410/croot/tornado_1790852166142/work
+tqdm==4.70.1
+traitlets @ file:///C:/Users/task_177874328087517/croot/traitlets_1778743402902/work
+truststore==0.10.4
+typing-inspection==0.4.4
+typing_extensions @ file:///C:/Users/task_fy7J-zTYSKin8_0/croot/typing_extensions_1784101044383/work
+uvicorn==0.54.0
+wcwidth @ file:///C:/Users/task_AI5EZ5QQSaqs8_0/croot/wcwidth_1783583518261/work
+wheel==0.47.0

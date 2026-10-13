@@ -1,0 +1,407 @@
+import json
+import html
+import math
+import re
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import PurePosixPath
+from .segmentation import regroup, validate_interval
+
+
+class DomainError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def natural_key(value):
+    return tuple((1, int(part)) if part.isdigit() else (0, part.casefold())
+                 for part in re.split(r'(\d+)', value))
+
+
+def safe_relative(value):
+    value = value.replace('\\', '/')
+    parts = value.split('/')
+    if (not value or len(value) > 500 or any(p in ('', '.', '..') for p in parts)
+            or any(ord(c) < 32 for c in value) or ':' in value or value.startswith('/')):
+        raise DomainError('안전하지 않은 파일 상대 경로입니다.')
+    return str(PurePosixPath(value))
+
+
+def timestamp(seconds):
+    ms = round(max(0, seconds) * 1000)
+    h, rest = divmod(ms, 3600000)
+    m, rest = divmod(rest, 60000)
+    s, ms = divmod(rest, 1000)
+    return f'{h:02}:{m:02}:{s:02},{ms:03}'
+
+
+def timed_cues(segments):
+    """Shared millisecond bounds for VTT/SMI and their exact preview labels."""
+    previous_start, result = -1, []
+    for i, segment in enumerate(segments, 1):
+        start, end = segment['start'], segment['end']
+        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end):
+            raise DomainError('유효하지 않은 자막 시각으로 파일을 생성할 수 없습니다.')
+        start_ms = round(start * 1000)
+        if start_ms < previous_start:
+            raise DomainError('자막 시각 순서가 올바르지 않습니다.')
+        previous_start = start_ms
+        end_ms = max(start_ms + 1, round(end * 1000))
+        text = segment['saved_text'].replace('\r\n', '\n').replace('\r', '\n')
+        if '\x00' in text:
+            raise DomainError('자막에 사용할 수 없는 문자가 있습니다.')
+        result.append((i, start_ms, end_ms, text))
+    return result
+
+
+def sami_events(segments):
+    """Sweep active cues so gaps/end clear and adjacent/overlapping cues survive."""
+    points, texts = {0: {'start': [], 'end': []}}, {}
+    for i, start, end, text in timed_cues(segments):
+        texts[i] = html.escape(text, quote=False).replace('\n', '<br>')
+        points.setdefault(start, {'start': [], 'end': []})['start'].append(i)
+        points.setdefault(end, {'start': [], 'end': []})['end'].append(i)
+    active, events = set(), []
+    for moment, point in sorted(points.items()):
+        active.difference_update(point['end'])
+        active.update(point['start'])
+        payload = '<br>'.join(texts[i] for i in sorted(active)) if active else '&nbsp;'
+        events.append((moment, payload))
+    return events
+
+
+def export_text(segments, fmt, encoding='utf-8'):
+    if encoding not in ('utf-8', 'cp949') or (fmt != 'smi' and encoding != 'utf-8'):
+        raise DomainError('CP949 인코딩은 SMI에서만 선택할 수 있습니다.')
+    if fmt == 'txt':
+        return ('\n'.join(s['saved_text'] for s in segments) + ('\n' if segments else '')).encode('utf-8-sig')
+    if fmt == 'vtt':
+        cues = []
+        for i, start_ms, end_ms, text in timed_cues(segments):
+            # Captions are plain text, not user-authored VTT markup. Escape cue
+            # tags/entities and keep blank text lines from terminating a cue.
+            payload = '\n'.join(html.escape(line, quote=False) if line.strip() else '\u00a0'
+                                for line in text.split('\n'))
+            begin = timestamp(start_ms / 1000).replace(',', '.')
+            finish = timestamp(end_ms / 1000).replace(',', '.')
+            cues.append(f'{i}\n{begin} --> {finish}\n{payload}\n\n')
+        return ('WEBVTT\n\n' + ''.join(cues)).encode('utf-8')
+    if fmt == 'smi':
+        charset = 'UTF-8' if encoding == 'utf-8' else 'CP949'
+        header = ('<SAMI>\n<HEAD>\n<TITLE>한국어 자막</TITLE>\n'
+                  f'<META HTTP-EQUIV="Content-Type" CONTENT="text/sami; charset={charset}">\n'
+                  '<STYLE TYPE="text/css">\n<!--\n'
+                  'P { font-family: Malgun Gothic, sans-serif; font-size: 20pt; color: white; text-align: center; }\n'
+                  '.KRCC { Name: Korean; lang: ko-KR; SAMIType: CC; }\n'
+                  '-->\n</STYLE>\n</HEAD>\n<BODY>\n')
+        body = ''.join(f'<SYNC Start="{moment}"><P Class="KRCC">{payload}</P></SYNC>\n'
+                       for moment, payload in sami_events(segments))
+        try:
+            return (header + body + '</BODY>\n</SAMI>\n').encode(encoding, errors='strict')
+        except UnicodeEncodeError:
+            raise DomainError('CP949로 표현할 수 없는 문자가 있습니다. UTF-8 인코딩을 선택해주세요.') from None
+    if fmt != 'srt':
+        raise DomainError('지원하지 않는 형식입니다.')
+    return ''.join(f"{i}\n{timestamp(s['start'])} --> {timestamp(s['end'])}\n{s['saved_text']}\n\n"
+                   for i, s in enumerate(segments, 1)).encode('utf-8')
+
+
+def normalize_changes(rows, changes):
+    allowed = {r['id'] for r in rows}
+    if len({s['id'] for s in changes}) != len(changes) or any(s['id'] not in allowed for s in changes):
+        raise DomainError('자막 구간 ID가 유효하지 않습니다.')
+    normalized = {}
+    for item in changes:
+        text = item['text'].replace('\r\n', '\n').replace('\r', '\n')
+        if not text.strip() or '\n\n' in text or '\x00' in text or len(text) > 10000:
+            raise DomainError('자막 문구는 비어 있거나 빈 줄을 포함할 수 없으며 최대 10,000자입니다.')
+        normalized[item['id']] = text
+    return normalized
+
+
+def preview_labels(segments, fmt):
+    if fmt not in ('txt', 'srt', 'vtt', 'smi'):
+        raise DomainError('지원하지 않는 형식입니다.')
+    labels = []
+    bounds = timed_cues(segments) if fmt in ('vtt', 'smi') else None
+    for index, row in enumerate(segments):
+        if fmt == 'txt':
+            label = ''
+        elif fmt == 'srt':
+            label = f"{timestamp(row['start'])} --> {timestamp(row['end'])}"
+        elif fmt == 'vtt':
+            _, start, end, _ = bounds[index]
+            label = f"{timestamp(start / 1000).replace(',', '.')} --> {timestamp(end / 1000).replace(',', '.')}"
+        else:
+            _, start, end, _ = bounds[index]
+            label = f'SYNC Start="{start}" → SYNC Start="{end}" · 종료/다음 구간 전환'
+        labels.append({'id': row['id'], 'label': label})
+    return labels
+
+
+class Store:
+    def __init__(self, path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connection() as db:
+            db.executescript('''
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS batches (
+              id TEXT PRIMARY KEY, created REAL NOT NULL, model TEXT, state TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS jobs (
+              id TEXT PRIMARY KEY, batch_id TEXT NOT NULL REFERENCES batches(id), name TEXT NOT NULL,
+              relative_path TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
+              position INTEGER NOT NULL, state TEXT NOT NULL, model TEXT, duration REAL NOT NULL,
+              processed REAL NOT NULL DEFAULT 0, progress REAL NOT NULL DEFAULT 0,
+              error TEXT, started REAL, finished REAL, revision INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS segments (
+              id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), sequence INTEGER NOT NULL,
+              start REAL NOT NULL, end REAL NOT NULL, original_text TEXT NOT NULL, saved_text TEXT NOT NULL,
+              UNIQUE(job_id, sequence));
+            CREATE TABLE IF NOT EXISTS revisions (
+              job_id TEXT NOT NULL REFERENCES jobs(id), revision INTEGER NOT NULL,
+              created REAL NOT NULL, content TEXT NOT NULL, PRIMARY KEY(job_id, revision));
+            CREATE TABLE IF NOT EXISTS renders (
+              id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), revision INTEGER NOT NULL,
+              state TEXT NOT NULL, path TEXT, error TEXT, created REAL NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS original_immutable BEFORE UPDATE OF original_text ON segments
+              BEGIN SELECT RAISE(ABORT, 'original text is immutable'); END;
+            CREATE TABLE IF NOT EXISTS recognition_originals (
+              job_id TEXT PRIMARY KEY REFERENCES jobs(id), content TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS recognition_immutable BEFORE UPDATE ON recognition_originals
+              BEGIN SELECT RAISE(ABORT, 'recognition original is immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS recognition_no_delete BEFORE DELETE ON recognition_originals
+              BEGIN SELECT RAISE(ABORT, 'recognition original is immutable'); END;
+            ''')
+            # Additive migration only: existing original/saved text and revisions
+            # remain unchanged. Old jobs retain automatic segmentation.
+            for table, additions in {'batches': {'interval_seconds': 'REAL'},
+                    'jobs': {'interval_seconds': 'REAL', 'segmentation_timing': "TEXT NOT NULL DEFAULT 'original'"}}.items():
+                columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
+                for name, definition in additions.items():
+                    if name not in columns:
+                        db.execute(f'ALTER TABLE {table} ADD COLUMN {name} {definition}')
+
+    @contextmanager
+    def connection(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def recover(self):
+        with self.connection() as db:
+            db.execute("UPDATE jobs SET state='failed', error=?, finished=? WHERE state IN ('processing','queued')",
+                       ('앱 재시작으로 작업이 중단되었습니다. 재시도해주세요.', time.time()))
+            db.execute("UPDATE batches SET state='interrupted' WHERE state='running'")
+            db.execute("UPDATE renders SET state='failed',error=? WHERE state IN ('queued','rendering')",
+                       ('앱 재시작으로 렌더링이 중단되었습니다. 다시 요청해주세요.',))
+
+    def register(self, entries, batch_id=None, max_files=200):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if batch_id:
+                batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
+                if not batch:
+                    raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
+                if batch['state'] != 'draft':
+                    raise DomainError('이미 시작한 작업에는 파일을 추가할 수 없습니다.', 409)
+            else:
+                batch_id = uuid.uuid4().hex
+                db.execute('INSERT INTO batches (id,created,model,state) VALUES (?,?,NULL,?)', (batch_id, time.time(), 'draft'))
+            count = db.execute('SELECT count(*) FROM jobs WHERE batch_id=?', (batch_id,)).fetchone()[0]
+            if count + len(entries) > max_files:
+                raise DomainError(f'작업당 최대 {max_files}개까지 등록할 수 있습니다.')
+            for item in entries:
+                db.execute('''INSERT INTO jobs
+                (id,batch_id,name,relative_path,path,digest,position,state,duration)
+                VALUES (?,?,?,?,?,?,?,'waiting',?)''',
+                (item['id'], batch_id, item['name'], item['relative_path'], str(item['path']),
+                 item['digest'], count, item['duration']))
+                count += 1
+            self._sort(db, batch_id)
+        return batch_id
+
+    def _sort(self, db, batch_id):
+        rows = db.execute('SELECT id,name,relative_path FROM jobs WHERE batch_id=?', (batch_id,)).fetchall()
+        rows = sorted(rows, key=lambda r: (natural_key(r['name']), natural_key(r['relative_path']), r['id']))
+        for i, row in enumerate(rows):
+            db.execute('UPDATE jobs SET position=? WHERE id=?', (i, row['id']))
+
+    def batches(self):
+        with self.connection() as db:
+            return [dict(r) for r in db.execute('SELECT * FROM batches ORDER BY created DESC')]
+
+    def batch(self, batch_id):
+        with self.connection() as db:
+            batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if not batch:
+                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
+            result = dict(batch)
+            rows = db.execute('SELECT * FROM jobs WHERE batch_id=? ORDER BY position', (batch_id,)).fetchall()
+            jobs = [self.public_job(dict(r)) for r in rows]
+            result['jobs'] = jobs
+            result['completed'] = sum(j['state'] == 'completed' for j in jobs)
+            result['failed'] = sum(j['state'] == 'failed' for j in jobs)
+            result['progress'] = (sum(j['progress'] for j in jobs) / len(jobs)) if jobs else 0
+            return result
+
+    @staticmethod
+    def public_job(job):
+        return {k: v for k, v in job.items() if k not in ('path', 'digest')}
+
+    def job(self, job_id):
+        with self.connection() as db:
+            row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not row:
+                raise DomainError('영상을 찾을 수 없습니다.', 404)
+            return dict(row)
+
+    def segments(self, job_id):
+        with self.connection() as db:
+            return [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+
+    def result(self, job_id):
+        with self.connection() as db:
+            db.execute('BEGIN')
+            row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not row:
+                raise DomainError('영상을 찾을 수 없습니다.', 404)
+            segments = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
+            recognition = json.loads(original['content']) if original else [
+                {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in segments]
+            return {'job': self.public_job(dict(row)), 'segments': segments,
+                    'recognition_original': recognition}
+
+    def start(self, batch_id, model, interval_seconds=None):
+        try:
+            validate_interval(interval_seconds)
+        except ValueError:
+            raise DomainError('자막 구간 단위는 자동 또는 1~60초로 설정해주세요.') from None
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute("SELECT 1 FROM batches WHERE state='running'").fetchone():
+                raise DomainError('이미 처리 중인 작업이 있습니다.', 409)
+            batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if not batch:
+                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
+            if batch['state'] != 'draft':
+                raise DomainError('이미 시작한 작업입니다.', 409)
+            if not db.execute('SELECT 1 FROM jobs WHERE batch_id=?', (batch_id,)).fetchone():
+                raise DomainError('등록된 영상이 없습니다.')
+            self._sort(db, batch_id)
+            db.execute("UPDATE jobs SET model=?,interval_seconds=?,state='queued' WHERE batch_id=?", (model, interval_seconds, batch_id))
+            db.execute("UPDATE batches SET model=?,interval_seconds=?,state='running' WHERE id=?", (model, interval_seconds, batch_id))
+
+    def retry(self, job_id):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute("SELECT 1 FROM batches WHERE state='running'").fetchone():
+                raise DomainError('진행 중인 작업이 끝난 후 재시도해주세요.', 409)
+            job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not job or job['state'] != 'failed':
+                raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
+            db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,finished=NULL WHERE id=?", (job_id,))
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (job['batch_id'],))
+            return dict(job)
+
+    def update_job(self, job_id, **fields):
+        allowed = {'state', 'processed', 'progress', 'error', 'started', 'finished'}
+        if not fields.keys() <= allowed:
+            raise ValueError('invalid job field')
+        with self.connection() as db:
+            db.execute('UPDATE jobs SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', (*fields.values(), job_id))
+
+    def complete(self, job_id, segments):
+        canonical, timing = regroup(segments, self.job(job_id)['interval_seconds'])
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
+                raise DomainError('기존 원본 자막을 덮어쓸 수 없습니다.', 409)
+            db.execute('INSERT INTO recognition_originals VALUES (?,?)',
+                       (job_id, json.dumps(segments, ensure_ascii=False)))
+            for i, s in enumerate(canonical, 1):
+                db.execute('INSERT INTO segments VALUES (?,?,?,?,?,?,?)',
+                           (uuid.uuid4().hex, job_id, i, s['start'], s['end'], s['text'], s['text']))
+            db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,segmentation_timing=? WHERE id=?",
+                       (time.time(), timing, job_id))
+
+    def finish_batch(self, batch_id):
+        with self.connection() as db:
+            rows = db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,)).fetchall()
+            failed = sum(r['state'] == 'failed' for r in rows)
+            pending = any(r['state'] in ('queued', 'processing') for r in rows)
+            state = 'interrupted' if pending else ('completed' if not failed else ('failed' if failed == len(rows) else 'partial'))
+            db.execute('UPDATE batches SET state=? WHERE id=?', (state, batch_id))
+
+    def save(self, job_id, revision, changes):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not job or job['state'] != 'completed':
+                raise DomainError('완료된 자막만 수정할 수 있습니다.', 409)
+            if revision != job['revision']:
+                raise DomainError('다른 화면에서 저장되었습니다. 최신 결과를 다시 불러와주세요.', 409)
+            rows = db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,)).fetchall()
+            normalized = normalize_changes(rows, changes)
+            for sid, text in normalized.items():
+                db.execute('UPDATE segments SET saved_text=? WHERE id=? AND job_id=?', (text, sid, job_id))
+            new_revision = revision + 1
+            snapshot = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            db.execute('INSERT INTO revisions VALUES (?,?,?,?)',
+                       (job_id, new_revision, time.time(), json.dumps(snapshot, ensure_ascii=False)))
+            db.execute('UPDATE jobs SET revision=? WHERE id=?', (new_revision, job_id))
+        return self.result(job_id)
+
+    def preview(self, job_id, revision, changes):
+        # A read-only snapshot with a transient draft overlay. No format strings
+        # or drafts are persisted and downloads always use the saved snapshot.
+        with self.connection() as db:
+            db.execute('BEGIN')
+            job = db.execute('SELECT state,revision FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not job:
+                raise DomainError('영상을 찾을 수 없습니다.', 404)
+            if job['state'] != 'completed':
+                raise DomainError('완료된 자막만 미리 볼 수 있습니다.', 409)
+            if job['revision'] != revision:
+                raise DomainError('다른 화면에서 저장되었습니다. 최신 결과를 다시 불러와주세요.', 409)
+            rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+        normalized = normalize_changes(rows, changes)
+        for row in rows:
+            if row['id'] in normalized:
+                row['saved_text'] = normalized[row['id']]
+        return rows
+
+    def create_render(self, job_id, revision):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if not job or job['state'] != 'completed' or revision != job['revision']:
+                raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
+            existing = db.execute("SELECT * FROM renders WHERE job_id=? AND revision=? AND state IN ('queued','rendering','completed') ORDER BY created DESC LIMIT 1", (job_id, revision)).fetchone()
+            if existing:
+                return dict(existing), None
+            rid = uuid.uuid4().hex
+            db.execute("INSERT INTO renders VALUES (?,?,?,'queued',NULL,NULL,?)", (rid, job_id, revision, time.time()))
+            rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            render = dict(db.execute('SELECT * FROM renders WHERE id=?', (rid,)).fetchone())
+            return render, export_text(rows, 'srt')
+
+    def render(self, render_id):
+        with self.connection() as db:
+            row = db.execute('SELECT * FROM renders WHERE id=?', (render_id,)).fetchone()
+            if not row:
+                raise DomainError('렌더링 작업을 찾을 수 없습니다.', 404)
+            return dict(row)
+
+    def update_render(self, render_id, state, path=None, error=None):
+        with self.connection() as db:
+            db.execute('UPDATE renders SET state=?,path=?,error=? WHERE id=?', (state, str(path) if path else None, error, render_id))
