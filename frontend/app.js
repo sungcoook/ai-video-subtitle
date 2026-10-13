@@ -94,6 +94,7 @@ function schedulePreview(delay=150){
  },delay);
 }
 function renderResult(){
+ ReviewPlayer.sync();
  const job=state.batch?.jobs.find(j=>j.id===state.selected);
  $('file-name').textContent=job?.name||'선택된 영상 없음';$('file-name').title=job?.relative_path||'';
  $('file-position').textContent=job?`${job.position+1} / ${state.batch.jobs.length}`:'0 / 0';
@@ -110,16 +111,17 @@ function renderResult(){
   for(const s of segments){
    const row=node('div','segment');row.dataset.segment=s.id;row.append(node('span','segment-number',String(s.sequence).padStart(3,'0')));
    const content=node('div');
+   content.append(ReviewPlayer.jumpButton(s));
    if(state.tab!=='txt')content.append(node('div','segment-time','시각 정보 불러오는 중…'));
    if(state.editing){
     const input=node('textarea');input.value=state.draft.get(s.id)??s.saved_text;input.maxLength=10000;input.setAttribute('aria-label',`${s.sequence}번 자막 문구`);
-    input.oninput=()=>{state.draft.set(s.id,input.value);updateControls();schedulePreview();};content.append(input);
+    input.oninput=()=>{state.draft.set(s.id,input.value);updateControls();schedulePreview();ReviewPlayer.draftChanged();};content.append(input);
    }else content.append(node('div','segment-text',s.saved_text));
    row.append(content);fragment.append(row);
   }
   body.append(fragment);
  }
- body.scrollTop=scroll;updateControls();schedulePreview(0);
+ body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();
 }
 function setTab(tab){
  if(!FORMATS.includes(tab))return;state.tab=tab;

@@ -28,6 +28,14 @@ Pretendard 1.3.9 Variable WOFF2를 `/assets/fonts/pretendard/PretendardVariable.
 
 `python -B -X utf8 -m tests.design_final_browser`로 6개 해상도의 최종 화면을 확인합니다. 실제 편집·저장·네 파일 다운로드·짧은 시험 MP4 회귀는 `python -B -X utf8 -m tests.four_formats_browser`로 검증했습니다. 상세 적용과 결과는 `DESIGN_COMPLETION_20261013.md`를 참조합니다. 서버에서 Ctrl+F5 후 적용 화면을 확인할 수 있습니다.
 
+## 영상과 자막을 함께 검수
+
+완료된 영상을 선택하면 우측 상단에서 원본을 재생할 수 있습니다. 재생 시 현재 자막 구간이 강조되고 각 자막의 ▶ 시간 버튼으로 해당 시점에 이동·재생합니다. CC 버튼으로 한국어 VTT 자막을 켜고 끄며, ‘현재 자막 따라가기’로 목록 자동 스크롤을 조절합니다. 영상 접기는 재생을 멈추고 편집 공간을 넓힙니다.
+
+기존 ‘수정 → 변경 저장’ 기능을 유지합니다. 편집 시작 시 따라가기는 꺼지고 미저장 편집본도 CC에 반영됩니다. 미저장 여부를 표시하며 다운로드는 마지막 저장본을 사용합니다. 저장·취소·영상 전환 시 CC도 일관되게 갱신합니다. Chrome 미지원 원본은 안내를 표시하고 자막 편집/다운로드를 유지합니다. 자동 영상 변환은 하지 않습니다.
+
+검증 명령: `python -B -X utf8 -m unittest tests.test_video_review -v`, `python -B -X utf8 -m tests.video_review_browser --stage 10`. 격리 시험 공간에서 동작하며 Whisper 재추론 없이 기존 test_video.mp4 읽기 전용 재생과 합성 시험 자막을 사용합니다. 상세 단계별 완료 기준·변경 파일·결과는 `VIDEO_REVIEW_COMPLETION_20261013.md`를 참조합니다.
+
 ## 실행
 
 회사 Windows 클라우드 PC의 **PowerShell**에서 다음 명령을 실행합니다. 이 방법은 Conda 활성화 없이 정확한 환경의 Python을 직접 사용합니다.

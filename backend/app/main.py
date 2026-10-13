@@ -142,7 +142,7 @@ def create_app(settings=None, model_factory=None):
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         if request.url.path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
         return response
@@ -257,6 +257,17 @@ def create_app(settings=None, model_factory=None):
             job = app.state.store.retry(job_id)
             app.state.worker.submit_batch(job['batch_id'])
         return app.state.store.batch(job['batch_id'])
+
+    @app.api_route('/api/videos/{job_id}/source', methods=['GET', 'HEAD'])
+    def video_source(job_id: str):
+        job = app.state.store.job(job_id)
+        path = Path(job['path'])
+        if not path.is_file():
+            raise DomainError('원본 영상 파일이 없습니다. 영상 보관 경로를 확인해주세요.', 404)
+        mime = {'.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+                '.avi': 'video/x-msvideo', '.webm': 'video/webm'}.get(path.suffix.lower(), 'application/octet-stream')
+        # Starlette FileResponse provides streaming, HEAD, and HTTP byte ranges.
+        return FileResponse(path, media_type=mime, headers={'Content-Disposition': 'inline'})
 
     @app.get('/api/videos/{job_id}/subtitles')
     def subtitles(job_id: str):

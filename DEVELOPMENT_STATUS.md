@@ -1,5 +1,14 @@
 # 개발 현황 — 2026-10-12 종료 인수인계
 
+## 2026-10-13 영상·자막 연결 검수 완료
+
+- 단계 1~10의 완료 기준을 순서대로 확인하며 기능 추가 완료. 상세: VIDEO_REVIEW_COMPLETION_20261013.md.
+- 원본 Range/HEAD 재생 API, 접이식 플레이어, 공통 구간 강조·시간 버튼 이동, 따라가기, 한국어 VTT CC, 네 탭 미저장 편집본/저장/취소 연동, 전환 시 요청·트랙·Blob 정리 구현.
+- 편집·저장·비교·네 파일 다운로드·MP4 기능 유지. Chrome 미지원 AVI/원본 누락 안내 후에도 자막 작업 가능. 원본 자동 변환은 범위 제외.
+- unittest 26개 통과, 영상 검수 Chrome 9개 그룹 통과(test_runs/video-review-stage10-20261013-135209/), 네 형식/MP4 Chrome 회귀 12개 그룹 통과(test_runs/four-formats-20261013-135309/). 기존 test_video.mp4 실제 Chrome 재생과 해시 불변 확인. 새 Whisper 추론·TTS·패키지·Git 작업 없음.
+- 소스/재시작 전 DB 백업: backups/before-video-review-20261013-133822/. 기존 작업 모두 완료 상태 확인 후 서버 재시작. http://127.0.0.1:8000에서 Ctrl+F5.
+- 실제 8000 서버의 원본/CC 읽기 전용 Chrome 확인 및 재시작 전후 DB 내용 일치 검증 완료(test_runs/video-review-live-20261013-135803/).
+
 ## 2026-10-13 디자인 개선 최종 완료
 
 - 사용자 승인에 따라 남은 우측 검수 패널·버튼·상태·반응형 개선까지 완료. 상세: DESIGN_COMPLETION_20261013.md.

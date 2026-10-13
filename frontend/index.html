@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/portal.css"><link rel="stylesheet" href="/assets/typography.css"><link rel="stylesheet" href="/assets/header.css">
   <link rel="stylesheet" href="/assets/workspace-controls.css">
   <link rel="stylesheet" href="/assets/subtitle-workspace.css">
+  <link rel="stylesheet" href="/assets/video-review.css">
+  <script src="/assets/video-review.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -55,6 +57,18 @@
   <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2><span class="small-label">파일명 자연 정렬</span></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
  </aside>
  <section class="panel results" aria-label="자막 검수">
+  <div id="review-player" class="review-player" hidden>
+   <div class="review-heading"><h2>영상 검수</h2><button id="player-toggle" type="button" aria-expanded="true" aria-controls="player-content">영상 접기</button></div>
+   <div id="player-content" class="player-content">
+    <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
+    <div class="player-tools">
+     <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
+     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="false" disabled>CC 자막 끔</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
+     <p id="cc-version" class="help">자막은 생성 완료 후 연결됩니다.</p>
+     <p class="help">자막의 시간 버튼을 누르면 해당 구간을 재생합니다. 편집을 시작하면 자동 따라가기를 끕니다.</p>
+    </div>
+   </div>
+  </div>
   <div class="result-top"><div class="section-heading"><h2>자막 검수</h2><span class="small-label">원본을 보존하며 문구를 수정합니다</span></div>
    <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
    <div class="result-toolbar"><div class="tabs" role="tablist" aria-label="자막 표시 형식"><button id="tab-txt" role="tab" aria-selected="true">TXT</button><button id="tab-srt" role="tab" aria-selected="false" tabindex="-1">SRT</button><button id="tab-vtt" role="tab" aria-selected="false" tabindex="-1">VTT</button><button id="tab-smi" role="tab" aria-selected="false" tabindex="-1">SMI</button></div><div class="result-meta"><span id="result-model">—</span><span id="edit-state">읽기 전용</span></div></div>
