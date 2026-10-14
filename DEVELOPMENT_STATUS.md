@@ -1,5 +1,13 @@
 # 개발 현황 — 2026-10-13 종료 인수인계
 
+## 2026-10-14 재개 시 저장 상태 확인
+
+- 어제 작성한 DEVELOPMENT_STATUS.md, NEXT_STEPS.md, README.md와 CMD 실행·Codex 재개 안내가 저장되어 있습니다. 아래 2026-10-13 기록은 당시 확인 결과이며 오늘 추론 테스트를 반복하지 않았습니다.
+- 문서 정리 전 Git 상태는 main 브랜치, 최신 커밋 `3e6897d` (`chore: save work in progress`), 미커밋 변경 없음이었습니다. 아래와 NEXT_STEPS의 변경 목록은 어제 커밋 전 이력입니다.
+- backups 폴더에는 기존 단계별 백업이 보존되어 있으나, 어제 종료용 신규 ZIP 및 git-status.txt는 확인되지 않았습니다. 해당 백업 생성·무결성 확인은 완료된 것으로 기록하지 않습니다. 오늘 요청은 미완료 문서 정리만이므로 새 ZIP은 생성하지 않았습니다.
+- 일반 Turbo 복구 및 사용자 확인 20분 영상 성공 기록을 유지합니다. 현재 서버 실행·프로세스 종료 상태는 이번 문서 확인에서 재검증하지 않았습니다.
+- 이번 재개 작업은 문서만 수정하며 소스코드·모델·결과 파일과 Git 이력을 변경하지 않습니다.
+
 ## 2026-10-13 종료 시점 최종 상태
 
 이 절이 최신 기준입니다. 아래의 한국어 Turbo 적용/서버 실행 기록은 당시 이력이며 현재 운영 상태가 아닙니다.
@@ -53,7 +61,7 @@
 
 실제 의존성: faster-whisper1.2.1, ctranslate2 4.8.2, av18.1.0, huggingface-hub2.2.0, fastapi0.143.0, uvicorn0.54.0, python-multipart0.0.32, httpx0.28.1. 주요 경로: backend/app/config.py·worker.py·main.py·store.py·segmentation.py, frontend/, data/workspace.sqlite3, outputs/model_metadata/.
 
-Git 브랜치 **main**. PATH에서 Git이 인식되지 않아 `C:\Program Files\Git\cmd\git.exe --no-optional-locks branch/status`로 읽기 전용 확인. 변경 목록은 NEXT_STEPS와 종료 백업 git-status.txt에 기록. add/commit/push/reset/restore 실행 없음.
+Git 브랜치 **main**. PATH에서 Git이 인식되지 않아 `C:\Program Files\Git\cmd\git.exe --no-optional-locks branch/status`로 읽기 전용 확인. 당시 변경 목록은 NEXT_STEPS에 기록했습니다. 종료 백업 git-status.txt는 생성 완료되지 않았습니다. 이 종료 작업에서 add/commit/push/reset/restore 실행 없음.
 
 Codex CLI 실체와 resume --last 도움말 확인. 도구의help에서 홈 경로 경고가 있어 일반CMD USERPROFILE/인증을 확인해야 함. 실제 세션 복원 성공은 미검증. 복원 실패 시 4문서로 재개하는 절차를 NEXT_STEPS에 기록.
 

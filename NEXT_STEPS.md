@@ -51,7 +51,13 @@ cd /d "C:\Users\40053511\subtitle-ai-project"
 
 전달할 시작 요청: “DEVELOPMENT_STATUS.md, NEXT_STEPS.md, SPEC.md, README.md를 읽고 현황부터 보고해주세요. 일반 Turbo 복구 및 사용자 확인 20분 성공 결과를 유지하고, 기존 데이터/모델/로그를 보존해주세요. 한국어 FT 조사·재적용·전체 긴 영상 반복은 승인 전 하지 마세요.”
 
-## Git 상태 — main
+## 2026-10-14 재개 확인
+
+세 인수인계 문서와 실행 안내는 저장 완료 상태입니다. 문서 정리 전 Git은 main, 최신 커밋 `3e6897d` (`chore: save work in progress`), 미커밋 변경 없음으로 확인했습니다. 아래 목록은 2026-10-13 커밋 전 기록이며 현재 미커밋 목록이 아닙니다.
+
+어제 종료용 신규 ZIP과 git-status.txt는 확인되지 않았습니다. 백업 생성 및 무결성 검증은 미완료로 남깁니다. 기존 단계별 백업은 보존되어 있습니다. 오늘은 문서만 정리하며 새 기능 개발·추론·서버 실행은 하지 않습니다. 다음 개발 재개 시 위 우선순위대로 문서를 읽고 기존 결과를 확인합니다.
+
+## Git 상태 — main (2026-10-13 커밋 전 이력)
 
 종료 문서 작성 전 확인된 수정 파일:
 
@@ -91,4 +97,4 @@ tests/test_korean_turbo.py
 tests/test_progress_phases.py
 ```
 
-최종 정확한 목록은 종료 백업의 git-status.txt를 참조합니다. Git 실행 파일은 `C:\Program Files\Git\cmd\git.exe`이며 PATH 등록/설치 변경은 하지 않았습니다.
+종료 백업의 git-status.txt는 생성 완료되지 않았습니다. 현재 변경 목록은 읽기 전용 `git status --short`로 확인합니다. Git 실행 파일은 `C:\Program Files\Git\cmd\git.exe`이며 PATH 등록/설치 변경은 하지 않았습니다.
