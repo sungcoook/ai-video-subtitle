@@ -18,10 +18,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.background import BackgroundTask
 
 from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, TURBO_DIRECTORY
 from .store import DomainError, Store, export_text, safe_relative, preview_labels
 from .worker import Worker
+from .batch_download import BatchDownloads
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -47,6 +49,14 @@ class SaveBody(BaseModel):
 class RenderBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=0)
+
+
+class BatchDownloadBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    format: str
+    encoding: str = 'utf-8'
+    plan_key: str = Field(min_length=64, max_length=64)
+    allow_partial: bool = False
 
 
 def probe(path):
@@ -108,6 +118,7 @@ def create_app(settings=None, model_factory=None):
             lockfile.close()
             raise RuntimeError('이 데이터 폴더를 사용하는 앱이 이미 실행 중입니다.') from None
         worker = None
+        downloads = None
         try:
             settings.uploads.mkdir(parents=True, exist_ok=True)
             settings.outputs.mkdir(parents=True, exist_ok=True)
@@ -117,8 +128,12 @@ def create_app(settings=None, model_factory=None):
             app.state.store, app.state.worker = store, worker
             app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
             worker.start()
+            downloads = BatchDownloads(store, settings, worker)
+            app.state.batch_downloads = downloads
             yield
         finally:
+            if downloads:
+                await asyncio.to_thread(downloads.close)
             if worker:
                 await asyncio.to_thread(worker.close)
             if os.name == 'nt':
@@ -163,7 +178,49 @@ def create_app(settings=None, model_factory=None):
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
-                'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS)}
+                'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
+                'batch_download': {'max_bytes': settings.batch_max_bytes, 'ttl_seconds': settings.batch_ttl_seconds}}
+
+    @app.get('/api/batches/{batch_id}/download-plan')
+    def batch_download_plan(batch_id: str, format: str, encoding: str = 'utf-8'):
+        return app.state.batch_downloads.plan(batch_id, format, encoding)
+
+    @app.post('/api/batches/{batch_id}/downloads')
+    def start_batch_download(batch_id: str, body: BatchDownloadBody):
+        with control:
+            return app.state.batch_downloads.start(batch_id, body.format, body.encoding, body.plan_key,
+                                                  body.allow_partial, app.state.ffmpeg['available'])
+
+    @app.get('/api/batch-downloads/{download_id}')
+    def batch_download_status(download_id: str):
+        return app.state.batch_downloads.status(download_id)
+
+    @app.post('/api/batch-downloads/{download_id}/cancel')
+    def cancel_batch_download(download_id: str):
+        return app.state.batch_downloads.cancel(download_id)
+
+    @app.get('/api/batch-downloads/{download_id}/file')
+    async def batch_download_file(download_id: str, request: Request):
+        manager = app.state.batch_downloads
+        task, path = manager.acquire(download_id)
+        size = path.stat().st_size
+        async def stream_zip():
+            complete = False
+            try:
+                with path.open('rb') as source:
+                    while not task['_cancel'].is_set():
+                        if await request.is_disconnected():
+                            return
+                        chunk = await asyncio.to_thread(source.read, 1024 * 1024)
+                        if not chunk:
+                            complete = True
+                            return
+                        yield chunk
+            finally:
+                manager.release(task, complete)
+        return StreamingResponse(stream_zip(), media_type='application/zip',
+            headers={'Content-Length': str(size), 'Content-Disposition': f'attachment; filename="{task["filename"]}"'},
+            background=BackgroundTask(manager.release, task, False))
 
     @app.get('/api/batches')
     def batches():

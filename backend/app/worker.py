@@ -1,6 +1,7 @@
 import gc
 import logging
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -64,8 +65,8 @@ class Worker:
     def submit_batch(self, batch_id):
         self.queue.put(('batch', batch_id))
 
-    def submit_render(self, render_id, srt):
-        self.queue.put(('render', render_id, srt))
+    def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
+        self.queue.put(('render', render_id, srt, cancel_event, max_bytes, reserve_bytes))
 
     def load_model(self, name, repo_id=None):
         from .config import MODEL_REPOS
@@ -99,7 +100,7 @@ class Worker:
                 if item[0] == 'batch':
                     self.batch(item[1])
                 else:
-                    self.render(item[1], item[2])
+                    self.render(*item[1:])
             except Exception as exc:
                 # No media paths or subtitle content in logs.
                 logging.error('Worker operation failed (%s)', type(exc).__name__)
@@ -160,12 +161,15 @@ class Worker:
                 self.store.update_job(job['id'], state='failed', error=error, finished=time.time())
         self.store.finish_batch(batch_id)
 
-    def render(self, render_id, srt):
+    def render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
         render = self.store.render(render_id)
         job = self.store.job(render['job_id'])
         ffmpeg = self.settings.ffmpeg()
         if not ffmpeg:
             self.store.update_render(render_id, 'failed', error='FFmpeg 실행 파일이 없습니다.')
+            return
+        if cancel_event and cancel_event.is_set():
+            self.store.update_render(render_id, 'failed', error='일괄 MP4 생성이 취소되었습니다.')
             return
         folder = self.settings.outputs / render_id
         folder.mkdir(parents=True, exist_ok=True)
@@ -182,15 +186,37 @@ class Worker:
             self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            code = self.process.wait()
+            if cancel_event is None:
+                code = self.process.wait()
+            else:
+                while self.process.poll() is None:
+                    if cancel_event.is_set() or self.stop_event.is_set():
+                        raise DomainError('일괄 MP4 생성이 취소되었습니다.')
+                    if max_bytes and partial.is_file() and partial.stat().st_size > max_bytes:
+                        raise DomainError('MP4 파일 용량 제한을 초과했습니다. 영상을 나눠주세요.')
+                    if shutil.disk_usage(folder).free < reserve_bytes:
+                        raise DomainError('MP4 생성 중 디스크 여유 공간이 부족합니다.')
+                    try:
+                        self.process.wait(timeout=.25)
+                    except subprocess.TimeoutExpired:
+                        pass
+                code = self.process.returncode
             if code or self.stop_event.is_set() or not partial.is_file() or not partial.stat().st_size:
                 raise RuntimeError('FFmpeg rendering failed')
             partial.replace(final)
             self.store.update_render(render_id, 'completed', path=final)
         except Exception as exc:
             logging.error('Render failed (%s)', type(exc).__name__)
+            if self.process and self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
             if partial.is_file():
                 partial.unlink()  # Only this operation's own incomplete output.
-            self.store.update_render(render_id, 'failed', error='MP4 생성에 실패했습니다. FFmpeg 필터·한국어 폰트·영상 코덱·디스크 공간을 확인해주세요.')
+            message = str(exc) if isinstance(exc, DomainError) else 'MP4 생성에 실패했습니다. FFmpeg 필터·한국어 폰트·영상 코덱·디스크 공간을 확인해주세요.'
+            self.store.update_render(render_id, 'failed', error=message)
         finally:
             self.process = None

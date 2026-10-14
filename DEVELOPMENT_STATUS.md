@@ -1,5 +1,18 @@
 # 개발 현황 — 2026-10-13 종료 인수인계
 
+## 2026-10-14 일괄 다운로드 UI 위치·표시 조건 변경
+
+좌측 영역을 제거하고 우측 하단의 기존 개별 다운로드 옆에 일괄 드롭다운 배치. 현재 batch의 영상 수2개 이상 + running/completed/partial/failed/interrupted 상태일 때 표시, 완료0개면 비활성화. draft/단일/빈 작업에서 숨기고 작업 전환 시 즉시 갱신하며 이력/새로고침으로 복원. 다섯 형식·SMI 인코딩·미저장/제외 확인·ZIP/MP4 준비·취소 API 그대로 재사용. 이번 변경은 frontend 및 Chrome 테스트/문서만이며 backend·DB 구조 변경 없음. Chrome23그룹 통과(test_runs/batch-download-browser-20261014-145030-7592/report.json),7해상도와1280~1800px 편집4버튼 한 줄 정렬 확인. 상세는 BATCH_DOWNLOAD_UI_20261014.md. 장시간 Whisper 추론 없음.
+
+## 2026-10-14 일괄 다운로드 완료
+
+- 현재 작업 TXT/SRT/VTT/SMI/자막 삽입 MP4 ZIP 구현. 전체/가능/제외 수·사유 확인, 미저장 경고, 저장 revision snapshot, 자연 정렬·한국어/충돌 파일명, SMI UTF-8/CP949 유지.
+- 기존 export_text 재사용. MP4는 동일 revision의 정상 출력 재사용, 필요한 것만 기존 Worker 순차 생성. 준비 이후 추가 저장과 분리. 취소·실패 영상/원인·디스크/용량 제한·TTL·전송 종료 정리. 새 DB 테이블/기존 결과 마이그레이션 없음.
+- 집중 단위/API8개 + 기존 순차 처리/저장/개별 MP4 회귀3개, 총11개 통과. 최종 ZIP 전송 정리 보강 후 관련2개 재확인 통과. 실패 테스트의 오류 로그는 의도한 오류 경로 검증임.
+- Chrome 다섯 형식 실제 ZIP·저장본 일치/미저장 제외·파일명/개수·부분 확인·개별 다운로드·6해상도·단일/빈 작업·JS 오류 없음: 15그룹 통과(test_runs/batch-download-browser-20261014-133809-a7b3/report.json). 마지막 작업 전환 표시 보완 후 TXT/MP4 대표형식12그룹 통과(test_runs/batch-download-browser-20261014-134051-883d/report.json).
+- 별도 테스트 폴더와 기존2초 영상 사용, Whisper 재추론/추가 패키지 설치 없음. 이전 커밋 소스71파일 백업 backups/before-batch-source-20261014-133932/source-before.zip의 CRC/SHA-256 확인. 기존 모델·영상·result·운영 결과/시험 자료 보존. Git add/commit/push 없음.
+- 긴 MP4/10GiB급 실제 전송은 미검증. 기본10GiB·최소 여유512MiB·TTL1시간, 서버 재시작 후 ZIP 준비는 재요청. 상세: BATCH_DOWNLOAD_CHANGE_20261014.md.
+
 ## 2026-10-14 재개 시 저장 상태 확인
 
 - 어제 작성한 DEVELOPMENT_STATUS.md, NEXT_STEPS.md, README.md와 CMD 실행·Codex 재개 안내가 저장되어 있습니다. 아래 2026-10-13 기록은 당시 확인 결과이며 오늘 추론 테스트를 반복하지 않았습니다.
