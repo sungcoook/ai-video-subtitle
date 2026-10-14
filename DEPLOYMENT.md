@@ -1,5 +1,28 @@
 # Windows 업무망 배포 및 한국어 Turbo 모델 배치
 
+## 현재 사전 전용 검수의 오프라인 구성 (2026-10-14 안정화)
+
+웹사이트에서 Kiwi 자동 검수는 제거했습니다. Python 표준 라이브러리 JSON/정규식으로 backend/dictionaries/korean_terms.json만 읽습니다. kiwipiepy 및 kiwipiepy_model을 backend/requirements.txt 실행 의존성에서 제거했으며, 업무망 반입을 위해 두 패키지나 Kiwi 모델을 새로 준비할 필요가 없습니다. 이미 설치된 PC 패키지는 삭제하지 않았습니다. 사전과 그 읽기/수정 권한·클릭 초안 교정·다음 요청 hot reload는 유지합니다.
+
+## 이전 Kiwi 검수 의존성 안내 (이력, 현재 실행에는 불필요)
+
+아래 Kiwi 설치·진단 명령은 과거 개발 기록입니다. 현재 사이트 준비 절차로 실행하지 마세요.
+
+용어 사전 `backend/dictionaries/korean_terms.json`도 함께 반입합니다. UTF-8의 로컬 오인식 검토 매핑이며 Kiwi 모델 데이터나 형태소 사용자 사전과 다릅니다. 읽기 권한이 필요하고 담당자가 VS Code로 수정하려면 파일 쓰기 권한이 필요합니다. 다음 검수 요청에서 내용 변경을 감지하므로 서버 재시작이 필요 없습니다. 외부 API·추가 모델·유사도 라이브러리는 사용하지 않습니다. 구조와 예시는 README를 참조합니다.
+
+기존 환경에 설치된 `kiwipiepy==0.24.0`, `kiwipiepy_model==0.24.0`을 사용합니다. 이번 개발에서는 패키지 설치나 새로운 모델 다운로드를 하지 않았습니다. `backend/requirements.txt`에 두 버전을 명시했습니다. Kiwi가 제공하는 CoNg 데이터는 `kiwipiepy_model` 패키지에 포함되며 Whisper 모델 폴더와 별개입니다. `num_workers=1`로 재사용하고 웹 앱 프로세스당 한 검수만 실행합니다. 첫 검수 때 초기화되므로 첫 요청이 조금 더 느릴 수 있습니다.
+
+업무망 반입 시 Python 버전·운영체제·CPU 아키텍처에 맞는 kiwipiepy wheel, kiwipiepy_model 및 관련 의존성(numpy, tqdm)을 기존 오프라인 wheel 묶음에 포함해야 합니다. Windows 바이너리를 Linux로 복사해서 사용하는 방식은 지원하지 않습니다. 모델 패키지 파일과 패키지의 라이선스·저작권 고지를 함께 보존합니다. 현재 환경에 데이터가 이미 있으므로 실행 중 외부 인터넷이나 AI API에 접속하지 않습니다.
+
+승인된 패키지 묶음을 준비한 후 설치할 PC에서 사용하는 명령 예시(이번 작업에서 실행하지 않음):
+
+```cmd
+"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -m pip install --no-index --find-links wheelhouse -r backend\requirements.txt
+"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -c "from importlib.metadata import version; from kiwipiepy import Kiwi; print(version('kiwipiepy')); print(Kiwi(num_workers=1).space('한국어 자막 검수'))"
+```
+
+기존 KNLM 파일은 이 설치 환경에 포함되지 않으므로 `model_type='knlm'`로 바꾸지 않습니다. 검수 기능 오류가 발생해도 Whisper 추론·자막 편집·저장에는 영향을 주지 않도록 분리했습니다. 일반 서버 명령과 포트는 기존과 같습니다.
+
 현재 Python/FastAPI/faster-whisper 구성을 유지합니다. Node.js 및 외부 폰트 CDN은 필요하지 않습니다. 실행 명령과 Conda 사용법은 README를 참조합니다. faster-whisper 1.2.1과 기존 CPU/int8 설정은 변경하지 않았습니다.
 
 현재 운영 Turbo는 기존 일반 `mobiuslabsgmbh/faster-whisper-large-v3-turbo`로 복구했습니다. 기존 캐시를 재사용하며 새 다운로드는 필요하지 않습니다. 아래 한국어 모델 준비 절차는 보관된 실험 모델에 대한 이전 안내이고 운영 버튼에는 연결하지 않습니다.

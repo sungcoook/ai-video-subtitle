@@ -1,5 +1,28 @@
 # 개발 현황 — 2026-10-13 종료 인수인계
 
+## 2026-10-14 검수 제안 클릭 적용·주/줍 표시 문제 개선
+
+- 실제 Kiwi 출력 해주십시오→해 주십시오, 도와줍니다→도와 줍니다에서 기존 후보가 주→공백+주/줍→공백+줍으로 축소되어 시각적으로 동일한 글자처럼 보이는 문제 재현. 최초 회귀 테스트 실패 후 수정 통과. 공백 후보는 어절 전후 차이로 묶고 일부 불확실한 보조용언 경계는 제외. NFC/보이지 않는 문자·공백 표현만 다른 후보도 서버/UI 차단. 실제 외→왜 한 글자 오타 유지.
+- 주황색 제안 클릭 또는 Tab/Enter/Space로 해당 범위만 공통 초안에 적용. 원문/위치/전체 검수 문구·IME/글자 수 확인. 다른 후보 위치 보정 후 유지·재검수. 적용은 저장과 별개, 취소는 마지막 저장본. Chrome Ctrl+Z 검증. 스크롤에서 같은 버튼을 다시 만들지 않아 포커스 유지.
+- 단위/API14개 및 Chrome23그룹 통과(test_runs/korean-review-browser-20261014-165741/report.json). 정상12예제 오탐0, 오류4예제 탐지4. 기존 완료 자막60구간 읽기 전용 후보9개(정답 없어 미분류), 동일 후보0, DB 주파일 해시 보존(test_runs/korean-review-accuracy-20261014-165719/report.json).
+- Chrome 입력/조합 이벤트·커서·줄바꿈·스크롤 확인, 물리 Windows IME는 사용자 확인 필요. execCommand 지원 Chrome에서 native Undo 검증, fallback 브라우저 및 탭 전환 후 Undo 이력 보존은 보장하지 않음. 기존 저장/비교/다운로드/재생·Whisper·MP4·batch 로직·사용자 사전 파일 보존. 장시간 추론/새 패키지/Git commit·push 없음. 상세 최신 KOREAN_REVIEW.md 참조.
+
+## 2026-10-14 Kiwi 후보 정확도 개선·외부 용어 사전
+
+- 공백 경계 직접 비교·삽입 오른쪽1글자/삭제 공백 최소 강조, 실제 변경 없는 후보/동일 원문·제안 서버 및 UI 차단, 공백 제안의 국소 차이와 사유 표시. 기존의 주변 두 글자 강조·전체 문장 제안은 수정 위치를 과하게 표시했음. 완전 동일한 space 결과에서 기존 서버가 후보를 만드는 현상은 현재 예제·저장 자막에서는 재현되지 않았으며 사용자 원문 사례가 없어 전체 오탐 원인 확정은 아님.
+- backend/dictionaries/korean_terms.json: correct/incorrect[]/reason. 타자마→파자마, HR 디본관→HRD 본관 명시적 후보. 형태소 사전과 별개이며 자동 수정/편집 거리 추측 없음. 다음 검수 요청마다 파일 내용 해시 확인·변경 시 캐시 무효화. JSON 오류 파일명/행/열 및 편집 유지, 복구 가능. README에 등록/추가 및 재검수 방법 기록.
+- Kiwi0.24.0 기존 API/모델·1worker 유지, 새 패키지/모델 다운로드 없음. 11개 집중 단위/API 테스트 통과. 소규모 라벨 예제 정상10문장 오탐0, 오류4문장 탐지4(띄어쓰기/오타/용어2), 운영 정확도 일반화 불가.
+- 기존 완료 자막60개 읽기 전용 분석, 후보10개(정답 없어 미분류), 동일 후보0, DB 주파일 해시 보존. test_runs/korean-review-accuracy-20261014-162238/report.json. 최종 Chrome19그룹 통과: test_runs/korean-review-browser-20261014-162543/report.json (최소 공백 강조, 용어4탭, 무재시작 파일 갱신, JSON 오류 stale 표시 제거, IME 이벤트·커서·이모지·저장/취소/다운로드/비교).
+- 미탐: 미등록 음성 오인식·문맥 오류·공격적인 공백 교정 제외·표면형 불명확한 오타. 오탐: 명시적 매핑도 정상 문맥일 수 있고 Kiwi 제안이 문맥을 확정하지 못함. 실제 Windows 물리 IME와 전문용어 사례는 사용자 확인 필요. Whisper·시간·Store·MP4·batch 코드 변경 없음. 장시간 추론 및 Git commit/push 없음.
+
+## 2026-10-14 Kiwi 한국어 자막 검수
+
+- kiwipiepy/kiwipiepy_model 0.24.0 설치 상태와 API 확인. 추가 설치/모델 다운로드 없음. CoNg singleton, 단일 실행 lock, 구간당1,000자/요청8구간·총2,000자, 제한된 캐시 사용.
+- 기존 수정 버튼에서 비동기 검수. 실제 space 제안과 양수 typo_cost·두 분석 합의가 있는 일부 오타만 표시. 고유명사/미등록어/영문/숫자/합성 명사 분할은 보수적으로 제외. 문맥이나 모든 맞춤법을 검사하지 않음.
+- textarea 보존 + 주황색 배경 overlay. 입력/IME 조합 시작 시 기존 표시 제거, debounce 재검수, UTF-16 위치·스크롤·크기 동기화. 네 탭은 동일 draft/cache. 원문 자동 변경 없음, 저장/취소/읽기 전용에서 숨김. 검수 실패에도 편집 유지.
+- 실제 Kiwi6개 + 네 형식9개 총15 테스트 통과. 실제 Chrome13그룹 통과: test_runs/korean-review-browser-20261014-160132/report.json. 물리 Windows 한글 IME, 실제 전문용어 오탐률은 수동 확인 필요. QA 영상의 Chrome 코덱 제한으로 이번 검증에서 재생/MP4를 새 검증했다고 주장하지 않음. 기존 관련 로직 변경 없음, 장시간 Whisper 테스트 없음.
+- backend/main 검수 endpoint와 새 서비스, frontend 연결/overlay, requirements 및 README/DEPLOYMENT/KOREAN_REVIEW 문서 변경. 기존 운영 자막·모델·영상·result 및 이전 시험 결과 보존. Git commit/push 없음.
+
 ## 2026-10-14 일괄 다운로드 UI 위치·표시 조건 변경
 
 좌측 영역을 제거하고 우측 하단의 기존 개별 다운로드 옆에 일괄 드롭다운 배치. 현재 batch의 영상 수2개 이상 + running/completed/partial/failed/interrupted 상태일 때 표시, 완료0개면 비활성화. draft/단일/빈 작업에서 숨기고 작업 전환 시 즉시 갱신하며 이력/새로고침으로 복원. 다섯 형식·SMI 인코딩·미저장/제외 확인·ZIP/MP4 준비·취소 API 그대로 재사용. 이번 변경은 frontend 및 Chrome 테스트/문서만이며 backend·DB 구조 변경 없음. Chrome23그룹 통과(test_runs/batch-download-browser-20261014-145030-7592/report.json),7해상도와1280~1800px 편집4버튼 한 줄 정렬 확인. 상세는 BATCH_DOWNLOAD_UI_20261014.md. 장시간 Whisper 추론 없음.

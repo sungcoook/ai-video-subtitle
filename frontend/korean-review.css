@@ -1,0 +1,14 @@
+#korean-review-notice { color: #9b5515; background: #fff8ee; border-bottom: 1px solid #f2ddbf; padding: 8px 24px; font-size: 12px; line-height: 1.6; }
+.review-editor, .review-input { position: relative; min-width: 0; }
+.review-input { isolation: isolate; }
+.review-backdrop { position: absolute; top: 1px; left: 1px; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; z-index: -1; }
+.review-backdrop mark { color: transparent; background: #ffe2b8; border-bottom: 1px solid #d78c32; }
+.segment .review-input textarea { background: transparent; display: block; width: 100%; }
+.review-hints { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.review-hints:empty { display: none; }
+.review-hints .review-hint { height: auto; padding: 2px 6px; font-size: 11px; color: #9b5515; border-color: #f2ddbf; background: #fff8ee; text-align: left; white-space: normal; }
+.review-hints .review-hint:hover { background: #ffe2b8; border-color: #d78c32; }
+.review-hints .review-hint { cursor: pointer; }
+.review-hints .review-hint:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.review-hints .review-hint:active { background: #f9cc90; }
+@media (max-width: 760px) { #korean-review-notice { padding: 8px 16px; } }

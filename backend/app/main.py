@@ -24,6 +24,7 @@ from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, TURBO_DIRECTORY
 from .store import DomainError, Store, export_text, safe_relative, preview_labels
 from .worker import Worker
 from .batch_download import BatchDownloads
+from .korean_review import KoreanReview
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -49,6 +50,16 @@ class SaveBody(BaseModel):
 class RenderBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=0)
+
+
+class ReviewChange(Change):
+    text: str = Field(max_length=1000)
+
+
+class ReviewBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    segments: list[ReviewChange] = Field(min_length=1, max_length=8)
 
 
 class BatchDownloadBody(BaseModel):
@@ -96,6 +107,7 @@ def create_app(settings=None, model_factory=None):
     settings = settings or Settings()
     token = secrets.token_urlsafe(32)
     control = threading.Lock()
+    korean_review = KoreanReview(os.getenv('SUBTITLE_TERM_DICTIONARY'))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -336,6 +348,22 @@ def create_app(settings=None, model_factory=None):
     @app.put('/api/videos/{job_id}/subtitles')
     def save(job_id: str, body: SaveBody):
         return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes])
+
+    @app.post('/api/videos/{job_id}/review')
+    def review(job_id: str, body: ReviewBody):
+        job = app.state.store.job(job_id)
+        if job['state'] != 'completed' or job['revision'] != body.revision:
+            raise DomainError('최신 저장 결과를 불러온 후 검수해주세요.', 409)
+        requested = [s.id for s in body.segments]
+        with app.state.store.connection() as db:
+            ids = {row['id'] for row in db.execute(
+                'SELECT id FROM segments WHERE job_id=? AND id IN (' + ','.join('?' for _ in requested) + ')',
+                [job_id, *requested])}
+        if (sum(len(s.text) for s in body.segments) > 2000
+                or len({s.id for s in body.segments}) != len(body.segments)
+                or any(s.id not in ids for s in body.segments)):
+            raise DomainError('검수 요청의 구간 또는 분량이 올바르지 않습니다.')
+        return korean_review.review(body.segments)
 
     @app.get('/api/videos/{job_id}/download')
     def download(job_id: str, format: str, encoding: str = 'utf-8'):

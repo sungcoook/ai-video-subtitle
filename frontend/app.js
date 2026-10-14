@@ -116,13 +116,13 @@ function renderResult(){
    if(state.tab!=='txt')content.append(node('div','segment-time','시각 정보 불러오는 중…'));
    if(state.editing){
     const input=node('textarea');input.value=state.draft.get(s.id)??s.saved_text;input.maxLength=10000;input.setAttribute('aria-label',`${s.sequence}번 자막 문구`);
-    input.oninput=()=>{state.draft.set(s.id,input.value);updateControls();schedulePreview();ReviewPlayer.draftChanged();};content.append(input);
+    input.oninput=()=>{state.draft.set(s.id,input.value);window.KoreanReview?.changed(s.id);updateControls();schedulePreview();ReviewPlayer.draftChanged();};content.append(window.KoreanReview?KoreanReview.attach(input,s):input);
    }else content.append(node('div','segment-text',s.saved_text));
    row.append(content);fragment.append(row);
   }
   body.append(fragment);
  }
- body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();
+ body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();window.KoreanReview?.sync();
 }
 function setTab(tab){
  if(!FORMATS.includes(tab))return;state.tab=tab;
