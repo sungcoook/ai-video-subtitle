@@ -39,6 +39,21 @@
 .file-preview summary { color: var(--color-label); padding: 9px 12px; }
 .file-preview summary:hover { color: var(--color-primary); }
 .file-preview pre { max-height: 220px; background: var(--color-surface); font-family: var(--font-code); }
+/* Peer accordions share one box/header and remain in the main scroll flow. */
+#subtitle-body .review-accordion {
+  box-sizing: border-box; display: block; position: static; inset: auto; z-index: auto;
+  width: 100%; min-width: 0; max-width: 100%; margin: 0 0 10px; padding: 0;
+  border: 1px solid var(--color-border); border-radius: 4px;
+  background: var(--color-surface-subtle); color: var(--color-label);
+}
+#subtitle-body .review-accordion > summary {
+  box-sizing: border-box; display: list-item; position: static; inset: auto;
+  height: 40px; min-height: 40px; margin: 0; padding: 10px 12px;
+  font-size: 12px; font-weight: 500; line-height: 20px; color: var(--color-label);
+  list-style-position: inside; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+#subtitle-body .review-accordion > summary strong { font-weight: inherit; }
+#subtitle-body .review-accordion > summary:hover { color: var(--color-primary); }
 .result-bottom { padding: 12px 20px; background: var(--color-surface); }
 .result-info { margin-bottom: 8px; flex-wrap: wrap; line-height: 18px; }
 .actions { flex-wrap: wrap; align-items: center; gap: 8px; }

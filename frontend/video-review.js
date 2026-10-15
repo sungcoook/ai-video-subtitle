@@ -131,14 +131,21 @@
     return button;
   }
   async function jump(id) {
-    if (!currentMedia() || video.readyState < 1 || video.error) return;
     const segment = state.result?.segments.find(s => s.id === id);
     if (!segment) return;
+    return seek(segment.start);
+  }
+  async function seek(time) {
+    if (!Number.isFinite(time) || !currentMedia() || video.readyState < 1 || video.error) {
+      status('영상을 불러올 수 없어 시간 이동을 하지 못했습니다. 자막은 계속 확인할 수 있습니다.', true);
+      return false;
+    }
     const version = generation;
     if (el('player-content').hidden) setExpanded(true);
-    video.currentTime = Math.min(segment.start, video.duration);
+    video.currentTime = Math.max(0, Math.min(time, Number.isFinite(video.duration)?video.duration:time));
     try { await video.play(); }
     catch { if (version === generation) status('해당 시점으로 이동했습니다. 영상의 재생 버튼을 눌러주세요.'); }
+    return true;
   }
   el('subtitle-body').addEventListener('click', event => {
     const button = event.target.closest('.cue-jump');
@@ -206,5 +213,5 @@
   }
   el('player-toggle').addEventListener('click', () => setExpanded(el('player-content').hidden));
   window.addEventListener('pagehide', () => {video.pause();clearCaptions();});
-  window.ReviewPlayer = {sync, rendered, jumpButton, draftChanged};
+  window.ReviewPlayer = {sync, rendered, jumpButton, draftChanged, seek};
 })();

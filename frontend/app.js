@@ -73,14 +73,14 @@ function draftChanges(){return (state.result?.segments||[]).filter(s=>state.draf
 function formatEncoding(fmt=state.tab){return fmt==='smi'?$('smi-encoding').value:'utf-8';}
 function addFilePreview(body){
  if(state.tab==='vtt'||state.tab==='smi')body.append(node('div','format-file-header',state.tab==='vtt'?'WEBVTT':'<SAMI> · KRCC · SYNC 시각(ms)'));
- const details=node('details','file-preview');details.id='file-preview';details.open=Boolean(state.previewOpen);
+ const details=node('details','file-preview review-accordion');details.id='file-preview';details.open=Boolean(state.previewOpen);
  details.append(node('summary','',`실제 ${state.tab.toUpperCase()} 파일 내용 보기 · 읽기 전용`));
  const status=node('p');status.id='file-preview-status';
  const pre=node('pre');pre.id='file-preview-content';pre.tabIndex=0;pre.textContent='미리보기 불러오는 중…';
  details.append(status,pre);details.ontoggle=()=>{state.previewOpen=details.open;};body.append(details);
  const audit=state.result?.segmentation_report;
  if(state.result?.job.segmentation_mode==='adaptive'&&audit){
-  const review=node('details','file-preview');review.append(node('summary','','분할 판단 내역 · 시청 가독성 개선 검증 전'));
+  const review=node('details','file-preview review-accordion');review.append(node('summary','','분할 판단 내역 · 시청 가독성 개선 검증 전'));
   const reasons={long_cue_safe_linguistic_word_boundary:'긴 구간의 언어 경계·단어 시각 확인',short_cue_known_speaker_connective:'동일 화자 정보와 연결어미 확인',speaker_identity_unavailable_or_different:'화자 정보가 없거나 달라 병합 보류',reliable_word_times_unavailable:'안전한 단어 시각이 없어 유지',possible_speaker_boundary:'화자 전환 가능성으로 유지',no_nonworsening_timed_boundary:'안전한 읽기·시간 조건을 만족하는 경계 없음'};
   for(const entry of (audit.decisions||[]).slice(0,100))review.append(node('p','help',`원구간 ${entry.source_indices.map(i=>i+1).join(', ')} · ${{split:'분할',merge:'병합',keep:'유지'}[entry.action]} · ${reasons[entry.reason]||'안전 조건 미충족 또는 분석 불확실 — 원구간 유지'}`));
   if(!(audit.decisions||[]).length)review.append(node('p','help',audit.status==='unavailable'?'판단 내역을 읽을 수 없습니다. 저장된 자막은 유지됩니다.':'검토 기준에 해당하는 구간 없음 · Whisper 원구간 유지'));
@@ -110,7 +110,10 @@ function renderResult(){
  $('file-name').textContent=job?.name||'선택된 영상 없음';$('file-name').title=job?.relative_path||'';
  $('file-position').textContent=job?`${job.position+1} / ${state.batch.jobs.length}`:'0 / 0';
  const modelLabel=job?.model==='turbo'?(job.model_repo==='ghost613/faster-whisper-large-v3-turbo-korean'?'Turbo (한국어 특화)':'Turbo (일반)'):job?.model;$('result-model').textContent=job?.model?`${modelLabel} · ${intervalLabel(job.interval_seconds,job.segmentation_mode)}`:'모델 미확정';$('result-model').title=job?.model_repo?`${job.model_repo}${job.model_revision?' @ '+job.model_revision:''}`:'';
- const body=$('subtitle-body'),scroll=body.scrollTop;body.replaceChildren();
+ const body=$('subtitle-body'),scroll=body.scrollTop,quality=$('quality-check');
+ // Preserve the quality panel node/cache inside the scroll area; it must not
+ // consume the editor's fixed-height space on short screens.
+ body.replaceChildren();if(quality)body.append(quality);
  const segments=state.result?.segments||[];$('segment-count').textContent=`${segments.length}개 구간${job?.segmentation_mode==='adaptive'?' · 가독성 실험':job?.segmentation_note?(job.segmentation_timing==='original-fallback'?' · 원구간 유지':' · 일부 긴 구간 유지'):''}`;$('segment-count').title=job?.segmentation_note||'';
  if(job?.state==='completed'&&state.result)addFilePreview(body);
  if(!job||!state.result||job.state!=='completed'||!segments.length){
@@ -135,7 +138,7 @@ function renderResult(){
   }
   body.append(fragment);
  }
- body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();
+ body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.QualityReview?.sync();window.QualityReview?.highlight();
 }
 function setTab(tab){
  if(!FORMATS.includes(tab))return;state.tab=tab;
@@ -158,6 +161,7 @@ async function save(){
   // Keep the live draft: input and dictionary corrections may have continued
   // after the request snapshot. Only the saved baseline advances.
   state.result=result;
+  window.QualityReview?.sync();
   const composing=Boolean($('subtitle-body').querySelector('textarea[data-composing]'));
   if(dirty()||composing){
    state.editing=true;schedulePreview();ReviewPlayer.draftChanged();window.KoreanReview?.sync();
