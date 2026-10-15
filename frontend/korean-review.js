@@ -2,6 +2,7 @@
 window.KoreanReview = (() => {
  let key='', generation=0, cache=new Map(), timer, running=false, controller, message='', dictionaryVersion='', feedback='', feedbackTimer;
  const pending=new Set();
+ const appliedPairs=new Set();
  const wrappers=new Map();
  function notice(){
   let el=document.getElementById('korean-review-notice');
@@ -21,7 +22,7 @@ window.KoreanReview = (() => {
   let cursor=0;
   for(const [a,b] of merged){inner.append(document.createTextNode(input.value.slice(cursor,a)));const mark=document.createElement('mark');mark.textContent=input.value.slice(a,b);inner.append(mark);cursor=b;}
   inner.append(document.createTextNode(input.value.slice(cursor)+'\u200b'));
-  for(const issue of issues){const button=document.createElement('button');button.type='button';button.className='review-hint';button.textContent=issue.reason+' · '+JSON.stringify(issue.original)+' → '+JSON.stringify(issue.suggestion)+' · 적용';button.title='클릭 또는 Enter로 초안에 적용 · '+'용어 사전'+' 제안: '+JSON.stringify(issue.suggestion)+(issue.detail?' · '+issue.detail:'');button.onclick=()=>apply(id,input,result.text,issue);button.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)apply(id,input,result.text,issue);}};hints.append(button);}
+  for(const issue of issues){const button=document.createElement('button');button.type='button';button.className='review-hint';button.textContent=JSON.stringify(issue.original)+' → '+JSON.stringify(issue.suggestion);button.title='클릭 또는 Enter로 초안에 적용 · '+'용어 사전'+' 제안: '+JSON.stringify(issue.suggestion)+(issue.detail?' · '+issue.detail:'');button.onclick=()=>apply(id,input,result.text,issue);button.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)apply(id,input,result.text,issue);}};hints.append(button);}
   }
   const style=getComputedStyle(input);
   for(const name of ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','paddingTop','paddingBottom','paddingLeft','paddingRight','tabSize'])layer.style[name]=style[name];
@@ -45,6 +46,7 @@ window.KoreanReview = (() => {
   try{document.execCommand('insertText',false,c.replacement);}catch{}
   if(input.value===before){input.setRangeText(c.replacement,c.start,c.end,'end');}
   if(input.value!==expected){changed(id);appliedMessage('적용 결과를 확인해주세요.');return;}
+  appliedPairs.add(JSON.stringify([issue.original,issue.suggestion]));
   if(state.draft.get(id)!==expected)input.dispatchEvent(new Event('input',{bubbles:true}));
   const delta=c.replacement.length-(c.end-c.start), remaining=[];
   for(const candidate of old?.issues||[]){
@@ -76,7 +78,7 @@ window.KoreanReview = (() => {
  function changed(id){cache.delete(id);pending.add(id);paint(id);clearTimeout(timer);timer=setTimeout(run,650);}
  function sync(){
   const next=state.editing&&state.result?state.selected+':'+state.result.job.revision:'';
-  if(next!==key){key=next;generation++;controller?.abort();cache.clear();pending.clear();message='';feedback='';dictionaryVersion='';}
+  if(next!==key){key=next;generation++;controller?.abort();cache.clear();pending.clear();appliedPairs.clear();message='';feedback='';dictionaryVersion='';}
   for(const [id,entry] of wrappers){if(!entry.input.isConnected){entry.observer.disconnect();wrappers.delete(id);}else paint(id);}
   notice();clearTimeout(timer);if(key)timer=setTimeout(run,50);
  }
@@ -105,5 +107,6 @@ window.KoreanReview = (() => {
   }catch(error){if(version===generation&&key){cache.clear();for(const id of wrappers.keys())paint(id);message=error.message;notice();}}
   finally{running=false;if(key&&version!==generation)timer=setTimeout(run,50);}
  }
- return {attach,changed,sync};
+ function learningExclusions(){return [...appliedPairs].slice(0,1000).map(value=>{const [incorrect,correct]=JSON.parse(value);return {incorrect,correct};}).filter(pair=>pair.incorrect.length<=100&&pair.correct.length<=100);}
+ return {attach,changed,sync,learningExclusions};
 })();

@@ -1,5 +1,43 @@
 # 한국어 자막 검수 구현 — 2026-10-14
 
+## 최신 기능: 저장한 수정의 선택적 사전 등록 (2026-10-15)
+
+‘변경 저장’ 성공 후 현재 영상의 직전 저장본과 새 저장본을 비교해, 짧은 단어 교체/영문 약어를 포함하는 짧은 구절만 목록으로 제시합니다. 필요할 때만 기존 자막 패널 안에 작은 체크 목록이 나타나며 초기 선택은 모두 해제입니다. ‘선택 항목 추가’만 CSV 쓰기를 실행하고 ‘넘어가기’는 변경하지 않습니다. 항목 tooltip은 실제 저장 전후 문장을 보여줍니다. CSV 추가 오류는 자막 저장 성공과 분리합니다.
+
+후보 추출은 사용자 수정의 단어 diff이며 Kiwi·외부 API·새 모델·유사 단어 예측을 사용하지 않습니다. 변경 없는 문구, 삽입/삭제만인 경우, 공백만 변경, 숫자/한 글자, 2,000자 초과 세그먼트, 길거나 모호한 문장 교체는 생략합니다. 간단한 공통 조사/어미를 제거해 타자마를→파자마를에서 타자마→파자마를 제안합니다. 조사 분리는 문자열 기반이므로 항상 완벽하지 않습니다. 같은 표현을 여러 교정어로 수정한 경우는 제외하며 후보 최대50개를 표시합니다. 모든 수정의 자동 학습이 아니고 최종 사용자가 선택해야 합니다.
+
+실제 저장 revision과 이전 revision snapshot을 서버에서 읽어 후보를 다시 검증합니다. 기존 사전에 등록된 표현·올바른 표현, 기존 주황색 버튼으로 적용한 교정(공통 조사 제거 쌍 포함)은 제안하지 않습니다. 저장하지 않거나 취소한 편집은 등록하지 않습니다. 영상 변경·다시 편집·새 revision은 이전 확인 화면을 무효화합니다. API는 기존 workspace token/동일 출처 정책을 사용하고 임의의 저장 이력과 무관한 매핑은 거절합니다.
+
+API: POST /api/videos/{job_id}/dictionary-candidates (revision, excluded_pairs), POST /api/videos/{job_id}/dictionary-register (revision, dictionary_version, pairs, excluded_pairs). CSV 파일 버전 해시를 확인하고 실제 선택된 저장 이력의 매핑만 허용합니다. 중복 등록 재시도는 added0으로 처리합니다. 서버 내부 검수/등록 lock을 공유하고, 임시 CSV 전체 검증→원본 백업→내용 해시 재확인→os.replace 순서로 저장합니다. 기존 행의 원본 bytes와 BOM을 보존해 뒤에 선택 행만 추가합니다. 오류 시 임시 파일을 정리합니다. 백업은 CSV 폴더의 backups/에 생성하며 기존 gitignore에 제외됩니다. 외부 편집기는 앱 lock을 공유하지 않으므로 Excel/VS Code에서 동시에 파일을 저장하지 않는 것이 좋습니다.
+
+검증: 단위/API16개 통과(새 등록6+기존 검수10). 선택 전 무쓰기·선택 항목만 추가·백업·중복·기존 제안/조사 포함 제외·여러 교정어 충돌·가짜 요청·stale revision/CSV·쓰기 실패·등록 중 외부 변경 보존·자막과 CSV 분리 확인. 실제 Chrome 새 기능7그룹 통과: test_runs/dictionary-learning-browser-20261015-101636/report.json. 미선택/넘어가기/실패 후 재확인/선택 추가/다음 영상 검수/4다운로드/원본·시간/1280·1440·1800px 확인. 기존 Chrome12그룹도 통과: test_runs/dictionary-review-browser-20261015-101837/report.json. 운영 CSV 해시 불변 확인, 운영 자막/모델/영상에는 쓰지 않았습니다. 물리 Windows IME·긴 Whisper/MP4 테스트는 반복하지 않았습니다.
+
+변경 파일: backend/app/dictionary_learning.py, term_dictionary.py, main.py; frontend/dictionary-learning.js, dictionary-learning.css, app.js, korean-review.js, index.html; tests/test_dictionary_learning.py, dictionary_learning_browser.py; README.md, KOREAN_REVIEW.md, DEVELOPMENT_STATUS.md. DB 스키마·Whisper·Store 저장/자막 변환·MP4·일괄 다운로드 코드는 변경하지 않았으며 추가 패키지 설치/Git commit·push 없음.
+
+## 최신 운영 형식: incorrect,correct 두 열 (2026-10-15)
+
+사용자 요청으로 CSV 순서를 잘못된 표현→올바른 표현으로 바꾸고 불필요한 reason 열을 제거했습니다. 사용자가 추가한 따페→카페 및 모비→로비의 사유를 포함한 기존 원본은 backups/korean_terms-before-two-columns-20261015-094743.csv에 그대로 보존했습니다. 기존 파일 마지막 행은 reason 셀이 없는 상태였으나 두 매핑 필드가 모두 있어 누락 없이 변환했습니다. 기존4매핑 전체 보존·UTF-8 BOM 및 새 헤더를 검증했습니다. 기존 JSON은 변경하지 않았습니다.
+
+주황색 버튼은 `"기존단어" → "추천단어"`만 표시하며 사유·용어 확인 필요·적용 접미사를 제거했습니다. 클릭 가능 상태/툴팁/키보드·초안 변경·원문/위치 방어·저장/취소 동작은 유지합니다. 런타임 사전 구조/API 호환을 위한 빈 사유 필드는 내부에서만 유지하며 CSV 편집에는 필요하지 않습니다.
+
+단위/API10개 및 Chrome12그룹 통과. 올바른 열 순서/누락·추가 열 오류, 쉼표·따옴표, 두 용어·버튼의 정확한 간단 문구, 클릭/Ctrl+Z/Enter/취소/저장·4형식·원본/시간, 무재시작 사전 갱신/오류 복구 포함. 결과 test_runs/dictionary-review-browser-20261015-094842/report.json. 기존 테스트의 JSON 이전 검증은 보관 JSON 매핑의 포함 여부를 검사해 이후 CSV에 사용자가 추가한 매핑을 허용하도록 수정했습니다.
+
+변경: backend/app/term_dictionary.py, backend/dictionaries/korean_terms.csv, frontend/korean-review.js, 관련 테스트2개, README/DEPLOYMENT/KOREAN_REVIEW/DEVELOPMENT_STATUS. Whisper·자막 저장/변환·MP4·일괄 다운로드·기존 DB/영상/모델/JSON은 수정하지 않았습니다. 아래 3열 기록은 이전 이력입니다.
+
+## 현재 운영: CSV 사전 전용 (2026-10-15)
+
+Kiwi는 어제 제거된 상태를 유지합니다. 아래 Kiwi 개발 기록은 이력이며 현재는 Python csv/정규식으로 등록된 오인식 매핑만 찾습니다. 기존 API·클릭 초안 적용·저장/취소·네 탭 및 다운로드 코드는 그대로입니다.
+
+기본 경로는 `backend/dictionaries/korean_terms.csv`, 인코딩은 UTF-8 BOM, 컬럼은 `correct,incorrect,reason`입니다. 오인식 하나당 한 행이며 사유가 비어 있어도 허용합니다. CSV를 strict 파싱하고 컬럼 수/순서·중복·충돌·동일 표현·1MiB/10,000행 제한을 검증합니다. 쉼표/따옴표/줄바꿈을 포함하는 셀도 표준 CSV 규칙으로 처리합니다. 매 요청에서 파일 내용을 읽고 해시 변경 시 기존 캐시를 비웁니다. 읽기 잠금·인코딩·형식 오류는 DomainError로 알리고 기존 편집·저장을 유지합니다. 실제 사용자 CSV 데이터를 오류 때 덮어쓰거나 JSON으로 몰래 대체하지 않습니다.
+
+마이그레이션: 실제 JSON은 최상위 배열 3항목, 오인식 총3개입니다. 각각 CSV 3행으로 이전했으며 로비/모비의 빈 reason도 보존했습니다. CSV를 다시 읽어 모든 필드와 행이 원본의 펼친 목록과 일치함을 검증했습니다. 원본 JSON SHA-256 `ece40bf7b088a9f4dccd02a417e90d7c5bcc3d570bd873dddf4e086ed2ca73be` 보존. JSON은 삭제하지 않으며 현재 운영 사전으로 읽지 않습니다.
+
+검증: `python -B -X utf8 -m unittest tests.test_korean_review -v` 10개 통과. 데이터 이전·BOM·빈 사유·여러 행·쉼표/따옴표/줄바꿈·잘못된 헤더/컬럼/인코딩·Excel 잠금 모의·수정 반영/오류 복구·Kiwi import 금지·원본/네 다운로드 유지 포함.
+
+`python -B -X utf8 -m tests.korean_review_browser`: 실제 Chrome12그룹 통과. 기존 테스트의 잘못된 ‘정상 구간 무강조’ 선택자가 모든 구간을 검사하던 문제만 수정하여 재실행했습니다. 사전 표시/두 용어 클릭·키보드·Ctrl+Z·오래된 후보 방어·취소·저장·4탭/다운로드·시간/원본·CSV hot reload/오류·이모지/조합 이벤트를 검증했습니다. `test_runs/dictionary-review-browser-20261015-091629/report.json`. Excel 앱 직접 열기/저장은 미검증이며 표준 CSV 형식 왕복과 파일 접근 오류를 모의했습니다. 실제 물리 Windows IME·MP4/Whisper 장시간 테스트는 반복하지 않았습니다.
+
+변경 파일: backend/app/term_dictionary.py, backend/dictionaries/korean_terms.csv, tests/test_korean_review.py, tests/korean_review_browser.py, README.md, DEPLOYMENT.md, KOREAN_REVIEW.md, DEVELOPMENT_STATUS.md. 기존 JSON·운영 SQLite·Whisper·영상·결과·모델·프론트엔드·저장/변환/다운로드 구현은 변경하지 않았습니다. 추가 설치/Git 이력 변경 없음. 이번 코드 버전 적용 후에는 CSV 내용 편집만으로 다음 요청에 반영됩니다. 이미 검수 완료한 화면은 수정 모드를 다시 열거나 문구를 편집해 새 요청을 발생시킵니다.
+
 ## 최신 변경: 명확한 공백 후보 및 사용자 클릭 적용
 
 아래 초기 구현 기록은 이력입니다. 현재 후보 클릭은 **초안 교정 적용**이며 선택만 하는 동작은 변경됐습니다.

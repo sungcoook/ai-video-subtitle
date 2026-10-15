@@ -1,5 +1,26 @@
 # 개발 현황 — 2026-10-13 종료 인수인계
 
+## 2026-10-15 저장한 수정의 선택적 사전 등록
+
+- 자막 ‘변경 저장’ 성공 후 짧고 명확한 수정만 inline 체크 목록으로 표시. 기본 미선택, 사용자가 선택 항목 추가 시에만 CSV 쓰기, 넘어가기는 무쓰기. 문맥 미리보기 tooltip. 복잡한 수정/공백/한 글자/숫자/문장 추가·삭제/기존 사전 적용/중복·모호한 매핑은 보수적으로 제외. Kiwi 비활성 유지.
+- 서버 저장 revision 이력 기준 검증, 선택 행만 UTF-8 BOM 2열 CSV 추가. 임시 파일 검증·원본 자동백업·해시 재확인·atomic replace·lock. 오류나 Excel 잠금에도 이미 저장된 자막 유지, 중복 재시도/외부 변경 방어. 백업은 backend/dictionaries/backups/ (gitignore 적용). API/구현/제한은 최신 KOREAN_REVIEW.md.
+- 단위/API16개(새6+기존10) 통과. 새 Chrome7그룹 test_runs/dictionary-learning-browser-20261015-101636/report.json, 기존 Chrome12그룹 test_runs/dictionary-review-browser-20261015-101837/report.json 통과. 미선택·넘어가기·실패·선택 등록·다음 영상 반영·원본/시간/4다운로드·반응형 확인. 운영 CSV 해시 보존. 운영 DB/영상/모델 변경 없이 격리 fixture 사용.
+- 모든 문맥 교정을 정확히 어휘로 분리하는 기능은 아님. 사용자가 후보를 확인하고 선택해야 하며 미제시 항목은 수동 CSV로 등록. Excel/VS Code 동시 파일 저장은 피할 것. 신규 AI/패키지·장시간 추론·Git commit/push 없음.
+
+## 2026-10-15 사전 2열·버튼 문구 간소화
+
+- 운영 CSV는 incorrect,correct 순서의 UTF-8 BOM 2열. reason 제거, 기존4매핑 모두 유지(따페→카페 포함). 원본/사유는 backups/korean_terms-before-two-columns-20261015-094743.csv에 보존. JSON 원본 불변.
+- 주황색 버튼은 기존단어→추천단어만 표시. 클릭/Enter·초안 변경·저장/취소·키보드·미저장 보호 유지. Kiwi 비활성 유지.
+- 단위/API10개 + Chrome12그룹 통과: test_runs/dictionary-review-browser-20261015-094842/report.json. 두 열 파싱·버튼 정확한 문구·클릭/원본/시간/4형식·사전 갱신 및 오류 복구 확인. 기존사용자 데이터/추론/MP4·batch 변경 없음. 추가 설치·Git commit/push 없음.
+
+## 2026-10-15 사용자 용어 사전 CSV 전환 완료
+
+- 어제 중단 후 코드 확인: Kiwi import/초기화/자동 분석은 제거된 상태이며 사전 전용 서비스와 클릭 초안 교정 유지. 어제 Chrome 검증은 연결 대기 실패로 끝났으므로 통과로 기록하지 않음.
+- 실제 korean_terms.json은 배열3항목/오인식3개, 로비/모비 빈 reason 포함. korean_terms.csv에 3행으로 이전하여 모든 필드·BOM·원본 해시 보존 검증. JSON은 그대로 보관. 기본 사전만 CSV로 변경.
+- 표준 csv, utf-8-sig, strict 파싱, 빈 reason 지원. 매 요청 파일 해시·캐시 무효화 유지. 헤더/컬럼/중복/충돌·파일 접근/인코딩 오류 처리. 추가 설치/외부 모델/유사도 없음.
+- 집중 단위/API10개 통과. Chrome12그룹 통과: test_runs/dictionary-review-browser-20261015-091629/report.json. 강조/클릭·취소·저장·4탭/다운로드·원본/시간·CSV 수정 무재시작 반영·오류에도 편집/복구·IME 이벤트 등 검증. 기존 정상 구간 테스트 선택자 오류를 수정한 뒤 통과.
+- Excel 앱 직접 저장/물리 Windows IME/장시간 Whisper/MP4 재검증 없음. Excel CSV UTF-8 저장법, 잠금 시 닫고 재검수, 따옴표 처리 README 기록. 운영 SQLite/영상/자막/모델/기존 JSON은 수정하지 않음. Git commit/push 없음.
+
 ## 2026-10-14 검수 제안 클릭 적용·주/줍 표시 문제 개선
 
 - 실제 Kiwi 출력 해주십시오→해 주십시오, 도와줍니다→도와 줍니다에서 기존 후보가 주→공백+주/줍→공백+줍으로 축소되어 시각적으로 동일한 글자처럼 보이는 문제 재현. 최초 회귀 테스트 실패 후 수정 통과. 공백 후보는 어절 전후 차이로 묶고 일부 불확실한 보조용언 경계는 제외. NFC/보이지 않는 문자·공백 표현만 다른 후보도 서버/UI 차단. 실제 외→왜 한 글자 오타 유지.

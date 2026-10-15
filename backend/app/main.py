@@ -25,6 +25,7 @@ from .store import DomainError, Store, export_text, safe_relative, preview_label
 from .worker import Worker
 from .batch_download import BatchDownloads
 from .korean_review import KoreanReview
+from .dictionary_learning import DictionaryLearning
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -60,6 +61,23 @@ class ReviewBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=0)
     segments: list[ReviewChange] = Field(min_length=1, max_length=8)
+
+
+class DictionaryPair(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    incorrect: str = Field(min_length=1,max_length=100)
+    correct: str = Field(min_length=1,max_length=100)
+
+
+class DictionaryCandidatesBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=1)
+    excluded_pairs: list[DictionaryPair] = Field(default_factory=list,max_length=1000)
+
+
+class DictionaryRegisterBody(DictionaryCandidatesBody):
+    dictionary_version: str = Field(min_length=64,max_length=64)
+    pairs: list[DictionaryPair] = Field(min_length=1,max_length=50)
 
 
 class BatchDownloadBody(BaseModel):
@@ -108,6 +126,7 @@ def create_app(settings=None, model_factory=None):
     token = secrets.token_urlsafe(32)
     control = threading.Lock()
     korean_review = KoreanReview(os.getenv('SUBTITLE_TERM_DICTIONARY'))
+    dictionary_learning = DictionaryLearning(korean_review)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -379,6 +398,17 @@ def create_app(settings=None, model_factory=None):
         mime = f'application/x-sami; charset={encoding}' if format == 'smi' else ('text/vtt; charset=utf-8' if format == 'vtt' else 'text/plain; charset=utf-8')
         return Response(content, media_type=mime,
                         headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})
+
+    @app.post('/api/videos/{job_id}/dictionary-candidates')
+    def dictionary_candidates(job_id: str, body: DictionaryCandidatesBody):
+        excluded = {(pair.incorrect,pair.correct) for pair in body.excluded_pairs}
+        return dictionary_learning.candidates(app.state.store,job_id,body.revision,excluded)
+
+    @app.post('/api/videos/{job_id}/dictionary-register')
+    def dictionary_register(job_id: str, body: DictionaryRegisterBody):
+        excluded = {(pair.incorrect,pair.correct) for pair in body.excluded_pairs}
+        pairs = [(pair.incorrect,pair.correct) for pair in body.pairs]
+        return dictionary_learning.register(app.state.store,job_id,body.revision,body.dictionary_version,pairs,excluded)
 
     @app.post('/api/videos/{job_id}/preview')
     def preview(job_id: str, body: SaveBody, format: str, encoding: str = 'utf-8'):

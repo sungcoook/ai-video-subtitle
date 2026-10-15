@@ -16,8 +16,8 @@ from tests.browser_integration import wait_url
 def run():
     root=ROOT/'test_runs'/('dictionary-review-browser-'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     root.mkdir()
-    dictionary=root/'korean_terms.json'
-    dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.json').read_bytes())
+    dictionary=root/'korean_terms.csv'
+    dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
     source=ROOT/'test_runs/four-formats-20261013-142715/test-only.mp4'
     store=Store(root/'data/workspace.sqlite3')
     original='타자마를 착용하지 마세요. HR 디본관에서 교육합니다.'
@@ -57,7 +57,7 @@ def run():
         assert cdp.evaluate("!document.querySelector('.review-hint') && document.getElementById('korean-review-notice').hidden")
         cdp.evaluate("document.getElementById('edit').click()")
         wait("document.querySelectorAll('.review-hint').length===2 && document.getElementById('korean-review-notice').textContent.includes('검수 완료')")
-        assert cdp.evaluate("!document.querySelector('.segment .review-backdrop mark') && [...document.querySelectorAll('.review-hint')].every(b=>b.textContent.includes('용어 확인 필요')) && document.getElementById('korean-review-notice').textContent.includes('사용자 사전에 등록된 교정 대상')")
+        assert cdp.evaluate("!document.querySelector('.review-backdrop').querySelector('mark') && [...document.querySelectorAll('.review-hint')].map(b=>b.textContent).join('|')==='\"타자마\" → \"파자마\"|\"HR 디본관\" → \"HRD 본관\"' && document.getElementById('korean-review-notice').textContent.includes('사용자 사전에 등록된 교정 대상')")
         checks.append('normal_and_former_kiwi_cases_no_highlight_dictionary_only')
         for fmt in ('txt','srt','vtt','smi'):
             cdp.evaluate(f"setTab('{fmt}')")
@@ -92,18 +92,18 @@ def run():
         checks.append('manual_change_stale_button_rejected')
         cdp.evaluate("(()=>{const t=document.querySelectorAll('textarea')[1];t.value="+json.dumps(original)+";t.dispatchEvent(new Event('input',{bubbles:true}));})()")
         wait("document.querySelectorAll('.review-hint').length===2")
-        dictionary.write_text('[]',encoding='utf-8')
+        dictionary.write_text('incorrect,correct\r\n',encoding='utf-8-sig')
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
         wait("document.getElementById('korean-review-notice').textContent.includes('검토할 후보 없음')")
-        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.json').read_bytes())
+        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
         wait("document.querySelectorAll('.review-hint').length===2")
         checks.append('dictionary_hot_reload_same_text_without_restart')
-        dictionary.write_text('{bad}',encoding='utf-8')
+        dictionary.write_text('incorrect,correct\n"bad',encoding='utf-8-sig')
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
-        wait("document.getElementById('korean-review-notice').textContent.includes('JSON 오류')")
+        wait("document.getElementById('korean-review-notice').textContent.includes('CSV 오류')")
         assert cdp.evaluate("state.editing && !document.querySelector('textarea').disabled && !document.querySelector('.review-hint')")
-        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.json').read_bytes())
+        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
         cdp.evaluate("(()=>{const t=document.querySelectorAll('textarea')[1];t.value="+json.dumps('😀\n타자마 HR 디본관')+";t.dispatchEvent(new Event('input',{bubbles:true}));})()")
         wait("document.querySelectorAll('.review-hint').length===2")
         cdp.evaluate("(()=>{const t=document.querySelectorAll('textarea')[1];t.focus();t.setSelectionRange(0,0);t.dispatchEvent(new CompositionEvent('compositionstart'));})()")

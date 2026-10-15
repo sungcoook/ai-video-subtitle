@@ -1,6 +1,7 @@
 import builtins
 import hashlib
 import json
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,27 +53,62 @@ class KoreanReviewTests(unittest.TestCase):
             with self.assertRaises(DomainError) as error:self.analyze('타자마')
             self.assertEqual(error.exception.status,429)
 
-    def test_reload_errors_and_terms_envelope(self):
+    def test_reload_csv_errors_and_recovery(self):
         (ROOT/'test_runs').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT/'test_runs') as directory:
-            path=Path(directory)/'terms.json';path.write_text('[]',encoding='utf-8')
+            path=Path(directory)/'terms.csv';path.write_text('incorrect,correct\r\n',encoding='utf-8-sig')
             service=KoreanReview(path);item=SimpleNamespace(id='s',text='타자마')
             self.assertEqual(service.review([item])['items'][0]['issues'],[])
-            mapping={'terms':[{'correct':'파자마','incorrect':['타자마'],'reason':'시험'}]}
-            path.write_text(json.dumps(mapping,ensure_ascii=False),encoding='utf-8')
+            path.write_text('incorrect,correct\r\n타자마,파자마\r\n',encoding='utf-8-sig')
             self.assertEqual(service.review([item])['items'][0]['issues'][0]['suggestion'],'파자마')
-            path.write_text('{bad}',encoding='utf-8')
+            path.write_text('incorrect,correct\n"bad',encoding='utf-8-sig')
             with self.assertRaises(DomainError) as error:service.review([item])
-            self.assertIn('JSON 오류',str(error.exception))
-            path.write_text('[]',encoding='utf-8')
+            self.assertIn('CSV 오류',str(error.exception))
+            path.write_text('incorrect,correct\r\n',encoding='utf-8-sig')
             self.assertEqual(service.review([item])['items'][0]['issues'],[])
 
     def test_noop_mapping_rejected(self):
         (ROOT/'test_runs').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT/'test_runs') as directory:
-            path=Path(directory)/'terms.json'
-            path.write_text(json.dumps([{'correct':'주','incorrect':['주'],'reason':'동일'}]),encoding='utf-8')
+            path=Path(directory)/'terms.csv'
+            path.write_text('incorrect,correct\n주,주\n',encoding='utf-8-sig')
             with self.assertRaises(DomainError):KoreanReview(path).review([SimpleNamespace(id='s',text='주')])
+
+    def test_migration_preserves_every_json_variant_and_empty_reason(self):
+        source=ROOT/'backend/dictionaries/korean_terms.json'
+        raw=source.read_bytes();data=json.loads(raw.decode('utf-8-sig'))
+        if isinstance(data,dict):data=data['terms']
+        expected=[{'incorrect':wrong,'correct':item['correct']} for item in data for wrong in item['incorrect']]
+        target=source.with_suffix('.csv')
+        with target.open(encoding='utf-8-sig',newline='') as f:
+            actual=list(csv.DictReader(f))
+        for mapping in expected:self.assertIn(mapping,actual)
+        self.assertTrue(target.read_bytes().startswith(b'\xef\xbb\xbf'))
+        self.assertEqual(source.read_bytes(),raw)
+        self.assertEqual(self.analyze('모비')[0]['suggestion'],'로비')
+
+    def test_csv_quoted_commas_quotes_newlines_and_multiple_variants(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'test_runs') as directory:
+            path=Path(directory)/'terms.csv'
+            with path.open('w',encoding='utf-8-sig',newline='') as f:
+                writer=csv.writer(f);writer.writerow(['incorrect','correct'])
+                writer.writerows([['HR 디본관','HRD 본관'],['HR디 본관','HRD 본관'],['오,류','정,답 "표현"']])
+            service=KoreanReview(path)
+            result=service.review([SimpleNamespace(id='s',text='HR 디본관 HR디 본관 오,류')])
+            self.assertEqual(len(result['items'][0]['issues']),3)
+            self.assertEqual(result['items'][0]['issues'][2]['suggestion'],'정,답 "표현"')
+
+    def test_csv_wrong_headers_columns_encoding_and_locked_file(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'test_runs') as directory:
+            path=Path(directory)/'terms.csv'
+            for text in ('correct,incorrect\n','incorrect,correct\n타자마\n','incorrect,correct\n타자마,파자마,extra\n','incorrect,correct\n"타\n자마",파자마\n'):
+                path.write_text(text,encoding='utf-8-sig')
+                with self.assertRaises(DomainError):KoreanReview(path).review([SimpleNamespace(id='s',text='타자마')])
+            path.write_bytes(b'\xff\xff')
+            with self.assertRaises(DomainError):KoreanReview(path).review([SimpleNamespace(id='s',text='타자마')])
+            with patch.object(Path,'open',side_effect=PermissionError('Excel lock')):
+                with self.assertRaises(DomainError) as error:KoreanReview(path).review([SimpleNamespace(id='s',text='타자마')])
+                self.assertIn('편집·저장',str(error.exception))
 
     def test_api_is_read_only_and_bounded_and_four_saved_downloads(self):
         (ROOT/'test_runs').mkdir(exist_ok=True)

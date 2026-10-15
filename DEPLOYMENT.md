@@ -2,7 +2,7 @@
 
 ## 현재 사전 전용 검수의 오프라인 구성 (2026-10-14 안정화)
 
-웹사이트에서 Kiwi 자동 검수는 제거했습니다. Python 표준 라이브러리 JSON/정규식으로 backend/dictionaries/korean_terms.json만 읽습니다. kiwipiepy 및 kiwipiepy_model을 backend/requirements.txt 실행 의존성에서 제거했으며, 업무망 반입을 위해 두 패키지나 Kiwi 모델을 새로 준비할 필요가 없습니다. 이미 설치된 PC 패키지는 삭제하지 않았습니다. 사전과 그 읽기/수정 권한·클릭 초안 교정·다음 요청 hot reload는 유지합니다.
+웹사이트에서 Kiwi 자동 검수는 제거했습니다. Python 표준 라이브러리 csv/정규식으로 backend/dictionaries/korean_terms.csv를 읽습니다. **UTF-8 BOM, incorrect,correct 두 열**을 유지하여 반입합니다(reason 제거). 기존 JSON은 보관 자료이며 운영 기본 사전은 CSV입니다. Kiwi 패키지는 실행에 필요하지 않습니다. 사전 읽기/수정 권한·클릭 초안 교정·다음 요청 hot reload는 유지합니다. Excel에서는 CSV UTF-8(쉼표로 분리)로 저장하고 파일 잠금 오류 시 닫고 재검수하세요. 추가 패키지가 필요하지 않습니다.
 
 ## 이전 Kiwi 검수 의존성 안내 (이력, 현재 실행에는 불필요)
 
