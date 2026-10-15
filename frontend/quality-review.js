@@ -17,6 +17,7 @@ window.QualityReview=(()=>{
  async function select(id){
   const candidate=result?.candidates.find(item=>item.id===id);if(!candidate)return;
   selectedId=id;
+  window.ReviewTools?.close();
   document.getElementById('follow-caption').checked=false;
   highlight(true);
   await ReviewPlayer.seek(candidate.targetTime);

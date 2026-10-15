@@ -72,36 +72,29 @@ let previewTimer, previewRequest=0;
 function draftChanges(){return (state.result?.segments||[]).filter(s=>state.draft.get(s.id)!==s.saved_text).map(s=>({id:s.id,text:state.draft.get(s.id)}));}
 function formatEncoding(fmt=state.tab){return fmt==='smi'?$('smi-encoding').value:'utf-8';}
 function addFilePreview(body){
- if(state.tab==='vtt'||state.tab==='smi')body.append(node('div','format-file-header',state.tab==='vtt'?'WEBVTT':'<SAMI> · KRCC · SYNC 시각(ms)'));
- const details=node('details','file-preview review-accordion');details.id='file-preview';details.open=Boolean(state.previewOpen);
- details.append(node('summary','',`실제 ${state.tab.toUpperCase()} 파일 내용 보기 · 읽기 전용`));
- const status=node('p');status.id='file-preview-status';
- const pre=node('pre');pre.id='file-preview-content';pre.tabIndex=0;pre.textContent='미리보기 불러오는 중…';
- details.append(status,pre);details.ontoggle=()=>{state.previewOpen=details.open;};body.append(details);
+ body.replaceChildren();
  const audit=state.result?.segmentation_report;
  if(state.result?.job.segmentation_mode==='adaptive'&&audit){
-  const review=node('details','file-preview review-accordion');review.append(node('summary','','분할 판단 내역 · 시청 가독성 개선 검증 전'));
+  const review=node('div','file-preview');
   const reasons={long_cue_safe_linguistic_word_boundary:'긴 구간의 언어 경계·단어 시각 확인',short_cue_known_speaker_connective:'동일 화자 정보와 연결어미 확인',speaker_identity_unavailable_or_different:'화자 정보가 없거나 달라 병합 보류',reliable_word_times_unavailable:'안전한 단어 시각이 없어 유지',possible_speaker_boundary:'화자 전환 가능성으로 유지',no_nonworsening_timed_boundary:'안전한 읽기·시간 조건을 만족하는 경계 없음'};
   for(const entry of (audit.decisions||[]).slice(0,100))review.append(node('p','help',`원구간 ${entry.source_indices.map(i=>i+1).join(', ')} · ${{split:'분할',merge:'병합',keep:'유지'}[entry.action]} · ${reasons[entry.reason]||'안전 조건 미충족 또는 분석 불확실 — 원구간 유지'}`));
   if(!(audit.decisions||[]).length)review.append(node('p','help',audit.status==='unavailable'?'판단 내역을 읽을 수 없습니다. 저장된 자막은 유지됩니다.':'검토 기준에 해당하는 구간 없음 · Whisper 원구간 유지'));
   if((audit.decisions||[]).length>100)review.append(node('p','help','화면에는 처음 100건만 표시합니다. 전체 내역은 결과 API에 보존됩니다.'));
   body.append(review);
- }
+ }else body.append(node('p','help','이 작업에는 분할 판단 내역이 없습니다. 저장된 자막은 그대로 유지됩니다.'));
 }
 function schedulePreview(delay=150){
  clearTimeout(previewTimer);const request=++previewRequest;
+ window.ReviewTools?.draftChanged();
  if(!state.result||state.result.job.state!=='completed')return;
  const fmt=state.tab, jid=state.selected, revision=state.result.job.revision, encoding=formatEncoding();
- const version=$('file-preview-status');
- if(version)version.textContent=dirty()?'미저장 편집본 미리보기 · 다운로드는 마지막 저장본 기준':`마지막 저장본 r${revision} 미리보기 · 다운로드와 동일`;
  previewTimer=setTimeout(async()=>{
   try{
    const result=await api(`/api/videos/${jid}/preview?format=${fmt}&encoding=${encoding}`,{method:'POST',body:JSON.stringify({revision,changes:draftChanges()})});
    if(request!==previewRequest||jid!==state.selected||fmt!==state.tab)return;
-   const pre=$('file-preview-content');if(pre)pre.textContent=result.text;
    const labels=new Map(result.cues.map(c=>[c.id,c.label]));
    for(const row of $('subtitle-body').querySelectorAll('.segment')){const label=row.querySelector('.segment-time');if(label)label.textContent=labels.get(row.dataset.segment)||'';}
-  }catch(error){if(request===previewRequest){const pre=$('file-preview-content');if(pre)pre.textContent=error.message;}}
+  }catch(error){if(request===previewRequest)console.warn('자막 형식 미리보기를 불러오지 못했습니다.');}
  },delay);
 }
 function renderResult(){
@@ -110,12 +103,10 @@ function renderResult(){
  $('file-name').textContent=job?.name||'선택된 영상 없음';$('file-name').title=job?.relative_path||'';
  $('file-position').textContent=job?`${job.position+1} / ${state.batch.jobs.length}`:'0 / 0';
  const modelLabel=job?.model==='turbo'?(job.model_repo==='ghost613/faster-whisper-large-v3-turbo-korean'?'Turbo (한국어 특화)':'Turbo (일반)'):job?.model;$('result-model').textContent=job?.model?`${modelLabel} · ${intervalLabel(job.interval_seconds,job.segmentation_mode)}`:'모델 미확정';$('result-model').title=job?.model_repo?`${job.model_repo}${job.model_revision?' @ '+job.model_revision:''}`:'';
- const body=$('subtitle-body'),scroll=body.scrollTop,quality=$('quality-check');
- // Preserve the quality panel node/cache inside the scroll area; it must not
- // consume the editor's fixed-height space on short screens.
- body.replaceChildren();if(quality)body.append(quality);
+ const body=$('subtitle-body'),scroll=body.scrollTop;body.replaceChildren();
  const segments=state.result?.segments||[];$('segment-count').textContent=`${segments.length}개 구간${job?.segmentation_mode==='adaptive'?' · 가독성 실험':job?.segmentation_note?(job.segmentation_timing==='original-fallback'?' · 원구간 유지':' · 일부 긴 구간 유지'):''}`;$('segment-count').title=job?.segmentation_note||'';
- if(job?.state==='completed'&&state.result)addFilePreview(body);
+ if(job?.state==='completed'&&state.result)addFilePreview($('tool-split-content'));
+ else $('tool-split-content').replaceChildren();
  if(!job||!state.result||job.state!=='completed'||!segments.length){
   const empty=node('div','empty-state');let title='검수할 자막을 기다리고 있습니다',text='왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요. 완료된 영상은 처리 중에도 검수할 수 있습니다.';
   if(job){title=job.state==='completed'?'인식된 자막이 없습니다':job.state==='failed'?'영상 처리에 실패했습니다':job.state==='processing'?'방울이가 영상을 보면서 자막을 만드는 중이에요':'자막 생성 대기 중';text=job.error||(job.state==='completed'?'무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다.':job.state==='processing'?'왼쪽 처리 현황에서 실제 진행 상태를 확인할 수 있습니다.':'작업을 시작하면 이름순으로 처리됩니다.');}
@@ -138,7 +129,7 @@ function renderResult(){
   }
   body.append(fragment);
  }
- body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.QualityReview?.sync();window.QualityReview?.highlight();
+ body.scrollTop=scroll;updateControls();schedulePreview(0);ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.QualityReview?.sync();window.QualityReview?.highlight();window.ReviewTools?.sync();
 }
 function setTab(tab){
  if(!FORMATS.includes(tab))return;state.tab=tab;
@@ -162,6 +153,7 @@ async function save(){
   // after the request snapshot. Only the saved baseline advances.
   state.result=result;
   window.QualityReview?.sync();
+  window.ReviewTools?.sync();
   const composing=Boolean($('subtitle-body').querySelector('textarea[data-composing]'));
   if(dirty()||composing){
    state.editing=true;schedulePreview();ReviewPlayer.draftChanged();window.KoreanReview?.sync();
