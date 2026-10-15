@@ -3,6 +3,11 @@
 .review-input { isolation: isolate; }
 .review-backdrop { position: absolute; top: 1px; left: 1px; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; z-index: -1; }
 .review-backdrop mark { color: transparent; background: #ffe2b8; border-bottom: 1px solid #d78c32; }
+#subtitle-body .review-backdrop {
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
 .segment .review-input textarea { background: transparent; display: block; width: 100%; }
 .review-hints { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .review-hints:empty { display: none; }

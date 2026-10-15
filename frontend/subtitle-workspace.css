@@ -20,6 +20,17 @@
 .segment-number { padding-top: 3px; text-align: center; color: var(--color-muted); }
 .segment-time { margin-bottom: 6px; line-height: 20px; }
 .segment-text { max-width: 80ch; }
+/* Review text uses the full grid column; wrapping never changes subtitle data. */
+#subtitle-body .segment > div { min-width: 0; }
+#subtitle-body .segment-text,
+#subtitle-body .segment textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
 .segment textarea { min-height: 84px; padding: 10px 12px; background: var(--color-surface); border-color: var(--color-border); }
 .segment:focus-within .segment-number { color: var(--color-primary); font-weight: 600; }
 .segment textarea:focus { outline: 2px solid var(--color-selected); outline-offset: 0; border-color: var(--color-primary); }
