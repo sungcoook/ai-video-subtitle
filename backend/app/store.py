@@ -8,7 +8,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import PurePosixPath
 from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
-from .segmentation import regroup, validate_interval
+from .segmentation import segment_subtitles, validate_mode
 
 
 class DomainError(Exception):
@@ -179,8 +179,9 @@ class Store:
             ''')
             # Additive migration only: existing original/saved text and revisions
             # remain unchanged. Old jobs retain automatic segmentation.
-            for table, additions in {'batches': {'interval_seconds': 'REAL'},
-                    'jobs': {'interval_seconds': 'REAL', 'segmentation_timing': "TEXT NOT NULL DEFAULT 'original'"}}.items():
+            for table, additions in {'batches': {'interval_seconds': 'REAL', 'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'"},
+                    'jobs': {'interval_seconds': 'REAL', 'segmentation_timing': "TEXT NOT NULL DEFAULT 'original'",
+                             'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'", 'segmentation_note': 'TEXT'}}.items():
                 columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
                 for name, definition in additions.items():
                     if name not in columns:
@@ -255,6 +256,8 @@ class Store:
             return result
 
     def _with_model_metadata(self, item):
+        if item.get('interval_seconds') is not None:
+            item['segmentation_mode'] = 'time'  # Old numeric settings need no DB rewrite.
         stored = item.get('model')
         if not stored:
             return item
@@ -303,14 +306,26 @@ class Store:
             original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
             recognition = json.loads(original['content']) if original else [
                 {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in segments]
-            return {'job': self.public_job(dict(row)), 'segments': segments,
-                    'recognition_original': recognition}
+            result = {'job': self.public_job(dict(row)), 'segments': segments,
+                      'recognition_original': recognition}
+            if row['segmentation_mode'] == 'adaptive':
+                audit = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
+                try:
+                    from .adaptive_segmentation import source_digest
+                    details = json.loads(audit.read_text(encoding='utf-8'))
+                    if (details.get('version') != 1 or details.get('source_digest') != source_digest(recognition)
+                            or (row['segmentation_timing']=='adaptive-original' and details.get('applied'))):
+                        raise ValueError('Segmentation audit mismatch')
+                    result['segmentation_report'] = details
+                except (OSError, ValueError, TypeError, AttributeError):
+                    result['segmentation_report'] = {'status':'unavailable', 'viewing_quality':'unverified'}
+            return result
 
-    def start(self, batch_id, model, interval_seconds=None, model_identity=None):
+    def start(self, batch_id, model, interval_seconds=None, model_identity=None, segmentation_mode=None):
         try:
-            validate_interval(interval_seconds)
+            segmentation_mode = validate_mode(interval_seconds, segmentation_mode)
         except ValueError:
-            raise DomainError('자막 구간 단위는 자동 또는 1~60초로 설정해주세요.') from None
+            raise DomainError('자막 분할 모드와 시간 설정이 일치하지 않습니다.') from None
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("SELECT 1 FROM batches WHERE state='running'").fetchone():
@@ -336,8 +351,8 @@ class Store:
                     partial = target.with_suffix('.tmp')
                     partial.write_text(json.dumps(model_identity, ensure_ascii=False, indent=2), encoding='utf-8')
                     partial.replace(target)
-            db.execute("UPDATE jobs SET model=?,interval_seconds=?,state='queued' WHERE batch_id=?", (stored_model, interval_seconds, batch_id))
-            db.execute("UPDATE batches SET model=?,interval_seconds=?,state='running' WHERE id=?", (stored_model, interval_seconds, batch_id))
+            db.execute("UPDATE jobs SET model=?,interval_seconds=?,segmentation_mode=?,state='queued' WHERE batch_id=?", (stored_model, interval_seconds, segmentation_mode, batch_id))
+            db.execute("UPDATE batches SET model=?,interval_seconds=?,segmentation_mode=?,state='running' WHERE id=?", (stored_model, interval_seconds, segmentation_mode, batch_id))
 
     def retry(self, job_id):
         with self.connection() as db:
@@ -359,18 +374,44 @@ class Store:
             db.execute('UPDATE jobs SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', (*fields.values(), job_id))
 
     def complete(self, job_id, segments):
-        canonical, timing = regroup(segments, self.job(job_id)['interval_seconds'])
+        job = self.job(job_id)
+        mode = 'time' if job['interval_seconds'] is not None else job.get('segmentation_mode', 'auto')
+        audit = {}
+        try:
+            canonical, timing, note = segment_subtitles(segments, job['interval_seconds'], mode,
+                                                       duration=job['duration'] or None, report=audit)
+        except ValueError:
+            raise DomainError('Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.') from None
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
                 raise DomainError('기존 원본 자막을 덮어쓸 수 없습니다.', 409)
+            if mode == 'adaptive':
+                target = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
+                partial = target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    # Never overwrite prior diagnostic artifacts.
+                    if target.exists():
+                        raise OSError('Existing segmentation audit')
+                    partial.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
+                    partial.rename(target)
+                except OSError:
+                    # A transformation without its audit is not accepted.
+                    canonical, timing = segments, 'adaptive-original'
+                    note = '분할 판단 내역을 보존하지 못해 Whisper 원구간을 유지했습니다. 시청 가독성 개선 검증 전.'
+                finally:
+                    try:
+                        if partial.exists(): partial.unlink()
+                    except OSError:
+                        pass
             db.execute('INSERT INTO recognition_originals VALUES (?,?)',
                        (job_id, json.dumps(segments, ensure_ascii=False)))
             for i, s in enumerate(canonical, 1):
                 db.execute('INSERT INTO segments VALUES (?,?,?,?,?,?,?)',
                            (uuid.uuid4().hex, job_id, i, s['start'], s['end'], s['text'], s['text']))
-            db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,segmentation_timing=? WHERE id=?",
-                       (time.time(), timing, job_id))
+            db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,segmentation_timing=?,segmentation_note=? WHERE id=?",
+                       (time.time(), timing, note, job_id))
 
     def finish_batch(self, batch_id):
         with self.connection() as db:

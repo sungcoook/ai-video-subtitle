@@ -4,7 +4,7 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>방울자막</title>
   <link rel="preload" href="/assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/portal.css"><link rel="stylesheet" href="/assets/typography.css"><link rel="stylesheet" href="/assets/header.css">
+  <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/portal.css"><link rel="stylesheet" href="/assets/typography.css"><link rel="stylesheet" href="/assets/header.css?v=20261015-egg-motion">
   <link rel="stylesheet" href="/assets/workspace-controls.css">
   <link rel="stylesheet" href="/assets/subtitle-workspace.css">
   <link rel="stylesheet" href="/assets/video-review.css">
@@ -13,11 +13,12 @@
   <link rel="stylesheet" href="/assets/korean-review.css">
   <script src="/assets/progress-status.js" defer></script>
   <script src="/assets/video-review.js" defer></script>
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=20261015-adaptive" defer></script>
   <script src="/assets/batch-download.js" defer></script>
   <script src="/assets/korean-review.js?v=20261015-learning" defer></script>
   <link rel="stylesheet" href="/assets/dictionary-learning.css">
   <script src="/assets/dictionary-learning.js" defer></script>
+  <script src="/assets/brand-easter-egg.js?v=20261015-10s" defer></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true"><defs>
@@ -54,7 +55,7 @@
    <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
    <fieldset class="model-field"><legend>인식 모델</legend><div id="models" class="model-grid" aria-describedby="model-help" role="radiogroup" aria-label="인식 모델"></div></fieldset>
    <p id="model-help" class="sr-only">선택한 모델은 작업 시작 시 고정됩니다.</p>
-   <fieldset class="interval-field"><legend>자막 구간 단위</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 구간 길이 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto">자동 · Whisper 원본 유지</option><option value="3">3초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option><option value="custom">직접 입력</option></select><div id="interval-custom-wrap" hidden><label class="sr-only" for="interval-custom">직접 입력 초</label><input id="interval-custom" aria-describedby="interval-help" type="number" min="1" max="60" step="0.1" value="5" inputmode="decimal"><span>초</span></div></div><p id="interval-help" class="help">Whisper가 인식한 구간을 그대로 사용합니다.</p></fieldset>
+   <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (Whisper 기준)</option><option value="adaptive">가독성 최적화 (실험)</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">Whisper가 인식한 구간을 그대로 사용합니다.</p></fieldset>
    </div><div class="settings-action"><button id="start" class="primary start" disabled><svg><use href="#i-play"/></svg>자막 생성 시작</button><p id="start-reason" class="help">동영상을 먼저 등록해주세요.</p></div>
   </section>
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>

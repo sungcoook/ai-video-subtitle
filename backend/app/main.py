@@ -11,6 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
+from typing import Literal
 
 import av
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -34,6 +35,7 @@ class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     model: str
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
+    segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
 
 
 class Change(BaseModel):
@@ -335,7 +337,12 @@ def create_app(settings=None, model_factory=None):
             location = f'models/{TURBO_DIRECTORY} 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
             raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
-            app.state.store.start(batch_id, body.model, body.interval_seconds, settings.model_identity(body.model))
+            # Old clients explicitly send interval_seconds (including null).
+            # Unspecified settings use the unchanged Whisper automatic baseline.
+            mode = body.segmentation_mode or (
+                ('auto' if body.interval_seconds is None else 'time')
+                if 'interval_seconds' in body.model_fields_set else 'auto')
+            app.state.store.start(batch_id, body.model, body.interval_seconds, settings.model_identity(body.model), mode)
             app.state.worker.submit_batch(batch_id)
         return app.state.store.batch(batch_id)
 

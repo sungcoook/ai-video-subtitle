@@ -126,7 +126,7 @@ class Worker:
                 self.set_phase(job['id'], 'model_loading')
                 model = self.load_model(job['model'], job.get('model_repo'))
                 options = {'language': 'ko', 'task': 'transcribe', 'beam_size': 5, 'vad_filter': True}
-                if job['interval_seconds'] is not None:
+                if job['interval_seconds'] is not None or job.get('segmentation_mode') in ('sentence', 'adaptive'):
                     options['word_timestamps'] = True
                 self.set_phase(job['id'], 'audio_analysis')
                 generator, info = model.transcribe(job['path'], **options)
@@ -157,6 +157,8 @@ class Worker:
                          '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
                 if isinstance(exc, InterruptedError):
                     error = '앱 종료로 작업이 중단되었습니다. 재시도해주세요.'
+                elif isinstance(exc, DomainError):
+                    error = str(exc)
                 logging.error('Inference failed (%s)', type(exc).__name__)
                 self.store.update_job(job['id'], state='failed', error=error, finished=time.time())
         self.store.finish_batch(batch_id)

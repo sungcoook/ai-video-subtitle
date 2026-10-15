@@ -11,6 +11,26 @@ def validate_interval(seconds):
         raise ValueError('interval_seconds must be between 1 and 60, or null')
 
 
+def validate_mode(seconds, mode=None):
+    validate_interval(seconds)
+    mode = mode or ('auto' if seconds is None else 'time')
+    if mode not in ('adaptive', 'sentence', 'auto', 'time') or ((mode == 'time') != (seconds is not None)):
+        raise ValueError('segmentation mode and interval do not match')
+    return mode
+
+
+def segment_subtitles(segments, seconds, mode=None, duration=None, report=None):
+    mode = validate_mode(seconds, mode)
+    if mode == 'adaptive':
+        from .adaptive_segmentation import adaptive_regroup
+        return adaptive_regroup(segments, duration, report)
+    if mode == 'sentence':
+        from .sentence_segmentation import sentence_regroup
+        return sentence_regroup(segments)
+    result, timing = regroup(segments, seconds)
+    return result, timing, None
+
+
 def _atoms(segment):
     text = segment['text']
     words = segment.get('words') or []
