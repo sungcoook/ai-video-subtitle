@@ -27,6 +27,7 @@ from .worker import Worker
 from .batch_download import BatchDownloads
 from .korean_review import KoreanReview
 from .dictionary_learning import DictionaryLearning
+from .upload_guard import UploadGuard, UploadLimit, check_space
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -177,6 +178,7 @@ def create_app(settings=None, model_factory=None):
             lockfile.close()
 
     app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(UploadGuard, settings=settings)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]', 'testserver'])
 
     @app.middleware('http')
@@ -207,11 +209,12 @@ def create_app(settings=None, model_factory=None):
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
+                'upload_max_bytes':settings.upload_max_bytes, 'upload_reserve_bytes':settings.upload_reserve_bytes,
                 'batch_download': {'max_bytes': settings.batch_max_bytes, 'ttl_seconds': settings.batch_ttl_seconds}}
 
     @app.get('/api/batches/{batch_id}/download-plan')
@@ -265,10 +268,23 @@ def create_app(settings=None, model_factory=None):
 
     @app.get('/api/batches/{batch_id}/events')
     async def events(batch_id: str, request: Request):
-        app.state.store.batch(batch_id)
+        initial = app.state.store.batch(batch_id)
         async def stream():
+            last = initial
+            read_failures = 0
             while not await request.is_disconnected():
-                result = await asyncio.to_thread(app.state.store.batch, batch_id)
+                result = {**last, 'storage_error': None}
+                if read_failures < 3:
+                    try:
+                        last = await asyncio.to_thread(app.state.store.batch, batch_id)
+                        read_failures = 0
+                        result = {**last, 'storage_error': None}
+                    except Exception as exc:
+                        read_failures += 1
+                        logging.error('Progress read failed (%s)', type(exc).__name__)
+                        result['storage_error'] = '작업 상태를 읽지 못했습니다. 디스크 공간·DB 권한을 확인해주세요.'
+                else:
+                    result['storage_error'] = '상태 조회가 반복 실패하여 조회를 중단했습니다. 디스크·DB 상태를 확인한 후 화면을 새로고침해주세요.'
                 result = app.state.worker.progress_snapshot(result)
                 yield 'data: ' + json.dumps(result, ensure_ascii=False) + '\n\n'
                 await asyncio.sleep(1)
@@ -286,10 +302,16 @@ def create_app(settings=None, model_factory=None):
         if len(files) > settings.max_files:
             raise DomainError(f'한 번에 최대 {settings.max_files}개까지 업로드할 수 있습니다.')
         entries, rejected, owned = [], [], []
+        committed=False
         try:
             with control:
                 if batch_id and store.batch(batch_id)['state'] != 'draft':
                     raise DomainError('이미 시작한 작업입니다. 새 작업을 만들어주세요.', 409)
+                known_total=sum(upload.size or 0 for upload in files)
+                if known_total>settings.upload_max_bytes:
+                    raise DomainError('요청 전체 업로드 용량 제한을 초과했습니다.',413)
+                check_space(settings.uploads,settings.upload_reserve_bytes,known_total)
+                total=0
                 for i, upload in enumerate(files):
                     path = None
                     display = upload.filename or '이름 없는 파일'
@@ -306,8 +328,13 @@ def create_app(settings=None, model_factory=None):
                         with path.open('xb') as output:
                             while chunk := upload.file.read(1024 * 1024):
                                 size += len(chunk)
+                                total += len(chunk)
+                                if total>settings.upload_max_bytes:
+                                    raise UploadLimit('요청 전체 업로드 용량 제한을 초과했습니다.',413)
                                 if size > settings.max_file_bytes:
                                     raise DomainError('파일별 업로드 용량 제한을 초과했습니다.')
+                                check_space(settings.uploads,settings.upload_reserve_bytes,len(chunk))
+                                check_space(settings.data,settings.upload_reserve_bytes)
                                 digest.update(chunk)
                                 output.write(chunk)
                         duration = probe(path)
@@ -322,12 +349,17 @@ def create_app(settings=None, model_factory=None):
                 if not entries:
                     return {'batch': store.batch(batch_id) if batch_id else None, 'accepted': 0, 'rejected': rejected}
                 bid = store.register(entries, batch_id or None, settings.max_files)
+                committed=True
             return {'batch': store.batch(bid), 'accepted': len(entries), 'rejected': rejected}
-        except Exception:
-            for path in owned:
-                if path.is_file():
-                    path.unlink()
+        except Exception as exc:
+            if not committed:
+                for path in owned:
+                    try:path.unlink(missing_ok=True)
+                    except OSError:logging.error('Incomplete upload cleanup failed (%s)',type(exc).__name__)
+            if isinstance(exc,UploadLimit):raise DomainError(str(exc),exc.status) from None
             raise
+        finally:
+            for upload in files:upload.file.close()
 
     @app.post('/api/batches/{batch_id}/start')
     def start(batch_id: str, body: StartBody):
@@ -337,6 +369,7 @@ def create_app(settings=None, model_factory=None):
             location = f'models/{TURBO_DIRECTORY} 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
             raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
+            app.state.worker.ensure_available()
             # Old clients explicitly send interval_seconds (including null).
             # Unspecified settings use the unchanged Whisper automatic baseline.
             mode = body.segmentation_mode or (
@@ -349,6 +382,7 @@ def create_app(settings=None, model_factory=None):
     @app.post('/api/videos/{job_id}/retry')
     def retry(job_id: str):
         with control:
+            app.state.worker.ensure_available()
             job = app.state.store.job(job_id)
             if not model_factory and not settings.model_path(job['model'], job['model_repo']):
                 raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
@@ -428,6 +462,7 @@ def create_app(settings=None, model_factory=None):
         if not app.state.ffmpeg['available']:
             raise DomainError(app.state.ffmpeg['reason'], 503)
         with control:
+            app.state.worker.ensure_available()
             render, srt = app.state.store.create_render(job_id, body.revision)
             if srt is not None:
                 app.state.worker.submit_render(render['id'], srt)

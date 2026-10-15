@@ -193,6 +193,7 @@ class BatchDownloads:
             self._update(task, reused=task['reused'] + 1)
         while True:
             self._check(task)
+            self.worker.ensure_available()
             render = self.store.render(rid)
             if render['state'] == 'failed':
                 raise DomainError(render['error'] or 'MP4 생성에 실패했습니다.')

@@ -23,6 +23,8 @@ class Settings:
     root: Path = field(default_factory=lambda: Path(os.getenv('SUBTITLE_WORKSPACE_ROOT', str(ROOT))).resolve())
     max_file_bytes: int = int(os.getenv('SUBTITLE_MAX_FILE_MB', '2048')) * 1024 * 1024
     max_files: int = int(os.getenv('SUBTITLE_MAX_FILES', '200'))
+    upload_max_bytes: int = int(os.getenv('SUBTITLE_UPLOAD_MAX_MB', '8192')) * 1024 * 1024
+    upload_reserve_bytes: int = int(os.getenv('SUBTITLE_UPLOAD_RESERVE_MB', '512')) * 1024 * 1024
     cpu_threads: int = int(os.getenv('SUBTITLE_CPU_THREADS', '4'))
     batch_max_bytes: int = int(os.getenv('SUBTITLE_BATCH_MAX_MB', '10240')) * 1024 * 1024
     batch_reserve_bytes: int = int(os.getenv('SUBTITLE_BATCH_RESERVE_MB', '512')) * 1024 * 1024

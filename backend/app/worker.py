@@ -24,6 +24,51 @@ class Worker:
         self.process = None
         self.activity_lock = threading.Lock()
         self.activity = {}
+        self.fault = None
+        self.recovering = False
+
+    def health(self):
+        with self.activity_lock:
+            fault = dict(self.fault) if self.fault else None
+            recovering = self.recovering
+        alive = bool(self.thread and self.thread.is_alive())
+        return {'alive': alive, 'accepting': alive and not fault and not recovering and not self.stop_event.is_set(),
+                'state': 'blocked' if fault else 'recovering' if recovering else 'ready' if alive else 'stopped',
+                'error': fault['message'] if fault else '작업 오류 복구 중입니다. 실패 상태 기록을 확인하고 있습니다.' if recovering else None}
+
+    def ensure_available(self):
+        if not self.health()['accepting']:
+            raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.', 503)
+
+    def _recover_operation(self, item):
+        if item[0] == 'batch':
+            for job in self.store.batch(item[1])['jobs']:
+                if job['state'] in ('processing', 'queued'):
+                    self.store.update_job(job['id'], state='failed',
+                        error='작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.', finished=time.time())
+            self.store.finish_batch(item[1])
+        else:
+            self.store.update_render(item[1], 'failed', error='렌더링 저장 오류가 발생했습니다.')
+
+    def _recover_safely(self, item, original):
+        # Retry only failure-state recording, never inference or completed work.
+        with self.activity_lock:
+            self.recovering = True
+        for attempt in range(2):
+            try:
+                self._recover_operation(item)
+                with self.activity_lock:
+                    self.recovering = False
+                return
+            except Exception as recovery:
+                logging.error('Worker recovery failed: operation=%s recovery=%s attempt=%s',
+                              type(original).__name__, type(recovery).__name__, attempt+1)
+                if not attempt and not self.stop_event.wait(.1):
+                    continue
+                with self.activity_lock:
+                    self.fault = {'message': '작업 상태를 저장하지 못해 처리를 중단했습니다. 디스크 공간·DB 권한을 확인한 뒤 서버를 정상 재시작해주세요.'}
+                    self.recovering = False
+                return
 
     def set_phase(self, job_id, phase, progress=False):
         now = time.time()
@@ -47,7 +92,7 @@ class Worker:
                 status['processing_phase'] = {'completed': 'completed', 'failed': 'failed',
                     'waiting': 'queued', 'queued': 'queued'}.get(job['state'], job['state'])
             jobs.append({**job, **status})
-        return {**batch, 'jobs': jobs}
+        return {**batch, 'jobs': jobs, 'worker': self.health()}
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name='subtitle-worker', daemon=True)
@@ -63,9 +108,11 @@ class Worker:
             self.thread.join()
 
     def submit_batch(self, batch_id):
+        self.ensure_available()
         self.queue.put(('batch', batch_id))
 
     def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
+        self.ensure_available()
         self.queue.put(('render', render_id, srt, cancel_event, max_bytes, reserve_bytes))
 
     def load_model(self, name, repo_id=None):
@@ -97,6 +144,9 @@ class Worker:
             try:
                 if item is None:
                     return
+                if self.fault:
+                    # No more model/file writes after unrecoverable state loss.
+                    continue
                 if item[0] == 'batch':
                     self.batch(item[1])
                 else:
@@ -104,13 +154,8 @@ class Worker:
             except Exception as exc:
                 # No media paths or subtitle content in logs.
                 logging.error('Worker operation failed (%s)', type(exc).__name__)
-                if item and item[0] == 'batch':
-                    for job in self.store.batch(item[1])['jobs']:
-                        if job['state'] in ('processing', 'queued'):
-                            self.store.update_job(job['id'], state='failed', error='작업 오류가 발생했습니다. 앱 환경을 확인해주세요.', finished=time.time())
-                    self.store.finish_batch(item[1])
-                elif item:
-                    self.store.update_render(item[1], 'failed', error='렌더링 저장 오류가 발생했습니다.')
+                if item:
+                    self._recover_safely(item, exc)
             finally:
                 self.queue.task_done()
 

@@ -85,6 +85,9 @@
     else if (batch?.state === 'interrupted') label = '작업 중단 · 재시도 필요';
     else if (batch?.state === 'failed') label = '처리 실패 · 오류 확인 필요';
     el('processing-stage-text').textContent = label;
+    const workerError=batch?.storage_error||(batch?.worker&&!batch.worker.accepting
+      ?batch.worker.error||'작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.':null);
+    if(workerError){stage.hidden=false;stage.dataset.error='true';stage.dataset.active='false';el('processing-stage-text').textContent='작업 처리 중단 · 상태 확인 필요';}
     stage.title = description;
     if (processing) {
       const key = `${processing.id}:${processing.started || 0}`;
@@ -107,6 +110,7 @@
         : '서버 연결 확인 중 · 추론 상태를 단정할 수 없습니다.';
       health.title = '서버 응답은 추론 스레드의 진행을 보장하지 않습니다. 자막 구간이 반환될 때 실제 진행률이 갱신됩니다.';
     }
+    if(workerError){health.hidden=false;health.textContent=workerError;health.classList.add('disconnected');health.title=workerError;}
   }
   window.ProgressStatus = {render, connection};
 })();
