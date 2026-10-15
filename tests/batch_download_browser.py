@@ -118,7 +118,11 @@ def run(formats=('txt','srt','vtt','smi','mp4')):
                 cdp.evaluate('true');time.sleep(.1)
             else:raise RuntimeError('Actual Chrome ZIP download failed')
             with zipfile.ZipFile(created[0]) as z:
-                assert z.namelist()==[f'교육영상01.{fmt}',f'교육영상01_2.{fmt}',f'교육영상02.{fmt}']
+                entries=z.namelist()
+                assert len(entries)==3 and all(name.endswith('.'+fmt) for name in entries)
+                assert entries[0].startswith('교육영상01_Small_자동_')
+                assert entries[1].startswith('교육영상01_2_Small_자동_')
+                assert entries[2].startswith('교육영상02_Small_자동_')
                 if fmt!='mp4':
                     for name,jid in zip(z.namelist(),('browser1','browser2','browser0')):
                         assert z.read(name)==export_text(store.result(jid)['segments'],fmt)

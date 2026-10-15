@@ -7,13 +7,12 @@ import re
 import shutil
 import threading
 import time
-import unicodedata
 import uuid
 import zipfile
-from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from .store import DomainError, export_text
+from .download_names import download_filename
 
 FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')
@@ -25,16 +24,11 @@ def archive_names(jobs, fmt):
     """Flat, portable names; handle collisions after sanitization and case folding."""
     used, names = set(), []
     for job in jobs:
-        stem = PurePosixPath(job['name'].replace('\\', '/')).stem
-        stem = unicodedata.normalize('NFC', stem)
-        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', '_', stem).strip(' .')[:100] or '영상'
-        if re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)', stem, re.I):
-            stem = '_' + stem
-        candidate, number = stem, 1
-        while (candidate + '.' + fmt).casefold() in used:
+        number = 1
+        name = download_filename(job,fmt,number)
+        while name.casefold() in used:
             number += 1
-            candidate = f'{stem}_{number}'
-        name = candidate + '.' + fmt
+            name = download_filename(job,fmt,number)
         used.add(name.casefold())
         names.append(name)
     return names
@@ -71,8 +65,9 @@ class BatchDownloads:
         if not db.execute('SELECT 1 FROM batches WHERE id=?', (batch_id,)).fetchone():
             raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
         jobs = [dict(row) for row in db.execute('''SELECT j.id,j.name,j.relative_path,j.state,j.revision,j.duration,
+            j.model,j.interval_seconds,j.segmentation_mode,b.created AS batch_created,
             (SELECT count(*) FROM segments s WHERE s.job_id=j.id) AS segment_count
-            FROM jobs j WHERE batch_id=? ORDER BY position''', (batch_id,))]
+            FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE batch_id=? ORDER BY position''', (batch_id,))]
         available, excluded = [], []
         for job in jobs:
             if job['state'] == 'completed' and job['segment_count']:
@@ -85,7 +80,9 @@ class BatchDownloads:
         names = archive_names(available, fmt)
         files = [{'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
                   'revision': job['revision'], 'filename': name} for job, name in zip(available, names)]
+        archive_job={**(available[0] if available else jobs[0] if jobs else {}), 'name':f'일괄결과-{fmt.upper()}.zip'}
         return {'batch_id': batch_id, 'format': fmt, 'encoding': encoding, 'plan_key': key,
+                'archive_filename': download_filename(archive_job,'zip'),
                 'total': len(jobs), 'available': len(files), 'excluded_count': len(excluded),
                 'files': files, 'excluded': excluded}
 
@@ -113,7 +110,7 @@ class BatchDownloads:
                     'render_completed': 0, 'render_total': plan['available'] if fmt == 'mp4' else 0,
                     'reused': 0, 'current_name': '', 'error': None, 'failed_video': None,
                     'bytes': 0, 'created': time.time(), 'expires': None,
-                    'filename': f'subtitle_{fmt.upper()}_{datetime.now():%Y%m%d}.zip',
+                    'filename': plan['archive_filename'],
                     '_cancel': threading.Event(), '_leases': 0, '_folder': self.root / rid}
             self.tasks[rid] = task
             self.queue.put(rid)

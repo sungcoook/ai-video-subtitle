@@ -43,6 +43,15 @@
 .smi-encoding-label select { height: 32px; font-size: 12px; }
 .empty-state { gap: 10px; padding: 32px 24px; }
 .empty-state > svg { width: 28px; height: 28px; margin-bottom: 4px; }
+.empty-state > .processing-mascot {
+  display: block;
+  width: clamp(120px, 16vw, 180px);
+  max-width: 100%;
+  height: auto;
+  max-height: 180px;
+  object-fit: contain;
+  margin: 0 auto 6px;
+}
 .empty-state h3 { font-size: 16px; font-weight: 600; }
 .empty-state p { color: var(--color-muted); max-width: 46ch; }
 .dialog-header { background: var(--color-surface); padding: 16px 20px; }

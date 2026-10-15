@@ -7,6 +7,7 @@ import time
 import unittest
 import uuid
 import zipfile
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,6 +38,9 @@ class BatchDownloadTests(unittest.TestCase):
         self.bid = self.store.register([{'id': f'video{i}', 'name': name,
             'relative_path': f'folder{i}/{name}', 'path': self.source, 'digest': 'fixture', 'duration': 2}
             for i, name in enumerate(names)])
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET created=? WHERE id=?',
+                (datetime(2026,10,15,14,30,5,tzinfo=timezone(timedelta(hours=9))).timestamp(),self.bid))
         self.store.start(self.bid, 'small')
         for i in range(3):
             self.store.complete(f'video{i}', [{'start': .1, 'end': .8, 'text': f'한국어 원본 {i} <기호> &'},
@@ -80,7 +84,7 @@ class BatchDownloadTests(unittest.TestCase):
                 self.assertEqual((plan['total'], plan['available'], plan['excluded_count']), (5, 3, 2))
                 self.assertEqual([f['id'] for f in plan['files']], ['video1', 'video2', 'video0'])
                 self.assertEqual([f['filename'] for f in plan['files']],
-                                 [f'교육영상01.{fmt}', f'교육영상01_2.{fmt}', f'교육영상02.{fmt}'])
+                                 [f'교육영상01_Small_자동_20261015-143005.{fmt}', f'교육영상01_2_Small_자동_20261015-143005.{fmt}', f'교육영상02_Small_자동_20261015-143005.{fmt}'])
                 self.assertEqual({e['reason'] for e in plan['excluded']}, {'추론 실패', '추론 시작 전'})
                 task = self.start(fmt, plan=plan)
                 self.wait(task['id'])
@@ -107,7 +111,7 @@ class BatchDownloadTests(unittest.TestCase):
         self.wait(task['id'])
         content = self.client.get(f'/api/batch-downloads/{task["id"]}/file').content
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            self.assertIn('저장된 수정본', archive.read('교육영상01.smi').decode('cp949'))
+            self.assertIn('저장된 수정본', archive.read('교육영상01_Small_자동_20261015-143005.smi').decode('cp949'))
         result = self.store.result('video1')
         self.store.save('video1', result['job']['revision'], [{'id': result['segments'][0]['id'], 'text': '이모지 😀'}])
         task = self.start('smi', 'cp949')
@@ -139,7 +143,7 @@ class BatchDownloadTests(unittest.TestCase):
             self.assertNotIn('/', name); self.assertNotIn('\\', name)
             self.assertFalse(name.startswith('.'))
             self.assertFalse(any(c in name for c in '<>:"|?*'))
-        self.assertIn('_CON.srt', names)
+        self.assertTrue(any(name.startswith('_CON_') for name in names))
 
     def test_cancel_cleanup_expiry_and_size_disk_limits(self):
         original = self.manager._snapshot

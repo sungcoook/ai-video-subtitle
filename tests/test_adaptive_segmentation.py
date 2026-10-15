@@ -226,7 +226,7 @@ class AdaptiveTests(unittest.TestCase):
                 with zipfile.ZipFile(io.BytesIO(zipped.content)) as archive:
                     self.assertEqual(len(archive.namelist()),2)
                     self.assertIsNone(archive.testzip())
-                    self.assertIn('검수 후 저장한 문구',archive.read('01.srt').decode('utf-8'))
+                    self.assertIn('검수 후 저장한 문구',archive.read(next(n for n in archive.namelist() if n.startswith('01_Small_'))).decode('utf-8'))
                 self.assertEqual(store.result(jid)['recognition_original'],results[0]['recognition_original'])
 
 

@@ -10,7 +10,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 from typing import Literal
 
 import av
@@ -252,7 +252,7 @@ def create_app(settings=None, model_factory=None):
             finally:
                 manager.release(task, complete)
         return StreamingResponse(stream_zip(), media_type='application/zip',
-            headers={'Content-Length': str(size), 'Content-Disposition': f'attachment; filename="{task["filename"]}"'},
+            headers={'Content-Length': str(size), 'Content-Disposition': "attachment; filename*=UTF-8''" + quote(task['filename'],safe='')},
             background=BackgroundTask(manager.release, task, False))
 
     @app.get('/api/batches')
@@ -399,9 +399,7 @@ def create_app(settings=None, model_factory=None):
             raise DomainError('완료된 결과가 없습니다.', 409)
         content = export_text(result['segments'], format, encoding)
         from urllib.parse import quote
-        stem = PurePosixPath(job['name']).stem
-        encoding_suffix = '_cp949' if format == 'smi' and encoding == 'cp949' else ''
-        filename = f"{stem}_{job['model']}_{job['id'][:8]}{encoding_suffix}.{format}"
+        filename = app.state.store.download_name(job_id, format)
         mime = f'application/x-sami; charset={encoding}' if format == 'smi' else ('text/vtt; charset=utf-8' if format == 'vtt' else 'text/plain; charset=utf-8')
         return Response(content, media_type=mime,
                         headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})
@@ -446,7 +444,7 @@ def create_app(settings=None, model_factory=None):
             raise DomainError('완료된 MP4 파일이 없습니다.', 409)
         job = app.state.store.job(render['job_id'])
         return FileResponse(render['path'], media_type='video/mp4',
-                            filename=f"{PurePosixPath(job['name']).stem}_subtitled_r{render['revision']}_{render_id[:8]}.mp4")
+                            filename=app.state.store.download_name(job['id'], 'mp4'))
 
     @app.get('/')
     def index():

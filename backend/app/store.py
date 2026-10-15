@@ -296,6 +296,13 @@ class Store:
         with self.connection() as db:
             return [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
 
+    def download_name(self, job_id, extension):
+        from .download_names import download_filename
+        with self.connection() as db:
+            row=db.execute('SELECT j.*,b.created AS batch_created FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE j.id=?',(job_id,)).fetchone()
+            if not row:raise DomainError('영상을 찾을 수 없습니다.',404)
+            return download_filename(dict(row),extension)
+
     def result(self, job_id):
         with self.connection() as db:
             db.execute('BEGIN')
