@@ -579,10 +579,10 @@ CSP는 자체 스크립트·스타일·연결 중심으로 제한하고 영상 B
 
 | 파일 | 역할·주요 상호작용 |
 |---|---|
-| [frontend/index.html](frontend/index.html) | 화면 골격. 헤더, 숨긴 file input, 모델 영역, 시간 설정, 대기열·progress, 영상 player, 네 탭, 편집/다운로드, 비교/원본 dialog, toast. DOM ID가 JS의 연결 계약이며 임의 변경하면 이벤트가 끊길 수 있음. SVG symbol은 외부 아이콘 의존성 없는 재사용 그림. |
-| [frontend/app.js](frontend/app.js) | 앱 전체 상태·HTTP·업로드·선택·편집·저장·다운로드·diff. `state`, `api`, `updateControls`, `renderQueue`, `renderResult`, `loadResult`, `draftChanges`, `save`, `showCompare`가 중심. 전역 상태를 보조 두 JS와 공유하는 작은 앱 구조. |
-| [frontend/video-review.js](frontend/video-review.js) | IIFE 안에 플레이어 전용 상태를 숨기고 `ReviewPlayer` 인터페이스만 공개. 원본 재생, seek, 활성 자막, 따라가기, VTT CC, 요청 취소와 트랙 정리. 공통 자막 데이터는 복제 소유하지 않음. |
-| [frontend/progress-status.js](frontend/progress-status.js) | 표시용 진행률 보간·phase·경과·연결 상태. `ProgressStatus.render/connection`만 공개. DB나 추론 옵션을 바꾸지 않는 프레젠테이션 계층. |
+| [frontend/index.html](../../frontend/index.html) | 화면 골격. 헤더, 숨긴 file input, 모델 영역, 시간 설정, 대기열·progress, 영상 player, 네 탭, 편집/다운로드, 비교/원본 dialog, toast. DOM ID가 JS의 연결 계약이며 임의 변경하면 이벤트가 끊길 수 있음. SVG symbol은 외부 아이콘 의존성 없는 재사용 그림. |
+| [frontend/app.js](../../frontend/app.js) | 앱 전체 상태·HTTP·업로드·선택·편집·저장·다운로드·diff. `state`, `api`, `updateControls`, `renderQueue`, `renderResult`, `loadResult`, `draftChanges`, `save`, `showCompare`가 중심. 전역 상태를 보조 두 JS와 공유하는 작은 앱 구조. |
+| [frontend/video-review.js](../../frontend/video-review.js) | IIFE 안에 플레이어 전용 상태를 숨기고 `ReviewPlayer` 인터페이스만 공개. 원본 재생, seek, 활성 자막, 따라가기, VTT CC, 요청 취소와 트랙 정리. 공통 자막 데이터는 복제 소유하지 않음. |
+| [frontend/progress-status.js](../../frontend/progress-status.js) | 표시용 진행률 보간·phase·경과·연결 상태. `ProgressStatus.render/connection`만 공개. DB나 추론 옵션을 바꾸지 않는 프레젠테이션 계층. |
 
 `state`에는 config·batch·selected·result·draft·editing·tab·busy·loading·version·render 등이 있습니다. `busy`는 요청 중 중복 조작, `loading`은 결과 로딩, `version`은 오래된 응답 차단을 뜻합니다. 이 세 개를 같은 플래그로 섞으면 버튼이 잘못 활성화될 수 있습니다.
 
@@ -594,15 +594,15 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 담당 영역·이유 |
 |---|---|
-| [frontend/tokens.css](frontend/tokens.css) | `@font-face`, 색·간격·모서리·높이·글자 토큰. `--blue` 같은 기존 변수도 의미 토큰에 연결해 한 팔레트로 통일. |
-| [frontend/style.css](frontend/style.css) | 최초 전체 레이아웃과 공통 컴포넌트 기반. panel/grid/flex/버튼/progress/queue/segment/dialog/반응형. 압축된 긴 줄이 많아 검색 후 해당 selector를 읽는 것이 편함. |
-| [frontend/portal.css](frontend/portal.css) | 블루 포털 스타일 및 구간·네 형식 UI 확장. 기존 style을 버리지 않고 역할별 색/상태를 정리한 단계. |
-| [frontend/typography.css](frontend/typography.css) | 제목·본문·라벨·시간코드 서체/크기/행간, tabular numerals, focus와 읽기 쉬운 disabled 상태. |
-| [frontend/header.css](frontend/header.css) | 64px 헤더, 방울이·서비스명·연결 표시 정렬과 작은 화면 대응. |
-| [frontend/workspace-controls.css](frontend/workspace-controls.css) | 좌측 업로드·설정·시작·처리 현황·독립 대기열 스크롤. 설정 압축과 목록 공간 확보. |
-| [frontend/subtitle-workspace.css](frontend/subtitle-workspace.css) | 우측 파일 정보·네 탭·문구·편집·실제 파일 preview·저장/다운로드·비교·알림·반응형. |
-| [frontend/video-review.css](frontend/video-review.css) | 작은 플레이어, CC·follow controls, 현재 구간 강조, cue 버튼, 낮은 화면/모바일, 확장 주입 UI 숨김. |
-| [frontend/progress-status.css](frontend/progress-status.css) | 실제 단계·접속 상태, 절제된 점 애니메이션, 시작 후 업로드 영역 숨김, reduced-motion. |
+| [frontend/tokens.css](../../frontend/tokens.css) | `@font-face`, 색·간격·모서리·높이·글자 토큰. `--blue` 같은 기존 변수도 의미 토큰에 연결해 한 팔레트로 통일. |
+| [frontend/style.css](../../frontend/style.css) | 최초 전체 레이아웃과 공통 컴포넌트 기반. panel/grid/flex/버튼/progress/queue/segment/dialog/반응형. 압축된 긴 줄이 많아 검색 후 해당 selector를 읽는 것이 편함. |
+| [frontend/portal.css](../../frontend/portal.css) | 블루 포털 스타일 및 구간·네 형식 UI 확장. 기존 style을 버리지 않고 역할별 색/상태를 정리한 단계. |
+| [frontend/typography.css](../../frontend/typography.css) | 제목·본문·라벨·시간코드 서체/크기/행간, tabular numerals, focus와 읽기 쉬운 disabled 상태. |
+| [frontend/header.css](../../frontend/header.css) | 64px 헤더, 방울이·서비스명·연결 표시 정렬과 작은 화면 대응. |
+| [frontend/workspace-controls.css](../../frontend/workspace-controls.css) | 좌측 업로드·설정·시작·처리 현황·독립 대기열 스크롤. 설정 압축과 목록 공간 확보. |
+| [frontend/subtitle-workspace.css](../../frontend/subtitle-workspace.css) | 우측 파일 정보·네 탭·문구·편집·실제 파일 preview·저장/다운로드·비교·알림·반응형. |
+| [frontend/video-review.css](../../frontend/video-review.css) | 작은 플레이어, CC·follow controls, 현재 구간 강조, cue 버튼, 낮은 화면/모바일, 확장 주입 UI 숨김. |
+| [frontend/progress-status.css](../../frontend/progress-status.css) | 실제 단계·접속 상태, 절제된 점 애니메이션, 시작 후 업로드 영역 숨김, reduced-motion. |
 
 `index.html`의 링크 순서가 위 순서입니다. 나중에 CSS 하나를 고쳐도 후속 파일이 같은 속성을 덮으면 보이지 않을 수 있습니다. Chrome 개발자 도구의 Computed/Styles에서 최종 적용 규칙을 확인해야 합니다. 이번 설명서 작업은 CSS를 통합하거나 리팩터링하지 않습니다.
 
@@ -698,9 +698,9 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 역할·주의점 |
 |---|---|
-| [scripts/prepare_resources.py](scripts/prepare_resources.py) | 승인된 FFmpeg 또는 Small 다운로드 준비용. argparse의 resource를 받아 실행. FFmpeg 배포 ZIP의 SHA-256을 검증하고 필요한 exe/license만 추출하며 기존 리소스 덮어쓰기를 거부. Small snapshot_download는 프로젝트 별도 경로를 사용. **인터넷을 사용하는 준비 도구이며 앱 시작 때 호출되지 않음.** 실행은 설치/다운로드 승인 후. |
-| [scripts/cdp.py](scripts/cdp.py) | Python 표준 라이브러리로 Chrome DevTools WebSocket과 CDP 명령을 구현. socket handshake, frame masking/길이 처리, ping/pong, request ID, Runtime.evaluate. 테스트가 브라우저 DOM·다운로드·스크린샷을 확인할 때 사용. 제품 사용자의 Chrome을 조작하는 앱 기능이 아님. |
-| [test_whisper.py](test_whisper.py) | 최초 독립 실험. 고정 영상 경로와 `turbo` 별칭, CPU/int8·offline·ko·VAD, tqdm, TXT/SRT 직접 저장. 웹 앱이 import해 실행하지 않음. `result/result_turbo.*`를 `w` 모드로 열므로 재실행하면 기존 결과를 덮어쓸 수 있음. 보존 요청 상태에서 함부로 실행 금지. |
+| [scripts/prepare_resources.py](../../scripts/prepare_resources.py) | 승인된 FFmpeg 또는 Small 다운로드 준비용. argparse의 resource를 받아 실행. FFmpeg 배포 ZIP의 SHA-256을 검증하고 필요한 exe/license만 추출하며 기존 리소스 덮어쓰기를 거부. Small snapshot_download는 프로젝트 별도 경로를 사용. **인터넷을 사용하는 준비 도구이며 앱 시작 때 호출되지 않음.** 실행은 설치/다운로드 승인 후. |
+| [scripts/cdp.py](../../scripts/cdp.py) | Python 표준 라이브러리로 Chrome DevTools WebSocket과 CDP 명령을 구현. socket handshake, frame masking/길이 처리, ping/pong, request ID, Runtime.evaluate. 테스트가 브라우저 DOM·다운로드·스크린샷을 확인할 때 사용. 제품 사용자의 Chrome을 조작하는 앱 기능이 아님. |
+| [test_whisper.py](../../test_whisper.py) | 최초 독립 실험. 고정 영상 경로와 `turbo` 별칭, CPU/int8·offline·ko·VAD, tqdm, TXT/SRT 직접 저장. 웹 앱이 import해 실행하지 않음. `result/result_turbo.*`를 `w` 모드로 열므로 재실행하면 기존 결과를 덮어쓸 수 있음. 보존 요청 상태에서 함부로 실행 금지. |
 | `test_whisper.ipynb` | 5개 code cell의 단계별 Whisper 실험. 스크립트와 유사하지만 cell 순서·변수 상태에 의존. 노트북 저장 출력은 문서에 전재하지 않음. 현재 앱의 실행 진입점이 아님. |
 | `.vscode/settings.json` | VS Code Python 환경/패키지 관리자를 Conda로 안내. 이 파일만으로 터미널의 실제 Python 경로가 보장되지는 않음. |
 | `.gitignore` | data/uploads/outputs/result/models/test_runs/backups/references, 영상·음성·자막·가중치·캐시 등을 Git 대상에서 제외. 일반 모든 TXT가 무조건 제외되는 것은 아니므로 실제 TXT는 result/outputs/test_runs 등 보호 폴더에서 관리. |
@@ -720,13 +720,13 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 실제 검증 목적·방식 |
 |---|---|
-| [tests/test_app.py](tests/test_app.py) | PyAV로 짧은 검은 영상을 만들고 fake model을 주입. 등록/자연 정렬/자동 시작 없음/한 번에 한 작업/실패 후 계속/저장 충돌/원본 보존/보안/재시작/두 인스턴스 차단. MP4 항목은 FFmpeg로 실제 픽셀 변화를 검사하므로 파일 전체가 순수 mock 테스트는 아님. |
-| [tests/test_segmentation.py](tests/test_segmentation.py) | 자동 복사, 프리셋/직접 입력, 문구 보존, 무음/긴 단어, word 불일치 fallback, 잘못된 값, 구 DB 열 추가 보존, 편집·파일·MP4 연결. 모델 대신 결정적 출력 사용. |
-| [tests/test_webvtt.py](tests/test_webvtt.py) | WEBVTT 헤더·UTF-8·시간·여러 줄·escape·짧은 cue·잘못된 시간 검증, saved revision 다운로드와 원본 보존, 기존 TXT/SRT 회귀. |
-| [tests/test_four_formats.py](tests/test_four_formats.py) | HTMLParser 기반 SAMI 확인. 한국어/특수문자/공백·끝 지움/연속·겹침/CP949 strict, preview 미저장, 네 파일의 저장본 일치, revision/ID 검증, MP4 SRT 스냅샷. |
-| [tests/test_video_review.py](tests/test_video_review.py) | 원본 full/partial/suffix byte range, HEAD, 잘못된 range, 없는 source, 응답 정책. 모델 추론 없이 소스 스트리밍 경로 검증. |
-| [tests/test_progress_phases.py](tests/test_progress_phases.py) | 제어 가능한 model을 넣고 모델→음성→인식→저장 단계 순서, 로딩 실패, phase API와 기존 progress·DB 스키마 유지 확인. |
-| [tests/test_korean_turbo.py](tests/test_korean_turbo.py) | 한국어 Turbo를 기본으로 쓰던 당시의 경로/완전성/옵션/메타데이터/실패 방어 테스트. 클래스에 `skipUnless(MODEL_REPOS['turbo']==KOREAN_TURBO_REPO)`가 있어 **현재 일반 Turbo 구성에서는 skip**. skip을 일반 Turbo의 통과 증거로 세면 안 됨. |
+| [tests/test_app.py](../../tests/test_app.py) | PyAV로 짧은 검은 영상을 만들고 fake model을 주입. 등록/자연 정렬/자동 시작 없음/한 번에 한 작업/실패 후 계속/저장 충돌/원본 보존/보안/재시작/두 인스턴스 차단. MP4 항목은 FFmpeg로 실제 픽셀 변화를 검사하므로 파일 전체가 순수 mock 테스트는 아님. |
+| [tests/test_segmentation.py](../../tests/test_segmentation.py) | 자동 복사, 프리셋/직접 입력, 문구 보존, 무음/긴 단어, word 불일치 fallback, 잘못된 값, 구 DB 열 추가 보존, 편집·파일·MP4 연결. 모델 대신 결정적 출력 사용. |
+| [tests/test_webvtt.py](../../tests/test_webvtt.py) | WEBVTT 헤더·UTF-8·시간·여러 줄·escape·짧은 cue·잘못된 시간 검증, saved revision 다운로드와 원본 보존, 기존 TXT/SRT 회귀. |
+| [tests/test_four_formats.py](../../tests/test_four_formats.py) | HTMLParser 기반 SAMI 확인. 한국어/특수문자/공백·끝 지움/연속·겹침/CP949 strict, preview 미저장, 네 파일의 저장본 일치, revision/ID 검증, MP4 SRT 스냅샷. |
+| [tests/test_video_review.py](../../tests/test_video_review.py) | 원본 full/partial/suffix byte range, HEAD, 잘못된 range, 없는 source, 응답 정책. 모델 추론 없이 소스 스트리밍 경로 검증. |
+| [tests/test_progress_phases.py](../../tests/test_progress_phases.py) | 제어 가능한 model을 넣고 모델→음성→인식→저장 단계 순서, 로딩 실패, phase API와 기존 progress·DB 스키마 유지 확인. |
+| [tests/test_korean_turbo.py](../../tests/test_korean_turbo.py) | 한국어 Turbo를 기본으로 쓰던 당시의 경로/완전성/옵션/메타데이터/실패 방어 테스트. 클래스에 `skipUnless(MODEL_REPOS['turbo']==KOREAN_TURBO_REPO)`가 있어 **현재 일반 Turbo 구성에서는 skip**. skip을 일반 Turbo의 통과 증거로 세면 안 됨. |
 
 가짜 모델의 목적은 대규모 신경망 계산을 대체해 웹 상태 규칙만 빠르고 재현 가능하게 확인하는 것입니다. fake 결과로 저장 테스트가 통과해도 한국어 인식 정확도가 검증된 것은 아닙니다.
 
@@ -734,9 +734,9 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 목적·비용·주의 |
 |---|---|
-| [tests/real_video_integration.py](tests/real_video_integration.py) | 기존 test_video.mp4를 업로드하고 선택 모델 실제 추론, 진행/완료, 편집/저장/TXT/SRT/MP4/재실행/원본 파일 보존 확인. 새 test_runs 날짜 폴더 사용. `--model`, `--no-render`, `--interval` 제공. 오래 걸릴 수 있어 승인된 필요 범위에서만 실행. |
-| [tests/model_smoke.py](tests/model_smoke.py) | 기존 영상의 짧은 15초 clip을 별도 추출해 Large/Turbo 실제 추론 확인. 모델 설치·오디오 디코딩·기본 출력 확인이며 전체 영상 품질 테스트 아님. |
-| [tests/korean_turbo_integration.py](tests/korean_turbo_integration.py) | 한국어 모델 적용 당시 일반/한국어 모델의 짧은 비교와 API 연결 검증 도구. 현재 기본 매핑 변경으로 당시 전제가 달라졌으므로 그대로 현재 비교 기준으로 실행하면 안 됨. |
+| [tests/real_video_integration.py](../../tests/real_video_integration.py) | 기존 test_video.mp4를 업로드하고 선택 모델 실제 추론, 진행/완료, 편집/저장/TXT/SRT/MP4/재실행/원본 파일 보존 확인. 새 test_runs 날짜 폴더 사용. `--model`, `--no-render`, `--interval` 제공. 오래 걸릴 수 있어 승인된 필요 범위에서만 실행. |
+| [tests/model_smoke.py](../../tests/model_smoke.py) | 기존 영상의 짧은 15초 clip을 별도 추출해 Large/Turbo 실제 추론 확인. 모델 설치·오디오 디코딩·기본 출력 확인이며 전체 영상 품질 테스트 아님. |
+| [tests/korean_turbo_integration.py](../../tests/korean_turbo_integration.py) | 한국어 모델 적용 당시 일반/한국어 모델의 짧은 비교와 API 연결 검증 도구. 현재 기본 매핑 변경으로 당시 전제가 달라졌으므로 그대로 현재 비교 기준으로 실행하면 안 됨. |
 
 ### 18.3 Chrome 브라우저 테스트
 
@@ -744,17 +744,17 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 목적 |
 |---|---|
-| [tests/browser_integration.py](tests/browser_integration.py) | 이미 완료한 격리 real-video run을 읽어 브라우저 결과·기본 읽기·탭 draft·저장·비교·다운로드·새로고침·대량1200구간·폴더/드롭/정렬/레이아웃 검증. 시험 DB에는 추가 저장될 수 있음. |
-| [tests/webvtt_browser.py](tests/webvtt_browser.py) | Chrome native track가 합성 saved VTT의 문구·시간을 파싱하는지 확인. |
-| [tests/four_formats_browser.py](tests/four_formats_browser.py) | 네 탭 각각 편집→다른 탭 반영, preview/저장/새로고침, 네 다운로드, CP949, 원본 비교, 레이아웃, 실제 짧은 MP4 다운로드. Whisper 재추론 없음. |
-| [tests/design_stage1_browser.py](tests/design_stage1_browser.py) | 로컬 Variable 폰트와 토큰·글자 위계·disabled·네 탭 배치. |
-| [tests/design_stage2_browser.py](tests/design_stage2_browser.py) | 빈 격리 작업의 헤더·브랜딩·연결/재연결·여러 크기 정렬. |
-| [tests/design_stage3_browser.py](tests/design_stage3_browser.py) | 합성 대기열로 좌측 설정·스크롤·선택/실패·모델·직접 시간 입력·버튼 잠금 확인. 실제 추론 상태를 합성하는 UI 검사. |
-| [tests/design_final_browser.py](tests/design_final_browser.py) | 최종 폰트/색 역할·네 탭·액션/다운로드/편집/비교·다양한 화면 크기. |
-| [tests/video_review_layout_browser.py](tests/video_review_layout_browser.py) | 재생 로직 연결 전 player 포함 레이아웃의 사전 검증. 최종 재생 기능 테스트와 구분. |
-| [tests/video_review_browser.py](tests/video_review_browser.py) | stage3~11로 원본 재생/접기→활성 자막→seek→follow→nativeCC→draft/save→빠른 전환/cleanup→반응형→확장 도구/다운로드/오류 심층검사. 모델 추론 없음. |
-| [tests/progress_status_browser.py](tests/progress_status_browser.py) | 합성 2→18%에서 정수 표시 순서·확인 범위 밖 예측 없음, 단계·경과·접속/실패·다양한 viewport. |
-| [tests/korean_turbo_browser.py](tests/korean_turbo_browser.py) | 한국어 기본 모델 당시 tooltip·Large 일반 안내·실제 저장소 표시·버튼 크기 검증. 현재 운영 복구 전의 기대값이 있으므로 역사적 테스트로 취급. |
+| [tests/browser_integration.py](../../tests/browser_integration.py) | 이미 완료한 격리 real-video run을 읽어 브라우저 결과·기본 읽기·탭 draft·저장·비교·다운로드·새로고침·대량1200구간·폴더/드롭/정렬/레이아웃 검증. 시험 DB에는 추가 저장될 수 있음. |
+| [tests/webvtt_browser.py](../../tests/webvtt_browser.py) | Chrome native track가 합성 saved VTT의 문구·시간을 파싱하는지 확인. |
+| [tests/four_formats_browser.py](../../tests/four_formats_browser.py) | 네 탭 각각 편집→다른 탭 반영, preview/저장/새로고침, 네 다운로드, CP949, 원본 비교, 레이아웃, 실제 짧은 MP4 다운로드. Whisper 재추론 없음. |
+| [tests/design_stage1_browser.py](../../tests/design_stage1_browser.py) | 로컬 Variable 폰트와 토큰·글자 위계·disabled·네 탭 배치. |
+| [tests/design_stage2_browser.py](../../tests/design_stage2_browser.py) | 빈 격리 작업의 헤더·브랜딩·연결/재연결·여러 크기 정렬. |
+| [tests/design_stage3_browser.py](../../tests/design_stage3_browser.py) | 합성 대기열로 좌측 설정·스크롤·선택/실패·모델·직접 시간 입력·버튼 잠금 확인. 실제 추론 상태를 합성하는 UI 검사. |
+| [tests/design_final_browser.py](../../tests/design_final_browser.py) | 최종 폰트/색 역할·네 탭·액션/다운로드/편집/비교·다양한 화면 크기. |
+| [tests/video_review_layout_browser.py](../../tests/video_review_layout_browser.py) | 재생 로직 연결 전 player 포함 레이아웃의 사전 검증. 최종 재생 기능 테스트와 구분. |
+| [tests/video_review_browser.py](../../tests/video_review_browser.py) | stage3~11로 원본 재생/접기→활성 자막→seek→follow→nativeCC→draft/save→빠른 전환/cleanup→반응형→확장 도구/다운로드/오류 심층검사. 모델 추론 없음. |
+| [tests/progress_status_browser.py](../../tests/progress_status_browser.py) | 합성 2→18%에서 정수 표시 순서·확인 범위 밖 예측 없음, 단계·경과·접속/실패·다양한 viewport. |
+| [tests/korean_turbo_browser.py](../../tests/korean_turbo_browser.py) | 한국어 기본 모델 당시 tooltip·Large 일반 안내·실제 저장소 표시·버튼 크기 검증. 현재 운영 복구 전의 기대값이 있으므로 역사적 테스트로 취급. |
 
 이 테스트들이 만드는 브라우저 profile/cache/lock/SQLite는 test_runs 내부의 **테스트 도구 산출물**입니다. 앱의 source 파일이 수천 개 늘어난 것이 아닙니다. 프로필에 잠금 파일이 남아도 실행 중이라는 뜻은 아니며 프로세스를 별도 확인해야 합니다.
 
@@ -762,10 +762,10 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 
 | 파일 | 당시 조사 목적 |
 |---|---|
-| [tests/investigate_omission.py](tests/investigate_omission.py) | 운영 자료를 읽기 전용으로 살펴 짧은 오디오를 모델별 직접/API 경로에서 비교. decode/VAD·세그먼트 진단·시간 겹침/차집합·문자 수·옵션 실험 자료를 별도 test_runs에 기록. |
-| [tests/investigate_omission_later.py](tests/investigate_omission_later.py) | 뒤쪽 누락 영역의 독립 45초 확인, 진단 보강. |
-| [tests/investigate_omission_timestamp.py](tests/investigate_omission_timestamp.py) | prompt/token/timestamp와 no-speech 판단 진단. 라이브러리 내부 method tracing을 사용하며 설치 버전에 민감. 특히 `Settings().model_path('turbo')`는 **현재는 일반 모델**이므로 이름만 보고 한국어 모델 실험으로 실행하면 안 됨. |
-| [tests/summarize_omission.py](tests/summarize_omission.py) | 시간 coverage와 실제 문구 일치 증거를 구분해 조사 결과 요약. 끝 시간만으로 누락을 단정하지 않기 위한 도구. |
+| [tests/investigate_omission.py](../../tests/investigate_omission.py) | 운영 자료를 읽기 전용으로 살펴 짧은 오디오를 모델별 직접/API 경로에서 비교. decode/VAD·세그먼트 진단·시간 겹침/차집합·문자 수·옵션 실험 자료를 별도 test_runs에 기록. |
+| [tests/investigate_omission_later.py](../../tests/investigate_omission_later.py) | 뒤쪽 누락 영역의 독립 45초 확인, 진단 보강. |
+| [tests/investigate_omission_timestamp.py](../../tests/investigate_omission_timestamp.py) | prompt/token/timestamp와 no-speech 판단 진단. 라이브러리 내부 method tracing을 사용하며 설치 버전에 민감. 특히 `Settings().model_path('turbo')`는 **현재는 일반 모델**이므로 이름만 보고 한국어 모델 실험으로 실행하면 안 됨. |
+| [tests/summarize_omission.py](../../tests/summarize_omission.py) | 시간 coverage와 실제 문구 일치 증거를 구분해 조사 결과 요약. 끝 시간만으로 누락을 단정하지 않기 위한 도구. |
 
 이 조사와 비교는 사용자가 중단했습니다. 앱 시작이 해당 스크립트를 부르는 것은 아니며, 다음 사람이 `tests/`에 있다는 이유로 전체 조사 스크립트를 일괄 실행하면 안 됩니다. 운영 설정을 결정하는 파일도 아닙니다.
 
@@ -776,9 +776,9 @@ CSS는 Python처럼 파일별 namespace가 자동 분리되지 않습니다. 같
 | 파일 | 목적·언제 읽는가 |
 |---|---|
 | [SPEC.md](SPEC.md) | 제품 요구사항·우선순위·M1~M7·보존/오프라인/품질 기준. 계획 문서이므로 초기 TXT/SRT 중심 설명이나 예시 API가 이후 VTT/SMI·검수 확장과 다를 수 있음. |
-| [README.md](README.md) | 서버 실행·사용·환경·모델·테스트 안내. 일상 사용과 재개에 먼저 읽음. 일부 과거 환경 변수 안내는 현재 코드와 대조 필요. |
+| [README.md](../../README.md) | 서버 실행·사용·환경·모델·테스트 안내. 일상 사용과 재개에 먼저 읽음. 일부 과거 환경 변수 안내는 현재 코드와 대조 필요. |
 | [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) | 날짜별 구현·검증·문제·환경 인수인계. 최신 절을 먼저 읽고 아래 서버 실행/한국어 적용 기록은 당시 이력으로 해석. |
-| [NEXT_STEPS.md](NEXT_STEPS.md) | 재개 순서, CMD/Codex 복원, 과거 Git 목록과 최신 상태 구분. |
+| [NEXT_STEPS.md](../../NEXTSTEP.md) | 재개 순서, CMD/Codex 복원, 과거 Git 목록과 최신 상태 구분. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Windows 업무망 반입·모델 배치·의존성 안내. 한국어 모델 적용 당시 단계와 일반 복구 안내가 섞여 있으므로 새 Turbo 설치의 유일한 기준으로 쓰지 않음. |
 | [CHANGE_REPORT_20261013.md](CHANGE_REPORT_20261013.md) | 방울이·초기 블루 포털·시간 단위 변경과 해당 테스트. 색 값은 당시 값이며 현재 토큰과 차이 가능. |
 | [CHANGE_REPORT_FOUR_FORMATS_20261013.md](CHANGE_REPORT_FOUR_FORMATS_20261013.md) | 네 탭 공통 draft·SMI·CP949·실제 파일 preview/API/브라우저 검증 결과. |

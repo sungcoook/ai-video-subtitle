@@ -1,266 +1,100 @@
 # 방울자막
 
-교육 동영상의 한국어 자막을 생성하고, 영상과 함께 검수·수정한 뒤 교육포털에 사용할 파일로 내보내는 로컬 웹 애플리케이션입니다. Python FastAPI, 순수 HTML/CSS/JavaScript, faster-whisper, SQLite를 사용합니다.
+교육영상의 한국어 음성을 로컬에서 인식하고, 사람이 영상과 대조하여 자막 내용·시간 구간을 검수하는 웹 프로그램입니다. FastAPI + HTML/CSS/JavaScript + faster-whisper 구조이며 프론트엔드 빌드 서버나 외부 AI API를 사용하지 않습니다.
 
-> **기준일: 2026-10-15.** 현재 작업 트리의 실제 구현을 기준으로 작성했습니다. 한국어 검수는 **CSV 사용자 사전에 등록된 오인식 표현의 탐지와 사용자 선택 교정**입니다. Kiwi 자동 맞춤법·띄어쓰기 검수, ET5 등 별도 교정 모델, 외부 AI API는 사용하지 않습니다. Rocky Linux 운영 배포는 아직 검증되지 않았습니다.
+이 문서는 **2026-10-19 실제 소스와 검사 결과를 기준으로 한 현재 안내서**입니다. 상세 개발 이유·이전 실험·보고서 근거는 [기술 기록](docs/history/README_before_cleanup.md)과 [과거 문서 목록](docs/history/INDEX.md)에 보존했습니다. 과거 문서의 UI·모델·API 설명이 현재와 다르면 이 문서와 현재 코드를 우선합니다. 남은 작업은 [NEXTSTEP.md](NEXTSTEP.md), 파일별 보존 근거는 [파일 감사](docs/FILE_AUDIT.md)를 참조합니다.
 
 ## 목차
 
-1. [프로젝트 개요와 주요 기능](#1-프로젝트-개요와-주요-기능)
-2. [기술 스택과 의존성](#2-기술-스택과-의존성)
-3. [시스템 아키텍처](#3-시스템-아키텍처)
-4. [디렉터리와 코드 역할](#4-디렉터리와-코드-역할)
-5. [전체 처리 흐름](#5-전체-처리-흐름)
-6. [개발 환경 구축](#6-개발-환경-구축)
-7. [서버 실행·접속·종료](#7-서버-실행접속종료)
-8. [Whisper 모델 관리](#8-whisper-모델-관리)
-9. [사용자 사전과 선택적 교정](#9-사용자-사전과-선택적-교정)
-10. [공통 자막 데이터와 파일 변환](#10-공통-자막-데이터와-파일-변환)
-11. [저장소·복구·정리](#11-저장소복구정리)
-12. [설정과 환경변수](#12-설정과-환경변수)
-13. [주요 API](#13-주요-api)
-14. [Rocky Linux·업무망 오프라인 배포](#14-rocky-linux업무망-오프라인-배포)
-15. [테스트와 문제 해결](#15-테스트와-문제-해결)
-16. [개발 상태와 다음 검증 과제](#16-개발-상태와-다음-검증-과제)
+1. [기능과 사용 흐름](#1-기능과-사용-흐름)
+2. [구조와 핵심 코드](#2-구조와-핵심-코드)
+3. [Windows 설치와 실행](#3-windows-설치와-실행)
+4. [모델·FFmpeg·사전 준비](#4-모델ffmpeg사전-준비)
+5. [자막 생성과 분할](#5-자막-생성과-분할)
+6. [검수·구간 편집·저장](#6-검수구간-편집저장)
+7. [일시중지·체크포인트·초기화](#7-일시중지체크포인트초기화)
+8. [출력과 데이터 보존](#8-출력과-데이터-보존)
+9. [API와 설정](#9-api와-설정)
+10. [브라우저·업무망·Linux 배포](#10-브라우저업무망linux-배포)
+11. [테스트와 제한사항](#11-테스트와-제한사항)
+12. [문서와 파일 정리 정책](#12-문서와-파일-정리-정책)
 
-## 1. 프로젝트 개요와 주요 기능
+## 1. 기능과 사용 흐름
 
-### 목적과 사용 시나리오
+1. 파일·폴더 선택 또는 드래그로 영상을 업로드합니다. 브라우저에서 고른 파일은 서버 `uploads/`로 **복사**되며, 사용자 PC 원본은 바꾸지 않습니다. 업로드만으로 추론을 시작하지 않습니다.
+2. Small/Medium/Large/Turbo와 분할 옵션을 선택해 시작합니다. 여러 영상은 자연 정렬 순서로 단일 Worker에서 처리합니다. 먼저 끝난 영상부터 검수할 수 있습니다.
+3. 원본 영상과 CC, 자막 시간 이동·강조를 이용해 확인합니다. `자막 켜기`/`자막 끄기`는 클릭할 동작을 나타냅니다. 정상 공백에서는 다음 자막을 미리 선택하지 않습니다. 과거 신고 영상의 실제 인식 시각 오류까지 자동 교정한다는 의미는 아닙니다.
+4. `수정`에서 텍스트, 병합·분할·수동 추가·시간 변경을 **초안**에 적용하고, 미리보기·실행 취소·취소로 확인합니다. 저장해야 영구 반영됩니다.
+5. 수정 모드의 빨간 안내는 품질 검토 후보, 보라색 버튼은 구간 조치, 주황색 버튼은 CSV에 등록된 표현의 교정입니다. 정상 구간도 `구간 편집` 메뉴로 조작할 수 있습니다.
+6. TXT/SRT/VTT/SMI 탭은 동일 자막 데이터를 보여줍니다. 읽기 전용 `TXT 원문` 도구는 유지합니다. 별도의 상단 품질 점검·분할 내역 버튼은 없으며 내부 분석·진단 데이터는 보존합니다.
+7. 저장본에서 자막·자막 삽입 MP4·다중 결과 ZIP을 받습니다. 미저장 초안은 다운로드에 자동 저장하지 않습니다.
 
-주 사용자는 한국수자원공사 교육영상의 자막을 제작·검수하는 업무 담당자입니다. 여러 영상을 등록해 순서대로 음성인식한 다음, 문구를 수정하고 필요한 결과물을 내려받습니다.
+일시중지와 체크포인트 재시작, 일시중지 완료 작업의 확인 후 초기화를 지원합니다. 일반 작업별 용량 표시·완료 작업의 임의 삭제·자동 보존기간 정리는 아직 제공하지 않습니다.
 
-- 교육포털에서 CC로 켜고 끄는 자막이 필요하면 **원본 MP4와 VTT 등 포털이 지원하는 자막 파일**을 따로 연결합니다.
-- 자막이 항상 보이는 영상이 필요하면 **자막을 입힌 MP4**를 생성합니다.
-- 여러 영상의 같은 형식 결과가 필요하면 현재 작업의 완료 결과를 ZIP으로 받습니다.
-
-교육포털 연동 API나 자동 업로드 기능은 없습니다. 파일을 연결하는 실제 절차와 지원 형식은 사용하는 교육포털에서 확인해야 합니다.
-
-### 현재 구현된 기능
-
-| 기능 | 실제 동작 |
-|---|---|
-| 영상 등록 | 파일 선택·폴더 선택·드래그 앤 드롭. MP4/MOV/MKV/AVI/WEBM을 검증하고 서버에 복사 |
-| 다중 처리 | 파일명 자연 오름차순 정렬. 등록만으로 추론하지 않고 시작 버튼으로 실행 |
-| STT | Small/Medium/Large/Turbo 중 선택. 로컬 CTranslate2 모델로 한국어 전사 |
-| 자막 구간 | 자동(Whisper 기준·기본값) / 가독성 최적화(실험) / 5초 / 10초. 과거 숫자·문장 우선 설정은 의미 그대로 호환 유지 |
-| 진행 상태 | 모델 로딩·음성 분석·인식·저장 단계 및 서버가 확인한 진행률 |
-| 영상 검수 | 원본 영상 재생, 현재 자막 강조, 시간 버튼으로 이동·재생, VTT 기반 CC ON/OFF |
-| 자막 품질 점검 | 수정 모드에서 초안의 공백·표시 시간·읽기 부담·반복·시간 이상을 인라인으로 안내. 자동 수정하지 않음 |
-| 공통 편집 | 네 탭의 공통 초안에서 문구·병합·분할·수동 추가·시간 변경. 미리보기·구조 Undo·명시 저장·취소 |
-| 원본 비교 | 재구성된 AI 원본과 마지막 저장본을 전체 세그먼트 기준으로 비교. Whisper 인식 원본도 별도 조회 |
-| 사전 검수 | CSV에 등록된 잘못된 표현만 주황색 강조. 제안 클릭으로 초안의 해당 부분만 교정 |
-| 사전 등록 | 자막 저장 후 짧고 명확한 수정 후보를 확인하고, 선택한 항목만 CSV에 추가 |
-| 개별 내보내기 | 마지막 저장본에서 TXT/SRT/VTT/SMI 생성. SMI는 UTF-8 또는 CP949 |
-| MP4 | FFmpeg로 저장된 자막을 영상 픽셀에 입혀 H.264/AAC MP4 생성 |
-| 일괄 ZIP | 현재 작업의 완료 결과를 형식 하나로 묶음. MP4는 기존 렌더 재사용 또는 필요한 것만 순차 생성 |
-| 이력 보존 | SQLite에 작업·자막·수정 이력·렌더 상태 저장. 업로드 파일과 렌더 결과는 디스크 보존 |
-
-### 오프라인 운영 조건
-
-소스만 복사해서는 실행할 수 없습니다. 대상 OS·Python·CPU에 맞는 패키지, 로컬 STT 모델, MP4 생성용 FFmpeg와 한글 글꼴을 미리 준비해야 합니다. 준비된 환경에서는 외부 AI API, 폰트 CDN, 런타임 모델 다운로드 없이 동작합니다.
-
-웹서버는 누락된 모델을 자동 다운로드하지 않습니다. CSV 검수는 Python 표준 라이브러리만 사용합니다.
-
-### 주요 기능의 개발 목적과 기술 선택
-
-다음은 설계 의도와 구현상의 제약을 함께 정리한 내용입니다. 기대 효과를 실제 정확도·작업 시간 개선 수치로 측정한 것은 아닙니다.
-
-| 기능 | 개발 목적·기존 문제 | 적용 기술·구현 방식 | 기대 효과·한계 |
-|---|---|---|---|
-| 음성인식 | 교육영상의 음성을 모두 수작업으로 전사하는 부담 | 로컬 faster-whisper/CTranslate2, CPU/int8, 한국어 전사. `Worker.batch()`가 generator를 끝까지 순회 | 외부 AI API 없이 초안 생성. 오인식·누락 가능성이 있어 사람 검수 필요 |
-| 다중 영상 큐 | 여러 영상을 매번 개별 실행하거나 동시에 처리하면 조작·CPU 부담 증가 | SQLite 작업 상태와 단일 `queue.Queue` Worker, 파일명 자연 정렬 | 순서 있는 처리와 실패 구분. 재시작 후 자동 이어달리기는 제공하지 않음 |
-| 적응형 분할 | 자동 구간 일부의 읽기 부담을 줄이려다 정상 구간까지 바꾸는 위험 | 자동 원구간을 기준으로 의심 구간만 검사. 실제 단어 시각·언어 후보·원문 범위 검증 후 선택 적용 | 원구간 우선·안전 조건을 통한 제한적 실험. 시청 가독성 개선 검증 전 |
-| CSV 사전 | 반복되는 회사 용어 오인식은 일반 맞춤법 검사로 찾기 어려움 | 알려진 incorrect→correct만 경계 조건으로 탐지, 매 요청 CSV 변경 감지 | 등록한 표현에 한정해 사람이 검토할 후보 제공. 사전에 없는 오류는 추측하지 않음 |
-| 클릭 교정·선택 등록 | 반복 수동 입력과 무확인 자동 교정의 위험 | textarea 초안의 위치·원문 재확인 후 부분 치환. 저장한 짧은 수정만 체크 선택으로 CSV 등록 | 검토 과정을 줄이려는 목적. 클릭과 최종 저장은 별개이며 복잡한 수정은 후보에서 제외 가능 |
-| 공통 편집·파일 변환 | 형식별 파일을 독립 수정하면 문구·시간이 서로 달라짐 | SQLite 공통 세그먼트를 export_text()로 TXT/SRT/VTT/SMI 변환 | 저장본의 일관성 유지. 형식별 인코딩·escape·밀리초 표현 차이는 존재 |
-| MP4·ZIP | 포털 CC와 자막 삽입 영상의 사용 목적이 다르고 여러 결과의 개별 수령이 번거로움 | FFmpeg 렌더, revision별 재사용, ZIP 디스크 생성·스트리밍 | 용도별 결과 제공. 렌더 CPU·디스크 비용 및 임시 ZIP 수명 제한 존재 |
-
-## 2. 기술 스택과 의존성
-
-### 운영에 필요한 구성
-
-버전은 직접 의존성 파일과 현재 Conda 환경의 배포 메타데이터를 대조했습니다. 다음 값은 **현재 Windows 개발 환경에서 확인한 버전**이며 모든 OS에서 동일하게 검증됐다는 뜻은 아닙니다.
-
-| 구분 | 구성 | 확인 버전·근거 |
-|---|---|---|
-| 실행 환경 | Windows AMD64 / Miniforge / Python | Python 3.12.15, 환경명 `subtitle-ai` |
-| 웹 API | FastAPI | 0.143.0, `backend/requirements.txt` |
-| ASGI 서버 | Uvicorn | 0.54.0, 동일 파일 |
-| 업로드 파싱 | python-multipart | 0.0.32, 동일 파일 |
-| STT | faster-whisper | 1.2.1, 동일 파일 |
-| 한국어 문장 분석 | kiwipiepy | 0.24.0, 적응형 후보 및 이전 문장 우선 모드 전용. 동일 requirements에 포함 |
-| 오디오·컨테이너 처리 | PyAV (`av`) | 18.1.0, 동일 파일 |
-| STT 실행 엔진 | CTranslate2 | 설치 버전 4.8.2, faster-whisper의 전이 의존성 |
-| VAD 등 | ONNX Runtime | 설치 버전 1.31.0, 전이 의존성 |
-| 모델 리소스·토크나이저 | huggingface-hub / tokenizers | 설치 버전 0.36.2 / 0.22.2, 전이 의존성 |
-| 배열 처리 | NumPy | 설치 버전 2.5.4, 전이 의존성·일부 테스트 사용 |
-| 데이터베이스 | SQLite / `sqlite3` | Python 표준 라이브러리 |
-| 사전·ZIP·작업 큐 | `csv`, `re`, `zipfile`, `queue`, `threading` 등 | Python 표준 라이브러리 |
-| 프론트엔드 | HTML/CSS/JavaScript | 프레임워크·Node.js 빌드 과정 없음 |
-| UI 글꼴 | Pretendard Variable | 프로젝트 내부 WOFF2, 라이선스 동봉 |
-| MP4 렌더링 | FFmpeg | 현재 Windows 실행 파일 9.0.2 essentials, libass/subtitles 및 libx264 사용 |
-| API 테스트 | httpx / unittest / TestClient | httpx 0.28.1, `backend/requirements-test.txt` |
-
-직접 운영 의존성은 `backend/requirements.txt`의 여섯 패키지입니다. 전이 의존성까지 함께 설치되어야 하며, 해당 파일이 모든 전이 버전을 고정하는 잠금 파일은 아닙니다.
-
-### 운영 필수 의존성과 실험 환경의 구분
-
-현재 환경에는 PyTorch 2.14.1, Transformers 4.57.6도 설치되어 있지만 웹 앱의 운영 필수 의존성은 아닙니다. **kiwipiepy 0.24.0은 분할 경계 분석에만 사용**합니다. 자동·5초·10초는 Kiwi를 호출하지 않으며, 과거 문장 우선은 이전 분석 경로를 유지합니다. 새 패키지·모델을 설치한 작업은 아닙니다.
-
-- 서비스는 이미 변환된 CTranslate2 모델을 사용합니다. 서비스 안에서 PyTorch 모델을 학습하거나 변환하지 않습니다.
-- 과거 Kiwi 자동 맞춤법·띄어쓰기 검수는 제거된 상태입니다. `korean_review.py`는 CSV만 검색하며, 새 `sentence_segmentation.py`의 문장 경계 분석과 역할이 다릅니다.
-- ET5나 별도 문법 교정 AI의 서비스 통합은 구현되어 있지 않습니다.
-- `backend/environment-lock.txt`는 과거 Windows 환경 기록입니다. Windows의 `file:///` 로컬 빌드 경로와 개발 도구가 포함되어 있어 다른 PC·Linux의 설치 파일로 그대로 사용하면 안 됩니다.
-
-## 3. 시스템 아키텍처
+## 2. 구조와 핵심 코드
 
 ```mermaid
-flowchart TD
-    U["사용자 브라우저"] --> F["HTML/CSS/JavaScript"]
-    F -->|"HTTP API / 업로드"| A["FastAPI create_app"]
-    A --> S["Store / SQLite"]
-    A -->|"배치·렌더 요청"| Q["Worker FIFO 큐"]
-    Q --> W["단일 작업 스레드"]
-    W -->|"영상 경로 전달"| P["faster-whisper / PyAV / VAD"]
-    P --> C["CTranslate2 CPU int8"]
-    C --> G["인식 결과 / regroup 후처리"]
-    G --> S
-    W -->|"별도 렌더 작업"| R["외부 FFmpeg / 자막 삽입"]
-    R --> O["디스크 MP4"]
-    A --> D["CSV 사전 검색 / 선택 등록"]
-    D --> CSV["incorrect,correct CSV"]
-    A --> B["BatchDownloads 별도 스레드"]
-    B -->|"MP4가 필요할 때만"| Q
-    B --> Z["디스크 ZIP"]
-    S --> E["공통 saved_text / export_text"]
-    E -->|"파일 미리보기·다운로드"| F
-    A -->|"SSE / 약 1초 간격"| F
-    A -->|"원본 영상 / Range 응답"| U
-    O --> A
-    Z --> A
+flowchart LR
+    B[브라우저 HTML/CSS/JS] -->|업로드·편집 API| A[FastAPI]
+    A --> D[(SQLite)]
+    A --> Q[단일 Worker 큐]
+    Q --> W[faster-whisper CPU int8]
+    W --> C[원시 인식·체크포인트]
+    C --> S[선택한 자막 분할]
+    S --> D
+    D -->|SSE·결과| B
+    B -->|revision 저장| D
+    D --> E[TXT/SRT/VTT/SMI 공통 변환]
+    E --> F[FFmpeg MP4]
+    E --> Z[ZIP 준비 스레드]
+    F --> Z
 ```
-
-### 동시성과 순차 처리
-
-- FastAPI는 요청을 처리하고, 실제 추론·외부 FFmpeg 렌더는 `Worker`의 **한 스레드·한 FIFO 큐**에서 실행합니다. 동시에 여러 Whisper 모델로 추론하지 않습니다.
-- 배치 하나의 추론은 큐 항목 하나이며, `Worker.batch()`가 그 안의 영상을 끝까지 순서대로 처리합니다. 대기 중인 렌더는 현재 배치 처리가 끝난 뒤 실행됩니다.
-- `Store.start()`는 다른 배치가 `running`이면 새 배치 시작을 거절합니다.
-- ZIP 준비는 `BatchDownloads`의 별도 스레드입니다. 자막 ZIP 준비는 추론과 겹칠 수 있지만, MP4를 새로 만들어야 하면 기존 Worker 큐를 기다립니다.
-- ZIP 준비 작업은 서버 전체에서 한 번에 하나만 허용합니다.
-- 사전 검색과 등록은 별도 가벼운 요청이며 서로 공유하는 lock으로 직렬화합니다. 추론 Worker와는 분리됩니다.
-- 진행 상태는 SSE로 전달합니다. 브라우저의 연결 응답이 유지된다는 사실만으로 추론 스레드가 진전 중임을 보장하지는 않습니다.
-
-## 4. 디렉터리와 코드 역할
-
-아래는 핵심 소스와 운영 데이터 위치입니다. 대용량 모델 내부와 실행별 시험 산출물은 생략했습니다.
 
 ```text
 subtitle-ai-project/
+├─ README.md / NEXTSTEP.md      현재 안내 / 미해결 작업
+├─ INTEGRITY_AUDIT.md           감사 당시 근거와 후속 보완 기록
+├─ docs/
+│  ├─ FILE_AUDIT.md             분류·이동·삭제·보존 근거
+│  └─ history/                 이전 설명·결과보고서·인수인계
 ├─ backend/
-│  ├─ app/
-│  │  ├─ main.py                 # 앱 생성·수명주기·HTTP API·보호 정책
-│  │  ├─ config.py               # 환경변수·로컬 모델/FFmpeg 경로 해석
-│  │  ├─ worker.py               # 순차 추론·진행 단계·FFmpeg 렌더
-│  │  ├─ store.py                # SQLite·revision·원본 보존·자막 형식 변환
-│  │  ├─ segmentation.py         # 단어 경계를 보존한 시간 구간 재구성
-│  │  ├─ sentence_segmentation.py # Kiwi 문장·형태소 후보와 발화 시간 결합
-│  │  ├─ adaptive_segmentation.py # 의심 원구간만 검사·후보 검증·유지 사유/문자 출처
-│  │  ├─ korean_review.py        # CSV 사전 검색 결과·UTF-16 위치·캐시
-│  │  ├─ term_dictionary.py      # CSV 읽기·검증·hot reload·안전한 추가
-│  │  ├─ dictionary_learning.py  # 저장 전후 수정 후보 추출·등록 검증
-│  │  └─ batch_download.py       # 저장본 고정·MP4 재사용·ZIP·정리
-│  ├─ dictionaries/
-│  │  ├─ korean_terms.csv        # 현재 운영 사전
-│  │  ├─ korean_terms.json       # 이전 형식 보관 자료
-│  │  └─ backups/               # 사이트에서 사전에 추가하기 전 원본 백업
-│  ├─ requirements.txt          # 직접 운영 의존성
-│  ├─ requirements-test.txt     # 운영 의존성 + httpx
-│  └─ environment-lock.txt      # 과거 개발 환경 기록
-├─ frontend/
-│  ├─ index.html                # 화면 구조와 로컬 리소스 연결
-│  ├─ app.js                    # 작업·초안·저장·탭·개별 다운로드·비교
-│  ├─ video-review.js           # 원본 플레이어·VTT CC·구간 이동/강조
-│  ├─ quality-analysis.js       # 저장 자막의 품질 의심 구간 탐지·초기 임계값
-│  ├─ quality-review.js / .css   # 품질 후보·유형 필터·revision 캐시·영상 이동 연결
-│  ├─ progress-status.js        # 확인된 진행률 표시·단계/연결 상태
-│  ├─ korean-review.js          # 편집 중 강조·클릭 교정·IME/위치 방어
-│  ├─ dictionary-learning.js    # 저장 후 선택적 사전 등록 UI
-│  ├─ batch-download.js         # 대상 확인·ZIP 상태·취소·다운로드
-│  ├─ tokens.css / typography.css
-│  ├─ style.css / portal.css / 기타 영역별 CSS
-│  ├─ fonts/pretendard/          # WOFF2 및 LICENSE.txt
-│  └─ images/                   # 방울이 헤더 이미지
-├─ scripts/
-│  ├─ prepare_resources.py      # 명시적으로 실행하는 외부 리소스 준비 도구
-│  └─ cdp.py                    # 테스트용 Chrome DevTools 통신
-├─ tests/                      # 단위·API·Chrome·명시적 실제 추론 검증
-├─ data/                       # workspace.sqlite3 및 instance.lock
-├─ uploads/                    # 서버가 복사한 원본 영상
-├─ outputs/                    # 모델 이력·MP4·일시적 ZIP
-├─ models/                     # 선택적 프로젝트 로컬 STT 모델
-├─ tools/ffmpeg/                # 현재 Windows용 FFmpeg·출처/라이선스
-├─ result/                     # 기존 독립 Whisper 실험 결과
-├─ test_runs/                  # 격리된 시험 데이터·보고서
-├─ backups/                    # 기존 소스·자료 백업
-├─ references/                 # 디자인·회사 참고자료
-├─ test_whisper.py / test_whisper.ipynb
-├─ SPEC.md
-├─ DEVELOPMENT_STATUS.md / NEXTSTEP.md
-├─ DEPLOYMENT.md / KOREAN_REVIEW.md / 기타 변경 보고서
-└─ README.md
+│  ├─ app/                     API·저장·추론·구간 편집·검수
+│  ├─ dictionaries/            운영 CSV / 보존 JSON
+│  ├─ requirements.txt         운영 직접 의존성
+│  ├─ requirements-test.txt    테스트 추가 의존성
+│  └─ environment-lock.txt     당시 환경 기록, 이식용 lock 아님
+├─ frontend/                   HTML·CSS·JS·로컬 글꼴·SVG·PNG
+├─ scripts/                    준비 도구 / 로컬 Chrome CDP
+├─ tests/                      단위·API·브라우저·실험 검사
+├─ test_whisper.py             초기 수동 추론 실험, 자동 실행 금지
+└─ data/ uploads/ outputs/ models/ tools/ result/ references/ backups/
+                               Git 제외 운영·모델·원본·도구·보관 자료
 ```
 
-웹 앱의 저장 기준은 `data/`, `uploads/`, `outputs/`입니다. `test_whisper.py`는 별도 콘솔 실험 코드이며 웹서버 진입점이 아닙니다. 이 파일은 개발 PC 경로와 `result/` 출력 이름이 고정되어 있으므로 웹 실행 안내 대신 사용하지 않습니다.
+| 파일·모듈 | 역할과 호출 관계 |
+|---|---|
+| `backend/app/main.py:create_app()` | FastAPI lifespan, 정적 파일, API, 토큰·Host·CSP, Worker 및 ZIP 관리자 연결 |
+| `config.py:Settings` | 저장 루트, 모델 탐색, CPU·용량·배포 경로·FFmpeg 설정 |
+| `store.py:Store` | 작업/원본/구간/revision 저장, 상태 전이, `complete()`·`save()`·`recover()` |
+| `worker.py:Worker.run()/batch()` | 추론과 MP4 렌더를 하나의 소유 스레드에서 순차 실행, 복구 실패 시 처리 차단/상태 안내 |
+| `checkpoints.py:Checkpoints` | 오디오·VAD 시간 매핑·확정 원시 결과와 디코더 커서 영속 저장/재개 |
+| `reset_jobs.py:ResetJobs` | 초기화 계획·경로 검증·격리 이동·DB 삭제·실패 재개 journal |
+| `segmentation.py:segment_subtitles()` | 자동/시간/적응형/과거 sentence 모드 분기 |
+| `adaptive_segmentation.py` | 제한적 후보 평가·출처·원문·시간 검증, 불확실하면 원구간 유지 |
+| `sentence_segmentation.py` | Kiwi 보조 분석과 과거 sentence 설정 호환 |
+| `segment_edits.py:current_segments()/normalize_structure()` | 최신 구조 revision 선택, ID/시간/출처/겹침 검증 |
+| `term_dictionary.py`·`korean_review.py`·`dictionary_learning.py` | CSV 읽기·등록 표현 탐지·저장한 텍스트 수정의 선택 등록 |
+| `upload_guard.py` | multipart 수신 단계 총량·임시/최종 공간 보호 |
+| `batch_download.py`·`download_names.py` | 저장본 snapshot ZIP·lease·정리 / 안전한 결과 파일명 |
+| `frontend/app.js` | 공통 화면 상태, SSE·API·탭·초안·저장 경쟁 처리 |
+| `segment-editor.js`·`quality-analysis.js` | 구조 편집/Undo, 텍스트·시간 기반 읽기 전용 품질 분석 |
+| `video-review.js`·`review-tools.js` | 영상·CC·시간 이동 / TXT 도구와 구형 브라우저 대체 오버레이 |
 
-CSS는 공통 토큰과 영역별 파일을 함께 적용합니다. Pretendard와 헤더 이미지는 같은 서버의 `/assets`에서 제공하며 외부 CDN을 사용하지 않습니다. 웹 UI 글꼴과 FFmpeg 영상 자막 글꼴은 서로 다른 설정입니다.
+CSS는 여러 역할별 파일을 HTML에서 직접 읽으며 빌드 과정이 없습니다. 별도 Node/Vite/Express/React를 설치하지 않습니다. ZIP 준비는 별도 스레드지만 MP4 인코딩은 같은 Worker 큐를 이용하므로 추론 중 렌더가 대기할 수 있습니다. 동시에 여러 서버 프로세스로 같은 저장소를 열지 않습니다.
 
-## 5. 전체 처리 흐름
+## 3. Windows 설치와 실행
 
-### 5.1 등록과 작업 생성
-
-1. `app.js:init()`가 `GET /api/config`로 모델 준비 여부·제한·요청 토큰을 받고 작업 이력을 불러옵니다.
-2. `uploadFiles()`가 파일과 상대 경로 목록을 multipart로 `POST /api/uploads`에 보냅니다. 폴더 선택은 브라우저의 상대 경로 정보를 사용합니다.
-3. 서버는 `safe_relative()`로 경로를 검사하고 확장자·용량을 검증합니다. 파일을 `uploads/<UUID>.<확장자>`에 1MiB 단위로 기록하며 SHA-256을 계산합니다.
-4. `probe()`가 PyAV로 영상 스트림과 길이를 확인합니다. 모든 파일이 반드시 Chrome에서 재생 가능하거나 음성 스트림이 있다는 보장은 아닙니다.
-5. `Store.register()`가 batch와 job을 만들거나 시작 전 batch에 추가합니다. `_sort()`가 숫자를 고려한 파일명 자연 정렬을 적용합니다. 같은 이름·같은 내용의 파일도 별도 UUID 항목으로 등록됩니다.
-6. 지원하지 않는 파일은 제외 사유를 반환합니다. 등록 실패로 생긴 해당 요청의 불완전 업로드만 정리합니다.
-
-### 5.2 모델 선택과 순차 추론
-
-1. 사용자가 모델·자막 목표 시간을 선택하고 시작합니다.
-2. `POST /api/batches/{batch_id}/start`가 모델 파일과 시작 조건을 검사합니다. `Store.start()`가 선택을 고정하고 job을 `queued`로 바꿉니다.
-3. 정확한 모델 저장소·알 수 있는 revision·실행 식별 정보를 `outputs/model_metadata/<ID>.json`에 남깁니다. DB의 model 값에도 저장소 식별자를 기록합니다.
-4. `Worker.submit_batch()` → `Worker.batch()` → `load_model()` 순으로 호출됩니다.
-5. `load_model()`은 선택한 로컬 경로를 CPU/int8·오프라인 모드로 로딩합니다. 같은 모델 식별자·경로·가중치 파일 크기/수정 시간이 유지되면 메모리의 모델을 재사용합니다. 모델 변경 시 이전 참조를 해제합니다.
-6. `model.transcribe(job['path'], ...)`에 영상 경로를 직접 전달합니다. 설치된 faster-whisper의 오디오 디코더는 PyAV로 읽고 기본 16kHz 모노 오디오로 재표본화합니다. 웹 코드가 별도의 WAV를 먼저 만드는 구조가 아닙니다.
-7. 한국어 전사, beam size 5, VAD를 사용합니다. 적응형·이전 문장 우선·초 단위 작업은 단어 타임스탬프를 요청하고, 자동 모드는 요청하지 않습니다.
-8. 반환 generator를 끝까지 순회합니다. 유효 문구·시작/종료·가능한 단어 시간을 메모리에 모으고 진행률을 갱신합니다.
-
-### 5.3 진행률과 결과 저장
-
-- 진행률은 반환된 세그먼트의 종료 시각을 영상 길이로 나눈 값이며 저장 완료 전 최대 99%입니다. 전체 batch 진행률은 job 진행률의 평균입니다.
-- `Worker.set_phase()`의 단계와 갱신 시각은 메모리 정보입니다. `GET .../events`가 약 1초마다 SSE로 작업 snapshot을 전달합니다.
-- 브라우저는 새로 확인된 값까지 1%씩 표시를 보간합니다. 인식 결과가 없는 동안 가상의 진척을 만들거나 남은 시간을 정확히 예측하지 않습니다.
-- `Store.complete()`가 `segment_subtitles()`로 분할 모드를 선택하고, 인식 원본과 최종 공통 세그먼트를 함께 보존합니다. 정상 저장 후 100%·완료가 됩니다.
-- 한 영상이 실패해도 해당 상태·사유를 남기고 이후 영상을 계속 처리합니다. 실패 영상은 별도 재시도할 수 있습니다.
-
-### 5.4 편집부터 다운로드까지
-
-1. 완료 영상을 선택하면 `loadResult()`가 공통 세그먼트를 받아 브라우저의 `state.draft` Map을 만듭니다.
-2. `수정`은 textarea 편집을 열고 CSV 사전 검색을 요청합니다. 제안 클릭도 `state.draft`의 해당 텍스트만 변경합니다.
-3. 파일 미리보기와 플레이어 CC는 `POST .../preview`에 draft 변경을 전달해 갱신합니다. DB에는 쓰지 않습니다.
-4. `변경 저장`은 `PUT .../subtitles`로 현재 revision과 변경 문구를 보냅니다. `Store.save()`가 검증·트랜잭션 저장·새 revision snapshot을 수행합니다.
-5. 저장 후 명확한 수정이 있으면 선택적 사전 등록 목록을 비동기로 표시합니다. 사전 등록 실패가 완료된 자막 저장을 취소하지 않습니다.
-6. TXT/SRT/VTT/SMI 다운로드는 `export_text()`가 **마지막 저장본**을 변환합니다.
-7. MP4는 저장 revision에 대응하는 렌더 작업을 요청합니다. ZIP은 확인한 각 영상의 저장 revision을 고정해 준비합니다.
-
-## 6. 개발 환경 구축
-
-### 6.1 기본 조건
-
-현재 검증 환경은 Windows AMD64, Python 3.12.15, Miniforge의 `subtitle-ai` 환경입니다. VS Code는 편집 도구이며 서버 실행에 필수는 아닙니다. Node.js/npm이나 프론트엔드 빌드 명령은 필요하지 않습니다.
-
-명령은 프로젝트 루트에서 실행합니다. 아래 새 환경 생성·설치는 **인터넷과 패키지 설치를 사용할 수 있는 준비 환경의 절차**이며, 이미 준비된 개발 PC에서 매번 반복할 필요는 없습니다.
+현재 확인 환경: Windows, Miniforge `subtitle-ai`, Python **3.12.15**. 아래 설치는 준비 PC에서 새 환경이 필요할 때만 수행합니다. 이 문서 정리 작업에서 패키지를 설치하지 않았습니다.
 
 ```cmd
 conda create -n subtitle-ai python=3.12
@@ -269,53 +103,18 @@ python -m pip install -r backend\requirements.txt
 python -m pip check
 ```
 
-테스트를 실행할 환경에는 다음 파일을 사용합니다.
+직접 의존성은 파일에 고정된 faster-whisper 1.2.1, av 18.1.0, FastAPI 0.143.0, Uvicorn 0.54.0, python-multipart 0.0.32, kiwipiepy 0.24.0입니다. 테스트 requirements는 운영 의존성과 httpx 0.28.1을 포함합니다. 실제 설치 CTranslate2는 4.8.2이며 직접 requirements의 고정 항목은 아닙니다. PyTorch/Transformers는 현재 서비스의 직접 필수 의존성이 아닙니다. Kiwi는 문장 분석용이며 자동 맞춤법·띄어쓰기 검수용이 아닙니다.
+
+프로젝트 루트에서 CMD:
 
 ```cmd
-python -m pip install -r backend\requirements-test.txt
-```
-
-`requirements-test.txt`는 운영 requirements를 포함합니다. 새 환경의 모든 전이 버전이 기존 PC와 같다고 가정하지 말고 설치 후 버전·기능을 확인해야 합니다. Python 3.12 다른 패치 버전도 실제 실행 검증이 필요합니다.
-
-### 6.2 기존 Conda 환경 확인
-
-```cmd
-conda activate subtitle-ai
-python -c "import sys; print(sys.executable)"
-python -m pip check
-```
-
-현재 개발 PC의 Python은 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`입니다. 이 실행 파일을 직접 지정하면 환경 활성화 없이도 해당 Python으로 서버를 실행할 수 있습니다.
-
-소스만 준비된 상태에서는 모델·FFmpeg가 별도 필요합니다. 모델 없이 서버 화면은 열 수 있지만 해당 모델 선택·추론 시작은 제한됩니다. FFmpeg 없이도 기본 STT·자막 편집·파일 내보내기는 가능하며 MP4 기능은 제한됩니다.
-
-## 7. 서버 실행·접속·종료
-
-### 7.1 Windows CMD
-
-일반적인 Conda 활성화 방식입니다. 프로젝트를 복사한 위치가 다르면 첫 경로를 바꿉니다.
-
-```cmd
-cd /d "%USERPROFILE%\subtitle-ai-project"
 conda activate subtitle-ai
 set HF_HUB_OFFLINE=1
 set TRANSFORMERS_OFFLINE=1
 python -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
-CMD에서 conda 명령을 찾지 못하지만 현재 Miniforge 경로가 맞는 경우:
-
-```cmd
-cd /d "%USERPROFILE%\subtitle-ai-project"
-call "C:\ProgramData\miniforge3\condabin\conda.bat" activate "C:\ProgramData\miniforge3\envs\subtitle-ai"
-set HF_HUB_OFFLINE=1
-set TRANSFORMERS_OFFLINE=1
-python -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
-```
-
-### 7.2 Windows PowerShell
-
-Conda가 PowerShell에 구성되어 있다면 같은 `conda activate subtitle-ai` 방식을 사용할 수 있습니다. 현재 환경의 실행 파일을 직접 지정하는 방법은 다음과 같습니다.
+현재 개발 PC의 PowerShell 직접 실행:
 
 ```powershell
 Set-Location "$env:USERPROFILE\subtitle-ai-project"
@@ -324,1427 +123,213 @@ $env:TRANSFORMERS_OFFLINE = '1'
 & 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
-오프라인 변수는 해당 터미널에서 실행하는 프로세스에 적용됩니다. 앱의 모델 생성 자체도 `local_files_only=True`를 사용합니다. 모델을 인터넷에서 준비하는 작업과 오프라인 앱 실행은 구분해야 합니다.
+다른 PC에서는 해당 위치 또는 활성화한 환경의 `python`을 사용합니다. `http://127.0.0.1:8000`에 접속하고 `/api/config` HTTP 200과 서버의 `Application startup complete`를 확인합니다. `localhost`는 로컬 이름이며 IPv6로 해석될 수 있으므로 위 명령에는 IPv4 loopback을 기준으로 접속합니다. 토큰이 포함된 config 응답을 공개 로그에 복사하지 않습니다.
 
-### 7.3 접속·정상 기동·종료
+종료는 서버 터미널의 Ctrl+C입니다. 네이티브 추론 반환을 기다려 종료가 지연될 수 있습니다. 운영 중 `--reload`와 다중 worker를 사용하지 않습니다. 모델이 없으면 화면은 열려도 해당 추론은 시작할 수 없습니다. FFmpeg가 없으면 MP4 관련 기능이 제한됩니다.
 
-- Chrome에서 **http://127.0.0.1:8000**에 접속합니다. 코드 변경 뒤 이전 화면이 남으면 편집 내용을 먼저 저장하고 **Ctrl+F5**로 새로고침합니다.
-- `127.0.0.1`은 현재 PC의 IPv4 loopback 주소입니다. `localhost`도 로컬 PC 이름이지만 주소 해석에 따라 IPv6를 선택할 수 있어, 위 IPv4 실행 명령과 함께 사용할 때는 `127.0.0.1`을 기준으로 확인합니다.
-- 서버 터미널에 `Application startup complete`와 `Uvicorn running`이 나오는지 확인합니다.
-- 별도 CMD/PowerShell에서 다음 읽기 전용 확인을 할 수 있습니다.
+## 4. 모델·FFmpeg·사전 준비
 
-```cmd
-curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8000/api/config
-```
+### 모델
 
-정상 응답은 200입니다. `/api/config`는 FFmpeg 준비 검사도 수행합니다. 반환 토큰을 공개 문서나 로그에 복사하지 않습니다.
+| 버튼 / ID | 신규 작업의 실제 저장소 |
+|---|---|
+| Small / `small` | `Systran/faster-whisper-small` |
+| Medium / `medium` | `Systran/faster-whisper-medium` |
+| Large / `large-v3` | `Systran/faster-whisper-large-v3` |
+| Turbo / `turbo` | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` |
 
-서버를 실행한 터미널에서 **Ctrl+C**로 종료합니다. 브라우저를 닫아도 서버는 종료되지 않습니다. 추론 중 종료는 현재 인식 구간이 반환될 때까지 지연될 수 있습니다. 렌더 프로세스와 서버 소유 작업을 정리한 뒤 종료하므로 불필요하게 강제 종료를 반복하지 않습니다.
+`Settings.model_path()`는 명시한 `SUBTITLE_MODEL_*` 경로 → 작업/소스 루트의 `models/<ID>` → 해당 Hugging Face 캐시를 확인합니다. 명시 경로가 잘못되면 다른 모델로 대체하지 않습니다. 기본 캐시는 `~/.cache/huggingface/hub`, 앱의 탐색 변경 변수는 `HF_HUB_CACHE`입니다. `model.bin`, `config.json`, `tokenizer.json`과 vocabulary 파일이 필요합니다. 모델 파일은 Git에 없습니다. 앱은 `local_files_only=True`로 로딩하며 자동 다운로드하지 않습니다.
 
-**항상 worker 1개로 실행합니다.** 같은 데이터 디렉터리에 대한 OS lock이 있어 다중 Uvicorn worker·중복 서버는 시작이 차단됩니다. 운영 작업 중 `--reload`도 사용하지 않는 편이 안전합니다.
+한국어 특화 Turbo `ghost613/...`는 보관된 실험 모델로 신규 Turbo 버튼에 연결하지 않습니다. 과거 저장소 이력·호환 코드·모델은 보존합니다. 모델 규모별 정확도·RAM·속도 수치를 이번에 측정하지 않았습니다.
 
-## 8. Whisper 모델 관리
+`scripts/prepare_resources.py`는 별도 승인된 준비 PC에서 Small/Windows FFmpeg를 받는 도구입니다. 앱이 실행하지 않으며 Linux 설치 스크립트도 아닙니다. 오프라인 모델·패키지·라이선스는 사전에 준비해야 합니다.
 
-### 8.1 현재 버튼과 실제 저장소
+### FFmpeg와 글꼴
 
-`config.py:MODEL_REPOS`가 신규 작업의 기준입니다.
+`Settings.ffmpeg()`는 `SUBTITLE_FFMPEG` 명시 경로 또는 번들/시스템 PATH를 확인합니다. Windows 번들은 `tools/ffmpeg/bin/ffmpeg.exe`이며 Git 제외입니다. **현재 작업 트리의 OS 분기 수정은 별도 미커밋 작업**이므로 Linux 배포 시 이 수정의 반영 여부를 반드시 확인하고 대상 Linux FFmpeg 경로를 명시합니다. FFmpeg의 `subtitles` 필터·libass·한글 글꼴이 MP4 렌더에 필요합니다. 프론트엔드 Pretendard WOFF2와 라이선스는 Git에 있지만 FFmpeg가 같은 글꼴을 자동 사용하는 것은 아닙니다.
 
-| UI 버튼 | API 모델 ID | 실제 CTranslate2 저장소 | 구분 |
-|---|---|---|---|
-| Small | `small` | `Systran/faster-whisper-small` | Whisper Small |
-| Medium | `medium` | `Systran/faster-whisper-medium` | Whisper Medium |
-| Large | `large-v3` | `Systran/faster-whisper-large-v3` | 일반 Whisper Large-v3 |
-| Turbo | `turbo` | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | 일반 Large-v3 Turbo 계열 |
+### 사용자 사전
 
-모델은 규모·구조가 다르며 CPU 처리 시간과 메모리도 달라질 수 있습니다. 이 README는 비교 정확도·속도·필요 RAM을 임의의 수치로 제시하지 않습니다. 현재 PC에서는 네 모델의 필수 파일이 발견됐지만, 이는 모든 영상의 로딩·정확도·성능을 새로 검증했다는 뜻은 아닙니다.
-
-`ghost613/faster-whisper-large-v3-turbo-korean`은 음성 누락 문제로 신규 Turbo 연결에서 제외한 **보관 실험 모델**입니다. 기존 파일·캐시와 과거 결과의 저장소 이력은 보존합니다. 과거 작업 재시도에서 그 작업의 저장소를 해석하는 호환 코드가 있으므로, 과거 한국어 모델 작업을 재시도하면 신규 일반 Turbo 작업과 동일하지 않을 수 있습니다. 원인 비교 실험을 자동 재개하지 않습니다.
-
-### 8.2 경로 탐색과 오프라인 로딩
-
-일반 모델은 다음 순서로 찾습니다.
-
-1. `SUBTITLE_MODEL_SMALL/MEDIUM/LARGE_V3/TURBO` 환경변수가 있으면 해당 경로만 사용합니다. 상대 경로는 **소스 프로젝트 루트** 기준입니다. 잘못 지정하면 다른 캐시로 몰래 대체하지 않습니다.
-2. 변수가 없으면 작업 루트의 `models/<모델 ID>`, 소스 루트의 같은 폴더를 확인합니다.
-3. 이후 Hugging Face 캐시의 해당 저장소 `refs/main`과 snapshot 폴더를 확인합니다.
-
-```text
-models/
-├─ small/
-├─ medium/
-├─ large-v3/
-├─ turbo/
-└─ whisper-large-v3-turbo-korean-ct2/  # 보관된 실험 모델
-```
-
-`model.bin`, `config.json`, `tokenizer.json`은 파일 존재와 0바이트가 아닌지 확인합니다. 추가로 `vocabulary.json` 또는 `vocabulary.txt`의 존재를 확인합니다. 단순 파일 검사는 가중치 무결성이나 CPU 호환성을 완전히 보장하지 않습니다.
-
-기본 캐시는 사용자 홈의 `.cache/huggingface/hub`이며 이 앱의 탐색에서는 `HF_HUB_CACHE`로 변경합니다. `HF_HOME`만 바꿨다고 앱의 자체 경로 탐색도 자동으로 같은 위치를 사용한다고 가정하지 않습니다.
-
-### 8.3 실제 추론 설정
-
-```python
-WhisperModel(
-    local_model_path,
-    device="cpu",
-    compute_type="int8",
-    local_files_only=True,
-    cpu_threads=settings.cpu_threads,
-)
-```
-
-전사는 `language="ko"`, `task="transcribe"`, `beam_size=5`, `vad_filter=True`입니다. 적응형·이전 문장 우선・목표 초 단위 작업에 `word_timestamps=True`를 추가합니다. 자동 원구간 모드는 단어 정렬을 추가 요청하지 않습니다. 적응형 추가로 기존 자동/5초/10초의 추론 옵션을 바꾸지 않았습니다. 별도로 지정하지 않은 VAD 세부 임계값·temperature 등은 설치된 faster-whisper의 기본값을 사용합니다.
-
-파일이 없거나 로딩이 실패하면 오류를 표시합니다. 자동 다운로드·다른 모델로의 대체·GPU 사용은 구현하지 않았습니다.
-
-### 8.4 최초 모델 준비
-
-다운로드는 인터넷을 사용할 수 있는 준비 환경에서 별도로 수행합니다. 앱의 첫 시작이 자동 다운로드 단계는 아닙니다. 아래는 **일반 Turbo를 새로 준비하는 예시**이며 이미 준비된 모델에 반복 실행할 필요가 없습니다. 준비 터미널은 오프라인 변수가 꺼진 상태여야 합니다.
-
-```cmd
-python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='mobiuslabsgmbh/faster-whisper-large-v3-turbo', local_dir='models/turbo', allow_patterns=['model.bin','config.json','tokenizer.json','vocabulary.*','preprocessor_config.json','tokenizer_config.json'])"
-```
-
-다른 모델도 위 표의 정확한 저장소와 대상 폴더를 사용합니다. `scripts/prepare_resources.py small`은 Small 모델 준비, `... ffmpeg`는 Windows FFmpeg 준비 기능을 가진 별도 도구입니다. 앱에서 자동 실행하지 않으며 네트워크·디스크 쓰기를 수행합니다. FFmpeg 준비 도구는 외부 배포 SHA-256을 검사하고 기존 실행 파일 덮어쓰기를 거절합니다.
-
-오프라인 대상 PC에는 완성된 모델 파일을 복사한 후 실제 CPU/int8 로딩을 별도로 검증해야 합니다.
-
-## 9. 사용자 사전과 선택적 교정
-
-### 9.1 운영 CSV
-
-운영 파일은 **`backend/dictionaries/korean_terms.csv`**입니다. 이전 `korean_terms.json`은 보관 자료이며 기본 검색에는 사용하지 않습니다.
+기본은 `backend/dictionaries/korean_terms.csv`, UTF-8 BOM이며 헤더는 정확히 다음 두 열입니다.
 
 ```csv
 incorrect,correct
-타자마,파자마
-HR 디본관,HRD 본관
 ```
 
-- 첫 열 `incorrect`는 알려진 오인식 표현, 둘째 열 `correct`는 권장 표현입니다. `reason` 열은 없습니다.
-- 한 오인식 표현당 한 행입니다. 같은 교정어에 여러 오인식 표현을 연결하려면 행을 나눕니다.
-- UTF-8 BOM으로 보관하고 Python은 `utf-8-sig`로 읽습니다. Excel에서는 **CSV UTF-8(쉼표로 분리)**로 저장합니다. XLSX·CP949 파일로 바꾸지 않습니다.
-- 쉼표가 있는 셀은 따옴표로 감싸고 셀 안 따옴표는 두 번 씁니다. Excel은 일반적으로 저장 시 이 인용 규칙을 처리합니다.
-- 최대 1MiB·10,000행, 표현당 최대 100자입니다. 빈 표현·앞뒤 공백·개행·중복 오인식·동일한 교정 전후·연쇄 충돌 매핑은 검증 오류입니다.
-- 파일 변경은 **다음 검수 요청**부터 반영됩니다. 이미 표시된 제안이 파일 저장 순간 자동 갱신되지는 않습니다. 미저장 자막을 먼저 저장한 뒤 편집 모드를 닫고 다시 `수정`을 누르면 새 요청이 발생합니다.
+한 오인식 표현당 한 행이며 실제 용어는 이 README에 복사하지 않습니다. Excel에서는 CSV UTF-8로 저장하고 잠금이 있으면 닫은 뒤 재검수합니다. `TermDictionary.load()`가 요청마다 파일을 읽고 해시가 바뀌면 재구성하므로 **다음 검수 요청**에 반영됩니다. 이미 표시된 버튼을 실시간 자동 갱신한다는 뜻은 아닙니다. 읽기 실패는 안내하고 편집·저장은 유지합니다.
 
-`SUBTITLE_TERM_DICTIONARY`로 별도 CSV 경로를 지정할 수 있습니다. 기본 사전 위치는 작업 데이터 루트가 아니라 소스의 `backend/dictionaries/`입니다.
+현재 CSV는 로컬에 있으나 **미추적 사용자 데이터**입니다. 이번 정리에서도 변경·삭제·커밋하지 않습니다. 새 clone에는 없으므로 승인된 사전을 별도로 배치하거나 `SUBTITLE_TERM_DICTIONARY`로 지정합니다. JSON은 과거 보존본이며 운영 CSV로 자동 대체하지 않습니다.
 
-### 9.2 탐지·주황색 강조·클릭
+## 5. 자막 생성과 분할
 
-`TermDictionary.load()`가 CSV를 검증하고 내용 해시 변경을 감지합니다. `inspect()`는 등록된 오인식 표현을 escape한 정규식으로 검색하며, 일부 조사 뒤붙임과 단어 경계를 처리합니다. 임의의 유사어를 추측하거나 사전에 없는 단어를 오류로 판정하지 않습니다. 띄어쓰기·문맥 변형 전체를 포괄하는 검색은 아닙니다.
+`main.uploads()`가 용량/형식/컨테이너를 검증하고 파일과 Batch/Job을 등록합니다. `Store.start()`에 모델·분할 설정을 고정한 뒤 `Worker.submit_batch()`가 큐에 넣습니다. `Worker.load_model()`은 CPU/int8 모델 하나를 재사용하며 변경 시 이전 참조를 정리합니다.
 
-`수정`을 누르면 `KoreanReview.review()`를 요청합니다. 한 요청은 최대 8구간·합계 2,000자, 구간당 1,000자입니다. 더 긴 구간은 수동 확인 대상으로 안내하며 편집은 가능합니다. 객체·캐시는 재사용하고 한 번에 한 요청만 검색/등록 lock을 사용합니다.
+실제 추론 옵션은 한국어 `language='ko'`, `task='transcribe'`, `beam_size=5`입니다. 실제 체크포인트 경로에서는 faster-whisper 기본 VAD 도구로 음성을 먼저 준비하고, VAD를 중복 적용하지 않도록 내부 transcribe의 VAD는 끈 뒤 저장한 원본 시간 매핑을 복원합니다. 자동 원구간은 추가 단어 정렬을 요청하지 않고 적응형·시간·과거 sentence 모드는 `word_timestamps=True`를 요청합니다.
 
-주황색 표시는 편집 모드에서만 나타납니다.
-
-> 주황색 표시는 사용자 사전에 등록된 교정 대상입니다. 클릭하면 수정됩니다.
-
-버튼은 **`"기존단어" → "추천단어"`**만 표시합니다. 클릭 또는 키보드 Enter/Space로 초안의 해당 범위만 바꾸고, 나머지 후보의 위치를 보정한 뒤 재검색합니다. 원문·위치·현재 초안·IME 상태를 확인하여 오래된 후보를 잘못 적용하지 않도록 방어합니다.
-
-textarea 뒤의 강조 레이어를 사용하므로 저장 데이터에 HTML 강조 태그를 넣지 않습니다. Python 위치는 브라우저와 맞게 UTF-16 인덱스로 변환합니다. 입력 중에는 이전 강조를 지우고 약 650ms 후 재검색합니다. Chrome에서 적용 직후 Ctrl+Z를 검증했지만, 탭 전환으로 textarea가 다시 생성되면 입력 이력이 유지되지 않을 수 있습니다.
-
-**클릭은 저장이 아닙니다.** `변경 저장` 전에는 DB·다운로드에 반영하지 않습니다. `취소`는 마지막 저장본으로 돌아갑니다. CSV 오류·파일 잠금으로 검수를 못해도 자막 편집·저장은 계속 사용할 수 있습니다.
-
-### 9.3 저장한 수정을 사전에 추가
-
-직접 문구를 수정하고 저장하면, 짧고 명확한 수정에 한해 **‘수정한 표현을 사전에 추가할까요?’** 목록이 나타납니다.
-
-1. 저장 전후 문구를 확인합니다. 항목에 마우스를 올리면 문맥을 볼 수 있습니다.
-2. 필요한 항목만 체크합니다. 처음에는 모두 미선택입니다.
-3. **선택 항목 추가**로 CSV에 기록하거나 **넘어가기**로 종료합니다.
-
-서버는 직전 저장 snapshot과 현재 저장본을 비교합니다. 숫자·한 글자·공백만 변경, 문장 삽입/삭제, 긴 재작성, 기존 사전 제안 적용, 중복·모호한 매핑은 제외하거나 보수적으로 생략합니다. 간단한 조사 제거도 문자열 기반이어서 모든 수정을 정확한 어휘로 분리하지는 못합니다. 후보는 최대 50개를 표시하며 복잡한 표현은 CSV에서 직접 관리합니다.
-
-등록은 자막 저장과 별도입니다. 사용자가 선택한 저장 이력의 매핑만 허용하고 CSV 버전 충돌을 확인합니다. 임시 파일 검증 → 원본 백업 → 해시 재확인 → 파일 교체 순서로 기록합니다. 백업은 **CSV가 있는 폴더의 `backups/`**에 생성합니다. 등록 실패가 이미 저장된 자막을 되돌리지는 않습니다.
-
-Excel/VS Code와 사이트에서 CSV를 동시에 저장하지 않는 편이 좋습니다. 앱 내부 lock·해시 검사·원본 백업이 외부 편집기의 모든 경합을 완전히 통제하는 것은 아닙니다.
-
-## 10. 공통 자막 데이터와 파일 변환
-
-### 10.1 데이터의 기준
-
-네 파일 형식은 별도 편집 문서가 아닙니다. **공통 저장 결과는 `segment_edits.current_segments()`가 읽는 하나의 세그먼트 목록**입니다. 기존 작업은 `segments` 행을 사용하며, 구조 편집을 저장한 작업은 최신 `revisions.content`의 `source_ids` 포함 스냅샷을 사용합니다. 두 저장 방식을 호출자마다 임의로 선택하지 않습니다.
-
-```json
-{
-  "id": "세그먼트 UUID",
-  "job_id": "영상 작업 UUID",
-  "sequence": 1,
-  "start": 1.25,
-  "end": 3.8,
-  "original_text": "AI가 생성한 재구성 원문",
-  "saved_text": "마지막으로 저장한 문구"
-}
-```
-
-시각은 초 단위 실수이며 직접 입력은 `HH:MM:SS.mmm`입니다. 기존 `changes[{id,text}]` 요청은 계속 지원하고, 구조 편집은 `segments[{id,start,end,text,source_ids}]` 전체 초안을 같은 저장 API로 보냅니다. 구조 초안과 changes를 동시에 수정하는 요청은 거부합니다. 새 ID는 `draft:`와 32자리 UUID hex이며 저장 후에도 유지합니다. 자세한 저장·검증은 15.8절을 참고합니다.
-
-| 계층 | 역할 |
-|---|---|
-| `recognition_originals` | 구간 재구성 전 Whisper 문구·시각·가능한 단어 정보 |
-| 이어하기 체크포인트 | `inference_checkpoints`: 확정 원시 결과·디코더 커서·문맥·입력/설정 식별·버전·무결성 해시 |
-| 초기화 복구 기록 | `reset_intents`: 대상 묶음·소유 파일 계획·격리 식별자·진행 상태·오류. 완료 기록은 중복 요청 방지용으로 유지 |
-| `segments.original_text` | 선택한 구간 설정으로 구성된 AI 원본. DB trigger로 변경 방지 |
-| `segments.saved_text` | 구조 편집 전 작업의 저장 문구. 구조 편집 후에는 원본 행을 보존하고 최신 revision을 읽음 |
-| `revisions` | 전체 저장 snapshot. source_ids가 있는 구조 편집 작업에서는 문구·시간·구성의 현재 저장본 역할도 수행 |
-| 브라우저 초안 | `state.draft` 문구 Map과 편집 중 구간 목록, `SegmentEditor`의 별도 저장본 기준·Undo. 새로고침 복원용 영구 저장 아님 |
-
-`Store.save()`는 현재 revision을 확인하고 저장하므로 다른 화면에서 먼저 저장했다면 충돌을 알립니다. 빈 문구·빈 줄·NUL·10,000자 초과 문구와 잘못된 구간 ID를 거절합니다. 취소는 브라우저 초안을 저장본으로 되돌리며 AI 원본·과거 revision을 지우지 않습니다. 과거 revision으로 되돌리는 전용 UI/API는 없습니다.
-
-### 10.2 적응형 자막 분할과 원구간 유지 정책
-
-**현재 신규 기본값은 자동(Whisper 기준)입니다.** `regroup(segments, None)`가 인식 원세그먼트를 깊은 복사하므로 시간·문구·구간 개수를 변경하지 않습니다. 이전 문장 우선 기능은 별도 이력용 모드로 남아 있으며, adaptive로 재해석하지 않습니다.
-
-#### 도입 배경·기술 선정 근거
-
-Whisper 구간은 ASR 처리 결과이므로 간혹 짧은 전환이나 긴 설명이 나올 수 있지만, 이를 이유로 모든 구간을 고치면 잘 작동하던 발화 타이밍도 바뀝니다. 일정 초 단위는 의미 중간을 끊을 수 있고, Kiwi 문장 경계만 적용하면 마침표 없는 전사·연결어미·카운트다운에서 실제 발화 단위와 달라질 수 있습니다. 강의의 긴 설명과 인터뷰의 짧은 주고받기는 특성이 다르지만, 현재 시스템은 콘텐츠 종류나 화자를 자동 판별하지 않습니다.
-
-따라서 적응형은 **선택한 경우에만 의심 원구간을 검토하고, 불확실하면 원본 유지**를 기본 정책으로 삼습니다. 문장 하나를 반드시 자막 하나로 만들거나 3~5초로 맞추지 않습니다. 실제 시청 평가 전에는 가독성이 좋아졌다고 판정하지 않습니다.
-
-| 기술·정책 | 실제 역할·선정 이유 |
-|---|---|
-| faster-whisper / CTranslate2 | 기존 한국어 전사와 원구간을 생성하는 기준선. 기존 모델·CPU/int8·beam/VAD 설정 유지 |
-| Whisper 시각 | 원세그먼트 바깥 경계를 보존하고 실제 단어 시각으로 내부 분할 가능성을 확인. 시간 없는 문자 비례 추정은 금지 |
-| kiwipiepy 0.24.0 | 필요한 후보에만 split_into_sents(return_tokens=True)로 문장 끝·EF/EC 정보를 얻는 보조 분석기. 문구를 교정하지 않음 |
-| 적응형 판단 | 표시 시간·문구 길이·CPS·안전한 단어 매핑·언어 근거·화자 위험·문자 출처를 검사 |
-| 원본 유지 | 안전 조건을 만족하지 못한 후보만 폐기. 정상 구간은 분석 없이 그대로 통과하고 기존 사용자 수정본은 재처리하지 않음 |
-
-#### 네 가지 신규 옵션과 과거 호환
-
-| 옵션 | 개발 목적·동작 | 장점 | 한계·적합한 상황 |
-|---|---|---|---|
-| **자동 (Whisper 기준)·기본값** | 원세그먼트를 그대로 사용 | 기존 동작 보존, Kiwi·추가 단어 정렬 비용 없음 | 원구간의 긴 문구/짧은 전환은 남음. 기본 운영·비교 기준 |
-| **가독성 최적화 (실험)** | 의심 구간만 후보 생성·검증 후 선택 적용 | 원문 출처·적용/유지 사유 추적, 불확실한 병합/분할 보류 | 단어 정렬 추가 비용·Kiwi 초기화 메모리. 실제 시청 비교가 필요한 실험 |
-| **5초** | 기존 regroup()의 절대 5초 창에 단어 묶기 | 기존 사용 방식 유지, 비교적 짧은 시간 단위 | 문장 중간 분리·시간 추정 가능. 문장 완결성/정확히 5초 보장 없음 |
-| **10초** | 같은 기존 알고리즘의 10초 창 | 더 긴 시간 단위가 필요한 경우 | 긴 문구/문장 중간 분리 가능. 적응형 안전 기준을 적용하는 방식이 아님 |
-
-신규 UI에는 이 네 값만 표시합니다. 과거 3/7/2.5초 등은 해당 이력에서 읽기 전용 옵션으로 나타납니다. `segmentation_mode=sentence`는 ‘문장 우선 · 과거 작업 설정’으로 표시하고 **이전 sentence_regroup() 경로**로 재시도합니다. 기존 작업 조회·새로고침만으로 DB 설정이나 자막을 바꾸지 않습니다. 새 작업으로 이동하면 자동 기본값으로 돌아옵니다.
-
-시작 API는 mode/interval 모두 생략 시 auto입니다. 과거 클라이언트의 명시적 interval_seconds:null도 auto, 숫자는 time입니다. adaptive와 sentence는 interval_seconds:null을 사용합니다. 모순된 설정은 거절합니다. 기존 segmentation_mode 열을 그대로 쓰며 **이번 적응형 추가에서 DB 스키마를 추가하지 않았습니다.**
-
-#### 자막 가독성 설계 근거: 공식 가이드와 자체 기준 구분
-
-**A. Netflix 공식 참고자료** — 2026-10-15에 다음 원문을 확인했습니다.
-
-| 공식 문서·URL | 확인한 내용·적용 조건 |
-|---|---|
-| [Timed Text Style Guide: General Requirements](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements) | 일반 기준: 최소 5/6초(24fps의 20프레임 예시), 최대 7초, 최대 2줄. 언어·파일·타이밍별 지침도 확인하도록 안내 |
-| [Timed Text Style Guide: Subtitle Timing Guidelines](https://partnerhelp.netflixstudios.com/hc/en-us/articles/360051554394-Timed-Text-Style-Guide-Subtitle-Timing-Guidelines) | 음성·화면 전환 동기화와 전체 재생 검수 강조. 도입부는 24fps 기준을 설명하지만 최소 시간 항목에는 20프레임을 4/5초로 표기. 일반 문서의 5/6초와 수치 표현이 달라 단일 값으로 동일시하지 않음 |
-| [Korean Timed Text Style Guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/216001127-Korean-Timed-Text-Style-Guide) | 번역 자막 I.15: 성인 12/아동 9자·초. 한국어 SDH II.3: 성인 14/아동 11자·초까지 상향 가능. 두 절 모두 줄당 16자 기준과 라틴 문자·공백·부호의 0.5자 계산 규칙이 있으며 SDH는 최대 2줄도 명시 |
-
-프레임 수의 시간 환산은 실제 fps에 따라 달라집니다. 문서의 20프레임/4/5초 표기를 임의로 24fps의 정확한 수학적 등식이라고 해석하지 않습니다. 방울자막은 **Netflix 납품 도구·공식 인증 서비스가 아니며**, 번역이나 SDH 규격 전체를 구현하지 않습니다. 반복 발화 삭제, 문장부호 변경, 시각 연장/체이닝·쇼트 보정 등도 적용하지 않습니다.
-
-**B. 방울자막의 자체 초기 설계값** — `adaptive_segmentation.py`의 상수·조건입니다. 아래 가독성 지표는 규격 충족 판정이 아니라 후보 검토용입니다. 기대 효과·설계 의도와 실제 시청 개선은 구분합니다.
-
-| 항목 | 실제 값·판단·선택 근거 |
-|---|---|
-| 짧은 구간 | MIN_DURATION=5/6초 미만. 일반 가이드 참고 탐지값이며 짧다고 무조건 병합하지 않음 |
-| 긴 구간 | LONG_DURATION=7초 초과 **이면서** 32자 초과, 또는 MAX_CHARS=48자 초과일 때만 분할 검토. 7초 참고 + 32/48자는 자체 보수적 초기값 |
-| 읽기 부담 | len(text)/(end-start), 공백·부호 포함 Python 문자 수. CPS_LIMIT=12는 성인 번역 참고값이나 Netflix의 가중 글자 계산과 다름. 이것만 높으면 자동 분할하지 않고 검토 상태 유지 |
-| 줄 수 | ceil(len(text)/24)는 자체 길이 대리 지표. 기존 개행 수와 별도 측정. 실제 화면·글꼴의 두 줄 보장이나 자동 줄바꿈은 구현하지 않음 |
-| 분석 크기 | 한 후보 최대 1,200자. 전체 전사를 연결해 재분리하지 않음 |
-| 분할 근거 | 유효한 원문 대응 단어 시각 필수. Kiwi 문장 끝/EF, EC+간격 ≥0.15초, 또는 부호 등 언어 근거를 확인. EF가 아닌 후보는 실제 간격 ≥0.15초도 필요 |
-| 분할 안전 조건 | 두 조각 모두 ≥5/6초·≤48자. 각 CPS ≤12 및 원구간 CPS+0.5. +0.5는 작은 시각 차이에 대한 자체 초기 허용폭이며 개별 CPS가 미세 증가할 수 있음. 시청 무해성을 증명하는 값은 아님 |
-| 분할 선택 | 조건을 통과한 후보 중 최대 조각 글자 수가 작은 것, 이후 두 표시 시간 차이가 작은 것. 긴 문장 한 번에 두 조각까지만 검토하며 안전하지 않으면 전체 해당 구간 유지 |
-| 병합 근거 | 왼쪽 <5/6초 + 인접 두 원구간에 같은 명시적 speaker_id + 왼쪽 EC 필요. 현재 Whisper 경로는 speaker_id를 생성하지 않아 실제 운영의 짧은 구간 병합은 보류 |
-| 병합 시간/길이 | 실제 간격 0~0.15초, 두 번째 발화 시작의 앞당김 노출 ≤0.8초, 합친 표시 1~4초·≤32자·≤12CPS. 모두 자체 초기 제한 |
-| 보호·보류 | 카운트다운·번째·숫자/시간 표현 경계는 기존 _protected() 재사용. 대화 하이픈·대괄호 표기, 모호한 공백, 다른/없는 화자 정보는 보류. 화자를 언어/간격만으로 추정하지 않음 |
-
-읽기 부담 지표와 화면 길이를 줄이더라도 발화 동기화·화자 위험을 먼저 검사합니다. 48자/7초를 만족시키기 위해 원문을 지우거나 시각을 새로 추정하지 않습니다. 한 자막에 긴 설명이 있어도 안전한 두 조각을 못 만들면 검토 필요 상태로 남습니다.
-
-#### 실제 입력·출력·호출 순서
-
-입력은 **recognition_originals에 저장할 Whisper 원자료**이며 `{start,end,text,words?}` 목록입니다. 사용자의 saved_text가 아닙니다. 출력은 같은 공통 세그먼트의 문구·시각이며, 변경 구간은 `{source_index,char_start,char_end}` 문자 범위도 진단 내역에 기록합니다. 원자료에 별도 ID가 없으므로 0부터 시작하는 원세그먼트 인덱스와 immutable 원자료 hash가 출처입니다.
-
-```mermaid
-flowchart TD
-    A["Whisper 원세그먼트·선택적 단어 시각"] --> B["Store.complete → segment_subtitles"]
-    B --> C{"선택 모드"}
-    C -->|자동| D["원구간 deepcopy"]
-    C -->|5초 / 10초 / 과거 숫자| E["기존 regroup 유지"]
-    C -->|이전 sentence| F["이전 sentence_regroup 유지"]
-    C -->|adaptive| G["원본 시각·영상 범위 검사"]
-    G --> H{"길이·시간·CPS 의심 구간?"}
-    H -->|아니오| I["해당 원구간 그대로"]
-    H -->|예| J["해당 구간만 병합/분할 후보"]
-    J --> K["필요한 경우 Kiwi·실제 단어 시각 확인"]
-    K --> L{"문자 출처·읽기·시간·화자 조건"}
-    L -->|불확실 / 분석 실패| I
-    L -->|통과| M["해당 후보만 적용"]
-    I --> N["전체 시간 순서 최종 검증"]
-    M --> N
-    N --> O["판단 내역 보존 + 원본/공통 구간 저장"]
-    D --> O
-    E --> O
-    F --> O
-    O --> P["기존 검수·편집·4형식·MP4·ZIP"]
-```
-
-| 단계 | 실제 함수·입력/처리/출력 |
-|---|---|
-| 기준선 확보 | `Worker.batch()`가 generator 끝까지 수집. 자동은 그대로 복사하며, 적응형을 고른 새 작업만 추가 단어 정렬 요청. 기존 자동/5초/10초 옵션은 유지 |
-| 원본 검사 | `adaptive_regroup()` → `validate_timeline()`: start≥0, start<end, 유한 시각·비겹침·영상 길이 이내 확인. 잘못된 원본 시각이면 오류를 내고 새 잘못된 구간을 저장하지 않음 |
-| 의심 구간 판별 | `metrics()`: 표시 시간·문자 수·CPS·줄 수 대리값. 정상 구간은 deepcopy하고 Kiwi 호출 안 함 |
-| 긴 구간 후보 | `_split()`이 해당 원세그먼트의 `_units()` 매핑을 재사용. 단어 문구가 정확히 원문과 대응하고 모든 시각이 원구간 안에서 순서대로 유효할 때만 사용. 없으면 해당 구간 유지 |
-| 짧은 구간 후보 | `_merge()`가 인접 두 구간만 검토. 화자 정보·연결어미·실제 간격·조기 노출·문구 길이·읽기 시간 검증. 현재 ASR에 화자 정보가 없으므로 보통 이 단계에서 보류 |
-| 언어 후보 | `_language()`가 같은 단일 스레드 Kiwi 객체/lock을 재사용해 split_into_sents(return_tokens=True) 호출. Token.form으로 원문을 덮어쓰지 않으며 space()/오타 교정은 호출하지 않음 |
-| 적용 심사 | `validate_candidate()`로 정확한 원문 슬라이스·범위의 연속/순서/전체 포함·외곽 시각 일치 검사. 이전/다음 자막과의 시간 관계도 검사. 예외·불충분한 근거는 해당 후보만 keep |
-| 최종 검증 | 모든 원구간의 문자 범위가 순서대로 정확히 한 번 포함되는지 다시 확인하고 전체 시간 순서·비겹침·영상 범위 재검사. 내부 구현 결함 등 예상하지 못한 최종 실패는 잘못된 결과 저장을 중단 |
-| 진단 보존·저장 | `Store.complete()`가 outputs/segmentation_metadata/영상ID.json에 사유·지표·문자 범위·원자료 hash를 보존. 기록 실패 시 변환을 버리고 원구간으로 저장. recognition_originals와 original_text/saved_text 초기값 저장 |
-| 기존 흐름 연동 | 이후 편집은 saved_text만 변경하고 revision을 생성. export_text()/FFmpeg/ZIP은 기존 저장본 사용. AI 원본 비교는 재구성된 original_text 대 saved_text이며 Whisper 원자료도 별도 조회 |
-
-#### 원문·공백·시간 불변 조건과 진단 확인
-
-분할은 원문 문자열의 **정확한 문자 슬라이스**입니다. 두 조각 사이의 원래 공백은 다음 조각의 앞 공백으로 남기며 삭제·정규화하거나 문장부호를 생성하지 않습니다. 한 원문을 다시 이어 붙이면 공백을 포함해 동일해야 합니다. 표시용 자동 개행은 추가하지 않습니다.
-
-병합하는 경우에만 서로 다른 원세그먼트 사이에 선언된 공백 한 칸을 추가합니다. 각각의 원문은 그대로 포함하며 이미 양끝 공백이 있으면 모호하므로 병합을 보류합니다. source_spans가 각 원문을 처음부터 끝까지 중복·누락 없이 순서대로 덮는지 검사합니다.
-
-외곽 시작/끝은 원구간과 같아야 합니다. 내부 경계는 검증된 단어의 end/다음 start만 사용합니다. 실제 무음 간격은 남기며 표시 시간을 임의 연장하거나 글자 비례로 시각을 만들지 않습니다. 새로 적용한 결과는 양의 시간·순서·비겹침·영상 범위를 통과해야 합니다. 원본 자체가 이 조건을 위반하면 오류로 중단하므로 정상 결과인 것처럼 저장하지 않습니다. **기존 자동 모드나 과거 저장본에 이 검사를 소급 적용하지 않습니다.**
-
-진단은 자막 화면의 **분할 판단 내역**에서 확인합니다(처음 100건). 전체는 `GET /api/videos/{job_id}/subtitles`의 segmentation_report와 별도 JSON에 있습니다. action=split/merge/keep, source_indices, reason, before/after 지표, outputs의 실제 시간·source_spans를 기록합니다. raw 문구·파일 경로는 진단에 복사하지 않습니다. 원자료 hash 불일치·손상 내역은 unavailable로 표시하고 저장 자막은 유지합니다.
-
-새 상태는 adaptive-word(분할), adaptive-segment(명시적 화자 병합), adaptive-mixed, adaptive-original(변경 없음)입니다. 항상 **시청 가독성 개선 검증 전**으로 표시합니다. 진단 보존 실패 시 원구간을 선택하며, 기존 진단 파일을 덮어쓰지 않습니다.
-
-#### CSV 교정 및 기존 기능과의 분리
-
-구간 생성은 revision 0이며 original_text와 saved_text가 같습니다. 분할 개수·시각·출처는 교정 매핑이 아닙니다. `DictionaryLearning.saved_edits()`는 같은 세그먼트 ID의 original_text 또는 직전 사용자 저장 snapshot과 saved_text만 비교하므로, 분할 자체에서 CSV 후보가 나오지 않습니다. 별도 파일 쓰기나 사전 등록 함수를 호출하지도 않습니다.
-
-실제 사용자가 문구를 바꾸고 저장한 경우에만 기존의 **선택적 후보 확인→체크→추가**가 작동합니다. 사전에 무조건 자동 등록되는 구조는 아닙니다. CSV 읽기·주황색 클릭 교정·저장/취소·비교는 그대로입니다. 출력 형식이나 MP4/ZIP을 독립 자막 문서로 관리하지 않고 기존 공통 saved_text 경로를 재사용합니다.
-
-#### C. 실제 비교 시험 결과·비용·한계
-
-비교 도구는 `tests/adaptive_comparison.py`이며 전체 문자 범위 최종 검증을 포함한 결과는 `test_runs/adaptive-comparison-20261015-140540/report.json`입니다. 초기 비교 기록도 별도로 보존했습니다. 회사 전사 내용은 보고서·README에 복사하지 않았습니다. DB는 mode=ro/query_only로 **recognition_originals만** 조회했습니다. 수정본이 있는 표본도 saved_text는 읽거나 재분할하지 않았습니다. 콘텐츠 장르를 자동 판별하지 않아 실제 인터뷰/화면녹화 데이터라고 임의 분류하지 않았습니다.
-
-| 실제 원자료 표본 | A 자동 / C 적응형 개수 | 평균 / 중앙 표시 시간(A=C) | <5/6초 / >7초 비율(A=C) | 평균 CPS(A=C) | 변경 원구간 수 |
-|---|---|---|---|---|---|
-| 1: 첫 100구간, 단어 시각 없음 | 100 / 100 | 4.793 / 4.420초 | 0% / 14% | 7.090 | 0 |
-| 2: 67구간, 단어 시각 없음 | 67 / 67 | 3.769 / 3.300초 | 약 1.49% / 7.46% | 7.906 | 0 |
-| 3: 첫 100구간, 단어 시각 없음 | 100 / 100 | 4.793 / 4.420초 | 0% / 14% | 7.090 | 0 |
-
-세 표본 모두 텍스트·시각 검증을 통과했으나 **변경/개선은 0건**입니다. 단어 시간이 없거나 근거가 부족해 원구간을 유지한 결과이지, 길이가 좋아졌다는 결과가 아닙니다. 48자 초과·줄 수 대리 지표·CPS 상한·최대 CPS·구간별 보류 사유도 JSON에 별도 기록했습니다. 실제 줄바꿈은 렌더링하지 않아 대리 지표와 구분합니다.
-
-합성 시험에는 강의 문구, 대화 가능 짧은 응답, 화면 안내, 긴 설명, 마침표 없음, 카운트다운, 숫자·시간, 긴 침묵을 넣었습니다. 아래 긴 문구는 시험용 실제 단어 시각을 구성한 **합성 데이터**이며 회사 원문이 아닙니다.
-
-```text
-A 자동: [0.000–8.167]
-오늘은 안전 교육의 기본 수칙을 설명합니다. 다음은 시설 이용의 기본 수칙을 설명합니다.
-
-C 적응형:
-[0.000–4.000] 오늘은 안전 교육의 기본 수칙을 설명합니다.
-[4.000–8.167]  다음은 시설 이용의 기본 수칙을 설명합니다.
-               ↑ 원문 경계 공백도 두 번째 슬라이스에 보존
-```
-
-이 예시는 1→2구간, 평균/중앙 8.167→4.083초, 7초 초과 비율 100→0%, CPS 약 6→6으로 관측됐습니다. 다만 **합성 지표 변화이며 사람의 시청 가독성 개선 증거가 아닙니다.** 나머지 7종의 합성 표본은 그대로 유지됐습니다. 명시적 동일 speaker_id를 시험 입력에 준 병합 경로는 단위 시험에서만 검증했으며 실제 Whisper 화자 식별 기능을 추가한 것은 아닙니다.
-
-B 비교는 Kiwi 문장 경계만 본 text-only 후보입니다. 실제 3표본의 후보 수는 79/51/79였지만, 단어-시각 매핑이 없으므로 표시 시간·CPS는 null입니다. 1,200자 분석 창을 쓰므로 경계 후보 수도 완벽한 문장 수가 아닙니다. 문자 비례 시각을 만들어 B의 동기화가 검증된 것처럼 비교하지 않습니다.
-
-Windows 11 AMD64 / Python 3.12.15 / Intel Family 6 Model 143 / Kiwi 0.24.0 / num_workers=1의 별도 프로세스 측정입니다. 첫 긴 합성 후보의 C 처리는 Kiwi 지연 초기화 포함 wall 약 **4.258초**, 프로세스 CPU 약 **3.516초**였습니다. 실제 표본 C는 약 **0.000737~0.001531초**, A deepcopy는 약 0.000175~0.000455초였습니다. CPU 타이머가 짧은 실행에서 0으로 양자화되는 값은 CPU 비용이 없다는 뜻이 아닙니다. 동시에 수행하던 테스트 등 외부 부하는 통제하지 않은 단일 관측이므로 정밀 벤치마크나 일반적 처리 속도로 해석하지 않습니다.
-
-해당 비교 프로세스의 작업집합은 약 **67.38→543.32MiB**(증가 약 476MiB), 최대 약 611.09MiB였습니다. 이는 C/B의 Kiwi 모듈·내장 데이터·캐시 등을 포함한 실행 비용이지 단어 시각 추출이나 운영 Whisper와 동시 로딩한 총 메모리가 아닙니다. 의심 구간·안전한 시각이 없으면 C 자체는 Kiwi를 초기화하지 않습니다. 전체 영상 재추론은 하지 않았으며, adaptive의 word_timestamps 추가에 따른 실제 STT 시간/메모리 증가·정렬 정확도는 **미측정**입니다.
-
-#### 남은 검증과 위험
-
-- Kiwi 경계·형태소와 Whisper 단어 정렬 모두 오차 가능성이 있습니다. 자동 안전 지표가 사람의 자연스러움 판단을 대신하지 않습니다.
-- 현재 화자 분리·장면 전환·파형 재분석은 없습니다. 실제 인터뷰의 동일 화자를 보장할 수 없어 병합을 보류합니다.
-- 적응형은 원본의 모든 시간 겹침을 보수적으로 거절합니다. 실제 동시 발화의 정당한 겹침과 오류를 구분하지 못하므로 이러한 원자료는 실험 작업이 오류로 끝날 수 있습니다. 자동 모드의 기존 동작과 과거 결과는 그대로 유지합니다.
-- 가독성 지표의 제한적 변화에도 개별 CPS는 허용폭 안에서 증가할 수 있습니다. 저위험 후보 선별 의도와 실제 시청 무해성 검증을 혼동하지 않습니다.
-- 현재 내부 분할은 한 원구간을 두 조각으로 나누는 범위입니다. 매우 긴 구간·안전한 타이밍 없는 구간은 남겨 검수합니다.
-- 원자료가 유효해도 내부 최종 검증·디스크 장애가 있으면 변환을 취소하거나 작업을 오류로 처리할 수 있습니다. 기존 사용자 결과는 덮어쓰지 않습니다.
-- Linux/오프라인 업무망의 Kiwi 패키지·내장 분석 데이터·CPU·Whisper 동시 메모리 및 실제 교육포털 화면 줄 수는 추가 검증 대상입니다.
-- 다음 단계는 짧은 실영상에서 자동과 실험 모드를 나란히 시청하고 발화 동기화·화자·줄바꿈을 확인하는 것입니다. 장르별 정답·화자 정보 없이 개선률을 산출하지 않습니다.
-
-<details>
-<summary>이전 문장 우선 모드의 기술 기록 — 신규 기본값/적응형 모드 설명이 아님</summary>
-
-아래는 앞선 sentence 구현 당시의 기준·측정·예시를 보존한 기록입니다. 당시의 ‘신규 기본값’과 UI 설명은 현재 정책이 아닙니다. 기존 sentence 이력의 의미를 설명하며, adaptive는 위의 별도 알고리즘입니다.
-
-#### 도입 목적과 네 가지 옵션
-
-Whisper의 세그먼트는 모델의 인식 구간이며 반드시 완결된 한국어 문장은 아닙니다. 기존 시간 창 재구성은 단어 자체를 자르지는 않지만 문장 중간에서 나뉠 수 있습니다. 반대로 자동 원구간은 긴 문장을 그대로 표시할 수 있습니다. 한국어 전사에 마침표가 없거나, '하나 둘 셋 시작'처럼 문법적 문장과 의미상 연속 발화가 다른 경우에는 마침표만으로도 해결하기 어렵습니다.
-
-**이전 문장 우선**은 문장·발화·읽을 수 있는 길이를 함께 고려하려는 설계였습니다. 당시 기본값으로 선택했으나 현재 신규 기본값은 자동입니다. 가독성이나 문장 경계 정확도의 향상을 수치로 입증한 것은 아닙니다. 기존 결과와 사용자 수정본을 자동 재분할하지 않습니다.
-
-| 옵션 | 기준·원리·시간 활용 | 필요한 이유·장점 | 단점·적합한 상황 |
-|---|---|---|---|
-| **문장 우선 (이전 모드)** | Kiwi 문장/형태소 후보 + 실제 단어 시각 또는 원세그먼트 시각. 긴 구간은 구절 후보에서 추가 분할 | 세그먼트 사이에 이어지는 문장과 마침표 없는 문장을 함께 검토. 문구를 바꾸지 않음 | 단어 정렬·Kiwi 메모리/처리 비용, 언어적 오분리 가능. 이전 이력의 호환용이며 신규 옵션 아님 |
-| 자동 (Whisper 원본 구간) | 원세그먼트 문구·시각을 그대로 복사. 단어 시각 추가 요청 없음 | 가장 적은 후처리, ASR 원구간을 직접 검토하고 비교하기 좋음 | 완전한 문장/적절한 길이를 보장하지 않음. 메모리 제약·원본 검토·fallback 기준 |
-| 5초 | `regroup()`가 절대 시간 5초 창에 단어를 묶음 | 일정한 시간 밀도의 결과를 원하는 경우. 단어 경계는 유지 | 문장 중간 분리 가능. 실제 구간 길이가 정확히 5초라는 보장 없음 |
-| 10초 | 같은 알고리즘의 10초 창 | 5초보다 긴 구간 단위가 필요한 경우 | 긴 문구/문장 중간 분리 가능. 문장 완결성을 보장하지 않음 |
-
-이전 구현에서도 3초·7초·직접 입력 신규 옵션은 제거하고 API/DB 숫자 호환을 유지했습니다. 현재는 그 호환에 sentence 이력을 더해 보존하며, 새 작업은 자동 기본값으로 돌아옵니다.
-
-#### 적용 기술과 역할 구분
-
-- **Kiwi 0.24.0:** `split_into_sents(text, return_tokens=True)`로 문장 후보의 문자 위치와 형태소 품사를 함께 받습니다. 한국어의 종결어미 `EF`, 연결어미 `EC`를 구분하는 정보는 마침표/정규식만 사용하는 방법보다 경계 판단에 추가 근거를 줍니다. 내부 형태소 분석 결과를 사용하는 것이며 별도의 `tokenize()` 재호출은 하지 않습니다. 반환한 `Sentence.text`나 `Token.form`으로 원문을 대체하지 않습니다. [공식 API 설명](https://github.com/bab2min/kiwipiepy#readme)을 참고하되 현재 설치 버전의 시그니처도 확인했습니다.
-- **Whisper 시간:** 새 모드는 `word_timestamps=True`로 단어 정렬을 요청합니다. 실제 단어 경계를 이용해야 원세그먼트 내부에서 문장을 나누더라도 표시 시각을 연결할 수 있기 때문입니다. 단어 시각은 ASR 정렬 결과이며 절대적인 정답 발화 시각은 아닙니다.
-- **시간 정보가 부족한 경우:** 문구와 단어 목록이 정확히 대응하고 시각이 유효할 때만 단어 단위를 사용합니다. 그렇지 않은 원세그먼트는 통째로 하나의 단위로 사용합니다. 새 모드는 글자 수에 비례한 내부 시각 추정을 하지 않습니다. 여러 원세그먼트를 병합할 수는 있지만, 긴 원세그먼트 하나를 임의의 정밀 시각으로 나누지는 않습니다.
-- **가독성 후처리:** 한 문장이 길어도 가능한 구절 후보를 찾아 추가로 나눕니다. 분리 가능한 시간 경계가 없는 경우에는 길이 목표보다 원문·시간 보존을 우선합니다.
-
-Kiwi는 한국어 문맥 전체를 이해하는 대형 언어모델이 아닙니다. 인식 오류·문장부호 누락·형태소 오분석이 있으면 후보도 틀릴 수 있습니다. 따라서 Kiwi 후보만으로 확정하지 않고 발화 간격과 품사·길이·예외 규칙을 결합합니다. 과거의 **Kiwi 자동 맞춤법/띄어쓰기 검수는 재활성화하지 않았고**, `space()`·오타 교정 API·외부 AI API는 호출하지 않습니다.
-
-#### 실제 처리 순서
-
-```mermaid
-flowchart TD
-    A["Worker.batch: 한국어 전사, 단어 정렬 요청"] --> B["원세그먼트·단어 문구/시각 수집"]
-    B --> C["Store.complete → segment_subtitles"]
-    C --> D{"분할 모드"}
-    D -->|자동| O["Whisper 원구간 복사"]
-    D -->|5초 / 10초 / 과거 숫자| T["기존 regroup 시간 창"]
-    D -->|문장 우선| E["_units: 원문 위치와 실제 시간 매핑"]
-    E --> F["긴 침묵·분석 크기로 블록 구분"]
-    F --> G["Kiwi split_into_sents + 형태소 품사"]
-    G --> H["문장 후보·어미·부호·간격·보호 규칙"]
-    H --> I["긴 자막을 구절 후보에서 추가 분할"]
-    I --> J{"텍스트 보존·시각 검증"}
-    J -->|정상| K["공통 세그먼트"]
-    E -->|분석 오류| O
-    J -->|실패| O
-    O --> K
-    T --> K
-    K --> L["원본 별도 보존 + SQLite 저장"]
-    L --> M["공통 편집·TXT/SRT/VTT/SMI·MP4·ZIP"]
-```
-
-| 단계·목적 | 입력 | 핵심 처리·주요 함수 | 출력·필요한 이유 |
-|---|---|---|---|
-| 1. 음성인식 | 영상 경로·모델·분할 설정 | `Worker.batch()` → `WhisperModel.transcribe()`. 문장/시간 모드는 단어 정렬 요청 | 원세그먼트와 가능한 단어 시각. 모델·CPU/int8·VAD 설정은 유지 |
-| 2. 원본 수집 | generator의 start/end/text/words | 끝까지 순회하고 기존과 같이 segment.text의 앞뒤 공백을 제거. words가 있으면 원자료에 함께 기록 | 재구성 전 원본 목록. 후처리 결과와 원본 비교를 분리하기 위함 |
-| 3. 모드 선택 | 원본 목록·DB 설정 | `Store.complete()` → `segment_subtitles()` | 자동/시간/문장 경로. 과거 숫자 설정은 기존 경로로 유지 |
-| 4. 분석 단위 준비 | 원문·단어 목록·시각 | `sentence_segmentation._units()`. 원문을 한 칸으로 연결하고 문자 위치를 매핑. 이어지는 ASR 조각은 같은 어절로 병합 | 실제 단어 시간 단위 또는 통째 원세그먼트. 단어 누락·단어 중간 분리·시각 추정 방지 |
-| 5. 분석 범위 제한 | 순서 있는 단위 | `sentence_regroup()`. 1.2초 이상 침묵 또는 1,800자 분석 한도로 블록 구분 | 경계 있는 작은 블록. 긴 무음 연결과 무제한 분석 방지 |
-| 6. 언어적 근거 수집 | 블록 원문 | `_block()` → `split_into_sents(return_tokens=True)`. 후보 끝 위치, 마지막 어휘의 EF/EC, 문장부호 확인 | 분리 후보·보호 여부·우선점수. 후보 텍스트를 교정문으로 사용하지 않음 |
-| 7. 경계 판단·추가 분리 | 후보·실제 시간 간격·문구 길이 | `_protected()`와 `_block()`의 순회. 짧은 연속 발화 보호, 길이/표시 시간 초과 시 구절 후보 선택 | 단위 인덱스 범위. 긴 문장을 무조건 하나로 만들지 않음 |
-| 8. 최종 문구·시각 구성 | 선택한 단위 범위 | 원문 문자열의 연속 슬라이스를 사용하고 처음 단위 start/마지막 단위 end 채택 | 문구를 재생성·요약하지 않은 자막. source_indices는 원세그먼트 대응용 내부 정보 |
-| 9. 안전성 검증·대체 | 원문·최종 자막 | 비공백 문자 전체의 순서·개수 비교, 유한 시각·양의 길이·순서·비겹침 검사. 실패 시 `deepcopy(원본)` | 정상 공통 구간 또는 원구간 fallback 및 상태 설명 |
-| 10. 저장·출력 | 검증된 자막과 원본 | `Store.complete()`가 `recognition_originals`와 `segments` 저장. 이후 기존 `Store.save()`/`export_text()`/렌더·ZIP 경로 사용 | 네 형식·편집·비교·출력이 동일 세그먼트를 사용 |
-
-#### 경계 규칙·초기 임계값
-
-기준은 `backend/app/sentence_segmentation.py`에 정의되어 있습니다. 다음 수치는 이번 구현의 **경험적 초기 설계값**이며 실험으로 최적화한 한국어 자막 표준이 아닙니다.
-
-| 요소 | 현재 실제 판단 |
-|---|---|
-| 긴 침묵 | `LONG_PAUSE=1.2`초 이상이면 블록을 분리. 카운트다운/연결어미 보호보다 우선 |
-| 분석 크기 | `ANALYSIS_CHARS=1800`. 다음 단위를 더하면 한도를 넘을 때 분리. 시간 없이 한 단위가 이보다 길면 전체 원구간 fallback |
-| Kiwi 문장 후보 | 후보 끝이 현재 단위 끝과 다음 단위 시작 사이에 있고, EF·문장부호·0.35초 이상 간격 중 추가 근거가 있어야 채택 |
-| 종결어미 EF | Kiwi 후보와 함께 사용하거나, 실제 간격이 `SENTENCE_PAUSE=0.35`초 이상이면 후보로 사용 |
-| 연결어미 EC | 일반 문장 확정을 억제. 다만 긴 문장의 가독성 추가 분리에서는 자연스러운 구절 후보로 점수 부여 |
-| 마침표·물음표·느낌표 | 단위 끝의 `. ! ? 。 ！ ？` 및 닫는 인용부호를 확인. 연결어미·보호 규칙이 우선이며 문장 분리는 최소 4자·0.6초 뒤에 허용 |
-| 원세그먼트 경계 | 무조건 문장 끝으로 취급하지 않음. 길이 초과 시 보조 후보 점수 1점 |
-| 가독성 목표 | `MAX_CHARS=64`자(공백 포함), `MAX_SECONDS=8.0`초 중 하나를 초과하면 앞선 구절 후보에서 추가 분리 시도. 엄격한 상한은 아님 |
-| 긴 문장 후보 점수 | EF 4점, EC 3점, 끝 쉼표 2점, 원세그먼트 경계 1점, 나머지 어절 경계 0점. 실제 간격 ≥0.35초이면 +2점 |
-| 너무 짧은 조각 방지 | 길이 초과 재분리 후보는 앞쪽이 최소 20자 또는 2초. 남길 전체 꼬리가 12자 이상인 후보를 먼저 고른 뒤 점수와 뒤쪽 위치를 우선. 짧은 보조용언만 끝에 남는 것을 줄이려는 휴리스틱 |
-| 카운트다운 | `하나/둘/셋/넷/다섯/여섯/일/이/삼/시작` 및 일부 끝 부호의 인접 조합은 보호. 모든 수사·카운트다운을 포괄하는 의미 분석은 아님 |
-| 열거 표현 | 첫/두/세/네/다섯/여섯/숫자+번째, 단위 끝/다음 단위의 ‘번째’를 보수적으로 보호 |
-| 숫자·시각 | `18시` 다음 `30분…` 등 숫자·시·분·초 조합의 인접 경계를 보호. 범용 날짜/수량 해석기는 아님 |
-
-블록 크기 제한은 언어적 판단보다 먼저 적용하므로 매우 긴 연속 발화에서는 분석 창 경계에서 나뉠 수 있습니다. 보호 규칙 때문에 짧은 시간/길이 목표를 넘기는 경우도 있습니다. 실제 발화 간격은 원 타임스탬프에서 계산하며 오디오를 별도 재분석해 침묵을 검출하는 방식은 아닙니다.
-
-#### 실제 자동 테스트 입력·출력 예시
-
-아래는 `tests/test_sentence_segmentation.py:EXAMPLES`의 **합성 문구와 시험용 단어 시각**을 실제 설치 Kiwi와 새 알고리즘에 넣은 결과입니다. 실제 음성인식 정확도 시험은 아닙니다. 기존 회사 자막의 원문을 공개 예시로 복사하지 않았습니다.
-
-**A. 여러 원세그먼트로 끊긴 연결 문구**
-
-```text
-입력/자동:
-[0.00–1.80] 객실 카드 반납함에
-[1.80–4.50] 생활관 카드를 반납해 주시고 이동해 주세요.
-
-문장 우선:
-[0.00–4.50] 객실 카드 반납함에 생활관 카드를 반납해 주시고 이동해 주세요.
-```
-
-원구간 경계를 무조건 문장 끝으로 보지 않으므로 합쳐집니다. 이 짧은 예시의 5초 방식도 같은 문구를 묶습니다. **항상 문장 우선만 더 낫다는 사례는 아닙니다.**
-
-**B. 카운트다운·열거·시간 표현**
-
-```text
-하나 둘 셋 시작!                              → [0.00–1.80] 한 구간
-첫 번째, 두 번째, 세 번째 순서로 이동합니다   → [0.00–3.60] 한 구간
-교육은 18시 30분부터 시작합니다                → [0.00–1.80] 한 구간
-```
-
-`하나 둘`과 `셋 시작!` 사이에 시험 시각상 3.1초 간격을 두면 두 구간으로 분리하는 테스트도 통과했습니다. 숫자와 시간을 텍스트 변환하거나 빠뜨리지 않습니다.
-
-**C. 마침표가 없는 문장**
-
-```text
-입력/자동/이 짧은 예시의 5초:
-[0.00–3.15] 오늘은 안전 교육을 진행합니다 다음 안내를 확인하세요
-
-문장 우선:
-[0.00–1.80] 오늘은 안전 교육을 진행합니다
-[1.80–3.15] 다음 안내를 확인하세요
-```
-
-**D. 긴 문장·연결어미**
-
-```text
-입력: 하나의 11.60초 문장(시험 단어당 0.4초)
-문장 우선 결과:
-[0.00–4.80] 교육을 시작하기 전에 안내 사항을 확인하고 준비물을 점검하면서 주변 사람들과 거리를 유지하고
-[4.80–9.60] 지정된 장소로 천천히 이동한 다음 담당자의 설명을 끝까지 들으면서 안전 수칙에 따라
-[9.60–11.60] 준비 운동을 진행해 주시기 바랍니다
-```
-
-문장 끝만 기다리지 않고 구절 경계로 나눕니다. 이는 휴리스틱 결과이며 모든 분리가 언어학적으로 최선이라고 주장하지 않습니다. 짧은 `안내를 확인하고 준비하면서 다음 장소로 이동해 주세요` 예시는 나누지 않고 유지됐습니다.
-
-#### 보존·fallback·저장 호환성
-
-- **원문 보존:** 결과는 원문 슬라이스이며 새로운 문구·요약을 생성하지 않습니다. 재구성 시 세그먼트 사이 공백 한 칸을 추가하고 구간 경계 공백은 정리할 수 있습니다. 검증은 모든 비공백 문자의 순서·개수가 같은지 확인하므로 원문 공백까지 byte 단위로 동일하다는 뜻은 아닙니다. 원자료는 `recognition_originals`에 별도로 그대로 보존합니다.
-- **실제 시각만 사용:** 단어 텍스트가 원문과 대응하지 않거나, 단어 시각이 0길이·겹침·원세그먼트 밖이면 그 세그먼트를 통째 사용합니다. 이 경우 정확하지 않은 내부 시작/종료 시각을 새로 만들지 않습니다.
-- **검증:** 정상 새 출력은 빈 문구 없음, 유한한 양의 구간, 시간 역전·구간 겹침 없음, 단어/문자 누락·중복 없음이 조건입니다. 원입력의 시각 자체가 이미 잘못된 경우 이를 자동 교정하지 않고 원구간으로 대체하므로, 원본의 시간 오류까지 해결했다는 보장은 아닙니다.
-- **대체 조건:** Kiwi 부재/초기화·분석 예외, 과도한 무시간 분석 단위, 원본 시각 불일치, 원문 보존/출력 시간 검증 실패는 전체 원구간 `original-fallback`으로 되돌리고 상태 설명을 저장합니다. 예외 종류만 로그에 남기며 문구·영상 경로를 출력하지 않습니다.
-- **가독성 목표 미달:** 분할 가능한 실제 시간/보호되지 않은 경계가 없으면 긴 자막을 유지하고 안내합니다. 이는 분석 실패 fallback과 구분됩니다. 결과 하단의 짧은 안내에 마우스를 올리면 상세 사유를 볼 수 있습니다.
-- **추가 설정:** `batches/jobs.segmentation_mode`는 sentence/auto/time이며, `jobs.segmentation_note`에 진단을 기록합니다. `segmentation_timing`은 새 모드에서 sentence-word/sentence-segment/sentence-mixed 또는 original-fallback입니다. 과거 original/word/estimated/mixed도 유지합니다.
-- **DB 변경:** 서버 초기화 시 새 열만 추가합니다. 기존 행은 auto 기본값을 받고, 기존 interval_seconds가 숫자이면 API/실행에서 time으로 해석합니다. 기존 segments·수정본·revision은 다시 쓰지 않습니다. 재시도는 해당 작업의 저장 설정을 유지합니다.
-- **API 호환 기록:** 당시 생략 기본값은 sentence였으나, 현재는 auto입니다. 명시적 sentence는 그대로 실행합니다. 과거 클라이언트가 interval_seconds:null을 명시하면 auto, 숫자를 명시하면 time으로 해석하는 방식은 유지합니다.
-- **기존 시간 모드:** 5/10초와 과거 숫자 설정의 `regroup()`는 단어 시간이 부족하면 기존처럼 공백 단위 비례 추정을 사용합니다. 이 레거시 동작과 새 문장 모드의 ‘시각 추정 없음’을 혼동하지 않습니다.
-
-#### 성능·기존 데이터 검증·운영 고려
-
-`test_runs/sentence-segmentation-20261015/report.json`에 당시 측정 환경과 결과를 보존했습니다. Windows 11 AMD64, Python 3.12.15, Intel Family 6 Model 143, Kiwi 0.24.0, num_workers=1인 **별도 Python 프로세스**에서 측정했습니다.
-
-| 시험 | 실제 관측 |
-|---|---|
-| 첫 합성 예시(지연 초기화 포함) | 약 3.098초 |
-| 이후 작은 합성 예시 | 약 0.00035~0.00222초 |
-| 저장 자막 표본 1 | 첫 100구간·3,157자 → 95구간, 약 0.0493초 |
-| 저장 자막 표본 2 | 67구간·1,935자 → 54구간, 약 0.0264초 |
-| 저장 자막 표본 3 | 첫 100구간·3,157자 → 95구간, 약 0.0456초 |
-| 프로세스 작업집합(전/후) | 약 71.45 → 544.49MiB, 증가 약 473MiB. 해당 실행의 최대 작업집합 약 612.52MiB |
-
-저장 표본은 SQLite mode=ro/query_only로 조회했고 세 표본 모두 비공백 텍스트 보존·시간 정합성을 통과했습니다. **세 표본 모두 단어 시간이 없어 sentence-segment 경로**였습니다. 이를 단어 정렬이 포함된 실제 신규 Whisper 결과의 품질 검증으로 대체할 수는 없습니다. 오디오를 듣고 사람이 문장 품질을 평가한 시험도 아닙니다.
-
-측정 시간은 wall-clock이며 CPU 사용률·전체 영상 처리 속도·Whisper 동시 로딩 상태의 총 메모리는 측정하지 않았습니다. 작업집합에는 Kiwi 모듈·내장 분석 데이터·분석 캐시 비용 등이 포함됩니다. RAM 8GB에서 어떤 모델과도 안전하다는 보장은 없으며 메모리가 부족하면 자동 원구간 모드를 선택할 수 있습니다.
-
-Kiwi는 필요할 때 한 번 초기화해 재사용하고 num_workers=1과 lock으로 동시 분석을 제한합니다. 한 블록 최대 1,800자로 분석 크기를 제한하지만 전체 원세그먼트를 메모리에 모으는 기존 Whisper 수집 구조까지 바꾸지는 않았습니다. 단어 타임스탬프에는 추가 정렬 연산 비용이 있으나 이번에는 Whisper 재추론을 하지 않아 그 추가 시간은 **미측정**입니다.
-
-새 대형 언어모델·외부 API 없이 설치된 Kiwi의 형태소 분석을 활용했습니다. 이는 오프라인 실행과 현재 기술 구조를 유지하기 위한 선택이며 메모리 비용이 없다는 뜻은 아닙니다. 업무망 Linux에는 해당 플랫폼용 kiwipiepy와 내장 분석 데이터 패키지를 전이 의존성까지 준비해야 합니다. Windows wheel을 복사해서 사용할 수 없으며 Linux CPU·메모리·오프라인 초기화는 아직 별도 검증이 필요합니다.
-
-</details>
-
-### 10.3 형식별 출력
-
-개별 자막·MP4와 ZIP 내부 파일의 다운로드 이름은 **동영상이름_사용모델_자막분할기준_작업날짜시간.확장자**입니다. 예: `교육영상_Turbo_자동_20261015-143005.srt`. 날짜는 다운로드 시각이 아니라 **작업 등록 시각(batches.created), 한국시간 UTC+9**, 초 단위입니다. 모델은 Small/Medium/Large-v3/Turbo(과거 한국어 모델은 Turbo-Korean), 분할은 자동/가독성최적화-실험/문장우선-이전/5초 등으로 구분합니다. ZIP 중복명은 동영상 이름 뒤에 `_2` 등을 붙입니다. 외부 ZIP 이름은 `일괄결과-SRT_모델_분할_작업시각.zip` 같은 형식이며, 서버에 저장된 원본·렌더 파일명을 바꾸지는 않습니다.
-
-모든 변환은 `store.py:export_text()`를 재사용합니다.
-
-| 형식 | 인코딩 | 구조·주의점 |
+| 신규 UI 옵션 | 목적·처리 | 한계 |
 |---|---|---|
-| TXT | UTF-8 BOM | 저장 문구를 순서대로 연결. 시각 없음 |
-| SRT | UTF-8 | 번호·쉼표 밀리초 타임스탬프·문구 |
-| VTT | UTF-8 | `WEBVTT` 헤더·점 밀리초 타임스탬프. cue 텍스트의 HTML 특수문자 escape |
-| SMI | 기본 UTF-8, 선택 CP949 | SAMI/KRCC, `SYNC Start` 밀리초. 종료/공백/겹침을 이벤트로 처리하고 HTML escape |
+| 자동 (Whisper 기준), 기본값 | 인식 세그먼트를 그대로 사용 | 완전한 문장 경계라고 보장하지 않음 |
+| 가독성 최적화 (실험) | 문제가 의심되는 일부 구간만 병합·분할 후보 평가 | 화자 분리·화면 전환 분석 없음, 사람의 시청 개선 검증 전 |
+| 5초 | 시간창에 단어/구절을 묶는 목표 길이 | 정확히 5초를 강제하지 않음 |
+| 10초 | 더 긴 시간창 목표 | 긴 문장이 생길 수 있음 |
 
-시각은 밀리초로 반올림합니다. VTT/SMI는 종료가 시작보다 최소 1ms 뒤가 되도록 보호하므로 극단적인 짧은 구간에서는 SRT와 경계 표시가 다를 수 있습니다. CP949로 표현할 수 없는 글자가 있으면 오류를 내고 UTF-8 사용을 안내합니다.
+과거 3초·7초·직접 입력·`sentence` 설정은 서버에서 읽지만 신규 UI에서 제시하지 않습니다. 과거 값을 새 적응형으로 재해석하지 않고 기존 결과를 자동 재분할하지 않습니다.
 
-형식별 실제 파일 미리보기는 읽기 전용입니다. SRT/VTT/SMI 마크업을 자유롭게 직접 수정하는 편집기는 아니며 각 탭의 공통 문구 textarea를 편집합니다.
+`adaptive_regroup()`은 Kiwi 경계를 보조로 사용하고 문자 출처·전체 순서·시간을 검증한 후보만 채택합니다. 대표 초기 상수는 5/6초, 7초, 최대 48자, CPS 12, 병합 공백 .15초이며 이는 품질 점검 UI의 경고 상수와 다릅니다. 신뢰할 단어 시각이 없으면 임의 비례 시각으로 적응형 내부 분할을 하지 않습니다. 기존 시간 모드는 단어 정보가 부족할 때 추정 경로가 있어 적응형과 동일한 시간 정확성을 보장하지 않습니다.
 
-### 10.4 영상 미리보기·비교·MP4
+Netflix 공식 [General Requirements](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements), [Subtitle Timing Guidelines](https://partnerhelp.netflixstudios.com/hc/en-us/articles/360051554394-Timed-Text-Style-Guide-Subtitle-Timing-Guidelines), [Korean Guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/216001127-Korean-Timed-Text-Style-Guide)는 기존 설계 참고자료입니다. 일반 문서의 5/6초·7초·최대 2줄, 타이밍 문서의 20프레임/4/5초 표현, 번역/SDH 읽기 속도는 서로 적용 조건이 다릅니다. 방울자막은 인증·납품 규격 준수를 주장하지 않으며 수치를 맞추기 위해 원문을 삭제하지 않습니다. 당시 조사·임계값·실험 입력/출력·비용·한계의 상세 근거는 [기술 기록](docs/history/README_before_cleanup.md)에 그대로 보존했습니다.
 
-- 플레이어는 원본 `source` 응답을 사용합니다. 서버는 Range 요청을 지원하지만 브라우저가 해당 영상 코덱을 지원해야 재생됩니다. 미지원 코덱을 미리보기용으로 자동 변환하지 않습니다.
-- CC는 preview API의 VTT를 Blob URL과 `track`으로 연결합니다. 저장 전 초안도 약 300ms 후 반영하지만 다운로드는 저장본입니다.
-- 현재 구간 강조·자동 따라가기·구간 점프는 공통 start/end를 사용합니다. 편집 시작 시 자동 따라가기를 끕니다.
-- 비교 화면은 `original_text`와 `saved_text`의 전체 목록을 비교합니다. 미저장 초안 비교가 아닙니다. 별도 버튼으로 재구성 전 Whisper 원본을 볼 수 있습니다.
-- MP4는 원본 영상과 해당 저장 revision의 SRT를 FFmpeg에 전달합니다. 자막은 픽셀에 입혀져 **MP4 안에서 CC로 끌 수 없습니다**.
-- 렌더는 libx264/veryfast/CRF 20/yuv420p, AAC, faststart를 사용합니다. 자막 스타일은 현재 코드에서 `Malgun Gothic`, 크기 20 등으로 고정되어 있습니다.
-- 같은 영상·revision의 기존 렌더를 재사용할 수 있습니다. 수정 저장 후에는 새 revision으로 렌더해야 새 문구가 들어갑니다.
+## 6. 검수·구간 편집·저장
 
-## 11. 저장소·복구·정리
+### 읽기 전용 품질 분석과 사전 교정
 
-### 11.1 SQLite와 파일 위치
+`SubtitleQuality.analyze()`는 텍스트/시간을 O(n)으로 훑고 음성 재추론 없이 검토 후보를 만듭니다. 초기 기준은 공백 10초 이상, 표시 1초 미만/7초 초과, 공백 포함 CPS 18 초과입니다. CPS는 비공백 10자 이상만 검사하고, 전체 동일 문구 반복·시간 역전/겹침도 보수적으로 확인합니다. 긴 무자막 구간은 무음일 수 있어 인식 누락으로 확정하지 않습니다. 저장 revision/구조 변경 시 갱신하고 재생·탭 전환마다 전체 분석하지 않습니다.
 
-기본 SQLite 파일은 `data/workspace.sqlite3`입니다. `Store.connection()`은 foreign key를 켜고 DB 초기화 시 WAL 모드를 사용합니다.
+주황색 교정은 CSV 등록 표현만 탐지하며 클릭은 초안의 해당 범위만 바꿉니다. Kiwi 맞춤법·띄어쓰기·유사어 추측 기능은 사용하지 않습니다. 저장 후 실제 텍스트 수정 후보는 사용자가 보고 선택한 것만 사전에 등록합니다. `DictionaryLearning.saved_edits()`가 출처/시간이 바뀐 구조 연산을 제외하므로 병합·분할·시간 변경 자체를 오인식 사전으로 학습하지 않습니다.
 
-| 저장 대상 | 위치·테이블 |
+### 구조 편집
+
+- 병합: 선택 방향의 인접 자막만, 순서대로 문구를 연결하고 외곽 시작/종료 시각을 유지합니다. 화자 정보가 없어 같은 화자라고 확정하지 않으며 긴 공백·긴 표시 시간 등을 미리 경고합니다.
+- 분할: 텍스트 위치와 시간 경계를 별도로 입력합니다. 현재 재생 시각을 사용할 수 있지만 글자 비율로 시간을 자동 배분하지 않습니다. 두 텍스트 조각과 시간 범위를 미리 확인합니다.
+- 수동 추가/시간 수정: `HH:MM:SS.mmm`와 현재 영상 시각을 사용합니다. 자동 대본을 만들지 않습니다.
+- 겹침: 프론트 미리보기와 서버 `normalize_structure()`가 이전/이후 자막과의 중첩을 검사합니다. 번호·각 시각·겹친 범위와 길이를 안내하고 차단합니다. 끝과 다음 시작이 정확히 맞닿는 것은 중첩이 아닙니다.
+- Undo와 취소: 구조 변경은 초안의 이력으로 되돌리며 textarea 기본 Ctrl+Z를 전역 가로채지 않습니다. 취소하면 마지막 저장본으로 복귀합니다.
+
+### 데이터 무결성
+
+`recognition_originals`는 원시 Whisper 결과, `segments`는 AI 분할 기준, 구조 수정은 `revisions.content`의 최신 overlay입니다. `source_ids`는 AI 기준 출처를 유지하며 `current_segments()`가 최신 저장본을 선택합니다. TXT/SRT/VTT/SMI와 MP4는 이 공통 데이터에서 파생됩니다. 파일 형식마다 독립 편집본을 만들지 않습니다.
+
+`Store.save()`는 revision 일치·ID·텍스트·순서·시간·출처를 검증한 뒤 SQLite 트랜잭션에서 전체 저장합니다. 충돌은 409이며 실패하면 저장본을 일부 바꾸지 않습니다. 요청 후 추가 입력은 응답으로 덮지 않고 초안에 남기며 중복 저장을 차단합니다. 한글 조합 중 응답 경합의 추가 보완은 **현재 별도 미커밋 작업**으로 남아 있어 물리 Windows IME 확인과 별도 변경 검토가 필요합니다. 원본 비교는 유지하지만 복잡한 구조 편집의 정밀 정렬에는 한계가 있습니다.
+
+## 7. 일시중지·체크포인트·초기화
+
+### 협조적 중지와 이어하기
+
+중지 대상은 선택 Batch의 미완료 영상입니다. `/stop`에서 대기는 `stopped`, 실행 중은 `stop_requested`로 바꾸고 Worker가 안전 지점에서 멈춘 후 `stopped`로 확정합니다. 네이티브 스레드를 강제 종료하지 않아 버튼 클릭 즉시 멈추는 것은 아닙니다. 다른 Batch와 이미 완료된 영상은 보존합니다. SSE는 실제 상태를 전달합니다.
+
+`Checkpoints.prepare()/transcribe()/write()`는 16kHz VAD 준비 오디오, 원본 시간 매핑, 입력 해시·모델/설정 식별, 확정 원시 세그먼트·토큰 문맥·디코더 커서·버전/체크섬을 저장합니다. 단순 `segment.end`나 진행률을 재개 위치로 사용하지 않습니다. 다음 seek가 반환되어 이전 디코더 창이 확정된 시점에 커서와 결과를 SQLite에서 원자 저장합니다. 오디오는 원자 교체와 해시 검사를 사용합니다.
+
+재시작은 입력/모델/설정과 체크포인트를 검증한 뒤 완료된 영상·확정 창을 재사용하고 마지막 미확정 창부터 처리합니다. 확정 구간 전체를 재추론하지 않지만 미확정 일부는 다시 처리할 수 있습니다. 절대 시각은 VAD 매핑으로 복원합니다. 손상/불일치 시 409와 처음부터 실행 확인을 요구하며 임의로 전체 재추론하지 않습니다. 서버 재시작 후 `Store.recover()`가 체크포인트가 있는 실행 작업을 중지 상태로 복구합니다.
+
+모의 디코더의 호출 범위·반복 중지·복구 검사는 통과했지만 실제 한국어 음성 경계의 문맥 손실·누락·중복 여부와 처리 시간/RSS 비교는 미검증입니다. 연속 전체 추론과 100% 같은 결과나 클릭 시각부터 정확히 이어하기를 보장하지 않습니다.
+
+### 작업 초기화
+
+`ResetJobs.plan()/reset()/finish()/recover()`는 실제 일시중지 완료 상태에서만 해당 Batch 초기화를 허용합니다. 삭제 계획과 복구 불가능성을 확인하고 `plan_key`로 상태·파일 변경을 다시 검증합니다. 추론/렌더/저장/ZIP lease/재시작과의 경합을 차단합니다.
+
+대상은 해당 작업의 업로드·체크포인트/부분 결과·생성 자막/MP4/ZIP·수정본·DB 기록입니다. 소유 경로·공유 참조·심볼릭 링크/정션/하드링크를 검사하고 먼저 `reset_trash`로 격리 이동합니다. `reset_intents` journal과 트랜잭션으로 DB 삭제 및 purge를 추적하며 부분 실패는 `reset_failed`로 남겨 재시도/복구합니다. 파일시스템과 SQLite를 하나의 원자 트랜잭션으로 만들 수 있다는 의미는 아닙니다.
+
+다른 작업·모델·공용 CSV·원본 PC 파일·백업·소스는 대상이 아닙니다. 원본 보호 트리거는 승인된 해당 초기화 intent에만 예외를 두며 전역 해제하지 않습니다. UI는 완전 성공 후에만 새 작업으로 돌아갑니다. 두 제어 버튼은 같은 Grid 행의 동일 너비이며 실제 상태에 따라 시작/생성 중/중지 처리 중/재시작/작업 초기화를 표시합니다.
+
+## 8. 출력과 데이터 보존
+
+| 형식 | 실제 출력 |
 |---|---|
-| 작업 묶음 | `batches`: 생성 시각·모델·구간 설정·상태 |
-| 영상 작업 | `jobs`: 파일 정보·서버 경로·hash·정렬 위치·진행률·revision·오류 |
-| 공통 자막 | 기존 `segments` 또는 구조 편집 후 최신 `revisions.content`, `current_segments()`로 일관되게 조회 |
-| 인식 원본 | `recognition_originals` |
-| 저장 이력 | `revisions` |
-| MP4 작업 | `renders`: 영상 ID·revision·상태·파일 경로 |
-| 복사한 입력 영상 | `uploads/<job_id>.<확장자>` |
-| 모델 이력 부가 정보 | `outputs/model_metadata/<batch 또는 job ID>.json` |
-| 적응형 판단 부가 정보 | `outputs/segmentation_metadata/<job ID>.json`: 원자료 hash·문자 범위·적용/보류 사유. 자막 문구를 별도 교정본으로 저장하지 않음 |
-| 렌더 중간/완료 파일 | `outputs/<render_id>/captions.srt`, `partial.mp4`, `subtitled.mp4` |
-| 일시적 ZIP | `outputs/batch_downloads/<UUID>/` |
-| 사용자 용어 사전 | `backend/dictionaries/korean_terms.csv` 또는 지정 경로 |
+| TXT | 최신 문구, UTF-8 BOM |
+| SRT | 번호·시작/종료·문구, UTF-8 |
+| VTT | WEBVTT cue, UTF-8, 영상 CC에도 사용 |
+| SMI | SAMI/KRCC·밀리초 SYNC·빈 구간 해제, 기본 UTF-8 / 선택 CP949 |
+| MP4 | 최신 저장 revision의 SRT를 FFmpeg로 하드 자막 삽입 |
+| ZIP | 선택 Batch의 저장 snapshot 결과 묶음, 자막 또는 MP4 |
 
-작업 DB의 `model`은 신규 작업에서 실제 저장소 ID를 보존하고 API는 호환용 모델 별칭과 `model_repo/model_revision`을 제공합니다. 부가 이력 파일에 저장소 불일치나 손상이 있으면 오류로 처리합니다.
+SMI CP949 변환 불가 문자는 조용히 버리지 않고 오류를 냅니다. `export_text()`와 `timed_cues()`/`sami_events()`가 다운로드와 미리보기의 공통 변환 경로입니다. 파일명은 `download_filename()`에서 영상명·사용 모델·분할 기준·작업 일시를 조합하고 안전한 문자와 충돌 처리를 적용합니다.
 
-### 11.2 재시작 이후
+`BatchDownloads`는 plan_key/revision을 확인한 뒤 DB 읽기 snapshot을 고정하여 ZIP을 생성합니다. 이후 편집을 기존 ZIP에 섞지 않습니다. 준비 상태는 메모리이므로 서버 재시작 뒤 다시 요청해야 합니다. 자체 marker가 있는 임시 폴더만 전송 종료/취소/TTL 등에 정리합니다. 정상 작업의 업로드 원본은 자막 생성 완료만으로 자동 삭제하지 않습니다.
 
-완료된 자막·revision·작업 이력과 디스크 파일은 유지합니다. 단, 작업 큐를 그대로 이어서 실행하지는 않습니다.
+SQLite는 `data/workspace.sqlite3`, 원본은 `uploads/`, 결과와 렌더는 `outputs/`, 체크포인트는 `data/checkpoints/`, 초기화 격리는 `data/reset_trash/`입니다. 단일 앱 소유 lock을 사용합니다. 배포 이관 전 저장 경로 이식·백업·복구를 별도 검증해야 하며 DB/영상/모델/CSV를 Git으로 옮기지 않습니다.
 
-- 시작 시 `Store.recover()`는 CP를 가진 processing 영상과 그 묶음의 대기 영상을 stopped로 복구합니다. stop_requested도 stopped로 복구하며 자동 재추론하지 않습니다. CP 없는 queued/processing과 queued/rendering 렌더는 기존 실패/중단 복구 정책을 유지합니다.
-- Worker 모델 객체·단계별 갱신 시각은 메모리 정보여서 재시작 후 다시 준비합니다.
-- 브라우저 localStorage는 선택한 batch·진행 중 렌더/ZIP ID를 기억합니다. 서버 메모리의 ZIP 작업 자체를 복원하지는 못합니다.
-- 저장하지 않은 초안은 페이지 이동·새로고침에서 사라질 수 있습니다. 경고가 나오더라도 필요한 내용은 먼저 저장해야 합니다.
-- SQLite만 복사하면 영상·렌더 파일까지 이동되는 것은 아닙니다. DB와 관련 파일·모델 이력·사전을 함께 관리해야 합니다. WAL DB를 실행 중 파일 하나만 단순 복사한 백업의 완전성을 보장하지 않습니다.
+## 9. API와 설정
 
-### 11.3 자동 정리 범위
+실제 요청/응답 스키마는 `/docs` 또는 `/openapi.json`을 참고합니다. 변경 요청에는 `/api/config`에서 받은 `X-Workspace-Token`이 필요합니다. 이 토큰은 사용자 인증·권한 관리의 대체물이 아닙니다.
 
-정상 업로드·원본 영상·완료 자막을 일괄 삭제하는 정리 기능이나 삭제 API는 없습니다.
-
-- 업로드 실패 시 해당 요청이 생성한 파일을 정리합니다.
-- FFmpeg 실패 시 해당 렌더의 불완전 `partial.mp4`만 제거합니다.
-- 일괄 다운로드는 완료 후 전송 종료·취소·오류·TTL 만료 시 소유 ZIP 폴더를 정리합니다. 서버 시작 시에도 marker가 있는 소유 UUID ZIP 폴더를 정리합니다.
-- ZIP 상태는 메모리만 유지합니다. 서버를 재시작하거나 다운로드를 끝낸 ZIP을 다시 받고 싶으면 다시 준비합니다. 서버 전송 완료는 사용자의 브라우저 디스크 저장 성공까지 보장하는 뜻은 아닙니다.
-- 완료 렌더와 업로드의 자동 보관기한·용량 회수는 없습니다. 사전 백업도 자동 보관기한이 없습니다.
-
-### 11.4 ZIP 대상과 버전 고정
-
-대상은 **현재 batch에서 추론 완료되고 세그먼트가 있는 영상**입니다. 대기·처리 중·실패·자막 없음은 수와 사유를 보여주고 부분 다운로드를 확인합니다.
-
-확인한 계획의 `plan_key`와 각 revision을 검사하고 자막 snapshot을 디스크에 고정합니다. 준비 중 추가로 저장한 변경은 다음 ZIP 요청에 반영됩니다. MP4는 해당 revision의 유효한 렌더를 재사용하고 없는 것만 순차 생성합니다.
-
-ZIP 내부 이름은 원본 영상 stem을 정리해 만들고, 한국어·중복·Windows 예약어·경로 문자를 처리합니다. 충돌에는 `_2` 같은 접미사를 붙입니다. 서버는 파일 전체를 한 번에 메모리에 모으지 않고 디스크와 1MiB chunk 스트리밍을 사용합니다.
-
-UI의 일괄 버튼은 **현재 batch가 2영상 이상이고 추론을 시작한 상태**에서 나타납니다. 완료가 없으면 비활성화합니다. API는 한 개의 유효 결과도 묶을 수 있습니다.
-
-### 11.5 Git 제외 대상
-
-`.gitignore`는 `data/`, `uploads/`, `outputs/`, `result/`, `test_runs/`, `models/`, `backups/`, `references/`, `tools/ffmpeg/`, 영상·음성·자막·모델 바이너리 등을 제외합니다.
-
-소스·CSV 사전·로컬 글꼴과 라이선스 등 필요한 리소스는 배포 묶음에 포함해야 합니다. **운영 CSV는 Git 제외 대상이 아니므로** 실제 회사 용어가 들어 있는 경우 저장소 공유 범위는 별도로 확인합니다. 모델 캐시는 작업 DB와 별개의 자원이며 Git에 저장하지 않습니다.
-
-## 12. 설정과 환경변수
-
-`config.py:Settings`와 `create_app()`가 환경변수를 읽습니다. `.env` 파일을 자동으로 로딩하는 코드는 없습니다. 프로세스 시작 전 터미널이나 서비스 실행 환경에 값을 설정합니다.
-
-| 변수 | 기본값 | 적용 범위 |
+| 메서드 | 경로 | 용도 |
 |---|---|---|
-| `SUBTITLE_WORKSPACE_ROOT` | 소스 프로젝트 루트 | data/uploads/outputs의 기준. 모델 탐색 첫 위치에도 사용 |
-| `SUBTITLE_ROOT_PATH` | 빈 문자열 | 리버스 프록시의 URL 접두사. 예: `/subtitle`. 루트 배포에서는 설정하지 않음 |
-| `SUBTITLE_ALLOWED_HOSTS` | localhost,127.0.0.1,[::1],testserver | 쉼표로 구분하는 허용 Host. 내부망 접근 시 승인된 서버 IP/DNS만 추가. listen 주소나 인증 설정은 아님 |
-| `SUBTITLE_MAX_FILE_MB` | 2048 | 파일당 업로드 상한, 1024² bytes 기준 |
-| `SUBTITLE_MAX_FILES` | 200 | batch 등록 상한 |
-| `SUBTITLE_UPLOAD_MAX_MB` | 8192 | `/api/uploads` 요청 본문 전체 상한. 파일 합계뿐 아니라 multipart 헤더·경로 필드·구분자 포함, 1024² bytes 기준 |
-| `SUBTITLE_UPLOAD_RESERVE_MB` | 512 | 업로드 중 임시 폴더·영상 저장 폴더·DB 폴더가 있는 디스크의 최소 여유 공간 |
-| `SUBTITLE_CPU_THREADS` | 4 | CTranslate2 CPU 스레드 |
-| `SUBTITLE_MODEL_SMALL` | 미지정 | Small 로컬 폴더 |
-| `SUBTITLE_MODEL_MEDIUM` | 미지정 | Medium 로컬 폴더 |
-| `SUBTITLE_MODEL_LARGE_V3` | 미지정 | Large 로컬 폴더 |
-| `SUBTITLE_MODEL_TURBO` | 미지정 | 일반 Turbo 로컬 폴더 |
-| `SUBTITLE_MODEL_TURBO_KOREAN` | 미지정 | 보관된 한국어 모델의 과거 작업 해석용 |
-| `HF_HUB_CACHE` | 사용자 홈의 .cache/huggingface/hub | 모델 캐시 탐색 |
-| `HF_HUB_OFFLINE` | 앱에서 자동 설정하지 않음 | 실행 터미널에서 1 설정 권장. HF의 오프라인 동작 |
-| `TRANSFORMERS_OFFLINE` | 앱에서 자동 설정하지 않음 | 보조 도구용 오프라인 설정. Transformers가 운영 필수라는 뜻은 아님 |
-| `SUBTITLE_FFMPEG` | 미지정 | 존재하는 FFmpeg 실행 파일 경로 |
-| `SUBTITLE_TERM_DICTIONARY` | 소스의 backend/dictionaries/korean_terms.csv | 사전 CSV 경로 |
-| `SUBTITLE_BATCH_MAX_MB` | 10240 | 일괄 생성 용량 상한, 약 10GiB |
-| `SUBTITLE_BATCH_RESERVE_MB` | 512 | ZIP/일괄 MP4 생성 시 남겨둘 공간 |
-| `SUBTITLE_BATCH_TTL_SECONDS` | 3600 | 준비된 ZIP의 보관 시간 |
+| GET | `/api/config`, `/api/batches`, `/api/batches/{id}` | 환경·작업 목록·작업 상태 |
+| POST | `/api/uploads` | 파일과 relative_paths multipart 등록 |
+| POST | `/api/batches/{id}/start`, `/stop`, `/restart` | 모델/분할 시작·협조 중지·체크포인트 재개 |
+| GET | `/api/batches/{id}/events` | SSE 진행 및 Worker 상태 |
+| GET / POST | `/api/batches/{id}/reset-plan`, `/api/batches/{id}/reset` | 삭제 계획 / confirm와 plan_key 확인 초기화 |
+| POST | `/api/videos/{id}/retry` | 실패 영상 재시도 |
+| GET / HEAD | `/api/videos/{id}/source` | 원본 영상 및 Range |
+| GET / PUT | `/api/videos/{id}/subtitles` | 공통 자막 조회 / revision과 변경 저장 |
+| POST | `/api/videos/{id}/review`, `/preview` | CSV 검수 / 형식별 초안 미리보기 |
+| POST | `/api/videos/{id}/dictionary-candidates`, `/dictionary-register` | 실제 저장 수정 후보 / 선택 등록 |
+| GET | `/api/videos/{id}/download` | format·encoding으로 저장본 다운로드 |
+| POST | `/api/videos/{id}/render` | 저장 revision MP4 준비 |
+| GET | `/api/renders/{id}`, `/api/renders/{id}/download` | 렌더 상태·MP4 다운로드 |
+| GET / POST | `/api/batches/{id}/download-plan`, `/api/batches/{id}/downloads` | ZIP 계획 / 준비 |
+| GET / POST | `/api/batch-downloads/{id}`, `/{id}/cancel`, `/{id}/file` | ZIP 상태 / 취소 / 전송 (file은 GET) |
 
-`SUBTITLE_WORKSPACE_ROOT`가 프론트엔드·기본 CSV·기본 FFmpeg까지 전부 옮기는 설정은 아닙니다. CSV와 FFmpeg의 상대 경로 override는 현재 작업 디렉터리에 영향을 받으므로 프로젝트 루트 실행 또는 명확한 절대 경로를 권장합니다.
+`.env`를 자동 로딩하지 않습니다. 서버 실행 전 환경변수를 설정합니다.
 
-FFmpeg 탐색은 **유효한 override → 소스의 tools/ffmpeg/bin/ffmpeg.exe → PATH의 ffmpeg**입니다. override를 지정했지만 파일이 없으면 준비 실패로 처리합니다. 포트·listen 주소는 환경변수가 아니라 Uvicorn 실행 인수입니다.
-
-## 13. 주요 API
-
-실제 등록은 `backend/app/main.py:create_app()`에 있습니다. `/docs`, `/redoc`, `/openapi.json`은 비활성화되어 있습니다.
-
-`/api/config`의 프로세스별 토큰을 변경 요청의 `X-Workspace-Token` 헤더로 보냅니다. Origin과 Host도 검사합니다. 이는 사용자 로그인이나 사용자별 접근 제어가 아닙니다.
-
-| 메서드 | 경로 | 주요 입력 | 결과·용도 |
-|---|---|---|---|
-| GET | `/` | 없음 | index.html |
-| GET | `/assets/...` | 정적 경로 | JS/CSS/글꼴/이미지 |
-| GET | `/api/config` | 없음 | 토큰·모델 준비·FFmpeg·제한 |
-| GET | `/api/batches` | 없음 | 작업 이력 |
-| POST | `/api/uploads` | multipart files, JSON 문자열 relative_paths, 선택 batch_id | 등록 batch·성공 수·제외 사유 |
-| GET | `/api/batches/{batch_id}` | batch ID | job 목록·진행 snapshot |
-| POST | `/api/batches/{batch_id}/start` | model, segmentation_mode(auto/adaptive/time/이전 sentence), interval_seconds(null 또는 숫자) | 모드 검증 후 추론 등록. 두 설정 모두 생략 시 auto |
-| POST | `/api/batches/{batch_id}/stop` | batch ID, 변경 요청 토큰 | 해당 묶음 미완료 추론만 협조적 중지. stop_requested와 stopped 구분 |
-| POST | `/api/batches/{batch_id}/restart` | batch ID, 선택 allow_from_beginning, 변경 요청 토큰 | 확정 CP부터 재개. 무효 CP는 명시 확인 필요. 완료 영상 보존 |
-| GET | `/api/batches/{batch_id}/reset-plan` | stopped batch ID | 영구 삭제 대상 영상명·경고·plan_key. 진행 중 추론/렌더/ZIP이면 거부 |
-| POST | `/api/batches/{batch_id}/reset` | plan_key, confirm:true, 변경 요청 토큰 | 작업 소유 데이터 초기화. 실패 시 저널을 유지해 재시도 |
-| GET | `/api/batches/{batch_id}/events` | batch ID | text/event-stream |
-| POST | `/api/videos/{job_id}/retry` | job ID | 실패 영상 재시도 |
-| GET/HEAD | `/api/videos/{job_id}/source` | 선택 Range 헤더 | 원본 영상 응답 |
-| GET | `/api/videos/{job_id}/subtitles` | job ID | job·segments·recognition_original, adaptive 작업은 segmentation_report 추가 |
-| PUT | `/api/videos/{job_id}/subtitles` | revision, changes[{id,text}], 선택 segments 전체 구조 초안 | 원자적 저장·새 revision, 기존 텍스트 요청 호환 |
-| POST | `/api/videos/{job_id}/preview` | query format/encoding, body revision/changes 및 선택 segments | 저장하지 않는 구조·문구 미리보기와 시각 라벨 |
-| POST | `/api/videos/{job_id}/review` | revision, segments[{id,text}] | CSV 후보·사전 해시 |
-| POST | `/api/videos/{job_id}/dictionary-candidates` | revision, excluded_pairs | 이번 저장의 사전 등록 후보 |
-| POST | `/api/videos/{job_id}/dictionary-register` | revision, dictionary_version, pairs, excluded_pairs | 명시적으로 선택한 CSV 추가 수 |
-| GET | `/api/videos/{job_id}/download` | query format, 선택 encoding | TXT/SRT/VTT/SMI 저장본 |
-| POST | `/api/videos/{job_id}/render` | revision | 렌더 ID·상태 |
-| GET | `/api/renders/{render_id}` | render ID | 렌더 상태·오류 |
-| GET | `/api/renders/{render_id}/download` | render ID | 완료 MP4 |
-| GET | `/api/batches/{batch_id}/download-plan` | format, encoding | 완료/제외·파일명·revision·plan_key |
-| POST | `/api/batches/{batch_id}/downloads` | format, encoding, plan_key, allow_partial | ZIP 준비 작업 |
-| GET | `/api/batch-downloads/{download_id}` | download ID | ZIP 단계·수량·오류 |
-| POST | `/api/batch-downloads/{download_id}/cancel` | download ID | ZIP 준비/전송 취소 |
-| GET | `/api/batch-downloads/{download_id}/file` | download ID | 준비된 ZIP 스트리밍 |
-
-자막 `format`은 txt/srt/vtt/smi, 일괄은 여기에 mp4를 더합니다. CP949는 SMI만 허용합니다. 사전 pairs는 `{incorrect,correct}` 구조입니다. 대표 오류는 입력 검증 400/422, 토큰·출처 403, 없음 404, revision/작업 충돌 409, 사전 처리 중 429, 리소스 준비·사전 파일 오류 503이며 본문에 `detail`을 반환합니다.
-
-API에 원격 로그인, 작업 삭제, 범용 파일 업로드/다운로드, 자막 시간 직접 수정, 배포 실행 기능은 없습니다.
-
-## 14. Rocky Linux·업무망 오프라인 배포
-
-### 14.1 검증 수준
-
-**현재 검증 기준은 Windows 개발 환경입니다. Rocky Linux VM 실행·실제 내부망 배포·systemd 서비스 운영은 완료됐다고 확인할 자료가 없습니다.** Dockerfile·컨테이너 배포·서비스 설치 파일도 현재 프로젝트의 제공 기능으로 안내하지 않습니다.
-
-Path 사용, Linux용 fcntl instance lock, Windows 프로세스 옵션의 조건부 처리 등 이식 고려 코드는 있습니다. 그러나 다음 차이를 검증해야 합니다.
-
-| 항목 | Windows와 다른 점·남은 확인 |
+| 변수 | 기본 또는 의미 |
 |---|---|
-| 패키지 | Windows wheel/Conda 환경을 복사해 Linux에서 실행할 수 없음. Linux용 Python 3.12와 전체 전이 의존성 필요 |
-| CPU | CTranslate2의 대상 CPU·명령어·int8 지원과 실제 모델 로딩 확인. 현재 AMD64 결과를 ARM64 검증으로 대체할 수 없음 |
-| FFmpeg | Windows exe 대신 Linux 실행 파일 필요. 복사된 tools/ffmpeg/bin/ffmpeg.exe가 남으면 코드가 먼저 선택할 수 있어 Linux용 override를 명시 |
-| 글꼴 | 웹 Pretendard는 로컬 제공. 영상 렌더는 Malgun Gothic 지정이므로 Linux의 한글 글꼴·fontconfig·실제 fallback/출력을 별도 확인 |
-| 파일 권한 | 작업 data/uploads/outputs 및 CSV·사전 백업 폴더에 서비스 계정의 필요한 읽기/쓰기 권한 필요 |
-| 경로 | DB의 jobs.path/renders.path는 실제 경로 문자열. Windows DB를 복사하면 Linux에서 원본/렌더 경로가 유효하지 않을 수 있음 |
-| 브라우저 테스트 | 여러 스크립트의 Chrome 경로가 Windows용. Linux용 경로·포트·실행 방식 조정과 검증 필요 |
-| 네트워크 | 현재 TrustedHost가 localhost/127.0.0.1/[::1]/testserver만 허용. LAN 주소 listen만 바꾸면 원격 Host 요청이 차단될 수 있음 |
+| `SUBTITLE_WORKSPACE_ROOT` | 운영 data/uploads/outputs 기준 루트, 기본 소스 루트 |
+| `SUBTITLE_CPU_THREADS` | 4 |
+| `SUBTITLE_MAX_FILE_MB`, `SUBTITLE_MAX_FILES` | 개별 2048MiB, 200개 |
+| `SUBTITLE_UPLOAD_MAX_MB`, `SUBTITLE_UPLOAD_RESERVE_MB` | 요청 총 8192MiB, 최소 여유 512MiB |
+| `SUBTITLE_BATCH_MAX_MB`, `SUBTITLE_BATCH_RESERVE_MB`, `SUBTITLE_BATCH_TTL_SECONDS` | ZIP 10240MiB, 최소 여유 512MiB, 3600초 |
+| `SUBTITLE_MODEL_SMALL/MEDIUM/LARGE_V3/TURBO` | 로컬 모델 경로 override |
+| `HF_HUB_CACHE`, `HF_HUB_OFFLINE` | 모델 캐시 탐색 / 외부 접속 방지 |
+| `SUBTITLE_FFMPEG` | FFmpeg 실행 파일 경로 |
+| `SUBTITLE_TERM_DICTIONARY` | CSV 경로 |
+| `SUBTITLE_ROOT_PATH` | 기본 빈 문자열, 프록시 하위 경로 예 `/subtitle` |
+| `SUBTITLE_ALLOWED_HOSTS` | 기본 localhost·127.0.0.1·[::1]·testserver |
 
-기존 DB의 절대 경로를 자동 이식하는 도구는 없습니다. Linux에서는 격리된 새 작업으로 먼저 검증하고, 과거 작업 이식은 별도 백업·경로 변환·무결성 검증 절차를 설계해야 합니다.
+용량 제한은 임시·최종 공간을 모두 고려하지만 모든 동시 외부 디스크 사용과 추론/렌더 팽창을 예약하는 것은 아닙니다. reverse proxy의 요청 크기·임시 공간 제한도 필요합니다.
 
-Rocky 9/10 또는 ARM64에 대한 실제 설치·실행 결과가 없으므로 지원 버전을 확정하지 않습니다. 우선 현재 개발 환경과 같은 x86_64에서 대상 Python·wheel·FFmpeg·모델 조합을 검증한 뒤 운영 버전을 선정합니다.
+## 10. 브라우저·업무망·Linux 배포
 
-### 14.2 오프라인 반입 준비
+### Chrome 94 사전 호환성
 
-인터넷을 사용할 수 있는 **대상과 같은 OS·Python·아키텍처의 준비 환경**에서 다음을 확보합니다.
+방울자막의 실제 업무망 CSS 장애가 확인된 것은 아닙니다. 예방 검사에서 `dvh` 높이 단독 사용, 미지원 `:popover-open`/Popover API 호출을 확인해 `vh` 대체 선언과 기능 검사 기반 고정 오버레이를 추가했습니다. 영상 접힘은 클래스로, 업로드 설명 헤더는 기본 flex-wrap으로 처리합니다. 현재 없는 과거 직접 입력 UI의 `:has()` 안내 선택자는 비핵심 점진적 향상으로 남아 있습니다.
 
-1. 소스·정적 글꼴·라이선스·CSV 사전.
-2. 운영 requirements와 **전이 의존성을 모두 포함한** 패키지 묶음.
-3. 선택할 CTranslate2 모델 파일과 관련 라이선스·출처.
-4. 대상 OS용 FFmpeg와 필요한 코덱/libass, 한글 글꼴.
-5. 이전할 경우 DB·업로드·출력·모델 이력·사전 백업과 경로 이식 계획.
+Chrome 94는 Grid/Flexbox/변수/WOFF2/선택적 연결/Array.at을 지원합니다. Nesting/@layer/@container/color-mix는 코드에서 사용하지 않습니다. 지원 기준과 공식 링크, 변경 파일별 근거는 [이전 README의 Chrome 94 절](docs/history/README_before_cleanup.md#17-chrome-94-사전-호환성-점검--2026-10-19)에 보존했습니다. 최신 브라우저의 기능 결손 검사는 구형 엔진 에뮬레이션이 아닙니다. **실제 Chrome 94 실기 미검증**입니다.
 
-다음은 준비된 wheel 묶음으로 설치하는 명령 예시입니다. Windows에서 받은 wheel만으로 Linux를 준비할 수는 없습니다.
+`LocalStaticFiles`는 CSS/JS/폰트 MIME을 지정하고 no-cache/ETag 재검증, HTML은 no-store를 사용합니다. root_path·base와 API URL을 일관되게 처리하고 외부 CDN·Google Fonts가 필요하지 않습니다. 정적 리소스 전체를 함께 배포하고 파일명 대소문자·프록시 CSP/캐시/MIME을 확인합니다.
 
-```text
-python -m pip download --only-binary=:all: --dest wheelhouse -r backend/requirements.txt
-python -m pip install --no-index --find-links wheelhouse -r backend/requirements.txt
-python -m pip check
-```
+### Rocky Linux·Podman·폐쇄망
 
-첫 명령은 네트워크를 사용하는 준비 환경용, 둘째는 대상 오프라인 환경용입니다. 맞는 바이너리 wheel이 없으면 준비 단계에서 실패하므로 해당 조합을 재검토해야 합니다. wheelhouse의 버전·해시를 기록하고 실제 오프라인 설치로 재현성을 확인합니다. 과거 `environment-lock.txt`의 로컬 file URL을 이 명령의 requirements로 사용하지 않습니다.
+**Rocky Linux 실기, Podman 이미지·Containerfile·compose·서비스 설치는 미구현/미검증**입니다. Windows에서 돌아간다는 사실만으로 Linux 배포 완료로 보지 않습니다.
 
-회사 반입·보안·라이선스 절차는 조직에서 정하는 실제 정책을 따르며 이 문서가 임의로 승인 절차를 정의하지 않습니다.
+- 대상 OS/Python/CPU 아키텍처와 맞는 wheel 및 전이 의존성, CTranslate2 CPU 호환성을 준비합니다. Windows 환경과 `backend/environment-lock.txt`를 Linux 설치 목록으로 복사하지 않습니다. lock에는 환경 종속 항목이 있습니다.
+- 승인된 준비 환경에서 `pip download --only-binary=:all: --dest wheelhouse -r backend/requirements.txt`, 대상에서 `pip install --no-index --find-links wheelhouse -r backend/requirements.txt`와 `pip check`로 확인합니다. 이 작업에서는 다운로드·설치를 실행하지 않았습니다.
+- 완성된 로컬 모델·VAD/kiwipiepy 데이터·Linux FFmpeg/libass·한글 폰트·라이선스를 준비합니다. 경로 대소문자, 서비스 계정 권한, 볼륨의 DB/업로드/출력/사전 영속성을 확인합니다.
+- Podman 도입 시 단일 앱 프로세스, CPU/RAM·디스크 한도, uid/gid·SELinux 볼륨 권한, 종료 대기 시간, 네트워크 차단, 모델 read-only 마운트 정책을 검증해야 합니다. 아직 검증된 운영 명령은 없습니다.
+- 인증/권한·TLS·내부 방화벽·정확한 allowed hosts·SSE buffering/timeouts·업로드 제한을 결정합니다. 회사 반입 절차나 정책을 임의로 가정하지 않습니다.
+- 폐쇄망에서 최초 실행할 때 모델/패키지가 없으면 자동 다운로드로 해결되지 않습니다. SSL 문제를 인증서 검증 해제로 우회하지 않습니다.
 
-### 14.3 Linux에서의 검증용 실행
+## 11. 테스트와 제한사항
 
-호환 패키지·모델·실행 파일·권한을 준비한 뒤 사용할 **검증용 예시**입니다. 현재 완료된 배포 결과나 서비스 설치 명령은 아닙니다.
-
-```bash
-cd /path/to/subtitle-ai-project
-conda activate subtitle-ai
-export HF_HUB_OFFLINE=1
-export TRANSFORMERS_OFFLINE=1
-export SUBTITLE_FFMPEG=/usr/bin/ffmpeg
-python -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
-```
-
-FFmpeg 경로는 대상에서 실제 확인한 위치로 바꿉니다. 먼저 loopback에서 업로드→짧은 추론→편집/저장→네 형식→CSV 등록→MP4→ZIP→재시작 복구를 검증합니다.
-
-내부망에서 다른 PC가 접근하게 하려면 별도 설계가 필요합니다. 허용 Host, listen 주소, reverse proxy, TLS, SSE buffering/timeouts, 업로드 제한, 인증·권한, 서비스 계정, 방화벽·필요 시 SELinux 정책을 검토해야 합니다. 현재 토큰은 로그인 대체가 아니며 모든 사용자가 같은 작업/사전을 공유하는 구조입니다. 방화벽 비활성화나 인증서 검증 해제로 문제를 우회하지 않습니다.
-
-## 15. 테스트와 문제 해결
-
-### 15.1 테스트 구분과 실행
-
-아래 명령은 파일이 실제 존재하는 테스트 모듈을 기준으로 합니다. 실행 시 테스트 전용 DB·출력 디렉터리를 만들 수 있으므로 문서 수정 작업에서 자동 실행하는 목록은 아닙니다.
-
-| 구분 | 모듈 | 범위·조건 |
-|---|---|---|
-| 순차 처리·API | tests.test_app | 가짜 모델 주입으로 등록/정렬/Worker/저장/보호 정책. 일부 실제 FFmpeg 검사 |
-| 구간 후처리 | tests.test_segmentation | 단어·시간·원본 보존·형식 연계 |
-| 적응형 | tests.test_adaptive_segmentation | 선택 적용·화자 불확실 보류·정확한 문자 출처·영상 범위·부분 fallback·CSV 분리·다중 영상·수정/4형식/실제 MP4/ZIP |
-| 원본 비교 측정 | tests.adaptive_comparison | 운영 DB recognition_originals 읽기 전용. A 자동/B 텍스트 전용 Kiwi/C 적응형의 지표·프로세스 비용 비교. 원문 비공개 |
-| 문장 우선 | tests.test_sentence_segmentation | 실제 Kiwi 합성 사례·원문/시간 보존·fallback·레거시 이력·새 기본값·단어 정렬 요청·저장/네 형식·짧은 MP4/다섯 ZIP 형식 |
-| 자막 형식 | tests.test_webvtt, tests.test_four_formats | VTT/SMI·인코딩·escaping·공통 편집/저장/렌더 |
-| 플레이어 API | tests.test_video_review | 원본 응답·관련 데이터 |
-| 진행 단계 | tests.test_progress_phases | 단계 정보·기존 API와의 호환 |
-| CSV 검수 | tests.test_korean_review | 두 열·후보·오류/hot reload·Kiwi 미호출 |
-| 선택 등록 | tests.test_dictionary_learning | 저장 이력·선택 쓰기·중복/충돌·백업·쓰기 실패 |
-| ZIP | tests.test_batch_download | snapshot·이름·부분 대상·취소·MP4 재사용 |
-| 브라우저 | tests.korean_review_browser, tests.dictionary_learning_browser, tests.batch_download_browser 등 | 실제 Chrome·격리 profile/CSV/DB. 기존 짧은 영상 fixture 필요 |
-| 분할 설정 브라우저 | tests.sentence_browser | 자동 기본값·adaptive 명시 선택·과거 3/7/2.5초 및 sentence 이력 복원·초기화·탭/저장/취소/다운로드. fake ASR, 운영 DB 변경 없음 |
-| 실제 추론 | tests.real_video_integration, tests.model_smoke | 실제 모델·영상·시간/메모리 필요. 기본 회귀와 분리 |
-| 과거 실험 | tests.korean_turbo_* / investigate_omission* 등 | 과거 한국어 FT 실험. 현재 운영 회귀로 자동 재개하지 않음 |
-
-빠른 변경 범위 검증 예시:
+자동 단위/API 검사는 별도 임시 DB와 합성 데이터에서 수행합니다. 현재 검사는 운영 DB에 데이터를 쓰거나 긴 교육영상을 재추론하지 않습니다.
 
 ```cmd
-python -B -X utf8 -m unittest tests.test_korean_review tests.test_dictionary_learning -v
-python -B -X utf8 -m unittest tests.test_adaptive_segmentation -v
-python -B -X utf8 -m tests.adaptive_comparison
-python -B -X utf8 -m unittest tests.test_sentence_segmentation tests.test_segmentation.RegroupTests -v
-python -B -X utf8 -m unittest tests.test_webvtt tests.test_four_formats tests.test_segmentation -v
-python -B -X utf8 -m unittest tests.test_batch_download -v
+python -B -X utf8 -m unittest discover -s tests -p "test_*.py" -q
+python -B -X utf8 -m unittest tests.test_checkpoints tests.test_reset_jobs tests.test_batch_control tests.test_worker_recovery -q
+python -B -X utf8 -m tests.static_assets_browser
+python -B -X utf8 -m tests.generation_control_browser
 ```
 
-단위/API 전체를 확인하려면 다음처럼 **tests 디렉터리를 지정**합니다. 루트의 독립 실행 `test_whisper.py`를 일반 테스트 탐색에 섞지 않습니다.
+Chrome 대체 경로 시험은 CMD에서 `set QA_NO_POPOVER=1` 후 static_assets_browser를 실행합니다. PowerShell은 `$env:QA_NO_POPOVER='1'`을 사용하고 일반 검사로 돌아가기 전에 변수를 제거합니다. 브라우저 스크립트는 현재 Windows의 Chrome 경로를 사용하며 Linux 실행은 별도 이식 확인이 필요합니다.
 
-```cmd
-python -B -X utf8 -m unittest discover -s tests -p "test_*.py" -v
-```
+**주의:** 모든 `tests/*.py`가 재생성 가능한 단위 검사인 것은 아닙니다. 일부는 기존 `test_runs/four-formats-20261013-142715/test-only.mp4`, references, 원본 또는 과거 모델을 필요로 합니다. `test_runs`를 일괄 삭제하거나 모든 실험 스크립트를 실행하지 않습니다. 루트 `test_whisper.py`도 수동 실험이며 기본 unittest 탐색에 넣지 않습니다. 누락 조사/실제 모델 검사는 별도 승인·짧은 샘플을 전제로 합니다.
 
-가짜 모델 테스트는 Whisper 정확도·실제 CPU 로딩을 검증하지 않습니다. FFmpeg 미준비 시 관련 테스트가 skip될 수 있으며 skip은 성공 검증과 구분합니다. `test_korean_turbo.py`의 과거 한국어 기본 프로필 테스트도 현재 일반 Turbo 구성에서는 skip 처리됩니다.
+최근 검증 근거:
 
-Chrome 집중 검증:
-
-```cmd
-python -B -X utf8 -m tests.korean_review_browser
-python -B -X utf8 -m tests.dictionary_learning_browser
-python -B -X utf8 -m tests.batch_download_browser
-python -B -X utf8 -m tests.sentence_browser
-```
-
-이 스크립트들은 Windows Chrome 설치 경로와 테스트 포트를 사용합니다. 예를 들어 사전 검수는 8767/9235, 선택 등록은 8768/9236입니다. `test_runs/four-formats-20261013-142715/test-only.mp4` 등 일부 fixture는 Git 제외 시험 자료이므로 새 PC에는 없을 수 있습니다. 없으면 기존 시험 리소스를 준비하거나 별도 fixture 구성을 해야 합니다. 다른 프로그램의 포트·프로세스를 임의로 종료하지 않습니다.
-
-문장 분할 Chrome 검증은 8769/9250을 사용합니다. Codex의 제한된 실행 환경에서 GPU 하위 프로세스가 종료되면 Chrome 자동 점검을 못할 수 있습니다. 이번 검증은 허용된 별도 실행으로 완료했으며 브라우저 sandbox를 끄거나 사용자 Chrome을 종료하지 않았습니다.
-
-실제 추론이 필요한 경우에만 사용합니다.
-
-```cmd
-python -B -X utf8 -m tests.real_video_integration --model small --no-render
-python -B -X utf8 -m tests.real_video_integration --model turbo --interval 5
-```
-
-두 번째 명령은 기본적으로 MP4 단계까지 요청합니다. 루트 시험 영상과 로컬 모델을 사용하며 실행별 결과를 `test_runs/`에 보존합니다. `tests.model_smoke`는 기존 영상 15초 구간을 추출해 Large/Turbo를 순차 추론하는 별도 검증입니다. 짧은 영상도 CPU에서 오래 걸릴 수 있어 일반 UI 수정 때 반복하지 않습니다.
-
-### 15.2 확인된 검증 기록과 이번 문서 작업
-
-기존 보고서에서 확인한 최근 기록:
-
-- CSV 검수·선택 등록의 단위/API 합계 **16개 통과**: 이전 기능 개발 때의 기록.
-- `test_runs/dictionary-learning-browser-20261015-101636/report.json`: 새 선택 등록 Chrome **7그룹 통과**.
-- `test_runs/dictionary-review-browser-20261015-101837/report.json`: 기존 검수 Chrome **12그룹 통과**.
-
-이는 Rocky Linux, 모든 영상 코덱, 실제 교육포털, 물리 Windows IME, 대용량 전송 전체를 보장하지 않습니다. 일부 짧은 QA 영상은 Chrome 미지원 코덱이므로 그 시험만으로 원본 재생을 새로 검증했다고 판단하지 않습니다.
-
-위 README 전면 재작성 당시에는 소스·AST 라우트·설정·설치 메타데이터·Uvicorn 도움말과 `pip check`만 확인했습니다. 이후 문장 우선 기능 추가에서는 별도로 새 분할/API/레거시 호환·기존 편집/출력/CSV 회귀와 격리 Chrome 검증을 수행했습니다. 기존 운영 서버를 재시작하거나 장시간 Whisper 재추론을 하지 않았습니다. 분할 품질·시간/메모리 측정의 정확한 범위는 10.2절에 기록했습니다.
-
-문장 기능 추가 후 변경 범위 회귀 **43개**가 통과했습니다(문장·기존 구간 16개 + 편집/형식/CSV/기존 파이프라인 27개, 여러 실행 합산). 새 모드의 짧은 실제 FFmpeg 렌더와 다섯 ZIP 형식 검증도 포함합니다. 새 문장 설정 Chrome은 **6그룹 통과**이며 `test_runs/sentence-browser-20261015-133705/report.json`, 단위 검증과 보존/비용 측정은 `test_runs/sentence-segmentation-20261015/`에 있습니다. 새 회귀는 실제 Whisper 대신 가짜 모델과 합성 시각을 사용하는 부분을 포함하므로 실영상의 인식·정렬 정확도 검증과 구분합니다.
-
-후속 적응형 작업에서는 자동/5초/10초를 유지하고 신규 기본값을 자동으로 바꿨습니다. 변경 범위 회귀 **36개 통과**(`test_runs/adaptive-verification-20261015/tests.txt`), 분할 설정 Chrome **7그룹 통과**(`test_runs/sentence-browser-20261015-135822/report.json`)를 확인했습니다. 이전 시험의 실패 기록·비교 보고서는 삭제하지 않았습니다. 실영상 가독성은 미검증이며 전체 실제 Whisper 재추론은 하지 않았습니다.
-
-### 15.3 문제 해결
-
-| 증상 | 확인 순서 |
+| 시점/환경 | 실제 결과 |
 |---|---|
-| 모델 버튼 비활성/모델 없음 | 정확한 모델 ID·repo·필수 파일·override·HF_HUB_CACHE 확인. 앱은 자동 다운로드하지 않음 |
-| 한국어 모델이 다시 선택되는 것 같음 | 신규 Turbo는 일반 repo가 기준. 과거 한국어 작업 이력/재시도와 새 작업을 구분 |
-| Turbo 오류에 예전 한국어 경로가 보임 | 시작 실패 메시지 일부에 이전 경로 안내가 남아 있음. 실제 탐색은 config.py의 models/turbo·일반 repo·override 기준 |
-| HF 다운로드 SSL 오류 | 준비 PC의 인증서 체인·시각·프록시·조직 CA 신뢰 설정 확인. TLS 검증을 끄지 않음. 오프라인 앱에서 다운로드 재시도로 해결하지 않음 |
-| 모델 로딩 실패 | 파일 존재 검사와 실제 로딩은 다름. 누락/손상·CTranslate2 버전·CPU int8 지원·메모리 확인. 다른 모델로 자동 대체하지 않음 |
-| CPU 진행률 정체 | 초기 로딩/오디오 분석·세그먼트 반환 간격 확인. 단계·경과·서버 연결 표시 참고. 1% 보간은 실제 계산 진척을 만들어내지 않음 |
-| 메모리·처리 시간 부담 | 작은 모델·짧은 검증 영상부터 측정, CPU threads와 동시 프로그램 확인. int8도 고정 메모리 상한을 보장하지 않음 |
-| FFmpeg 준비 실패 | SUBTITLE_FFMPEG의 실제 파일·실행 권한, bundled exe/PATH 탐색, subtitles/libass·libx264 확인 |
-| MP4 한글 깨짐/누락 | 웹 Pretendard와 영상 자막 폰트는 별개. Malgun Gothic 또는 실제 한글 fallback과 libass 출력 확인 |
-| 원본 영상 재생 실패 | 파일 존재·브라우저 코덱·Range 응답 확인. STT가 가능해도 Chrome 재생이 불가능할 수 있음 |
-| 8000 포트 사용 중 | 이미 켜진 서버인지 확인. 같은 DB 두 번째 인스턴스는 금지. 소유자 확인 없이 프로세스를 종료하지 않음 |
-| 같은 데이터 폴더 사용 중 | 기존 서버 종료 여부와 worker=1 확인. instance.lock 파일을 지워 실행 중 lock을 우회하지 않음 |
-| 저장 충돌 409 | 다른 화면의 새 revision 확인. 최신 데이터를 다시 불러오기 전 미저장 문구를 별도로 보존 |
-| CSV 오류/Excel 잠금 | incorrect,correct 두 열·UTF-8·따옴표·중복 검사. Excel 저장 후 닫고 재검수. 자막 저장 성공과 사전 추가 실패를 구분 |
-| CSV를 바꿨는데 이전 제안 | 다음 요청에서 반영됨. 편집 내용을 먼저 저장하고 수정 모드를 다시 열거나 문구를 편집 |
-| ZIP 오류/404/만료 | 현재 batch의 완료 결과·용량·여유 공간 확인. 재시작/전송/만료로 정리된 ZIP은 다시 준비 |
-| 브라우저 시험 연결 오류 | 테스트 서버 로그·기동 완료·Chrome 경로·테스트 포트·profile 확인. 기동 실패와 기능 단언 실패를 구분하고 기존 사용자 브라우저는 보존 |
-| API 403 또는 이전 버튼 문구 | 서버 재시작으로 토큰이 바뀌었거나 JS 캐시가 남았는지 확인. 저장 후 Ctrl+F5 |
+| 체크포인트 개발 당시 | 전체 153개 실행: 146 통과·7 skip, 모의 작업/체크포인트/초기화 포함 |
+| Chrome 94 예방 점검 / Windows Chrome 155 | 단위 6개, 일반 브라우저 45개, 기능 결손 경로 47개, 생성 제어 18개 통과 |
+| 이번 파일 정리 | 최종 결과는 [파일 감사의 검증 절](docs/FILE_AUDIT.md#검증-결과) 참조. 미실행 검사를 완료로 기록하지 않음 |
 
-### 15.4 핵심 안정성 보강: 편집 저장·작업 복구·업로드
+알려진 한계는 실제 한국어 체크포인트 경계 품질/메모리 비용, 복잡한 구조 원본 비교, 실제 신고 영상의 조기 표시 원인, 물리 IME, 구형 Chrome·Linux·오프라인 반입 실기, 대용량·강제 종료/디스크 장애 시험입니다. 시간 공백·장시간 표시·반복은 검토 후보이지 오류 확정이 아닙니다.
 
-2026-10-15 코드 리뷰에서 확인한 R1/R2/R6을 대상으로 보강했습니다. 음성인식 모델, 추론 옵션, Kiwi 분석, 자막 분할 알고리즘, DB 스키마는 변경하지 않습니다. 실행 중인 서버를 자동으로 재시작하지 않으며, 새 백엔드는 진행 중 작업을 마친 후 정상 종료·재실행해야 적용됩니다. 화면은 새로고침하여 새 JavaScript를 사용합니다.
+포트 충돌은 기존 서버와 포트를 먼저 확인하고 중복 기동하지 않습니다. CSS 문제는 Network의 상태/MIME/base/CSP와 콘솔부터 확인합니다. 모델 없음은 model_path/캐시/설정, MP4 실패는 FFmpeg/libass/폰트/공간을 확인합니다. Worker가 DB 상태 기록을 복구하지 못하면 무한 추론 재시도 대신 blocked를 알립니다. 원인을 해결한 후 백업·정상 재기동을 검토합니다.
 
-#### 자막 저장 중 최신 입력 보호 — R1
+## 12. 문서와 파일 정리 정책
 
-- **개발 목적:** 저장 응답을 기다리는 동안 사용자가 입력한 내용을 잃지 않도록 합니다.
-- **기존 문제:** `app.js:save()`는 저장 요청 후 응답의 `saved_text`로 초안을 통째로 교체했습니다. textarea 입력과 클릭 교정은 계속 가능했으므로 요청 이후의 입력이 덮어써질 수 있었습니다.
-- **적용 기술:** 기존 공통 세그먼트, 메모리 초안 `Map`, revision 검사, composition 이벤트를 그대로 사용합니다. 브라우저 영구 저장소나 새로운 상태 관리 라이브러리는 추가하지 않습니다.
-- **실제 구현:** 요청 직전 `draftChanges()`로 저장 대상을 확정하고 `state.busy`로 중복 저장 요청을 막습니다. 응답이 오면 `state.result`의 저장 기준과 revision만 갱신합니다. 현재 초안이 응답의 저장본과 다르거나 IME 조합 중이면 textarea DOM과 초안을 유지하고 편집 모드를 계속 엽니다. 사용자는 이후 입력을 다시 명시적으로 저장해야 합니다. 추가 입력이 없을 때만 기존과 같이 읽기 모드로 돌아갑니다.
-- **IME 고려사항:** 조합 중 저장을 요청하면 조합을 강제로 종료하지 않고 입력 완료 후 저장하도록 안내합니다. 요청 이후 새 조합이 시작되어도 응답 처리에서 입력창을 교체하지 않습니다. 기존 `korean-review.js`의 composition 상태를 사용하며 문자·시간 정보는 변경하지 않습니다.
-- **실패·충돌 처리:** 통신·서버 오류 또는 실제 revision 충돌(409)에서는 초안과 편집 모드를 유지합니다. 충돌한 초안을 다른 저장본에 자동 병합하거나 자동 재전송하지 않습니다. 취소하면 화면이 알고 있는 마지막 저장 기준으로 돌아가며, 다른 화면이 저장한 최신 revision은 결과를 다시 불러와 확인해야 합니다. 저장 성공 후의 CSV 후보 추출도 해당 저장 revision을 기준으로 하고 무확인 등록은 하지 않습니다.
-- **기대 효과:** 느린 응답에서도 입력 유실을 방지하고 저장한 내용과 아직 저장하지 않은 내용을 분리합니다.
-- **테스트 결과:** 별도 테스트 서버의 실제 PUT 응답을 0.7초 지연하여 추가 입력·저장 연타·503 실패·실제 경쟁 revision·일반 저장·취소를 Chrome에서 검증했습니다. 응답 중 composition 이벤트가 유지되는 입력창의 동일성도 확인했습니다.
-- **한계:** 자동화의 composition 이벤트는 물리 Windows 한글 IME 전체를 대체하지 않습니다. 실제 키보드 조합은 수동 확인이 필요합니다. 브라우저 충돌 후 초안 복구, 응답이 유실된 저장의 성공 여부 자동 판별은 이번 범위에 포함하지 않습니다.
-
-#### 순차 작업 스레드 오류 복구 — R2
-
-- **개발 목적:** 작업 오류를 기록하는 과정의 추가 DB 장애가 스레드를 조용히 종료시키지 않도록 합니다.
-- **기존 문제:** 추론/상태 저장 실패를 잡은 `Worker.run()`이 다시 DB를 조회·갱신할 때 예외가 나면 복구 처리 자체를 빠져나가 스레드가 종료될 수 있었습니다.
-- **적용 기술:** 기존 `queue.Queue`, 단일 Worker 스레드, 잠금으로 보호하는 메모리 상태, 기존 SSE를 사용합니다. 외부 작업 큐나 서비스는 없습니다.
-- **실제 구현:** `Worker._recover_safely()`는 최초 작업 오류와 복구 오류 종류를 구분하여 기록하고, 실패 상태 기록만 최대 2회 시도합니다. 첫 실패 뒤 대기는 0.1초이며 SQLite 자체의 연결 timeout은 별개입니다. 추론 자체를 자동 재실행하지 않습니다. 복구 성공 시 후속 큐 처리를 계속하고, 반복 실패 시 메모리의 장애 상태를 설정하여 추가 추론/렌더 쓰기를 중단합니다. 이미 큐에 있던 항목도 이 상태에서는 실행하지 않습니다. 기록하지 못한 DB 상태를 성공으로 위장하지 않습니다.
-- **상태 확인:** `Worker.health()`가 `alive`, `accepting`, `state`, `error`를 반환합니다. `state`는 ready/recovering/blocked/stopped이며, ready는 새 작업 수락 가능 여부이지 실제 음성인식이 진행된다는 보장은 아닙니다. `/api/config`, batch 상태, SSE에 worker 정보를 포함합니다. 시작·재시도·개별 렌더 API와 큐 제출에서 수락 가능 여부를 검사합니다. MP4 ZIP 대기도 Worker 장애가 확인되면 종료하여 무기한 기다리지 않습니다.
-- **UI:** 기존 처리 단계·상태 안내에서 복구 중/처리 중단을 알리고 새 추론 시작을 비활성화합니다. 저장된 자막의 읽기·편집·다운로드는 각 요청의 DB 접근이 가능한 범위에서 유지합니다.
-- **SSE DB 오류:** 연결 후 상태 조회가 실패하면 마지막 성공 스냅샷에 `storage_error`를 붙여 알립니다. 연속 3회 실패한 연결은 추가 DB 조회를 중단하고 메모리의 Worker 상태와 오류만 전달합니다. 디스크·DB 상태 확인 후 새로고침이 필요합니다. 연결 최초의 DB 조회 자체가 실패하면 SSE를 시작할 수 없으므로 연결 오류가 표시될 수 있습니다.
-- **테스트 결과:** 모의 저장소로 정상 처리·추론 오류·실패 기록 오류·일시/지속 오류·복구 조회 오류·후속 처리·스레드 생존·새 제출 거절을 확인했습니다. SSE의 연속 실패 조회 횟수와 오류 전달도 별도로 검증했습니다. Chrome에서는 테스트 서버에서 발생시킨 Worker 장애가 실제 SSE를 통해 UI에 표시되는지 확인했습니다.
-- **한계:** 디스크 고갈·DB 손상 상황에서 실패 상태를 DB에 반드시 기록할 수는 없습니다. blocked는 자동 해제하지 않습니다. 원인을 해결한 후 서버를 정상 재시작하고 기존 `Store.recover()`와 작업 이력을 확인해야 합니다. 강제 스레드 종료·무한 재시도·완료 작업 재실행은 하지 않습니다. 네이티브 추론 중의 종료 지연과 체크포인트 부재는 기존 제약입니다.
-
-#### multipart 및 영상 저장 공간 보호 — R6
-
-- **개발 목적:** 여러 영상을 등록하는 동안 임시 저장소나 작업 디스크가 고갈되어 SQLite·추론까지 영향을 받는 위험을 줄입니다.
-- **기존 문제:** 핸들러의 파일별 제한은 이미 multipart가 파싱된 뒤 적용되므로 임시 파일을 보호하지 못했습니다. 또한 요청 총량과 복사 중 디스크 여유 검사도 부족했습니다.
-- **적용 기술:** 표준 라이브러리 `shutil.disk_usage`, `tempfile`, 잠금과 ASGI 수신 래퍼 `upload_guard.py:UploadGuard`를 사용합니다. 기존 UploadFile API는 유지하며 패키지를 추가하지 않습니다.
-- **수신 단계:** `/api/uploads` POST에 한해 동시 업로드 요청을 하나로 제한합니다. 다른 업로드는 대기 중 본문을 추가 수신하는 대신 429로 안내합니다. Content-Length가 있으면 전체 상한을 먼저 검사하고, 없거나 실제 수신량과 다르더라도 각 `http.request` 청크의 누적 바이트를 검사합니다. 제한을 넘는 청크는 multipart 파서로 전달하지 않습니다.
-- **임시 공간:** `tempfile.gettempdir()`의 디스크를 본문 수신 전·중에 검사합니다. 알려진 전체 요청 크기를 기준으로 초기 임시 공간을 보수적으로 검사하고, 수신 중에는 다음 청크와 최소 여유 공간을 검사합니다. 영상·DB 폴더 디스크도 별도로 확인하므로 임시 경로와 다른 드라이브인 경우를 고려합니다. 같은 볼륨의 임시 파일과 최종 복사본이 동시에 공간을 사용할 수 있어, 파싱 후 최종 저장 전에는 업로드 파일 합계에 필요한 여유를 다시 확인합니다.
-- **최종 저장:** 기존 파일당 상한은 유지합니다. 요청의 파일 합계와 복사 중 누적량도 검사하며, 1MiB 복사 청크마다 영상·DB 디스크 여유를 확인합니다. 기본 요청 상한은 8192MiB, 최소 여유 공간은 512MiB입니다. 요청 상한은 multipart 부가 데이터까지 포함하므로 파일 합계가 상한과 같아도 요청이 거절될 수 있습니다. 설정은 12절을 참고합니다.
-- **오류·정리:** 요청 크기 초과는 413, 공간 부족은 507, 공간 접근 확인 실패는 503으로 안내합니다. 형식 불량·파일별 초과는 기존처럼 파일별 제외 목록으로 처리할 수 있습니다. 요청 전체의 공간/용량 실패 시 이번 요청의 미등록 파일을 정리합니다. multipart 제한·연결 중단 시 설치된 Starlette 파서가 연 파일을 닫는 동작을 검증했습니다. DB 등록이 완료된 뒤 응답 조회만 실패한 경우에는 이미 등록된 원본 영상을 삭제하지 않도록 commit 여부를 구분합니다.
-- **테스트 결과:** 작은 영상으로 단일/다중/일부 불량·파일별/요청별 초과·등록 후 응답 오류를 검증했습니다. 디스크 부족은 모의 객체로 재현했습니다. chunked 수신의 총량 초과, multipart 중 임시 공간 감소, 연결 중단에서 spooled 파일이 닫히는지 확인했습니다. 실제 디스크를 채우지 않았습니다.
-- **한계:** 검사 직후 다른 프로그램이 공간을 사용할 수 있으므로 디스크 예약이나 절대적인 고갈 방지는 아닙니다. 수신 청크 자체는 ASGI 서버가 먼저 받으며 앞단 프록시의 버퍼링은 앱의 제한 범위 밖입니다. 실제 배포에서는 앞단 요청 제한과 임시 경로도 함께 확인해야 합니다. 프로세스 강제 종료·전원 차단·권한 오류에서 모든 부분 파일 삭제를 보장하지 않습니다. 사용자 파일의 자동 정리 정책이나 OS 임시 폴더 변경은 추가하지 않았습니다.
-
-#### 변경 범위 집중 검증 기록
-
-아래 기록은 중복된 테스트를 포함한 별도 실행 결과이며 합산한 고유 테스트 수가 아닙니다. 실제 Whisper 장시간 추론과 운영 DB 수정은 하지 않았습니다.
-
-| 검증 | 결과 | 근거 |
-|---|---|---|
-| 기존 API·편집·네 형식·CSV·ZIP·짧은 MP4 및 새 장애 테스트 | 57개 통과 | `test_runs/stability-regression-20261015.txt` |
-| Worker/SSE 장애·업로드 집중 테스트 | 16개 통과 | `test_runs/stability-targeted-20261015.txt` |
-| Worker 최종 상태·자동/시간 분할·CSV 비변경·기존 설정 호환 | 15개 통과 | `test_runs/stability-final-20261015.txt` |
-| Chrome 지연 저장·실패·경쟁 revision·composition·취소·네 형식·클릭 교정·원본 비교·실제 SSE 장애 표시 | 15항목 통과 | `test_runs/stability-20261015-155339/report.json` |
-
-추가한 테스트는 `tests/test_worker_recovery.py`, `tests/test_upload_guard.py`, `tests/stability_browser.py`입니다. 예외 주입 테스트의 `ERROR` 로그는 의도적으로 재현한 실패이며 최종 unittest 결과와 구분합니다. 최초 업로드 테스트에서는 TestClient가 예외를 재발생시키는 설정 때문에 한 항목이 실패하여 테스트 설정을 수정했고, Chrome 최초 실행은 제한 환경의 연결 종료와 테스트의 Promise 대기 순서 문제를 수정한 뒤 재검증했습니다.
-
-```cmd
-python -B -X utf8 -m unittest tests.test_worker_recovery tests.test_upload_guard -v
-python -B -X utf8 -m tests.stability_browser
-```
-
-브라우저 검증은 별도 8773/9256 포트와 `test_runs/` 아래 테스트 서버·Chrome 프로필을 사용하고 자신이 실행한 프로세스만 종료합니다. 물리 IME·대용량 실전 전송·전원 차단은 이번 자동 테스트에서 검증하지 않았습니다.
-
-### 15.5 자막 품질 의심 구간 탐지
-
-> 아래는 2026-10-15 분석 기능 도입 당시의 구조·검증 기록입니다. 탐지 알고리즘은 유지하며 현재 인라인 UI·초안 갱신 방식은 15.8절이 우선합니다.
-
-#### 개발 목적과 적용 기술
-
-교육영상의 수백 개 자막을 순서대로만 확인하면 긴 자막 공백, 매우 짧은 표시, 반복 문구 같은 의심 구간을 찾는 데 시간이 걸립니다. 이 기능은 **검토할 위치를 찾아주는 보조 도구**이며 자막을 자동 수정하거나 오류를 확정하지 않습니다. 검수 시간 단축은 개발 목적·기대 효과이고, 실제 업무의 시간 절감량이나 탐지 정확도는 아직 측정하지 않았습니다.
-
-별도 AI 모델·음성 재추론·외부 API 없이 브라우저의 JavaScript로 마지막 저장본 `segments[].saved_text`, `start`, `end`와 영상 길이를 분석합니다. `adaptive_segmentation.py:metrics()`와 동일한 표시 시간·문자 수/CPS 개념을 사용하되, Python 분석 API를 추가하거나 적응형 분할의 판단 기준을 변경하지 않습니다. 가독성 최적화의 CPS 기준과 이번 검토 후보 기준은 목적이 다르므로 별개입니다. Kiwi 자동 교정도 실행하지 않습니다.
-
-#### 탐지 기준과 초기값
-
-실제 값은 `frontend/quality-analysis.js:LIMITS`에 모았습니다. 아래 값은 요청된 검수 방향과 보수적인 초기 설계값이며, 실영상 실험으로 입증한 최적값이나 오류 확률 기준이 아닙니다.
-
-| 유형 | 실제 조건 | 판단 의도·주의사항 |
-|---|---|---|
-| 자막 공백 | 앞선 자막들이 끝난 시각부터 다음 시작까지 **10초 이상** | 긴 공백을 영상과 대조하기 위한 기준. 무음·화면 전환·인식 누락을 구분하지 않음 |
-| 짧은 표시 | 유효한 표시 시간이 **1초 미만** | 순간적으로 사라지는 자막 확인. 짧은 감탄사도 정상 발화일 수 있음 |
-| 긴 표시 | 표시 시간이 **7초 초과** | 긴 설명이나 한 구간에 많은 내용이 있는지 확인. 자동 분할하지 않음 |
-| 읽기 부담 | **18 CPS 초과**, 단 공백 제외 문자가 **10자 이상** | 매우 짧은 감탄사에 과도한 CPS 경고가 붙지 않도록 제외. 18자/초 이하는 이 사유로 표시하지 않음 |
-| 동일 문구 반복 | 인접 자막의 정규화한 **전체 문구가 같고**, 간격 **2초 이하**, 공백 제외 **8자 이상** | 단어 하나의 반복만으로 판정하지 않음. 공백이 전혀 없는 문구는 **16자 이상**일 때만 검토. 실제 반복 발화도 있을 수 있음 |
-| 시간 정보 | 비유한 시각·음수 시작·종료가 시작 이하·시작 순서 역전·앞선 구간과 **0.1초 초과** 겹침·영상 길이 **0.1초 초과** 초과 | 겹침 허용폭은 미세한 정렬 차이를 과도하게 경고하지 않기 위한 초기값. 실제 데이터는 변경하지 않음 |
-
-CPS는 `표시용으로 정규화한 문자 수 / (end-start)`입니다. NFC 정규화 후 연속 공백·줄바꿈을 공백 하나로 간주하고 앞뒤 공백을 제외합니다. **내부 공백·문장부호는 포함한 Unicode 코드 포인트 수**를 사용합니다. 이 정규화는 계산에만 쓰고 실제 텍스트·개행·다운로드는 바꾸지 않습니다. 이모지 결합 문자 등의 시각적 글자 수와 코드 포인트 수가 항상 일치하는 것은 아닙니다.
-
-시간이 유효하지 않으면 CPS나 표시 시간 경고를 억지로 계산하지 않고 시간 확인 사유로 표시합니다. 한 자막의 여러 사유는 한 후보 항목에 묶습니다. 공백은 별도 시간 구간이므로 별도 항목입니다. 따라서 `검토 필요 N개`는 후보 항목 수이며, 한 항목이 여러 유형에 해당할 수 있어 유형별 개수의 합은 N보다 클 수 있습니다.
-
-#### 실제 구현 순서와 데이터 분리
-
-```mermaid
-flowchart TD
-    A[완료 자막 조회 또는 명시적 변경 저장] --> B{작업 ID와 revision 변경?}
-    B -->|동일| C[기존 점검 결과·목록 재사용]
-    B -->|변경| D[저장된 공통 세그먼트 한 번 순회]
-    D --> E[시간·글자 수·CPS·인접 전체 문구 검사]
-    E --> F[같은 자막의 사유 통합·유형별 개수 집계]
-    F --> G[읽기 전용 후보 목록]
-    G -->|항목 클릭| H[기존 플레이어 시간 이동·자막 행 강조]
-```
-
-1. `quality-analysis.js:analyze()`가 세그먼트를 입력 순서대로 한 번 순회합니다. 현재·직전 텍스트와 시각을 비교하고, 앞서 확인한 가장 늦은 종료 시각도 관리합니다. 겹친 자막 중 짧은 자막 하나가 끝났다는 이유만으로 실제로는 다른 자막이 표시되는 구간을 긴 공백으로 오인하지 않도록 합니다. 정렬을 새로 하거나 원본 순서를 바꾸지 않습니다.
-2. 결과는 후보 ID, 관련 세그먼트 ID, 확인 구간, 이동 시각, 사유 목록과 유형별 개수입니다. 원본 세그먼트 객체에는 필드를 추가하거나 값을 쓰지 않습니다.
-3. `quality-review.js:sync()`는 완료된 `state.result`만 사용하며 **작업 ID+revision의 현재 한 건**을 캐시합니다. 다른 영상·새 작업으로 이동하면 이전 결과를 비웁니다. 이전 영상을 다시 열면 재분석할 수 있으며 무제한 이력 캐시는 만들지 않습니다.
-4. `app.js:renderResult()`와 저장 성공 시점에 연결하지만, 같은 키이면 분석과 후보 자식 DOM 생성을 생략합니다. 탭 전환·영상 재생·SSE 상태 갱신·초안 입력·취소는 별도 분석을 일으키지 않습니다. 저장 중 추가 입력이 남는 경우에도 **응답에서 확정된 저장 revision만** 점검하고 나머지 초안은 다음 저장까지 제외합니다.
-5. 초기 접이식 영역과 15.7절의 품질 팝오버는 과거 UI입니다. 2026-10-19부터는 15.8절의 수정 모드 인라인 경고·조치로 표시합니다. 이전 품질 분석 기준과 `quality-analysis.js`는 유지하며 별도 유형 필터 팝오버는 제공하지 않습니다. 목록 가상 스크롤을 추가한 것은 아닙니다.
-6. `quality-review.js:select()`는 후보를 선택하고 기존 `video-review.js`의 공통 `ReviewPlayer.seek()`를 호출합니다. 기존 자막 재생 버튼도 같은 시간 이동 함수를 사용합니다. 공백은 시작 **0.5초 전**부터 확인하고 공백 직전 자막 행을 강조합니다. 다른 후보는 해당 시작 시각과 자막 행으로 이동합니다. 선택 위치를 유지하도록 자동 따라가기를 끄며, 영상이 준비되지 않으면 이동 불가를 안내하고 자막 확인은 유지합니다.
-7. 탭 전환으로 자막 행이 다시 만들어져도 선택 강조는 다시 연결합니다. revision 변경·영상 전환 때에는 오래된 강조를 초기화합니다. 분석 자체가 실패하면 `점검을 완료하지 못했습니다`로 표시하고 편집·저장 기능까지 중단시키지 않습니다.
-
-분석은 세그먼트 수 n과 전체 문자 수 T에 대해 **O(n+T)**이고, 각 자막 길이를 고정 크기로 보면 O(n)입니다. 후보 필터링은 후보 수에 비례하며, 탭·재생 프레임마다 전체 분석을 하지 않습니다. 별도 DB 테이블·API·분석 파일은 만들지 않습니다. 품질 점검은 저장 API, 수정 이력 추출, CSV 등록 경로를 호출하지 않으므로 점검이나 시간 이동을 사용자의 텍스트 교정으로 기록하지 않습니다. 실제 다운로드와 MP4는 기존 저장본 경로를 그대로 사용합니다.
-
-#### 검증 결과
-
-`tests/quality_browser.py`는 격리된 SQLite/CSV와 합성 세그먼트, 기존 FFmpeg로 새로 만든 소형 QA 영상만 사용합니다. 운영 영상·자막·모델·DB·사전은 변경하지 않습니다. 전용 테스트 서버 8774와 Chrome 디버깅 9258을 사용하고 자신이 실행한 프로세스만 종료합니다.
-
-| 검증 | 실제 결과 |
-|---|---|
-| 탐지 순수 로직 | **28개 사례 통과**: 임계값 경계, 짧은 감탄사, 전체 문구 반복/단어 반복 구분, 시간 역전·겹침·0초·비유한 시각, 빈 목록·짧은 영상, 중복 사유 통합, 원문 불변 등 |
-| Chrome 통합 | **23항목 통과**: 유형 개수·필터, 기존 재생 버튼·공백/자막 이동과 행 강조, 저장 후 1회 갱신, 탭·초안·취소의 분석 생략, 작업 전환·새 작업·빈 결과, 40개 단위 목록, 분석 실패와 편집 유지, CSV 불변 |
-| 반응형 | 1920×1080 / 1366×900 / 1024×768 / 768×768 / 390×844에서 가로 넘침 없이 본문 스크롤 공간 유지. 위 Chrome 항목에 포함 |
-| 기존 백엔드 회귀 | 영상 제공·네 형식·CSV 검수 **22개 통과**: `test_runs/quality-regression-20261015.txt` |
-| 저장 안정성 Chrome 회귀 | 지연 응답·초안·composition·revision 충돌·클릭 교정 등 기존 **15항목 통과**: `test_runs/stability-20261015-162546/report.json` |
-
-품질 기능 추가 당시 보고서는 `test_runs/quality-20261015-162720/report.json`이며, 이후 아코디언 UI 정리까지 반영한 최신 회귀 보고서는 `test_runs/quality-20261015-163350/report.json`입니다. 각각 50,000개 합성 정상 세그먼트의 분석 시간이 **약 23.2ms / 26.3ms**였고 탐지 28개·UI 23항목이 통과했습니다. Windows 개발 PC의 headless Chrome에서 `performance.now()`로 분석 함수만 한 번씩 측정한 값이며, 데이터 생성·네트워크·전체 자막 DOM 생성·Whisper 비용은 포함하지 않습니다. 실행마다 값이 달라질 수 있으며 성능 보장이나 실제 업무의 검수 시간 측정이 아닙니다. 추가 메모리 사용량은 측정하지 않았습니다. 초기 고정 영역 배치에서 낮은 화면의 본문 공간 부족을 발견하여 스크롤 내부 배치로 조정했고, 이후 내부 스크롤 문제와 공통 패널 규격은 15.6절과 같이 보강했습니다.
-
-```cmd
-python -B -X utf8 -m tests.quality_browser
-```
-
-#### 기술적 한계와 사람의 확인
-
-- **긴 무자막 구간은 Whisper 인식 누락 확정이 아닙니다.** 음성·화면·화자를 분석하지 않으므로 반드시 원본 영상을 확인해야 합니다.
-- 현재 공백 탐지는 인접 자막 사이만 다룹니다. 첫 자막 전·마지막 자막 후의 길이, 자막이 전혀 없는 영상의 실제 발화 유무는 판정하지 않습니다.
-- 같은 문장을 실제로 반복하거나, 긴 교육 설명을 한 자막으로 표시하는 경우도 후보가 될 수 있습니다. 짧은 단어·감탄사를 보수적으로 제외하므로 실제 문제를 놓칠 수도 있습니다.
-- 자동 지표는 문장 의미·정답 자막·실제 발화 시각의 일치를 보장하지 않습니다. 정상 결과에서 `검토가 필요한 구간이 발견되지 않았습니다`라고 표시되어도 전체 정확성을 보증하지 않습니다.
-- 글자 수 기반 CPS는 화면 너비·글꼴·시청자의 읽기 속도를 직접 측정하지 않습니다. 실제 오탐률·미탐률과 검수 시간 절감량은 후속 실영상 검수로 평가해야 합니다.
-- 편집 중 초안은 분석하지 않습니다. 다른 브라우저에서 저장한 내용을 포함하려면 기존 결과를 다시 불러와 최신 revision을 확인해야 합니다. 서버·브라우저 종료 후 품질 결과는 재계산하며 별도 영구 저장하지 않습니다.
-
-### 15.6 검수 아코디언 정렬·스크롤 UX 정리
-
-> 아래는 아코디언을 사용하던 단계의 원인·측정·개선 기록입니다. 이후 본문 표시 공간을 더 확보하려는 사용자 요청에 따라 **현재 UI는 15.7절의 도구 팝오버로 변경**했습니다. 당시 전후 측정과 시험 결과는 이력으로 보존합니다.
-
-#### 사용자 요청과 개발 목적
-
-품질 점검 추가 후 사용자는 다음 세 패널이 같은 수준의 컴포넌트인데도 좌우 정렬·내부 여백·높이가 미세하게 달라 보이고, 아래로 읽으려 할 때 품질 점검만 계속 남아 본문 확인을 방해한다고 보고했습니다.
-
-1. 자막 품질 점검
-2. 실제 TXT/SRT/VTT/SMI 파일 내용 보기 · 읽기 전용
-3. 분할 판단 내역 · 시청 가독성 개선 검증 전
-
-목표는 새 기능이나 분석을 추가하는 것이 아니라 **컴포넌트의 시각적 위계와 스크롤 조작을 일치시키는 것**입니다. 품질 탐지, 후보 필터, 펼침/접힘, 파일 미리보기, 편집/저장, 영상 이동, 분할 판단 데이터의 의미는 변경하지 않습니다. 세 번째 패널은 적응형 결과와 판단 메타데이터가 있을 때만 나타나는 기존 조건을 유지합니다.
-
-#### 원인 확인과 변경 전 측정
-
-파일 이름이나 사용자 체감만으로 sticky 문제라고 단정하지 않고 `app.js:addFilePreview()`, HTML, `quality-review.css`, `portal.css`, `subtitle-workspace.css`와 Chrome 계산 스타일을 확인했습니다.
-
-- 품질 패널은 `#quality-check`, 나머지는 `.file-preview`라는 서로 다른 스타일을 사용했습니다. 품질 제목은 패딩 8px 10px·13px 글자, 파일/판단 제목은 9px 12px·12px 글자였습니다. 여기에 작은 화면의 품질 요약만 별도 줄로 바뀌어 헤더 높이가 달라질 수 있었습니다.
-- **검증한 수정 전 화면에서는 세 패널의 실제 좌우 좌표 자체는 이미 같았습니다.** 1920px 시험에서 모두 left=555px, right=1800px였습니다. 따라서 wrapper 너비 차이를 원인으로 확정하지 않고, 실제로 달랐던 제목 치수·간격·선과 모서리를 정리하고 너비 규칙도 명시적으로 통일했습니다. 이 측정은 격리된 QA 화면의 결과이며 사용자의 모든 과거 화면을 소급해 재현한 것은 아닙니다.
-- sticky/fixed는 확인되지 않았고 패널·헤더 모두 `position: static`이었습니다. 대신 품질 목록에 `max-height:132px`, `overflow-y:auto`, `overscroll-behavior:contain`이 있었습니다. 후보가 많을 때 품질 목록 위의 휠 입력은 내부 목록을 먼저 스크롤하고, 경계에서도 본문으로 전달되지 않을 수 있었습니다.
-- 실제 마우스 휠 이벤트를 주입한 수정 전 시험에서 **본문 scrollTop=0, 품질 목록 scrollTop=350**으로 측정했습니다. 품질 헤더는 본문 상단 아래에 계속 남았습니다. 즉 이번 재현의 근거는 sticky 잔류가 아니라 **독립 스크롤에 입력이 소비되는 현상**입니다.
-
-#### 적용 기술·실제 변경과 선택 이유
-
-새 라이브러리나 wrapper 계층 대신 기존 `<details>/<summary>`에 공통 `review-accordion` 클래스를 붙였습니다. `index.html`의 품질 패널, `app.js:addFilePreview()`가 만드는 파일 미리보기·판단 내역 패널에 적용합니다. JavaScript 변경은 표시용 클래스 지정이며 데이터·분석·저장 로직은 변경하지 않습니다.
-
-| 항목 | 수정 전 품질 패널 | 수정 전 파일/판단 패널 | 현재 공통 규칙 | 변경 이유 |
-|---|---|---|---|---|
-| 너비 | QA 화면에서는 동일 좌표 | QA 화면에서는 동일 좌표 | width/max-width 100%, min-width 0, border-box | 같은 본문 폭을 쓰고 좁은 화면의 내용 때문에 상자가 커지지 않게 함 |
-| 바깥 여백 | 아래 12px | 아래 8px | 0 0 10px | 세 패널의 수직 리듬 통일 |
-| 헤더 높이 | 35.5px 측정 | 38px 측정 | 40px, min-height도 40px | 제목 길이·작은 글자 차이에 따른 높이 흔들림 억제 |
-| 헤더 패딩 | 8px 10px | 9px 12px | 10px 12px | 제목·펼침 표식의 좌우와 상하 기준 일치 |
-| 제목 글자 | 13px | 12px | 12px / 행간 20px / 굵기 500 | 업무 화면 밀도를 유지하면서 동일한 계층으로 표현 |
-| 테두리 | 1px, `--color-border` | 1px, `--color-divider` | 1px, `--color-border` | 박스 경계의 농도 차이 제거 |
-| 모서리 | 4px | 6px | 4px | 같은 컴포넌트의 형태로 통일 |
-| 내용의 좌우 여백 | 품질 본문 10px | 문단/파일 내용 12px | 품질 본문도 12px | 펼친 내용의 시작 위치 통일. 내용별 내부 구성은 유지 |
-| 패널 위치 | static | static | static, inset/z-index 기본 흐름 | 특정 패널만 떠 있거나 다른 내용과 겹치지 않도록 명시 |
-
-40px·10px·12px·4px 등은 기존 블루 디자인 토큰과 화면 밀도에 맞춘 **프로젝트 UI 초기 설계값**입니다. 넷플릭스 자막 가이드가 제시한 UI 규격이나 접근성 인증값이 아닙니다. 헤더는 한 줄과 말줄임을 사용하여 작은 폭에서도 높이를 같게 유지합니다. DOM의 실제 제목 문자열은 삭제하지 않지만, 좁은 화면에서 긴 제목·요약 일부가 시각적으로 생략될 수 있다는 절충이 있습니다. 제목/내용/테두리의 세부 규칙은 `subtitle-workspace.css`의 `#subtitle-body .review-accordion`에 모았습니다.
-
-스크롤은 `quality-review.css`의 품질 목록만 `max-height:none; overflow:visible`로 바꿨습니다. 품질 목록의 독립 스크롤과 스크롤 전파 차단을 없애 **기존 `#subtitle-body`의 스크롤을 사용**합니다. 분석 결과의 처음 40개·더 보기 기능은 유지합니다. 후보가 많아 펼친 품질 패널이 길어질 수 있지만, 헤더와 목록 모두 일반 문서처럼 올라가며 필요하면 패널을 접을 수 있습니다. 목록 길이를 임의로 줄이거나 후보를 삭제하여 해결하지 않았습니다. 실제 파일 원문 미리보기의 별도 스크롤은 파일 내용을 확인하는 기존 기능이므로 그대로 두었습니다.
-
-#### 기대 효과와 검증된 결과의 구분
-
-기대 효과는 세 패널을 같은 계층으로 인지하고, 품질 목록 위에서 휠을 돌려도 자막 본문으로 자연스럽게 내려가는 것입니다. 실제 검수 시간·사용성 만족도 개선량은 측정하지 않았습니다. 확인한 것은 계산 스타일·좌표·마우스 휠 반응·기존 기능 회귀입니다.
-
-| 측정/확인 | 수정 전 | 수정 후 |
-|---|---|---|
-| 헤더 높이 | 품질 35.5px / 나머지 38px | 모두 40px |
-| 여백·패딩·선·모서리 | 서로 다른 규칙 | 동일한 계산 스타일 |
-| 품질 목록 위 휠 입력 후 본문 scrollTop | 0 | 350 |
-| 같은 입력 후 품질 목록 내부 scrollTop | 350 | 0 |
-| 품질 헤더 하단 / 본문 상단 좌표 | 531.5px / 483px, 시야 안 | 186px / 483px, 시야 밖 |
-| 레이아웃 집중 검증 | 스타일·스크롤 불일치 재현 | **34항목 모두 통과** |
-
-근거 자료:
-
-- 수정 전 기록: `test_runs/accordion-20261015-163201/report.json`
-- 수정 후 기록: `test_runs/accordion-20261015-163307/report.json`
-- 품질 기능 후속 회귀: `test_runs/quality-20261015-163350/report.json` — 탐지 **28개**, Chrome **23항목** 통과
-- 테스트 구현: `tests/accordion_browser.py`, `tests/quality_browser.py`
-
-레이아웃 34항목은 1920×1080 / 1366×900 / 1024×768 / 768×768 / 390×844에서 각 6항목(세 패널 존재·좌우 좌표·헤더 스타일·일반 흐름·펼친 헤더 높이·가로 넘침)과 휠 본문 이동·헤더 시야 이탈·자막 행 접근·편집 후 취소 4항목입니다. 기존 23항목 회귀에는 영상 시간 이동, 저장 갱신, 네 형식 다운로드, 작업 전환, 분석 캐시와 CSV 불변 확인이 포함됩니다. 이 숫자들은 서로 다른 실행/검증 범위이며 임의로 고유 테스트 총합으로 합산하지 않습니다.
-
-QA는 합성 자막·작은 테스트 영상·별도 DB/CSV를 사용합니다. 세 번째 패널의 렌더링 검증에는 테스트 화면의 메모리에 적응형 판단 메타데이터를 주입했습니다. 따라서 실제 Whisper 재추론이나 적응형 분할 품질 검증으로 해석하면 안 됩니다. 운영 서버와 사용자 데이터는 변경하지 않았으며, 레이아웃 테스트가 실행한 전용 8775/9260 서버·Chrome 프로세스는 종료했습니다. `test_runs/`는 Git 제외 대상이므로 공유 시 원문 없는 요약과 테스트 소스는 README/저장소에서 확인하고, 원 보고서의 보존은 별도로 관리해야 합니다.
-
-```cmd
-python -B -X utf8 -m tests.accordion_browser
-```
-
-이 명령은 **당시 아코디언 구조 전용 검사**이며, 최신 도구 팝오버의 회귀 명령은 15.7절을 사용합니다. 수정 전 보고서는 당시 코드로 얻은 역사적 측정이며, 현재 코드의 재실행만으로 과거 스타일을 재현하는 것은 아닙니다. 브라우저 확대율·다른 브라우저·실제 터치패드/터치 입력·화면 읽기 도구 전체는 이번 자동 검증 범위 밖입니다.
-
-#### 외부 가이드·자체 기준·실험 근거를 분리하는 원칙
-
-넷플릭스 공식 문서는 자막 표시·타이밍·언어별 납품 기준의 참고자료이고, 이번 패널 정렬·스크롤 UX의 근거는 **사용자 보고, 현재 코드, 전후 Chrome 측정**입니다. 무관한 외부 기준으로 UI 변경을 정당화하지 않습니다. 2026-10-15 공식 문서를 다시 확인했으며, 이후 결과보고서에서도 다음 세 층위를 구분해야 합니다.
-
-| 근거 구분 | 확인한 내용 | 방울자막에 적용하는 범위 |
-|---|---|---|
-| [Netflix General Requirements](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements) | 일반 문서의 최소 5/6초·최대 7초·최대 2줄 | 적응형 분할의 참고 근거. 자동 분할 전체를 강제 변경하거나 검수 UI 높이를 정하는 규격이 아님 |
-| [Netflix Subtitle Timing Guidelines](https://partnerhelp.netflixstudios.com/hc/en-us/articles/360051554394-Timed-Text-Style-Guide-Subtitle-Timing-Guidelines) | 음성·화면과의 동기화, 실제 재생 검수. 최소 시간 항목의 20프레임/4/5초 표기는 일반 문서와 구분 | 프레임 표기를 임의로 통합하지 않음. 영상 시청을 텍스트 지표로 대체하지 않음 |
-| [Netflix Korean Guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/216001127-Korean-Timed-Text-Style-Guide) | 번역 성인 12/아동 9 CPS, SDH 성인 14/아동 11 CPS, 라틴 문자·공백·부호 가중 계산 | 한국어 자막의 외부 참고 기준. 프로젝트 검토 임계값 18 CPS와 계산법이 같다는 의미가 아님 |
-| 프로젝트 자체 탐지 기준 | 공백 10초·짧음 1초·18 CPS·반복/겹침 허용 조건 | 사용자가 우선 확인할 후보를 좁히는 초기 휴리스틱. 공식 규격이나 정확도 보장으로 설명하지 않음 |
-| 프로젝트 자체 UI 기준 | 40px 헤더·공통 12px 좌우 패딩·단일 본문 스크롤 | 시각적 일관성과 조작 문제를 해결하기 위한 설계 선택 |
-| 실제 시험 결과 | 위 보고서의 좌표·휠·테스트 통과·단일 실행 시간 | 관측한 환경/표본에 한정. 모든 영상·장치·운영 환경에 일반화하지 않음 |
-
-일반 7초 기준과 이번 긴 자막 탐지 7초가 같더라도, 방울자막은 이를 넘었다는 이유로 텍스트를 자르거나 오류로 확정하지 않습니다. 특히 품질 점검의 18 CPS는 넷플릭스 권고 수치가 아니며, 검토 후보가 없다고 음성 누락이나 오인식이 없다는 뜻도 아닙니다. 문서의 기존 안정성 보강(15.4), 품질 탐지(15.5), 이번 UI 정리(15.6)는 각각 **개발 목적 → 원인 → 기술/선택 이유 → 실제 처리 → 검증 → 한계**를 연결하는 개발 결과보고서의 근거 기록으로 유지합니다.
-
-### 15.7 자막 본문 공간 확보: 보조 도구와 단일 팝오버
-
-> **2026-10-15 구현 이력입니다.** 아래 당시 검증·설계 근거는 보존합니다. 현재 화면은 15.8절 기준으로 품질 점검을 인라인으로 통합하고 분할 내역 UI를 제거했으며 TXT 원문 도구만 유지합니다.
-
-**목적·기존 문제:** 15.6의 정렬과 중첩 스크롤 개선 후에도 세 개의 접힌 아코디언이 본문 위에서 공간을 차지했습니다. 사용자의 우선 목표는 실제 자막을 더 많이 확인하는 것이므로, 보조 정보를 항상 세로로 배치하는 대신 필요할 때만 여는 도구로 바꿨습니다. 분석·자막 생성·저장 기준을 바꾸는 작업은 아닙니다.
-
-**현재 사용법:** TXT/SRT/VTT/SMI 탭 오른쪽에 `품질 점검`·`TXT 원문`·`분할 내역` 버튼이 있습니다. 모델·분할 방식·저장 상태는 아래 별도 메타 정보 줄에 유지합니다. 세 버튼은 공통 검수 도구이며 탭 선택과 독립적입니다. 좁은 화면에서는 탭을 우선하고 도구 버튼을 다음 줄로 배치합니다.
-
-- 버튼을 누르면 해당 버튼 아래를 기준으로 패널 하나가 열립니다. 같은 버튼 재클릭·X·외부 클릭·ESC로 닫히며 다른 도구를 누르면 같은 패널의 내용만 전환합니다. 선택된 버튼은 블루 상태와 `aria-expanded`로 표시합니다.
-- 품질 점검의 필터·개수·사유·기준은 그대로입니다. 후보를 선택하면 팝오버를 먼저 닫고 기존 영상 이동·자막 행 강조를 실행합니다. 닫는 동작이 선택 결과를 초기화하지 않습니다.
-- `TXT 원문`은 기존 공통 자막 데이터의 **읽기 전용 TXT 미리보기**입니다. Whisper 원시 인식 원본은 기존 원본 비교 경로에서 봅니다. 기존 `/preview?format=txt`를 재사용하므로 선택한 탭이 SRT/VTT/SMI여도 TXT를 표시합니다. 편집 중에는 초안 미리보기라는 안내를 유지하고 다운로드는 마지막 저장본을 사용합니다. 문자열 선택·복사는 가능하고 직접 수정은 불가합니다.
-- 분할 내역은 기존 사유 매핑·100건 표시 상한·원구간 유지/조회 불가 안내를 재사용합니다. 해당 데이터가 없는 일반 작업도 버튼을 열어 판단 내역이 없다는 안내를 볼 수 있습니다.
-
-**구현과 선택 이유:** `review-tools.js`가 Chrome의 네이티브 Popover API(`popover="manual"`, `showPopover()/hidePopover()`)와 하나의 콘텐츠 영역을 관리합니다. 상위 레이어를 사용하므로 본문 overflow나 패널의 stacking context에 잘리지 않고, fixed 오버레이이므로 목록을 밀지 않습니다. 바깥 클릭·ESC는 명시적으로 처리하여 트리거 재클릭과 자동 닫기의 충돌을 피했습니다. X/ESC 종료 시 트리거로 포커스를 돌리고 실제 button·aria-controls를 사용합니다. 팝오버를 열고 닫을 때 `renderResult()`를 호출하지 않으며 자막 행 DOM과 본문 scrollTop을 유지합니다.
-
-폭은 최대 560px·뷰포트 좌우 12px 여유, 높이는 최대 440px와 실제 남은 화면 높이를 함께 고려합니다. 부족하면 위치를 화면 안으로 보정하고 패널 내부 `#review-tool-content`만 스크롤합니다. 내부 스크롤 전파를 제한하여 본문 스크롤과 분리합니다. 품질 탐지는 기존 작업 ID/revision 캐시를 그대로 쓰고, TXT는 열었을 때 작업 ID·revision·초안 스냅샷 기준으로 요청/재사용합니다. 작업 전환 시 패널과 오래된 TXT를 비우고 비동기 응답 번호로 이전 요청의 반영을 막습니다. 백엔드 API·DB·추론·분할·CSV 로직은 변경하지 않았습니다.
-
-**실측·검증:** 1366×1000의 같은 QA 자막으로, 첫 자막의 본문 상단 기준 위치는 **168px → 12px**로 156px 올라왔습니다. 상태 정보 줄을 분리한 영향도 있어 본문 전체 높이는 409px → 369px였으며, 첫 자막부터 보이는 세로 공간은 **241px → 357px, 약 116px 증가**했습니다. 본문 컨테이너 자체가 156px 커졌다고 주장하지 않습니다. 팝오버 열기·닫기 전후의 본문 높이·스크롤·첫 자막 DOM은 동일함을 별도로 검증했습니다.
-
-| 검증 | 결과·근거 |
-|---|---|
-| 변경 전 공간 측정 | `test_runs/review-tools-20261015-164655/report.json` |
-| 변경 후 도구 UI | **42항목 통과**, `test_runs/review-tools-20261015-165446/report.json` |
-| 기존 품질 탐지 | 같은 도구 시험에서 기존 합성 **28사례 통과**, 기준 변경 없음 |
-| 저장 안정성 회귀 | 기존 Chrome **15항목 통과**, `test_runs/stability-20261015-165338/report.json` |
-
-도구 시험에는 세 콘텐츠·상호 전환·모든 닫기 방식·ESC 포커스·Enter 열기·긴 TXT/분할 내역 내부 스크롤·본문 위치 유지·품질 후보 재생/강조·네 탭과 TXT 독립성·작업 전환·초안 안내·저장/취소·네 형식 다운로드가 포함됩니다. 1920/1440/1366/1024/768/390px에서 경계 넘침을 검사했고, 데스크톱에서는 탭·도구가 한 줄임을 확인했습니다. 운영 데이터 대신 격리된 DB/CSV·합성 자막/분할 메타데이터·소형 영상으로 시험했으며, 테스트 프로세스만 종료합니다. 코드와 검증 진입점은 `frontend/review-tools.js`, `frontend/review-tools.css`, `tests/review_tools_browser.py`입니다.
-
-```cmd
-python -B -X utf8 -m tests.review_tools_browser
-```
-
-**한계:** Popover API를 지원하는 Chrome이 필요하며 미지원 브라우저용 대체 UI는 구현하지 않았습니다. 매우 낮은 화면에서는 패널의 실제 높이가 줄어 내부 스크롤이 많아질 수 있습니다. 이전 아코디언 전용 테스트/보고서는 이력이며 현재 UI의 진입점은 위 명령입니다. Whisper 장시간 재추론·새 MP4 렌더·물리 IME·다른 브라우저/보조공학 도구 전체를 이번 변경에서 다시 검증한 것은 아닙니다. 기존 지연 저장/IME 이벤트 회귀는 통과했지만 실제 사용자의 모든 입력 환경을 보장하지는 않습니다. 공간 확보는 실측했으며 실제 업무의 검수 시간 단축량은 아직 측정하지 않았습니다.
-
-### 15.8 수동 구간 편집과 인라인 검수 — 2026-10-19
-
-#### 개발 목적과 현재 검증 범위
-
-Whisper 인식 문구가 맞더라도 짧은 자막의 잦은 전환, 긴 문구, 실제 발화와 다른 시간, 무자막 공백은 텍스트 교정만으로 해결되지 않습니다. 품질 분석을 별도 팝오버에서 읽고 다시 편집할 구간을 찾는 과정도 분리돼 있었습니다. 이번 변경은 **문제를 확정하거나 자동 수정하는 대신, 사용자가 해당 행에서 시간과 구성을 직접 확인·편집하는 것**을 목표로 합니다.
-
-구조 편집은 새로운 추론·맞춤법 모델을 사용하지 않습니다. 기존 JavaScript, Python/Pydantic, SQLite 트랜잭션, 로컬 SVG와 품질 분석을 사용합니다. 정상 자막도 수정 모드의 `구간 편집` 메뉴로 조작할 수 있습니다. 새 기능의 실제 업무 검수 시간 절감은 측정하지 않았습니다.
-
-#### 조기 표시 조사: 확인한 사실과 미해결 문제
-
-사용자는 다음 발화가 약 10초 뒤인데 이전 구간 종료 직후 그 문구가 표시된다고 보고했습니다. 현재 조사에서 다음을 확인했습니다.
-
-- `video-review.js:highlight()`는 이미 `start <= currentTime < end`를 사용했습니다. `store.py:timed_cues()/export_text()`도 저장된 시작·종료를 사용하며 다음 시작을 이전 종료로 무조건 연결하지 않습니다. SMI는 `sami_events()`의 종료 이벤트로 빈 공백을 출력합니다.
-- 운영 DB를 읽기 전용으로 조사한 18개 완료 작업 중, 원시 인식 시각과 저장 시각이 일치하는 자동 작업 13개를 확인했습니다. 나머지에는 재구성 작업·원시 결과 미보존 과거 작업이 있어 일치하지 않는다는 사실만으로 오류로 판단하지 않았습니다. 이 확인은 실제 음성과의 정렬 검증이 아닙니다.
-- 합성 A=0~2초/B=12~14초를 실제 Chrome에서 재생 시각 이동·일시정지·2배속·CC 토글로 확인했습니다. 2.05/6/11.9초에는 CC와 현재 행이 비고 12.05초에 B가 활성화됐습니다. 네이티브 CC의 경계 이벤트는 비동기라 시험은 해당 이벤트를 기다리고 경계에서 50ms 떨어진 시각을 사용합니다. 행 판정 코드의 구간 정의는 여전히 시작 포함/종료 제외입니다.
-
-**신고한 실제 영상의 조기 표시 원인은 아직 확정되지 않았습니다.** 따라서 타임스탬프 보정이나 분할 설정 변경을 하지 않았고, 해당 문제가 해결됐다고 주장하지 않습니다. 의심 영상/구간을 특정해 실제 음성, 원시 시간, 저장 시간, CC/다운로드를 대조해야 합니다. 원시 Whisper 시각 자체가 잘못됐거나 기존 결과에 시간이 넓게 잡혔다면 표시 코드만으로 해결할 수 없습니다. 신뢰할 시간이 없으면 새 수동 시간 편집으로 사용자가 교정할 수 있습니다.
-
-#### CC 버튼: 상태 대신 실행 동작 표현
-
-기존 `CC 자막 끔/켬`은 현재 상태였지만 사용자는 누를 때의 결과로 읽을 수 있었습니다. `video-review.js:ccButton()`은 꺼졌을 때 **자막 켜기**, 켜졌을 때 **자막 끄기**를 표시합니다. 클릭은 기존 트랙 `mode` 토글을 유지하며 `aria-pressed`는 실제 켜짐 상태입니다. 트랙 load/change 이벤트에서도 같은 함수를 사용하므로 트랙 교체 후 문구를 동기화합니다. 초기 꺼짐 정책과 파일 출력 시간은 바꾸지 않았습니다.
-
-#### 검수 UI와 사용 순서
-
-1. 읽기 상태에서는 기존 네 형식 탭과 자막 목록, **TXT 원문 버튼만** 표시합니다. TXT 원문은 기존 읽기 전용 팝오버·선택/복사·내부 스크롤과 preview API를 유지합니다. Whisper 원시 인식 결과를 의미하는 명칭은 아닙니다.
-2. [수정]을 누르면 저장본과 분리된 초안 기준을 만듭니다. 시간 범위는 TXT 탭에서도 수정 중 명확히 표시합니다.
-3. 의심 행에는 빨간색 `검토 필요`, 보라색 추천 조치/구간 메뉴, 주황색 사전 후보 순서로 표시합니다. 공백은 인접 행 사이의 별도 행입니다. 별도 품질 도구와 분할 내역 버튼은 제거했고 분석 코드·API의 내부 분할 진단은 보존했습니다.
-4. 구간 편집 대화상자에서 값을 지정하고 미리보기를 확인합니다. **확인하고 초안에 적용 → 변경 저장**을 구분합니다. 대화상자 닫기는 초안을 바꾸지 않습니다.
-5. 본문 상단의 **구간 편집 실행 취소**는 직전 구조 작업 당시 전체 초안의 내용·ID·시각·순서를 복원합니다. 해당 작업 이후 입력도 당시 상태로 돌아가므로 필요하면 입력 내용을 먼저 확인합니다. textarea의 Ctrl+Z/한글 IME는 가로채지 않습니다. [취소]는 마지막 저장본으로 돌아갑니다.
-
-빨강·보라·주황은 프로젝트의 업무 구분이며 외부 자막 납품 규격이 아닙니다. 일반 보기에는 구조 도구와 경고를 숨기고 정상 행에서는 작은 메뉴만 제공합니다. 아이콘은 `index.html`의 `i-edit-*` SVG symbol과 `<use>`이며 버튼 텍스트·aria-label을 병기합니다. 운영체제 이모지·CDN·새 패키지 의존성은 없습니다. 실제 Rocky Linux 브라우저 검증은 아직 하지 않았습니다.
-
-#### 실제 수동 편집 알고리즘
-
-**10월 19일 후속 보강 — 시간 충돌 안내:** 시간 수정 미리보기 버튼을 누르면 `valid()`가 변경 구간과 다른 구간의 교집합을 검사합니다. 겹침은 `max(start)`부터 `min(end)`까지이며, 충돌하는 자막 번호·양쪽 전체 시각·실제 겹치는 시각·초 단위 길이를 대화상자의 `role=alert`로 표시합니다. 양쪽 이웃 모두와 겹치면 함께 표시하며 상세는 최대 5건입니다. 겹칠 때는 적용 버튼을 만들지 않고 초안·저장본·revision을 유지합니다. 경계가 맞닿는 경우는 허용합니다. 숫자 오차 허용은 기존과 같은 0.000001초입니다.
-
-`timeEdit()`는 이전 자막 종료와 다음 자막 시작도 함께 표시합니다. 서버 `normalize_structure()`도 별도로 충돌 번호·범위·길이를 포함한 첫 충돌 오류를 반환하고 원자 저장을 거부합니다. 다른 자막을 자동 이동/잘라내지 않습니다. 시간·문구 입력, 현재 영상 시각 버튼, 분할 커서 위치를 바꾸면 이전 미리보기를 폐기하여 예전 값을 적용하는 것을 방지합니다.
-
-후속 집중 검증은 `tests.test_segment_edits` 6개 통과와 `python -B -X utf8 -m tests.segment_editor_browser --overlap` Chrome 7항목 통과입니다. 근거는 `test_runs/segment-editor-20261019-100216/report.json`이며 이전/다음/양쪽 겹침 상세·미적용·정확한 경계 접촉·입력/현재 시각 변경에 따른 미리보기 폐기를 확인했습니다. 운영 데이터·실행 중 서버는 변경하거나 재시작하지 않았습니다. 프론트엔드는 새로고침 후, 서버의 추가 상세 오류는 정상 재시작 후 반영됩니다.
-
-핵심 함수는 `frontend/segment-editor.js`에 있습니다.
-
-| 연산 | 입력·구현·검증 | 출력·한계 |
-|---|---|---|
-| `merge(id,direction)` | 현재 순서의 이전/다음 중 하나만 선택. 텍스트를 순서대로 보존하고 접합부 양쪽에 공백이 없으면 한 공백을 넣음. 시각은 min(start)/max(end), source_ids는 순서 유지 중복 제거 | 새 draft ID 하나. 전후 문구/시간 미리보기, 화자 정보 없음 항상 경고, 1초 이상 사이 공백과 7초 초과/84자 초과 결과 추가 경고. 같은 화자로 추정하지 않음 |
-| `split(id)` | 읽기 전용 문구의 커서 위치와 별도 입력 시각을 지정. `slice(0,point)`와 `slice(point)`의 합이 원문과 같은지 확인. UTF-16 서로게이트 쌍 중간과 빈 문구·범위 밖 시간 거부 | 새 ID 두 개, 기존 start~split~end. 글자 비율 시간 배분 없음. 현재 수정 문구와 신뢰 가능한 words 매핑이 없으므로 **단어 시각 추천은 구현하지 않음** |
-| `add(start,end)` | 인접 공백 범위·현재 영상 시각/정규 시간 직접 입력·여러 줄 문구. 앞뒤 시간과 무음 가능성 안내 | source_ids=[]의 새 구간을 시간순 삽입. 직접 입력 문구만 사용하며 자동 대본 생성 안 함. 시작/끝 공백도 정확한 작업 영상 길이가 있으면 검토 |
-| `timeEdit(id)` | 기존 문구와 전후 시각을 확인하고 start/end를 지정. 현재 영상 시각 버튼 사용 가능 | 같은 ID와 문구, 변경 시각. 인접 충돌/영상 길이 초과 거부 |
-| `preview()/valid()` | 전체 후보의 ID 중복·양의 길이·유한 시각·순서/겹침·영상 상한·문구를 검증 | 미리보기 이후 초안이나 편집 세대가 바뀌면 적용 거부. 자동 저장 없음 |
-| `undo()/cancel()` | 구조 작업 전 snapshot 또는 저장본 기준 복원 | Undo는 최대 30회와 직렬화 UTF-16 크기 추정 8MiB 내에서 보관. 한 snapshot이 한도를 넘으면 작업을 거부. 실제 전체 브라우저 RAM 상한을 보장하는 값은 아님 |
-
-시간 파서는 `HH:MM:SS.mmm`만 허용하며 분·초는 0~59입니다. 대화상자의 `현재 영상 시각 사용`은 재생 가능한 영상의 currentTime을 사용합니다. 분할은 원구간 내부 시각이 필수입니다. 분할 후 공백·문장부호를 trim하거나 자동 교정하지 않습니다. 자동 품질 기준과 수동 저장 검증은 목적이 달라, 수동 구조 저장은 비정상 겹침을 허용하지 않습니다. 기존 겹친 결과는 보기만으로 변경되지 않습니다.
-
-#### 초안·원본 보존·원자적 저장
-
-기존 `segments.original_text` 변경 금지 및 `recognition_originals` 변경/삭제 금지 trigger를 제거하지 않습니다. 새 구조를 기존 행에 덮거나 행을 삭제·재생성하면 AI 비교 기준을 잃을 수 있어, **이미 존재하는 revisions 테이블에 전체 구조 snapshot을 기록**하도록 선택했습니다. 새 DB 열/테이블·기존 결과 재분할·운영 DB 마이그레이션은 없습니다.
-
-```mermaid
-flowchart TD
-    A[저장된 공통 자막] --> B[SegmentEditor.begin: 저장본 기준과 문구 Map]
-    B --> C[병합 / 분할 / 추가 / 시간 수정]
-    C --> D[미리보기와 사용자 확인]
-    D --> E[초안과 Undo snapshot]
-    E --> F[PUT subtitles: revision + 전체 구조]
-    F --> G[BEGIN IMMEDIATE + revision 검사]
-    G --> H[normalize_structure: ID / 시간 / 출처 / 문구 검증]
-    H --> I[revisions snapshot + jobs.revision 원자 commit]
-    I --> J[current_segments 공통 조회]
-    J --> K[화면 / preview / TXT SRT VTT SMI / ZIP / MP4용 SRT]
-    E --> L[취소: 저장본 복원]
-```
-
-- `segment_edits.py:current_segments(db,job_id)`는 source_ids가 있는 최신 snapshot이면 이를 반환하고, 이전 형식이면 기존 segments를 반환합니다. `Store.result()/segments()/preview()/create_render()` 및 `BatchDownloads._plan()/_snapshot()`이 이 경로를 사용합니다. `recognition_original`과 `original_segments`는 별도 보존합니다.
-- `normalize_structure()`는 기존/새 UUID 형식·ID 중복·원본 출처 ID·텍스트·`0 <= start < end`·정렬·겹침·영상 길이를 검증합니다. 임의 수동 문구 추가를 허용하므로 서버가 내용의 의미나 모든 단어의 진실성을 검증한다는 뜻은 아닙니다. 병합·분할의 문자열 보존은 해당 클라이언트 연산에서도 확인합니다.
-- `Store.save()`는 기존 `BEGIN IMMEDIATE`/revision 검사를 유지하고 구조 snapshot 삽입과 revision 증가를 한 트랜잭션으로 처리합니다. 실패하면 전부 롤백합니다. 기존 텍스트 전용 요청은 그대로 동작하며 구조 편집 이후의 텍스트 저장도 snapshot을 갱신합니다. preview는 읽기 전용입니다.
-- `SegmentEditor.accepted()`는 서버가 저장한 기준만 전진시키고 요청 이후의 문구 입력/IME textarea를 덮어쓰지 않습니다. 저장 중 구조 조작은 `ensure()`로 차단합니다. 저장 실패·409는 초안을 유지하고 중복 저장은 기존 busy로 차단합니다. 다른 작업 전환은 기존 dirty 경고를 재사용합니다.
-- 구조가 바뀐 원본 비교는 `SegmentEditor.compare()`에서 **분할 후 AI 원본 전체와 마지막 저장본 전체를 두 열로 표시**합니다. 나뉜 행을 같은 ID인 것처럼 짝짓지 않습니다. 기존 비구조 작업의 행별 텍스트 diff는 유지합니다. 구조 비교의 문장별 세밀한 대응 강조는 미구현입니다.
-- `/api/config`의 `capabilities.structural_editing=1`을 확인한 경우에만 구간 도구를 활성화합니다. 새 정적 파일과 옛 백엔드가 섞였을 때 지원하지 않는 구조 요청을 노출하는 것을 피합니다. 적용 시에는 진행 중 작업을 마친 뒤 소유 서버를 정상 재시작하고 브라우저를 새로고침합니다.
-
-#### CSV 교정과 구조 연산을 분리하는 이유
-
-병합/분할로 ID·문구 배치가 바뀌는 것은 오인식 교정이 아닙니다. `dictionary_learning.py:saved_edits()`는 공통 저장 목록을 읽되 구조 snapshot에서 직전 같은 ID·source_ids·시간이 대응하지 않으면 후보 추출을 건너뜁니다. 이를 통해 신규 추가·병합·분할·시간 수정이 사전 후보로 오인되는 것을 막습니다. 이후 동일 구조의 명확한 텍스트 교정은 기존 로직으로 검토할 수 있습니다. **구조 변경과 텍스트 교정을 동시에 섞은 경우 일부 실제 교정 후보도 보수적으로 생략될 수 있습니다.** 등록을 자동 추측하는 것보다 누락을 선택한 한계이며 사용자가 CSV를 직접 관리할 수 있습니다.
-
-사전 검수 API는 현재 저장 ID 및 형식이 유효한 미저장 draft ID의 문구를 읽기 전용으로 분석합니다. 새 구간에서도 기존 주황색 클릭 교정이 가능합니다. 사용자 확인 없는 CSV 쓰기를 추가하지 않았습니다. 개발 시작 시 운영 `korean_terms.csv`가 삭제 상태였고 이를 복원·재작성하지 않았으므로 **현재 운영 사전 오류는 별도로 해결해야 합니다.** 검증에는 전용 CSV를 사용했습니다.
-
-#### 품질 갱신·성능·운영 한계
-
-`refresh()`가 기존 `SubtitleQuality.analyze()`를 재사용합니다. 임계값은 공백 ≥10초, 짧음 <1초, 김 >7초, 공백 포함 >18 CPS 및 최소 비공백 10자, 기존 반복/시간 기준 그대로입니다. 이들은 검토 휴리스틱이며 넷플릭스 규격 준수 판정이 아닙니다. 병합 미리보기의 1초/84자는 별도 보수적 안내 초기값이지 검증된 최적값이 아닙니다.
-
-텍스트·시각·작업 ID 키로 분석을 재사용하고 입력은 350ms debounce 후 경고/추천 도구만 갱신합니다. 입력마다 textarea/전체 자막 DOM을 교체하지 않습니다. 공백 행은 시간 구조 키가 바뀔 때만 재구성하고 Map으로 대상 행을 찾아 O(n+T) 수준을 유지합니다. 탭 전환은 기존대로 목록을 그리지만 같은 분석을 반복하지 않습니다. 구조 조작 자체는 전체 snapshot·렌더·검증이 필요하고, 큰 작업에서 비용이 증가합니다. SQLite revision 저장 용량은 누적되므로 향후 보관 정책 검토가 필요합니다.
-
-합성 50,000개 자막의 **품질 분석만** 최종 Chrome 시험에서 약 51.2ms였습니다. 전체 구간 편집/DOM/Whisper 비용이나 보편 성능 수치가 아닙니다. Whisper 재추론·새 단어 정렬·대형 모델·패키지 설치는 하지 않았고, 추가 RAM 피크/실사용 대용량 비용은 미측정입니다.
-
-#### 실제 검증과 미실행 범위
-
-| 검증 | 실제 결과와 근거 |
-|---|---|
-| 구조 저장·API | `tests.test_segment_edits` 5개 통과: 원본 보존·충돌·잘못된 시간·실패 롤백·preview·review·구조 저장 후 네 형식 ZIP·MP4용 SRT |
-| 통합 Chrome | `test_runs/segment-editor-20261019-094445/report.json`: 50항목 통과. 조기 표시 합성 사례·CC·병합 미리보기/Undo/저장·분할/추가/시간·저장 지연/실패/충돌/IME·TXT 유지·색 순서·폭 1920/1366/1024/768/390·16초 합성 영상의 구조 저장본 MP4 실제 렌더/다운로드 |
-| 품질 분석 회귀 | 같은 Chrome 실행에서 기존 합성 28사례 통과. 기존 기준 변경 없음 |
-| 기존 저장 회귀 | `test_runs/stability-20261019-093342/report.json`: 15항목 통과. 지연 응답 중 입력·중복·IME·실패·실제 경쟁 revision·사전 클릭·원본 비교·네 출력 |
-| 백엔드 관련 회귀 | 관련 81개 실행에서 80개 통과, 1개는 운영 CSV 부재에 의존해 실패. 해당 시험을 전용 임시 CSV로 격리한 뒤 그 1개 재실행 통과. 실제 운영 CSV는 복원하지 않음 |
-
-최초 샌드박스 Chrome은 GPU 하위 프로세스 종료로 실패했습니다. 격리 프로필·전용 테스트 서버를 권한 조정해 재실행한 결과가 위 표입니다. 개발 중 발견한 저장 기준 갱신 회귀와 테스트 스크립트 DOM 판정/전역 변수 오류도 수정 후 재검증했습니다. 과거 3도구 UI 전용 테스트는 현재 UI와 달라 그대로 통과를 요구하지 않습니다.
-
-```cmd
-python -B -X utf8 -m unittest tests.test_segment_edits tests.test_dictionary_learning tests.test_batch_download tests.test_app tests.test_webvtt tests.test_four_formats tests.test_video_review tests.test_worker_recovery tests.test_upload_guard tests.test_segmentation tests.test_adaptive_segmentation
-python -B -X utf8 -m tests.segment_editor_browser
-python -B -X utf8 -m tests.stability_browser
-```
-
-운영 DB·기존 영상/결과·모델을 바꾸지 않고 임시 DB와 합성 16초 무음 영상으로 검증했습니다. 구조 편집 후 MP4 렌더와 다운로드도 이 영상으로 확인했고, 기존 batch 회귀에는 별도 보존된 짧은 테스트 영상과 MP4 경로가 포함됩니다. **실제 교육영상의 새 구조 MP4 시청, 물리 IME·Ctrl+Z 전체 환경, Linux 실행, 신고 영상의 실제 발화 대조, 대규모 편집 RAM 측정은 미실행**입니다. 합성 영상에는 실제 발화가 없어 음성 정렬 품질을 증명하지 않습니다. 용량 관리·파일 삭제는 이번 개발 범위에서 보류했습니다.
-
-### 15.9 폐쇄망 정적 리소스와 배포 경로 안정성 — 2026-10-19
-
-#### 개발 목적과 확인된 원인
-
-인터넷이 없는 환경에서도 같은 화면을 제공하고, 운영 경로·OS별 MIME·캐시 차이 때문에 스타일이 손상되는 일을 예방하기 위한 변경입니다. FastAPI가 HTML과 `/assets`를 직접 제공하는 구조를 유지했습니다. Vite·Express·npm 빌드나 별도 프론트엔드 개발 서버는 필요하지 않습니다.
-
-조사 당시 서비스 CSS/JS/이미지/폰트의 외부 CDN·Google Fonts 의존성은 없었습니다. 기존 Pretendard WOFF2와 라이선스, 브랜드 PNG를 그대로 사용했으며 새 다운로드나 라이브러리 추가는 없습니다. 파일명 대소문자도 실제 파일과 일치했습니다. 따라서 외부 의존성을 제거한 것이 아니라 다음 **실제 재현 문제와 배포 위험**을 수정했습니다.
-
-| 항목 | 수정 전 근거 | 수정 방법 |
-|---|---|---|
-| SVG 숨김 스타일 | HTML의 inline `display:none`이 기존 CSP에 차단되어 SVG 영역 높이 20px 발생 | `index.html`의 기존 `.symbols` 클래스 재사용. CSP 완화 없이 숨김 복구 |
-| 하위 경로 | `/subtitle/` 전용 프록시에서 HTML의 `/assets/...` 요청이 404 | 서버가 주입하는 `<base>`와 상대 정적 경로, 공통 요청 URL 변환 사용 |
-| 내부 서버 Host | localhost 이외 IP/DNS는 TrustedHost가 400 반환 | 명시적인 `SUBTITLE_ALLOWED_HOSTS` 설정 지원. 기본 보호는 유지 |
-| 폰트 MIME | Windows에서 WOFF2가 `application/octet-stream`으로 반환됨. 당시 Chrome 폰트 로딩 자체는 성공 | 정적 응답에 `font/woff2` 명시, CSS/JS/PNG/SVG도 일관된 MIME 지정 |
-| 캐시 정책 | HTML/정적 파일에 Cache-Control이 없고 일부 버전 문자열이 과거 값 | HTML `no-store`, 정적 파일 `no-cache`와 기존 ETag 재검증. 오래된 캐시 장애 자체를 재현한 것은 아님 |
-
-#### 실제 처리 구조와 변경 함수
-
-1. `config.py:Settings`가 URL 접두사와 허용 Host를 읽습니다. `main.py:create_app()`는 안전한 절대 URL 접두사만 허용하고 FastAPI의 `root_path`에 전달합니다. 임의의 `X-Forwarded-Prefix` 헤더를 신뢰하지 않습니다.
-2. `main.py:index()`가 소스 HTML의 `<base href="/">`를 ASGI 접두사에 맞게 escape하여 넣습니다. 루트는 `/`, 하위 배포는 `/subtitle/`입니다. HTML 자체를 API 응답이나 사용자 자막으로 구성하지 않습니다.
-3. HTML은 `assets/...`, `tokens.css`의 폰트는 CSS 기준 `fonts/...`를 사용합니다. `app.js:appURL()`은 `document.baseURI` 기준 같은 origin의 URL만 만듭니다. 기존 fetch·SSE·XHR 업로드·영상 source·교정 요청·다운로드 링크에 적용하여 정적 파일만 하위 경로로 가고 API는 루트로 빠지는 불일치를 방지합니다. 다운로드 내용 생성 로직은 변경하지 않았습니다.
-4. `main.py:guard()`는 접두사를 제거하는 프록시에서도 StaticFiles mount가 올바르게 해석되도록 ASGI path를 정규화합니다. 이미 접두사가 있으면 중복 추가하지 않습니다. `upload_guard.py:route_path()`를 함께 사용하여 하위 경로에서도 업로드 수신 제한과 API `no-store` 정책이 우회되지 않도록 했습니다. 용량 기준·multipart 처리 방식은 그대로입니다.
-5. `main.py:LocalStaticFiles.get_response()`는 MIME과 캐시 헤더만 보강합니다. `no-cache`는 파일을 저장하지 못하게 하는 설정이 아니라 사용 전 재검증하도록 하는 설정이며, ETag 일치 시 304 응답을 유지합니다. 기존 디자인 토큰·레이아웃 규칙·글꼴 파일은 바꾸지 않았습니다.
-
-#### 실행과 운영 설정
-
-기존 루트 실행 명령은 그대로 사용합니다. 하위 경로를 제공하는 프록시를 실제로 구성할 경우 다음처럼 **서버 시작 전** 설정할 수 있습니다. 아래 이름은 예시이며 승인된 실제 주소로 바꿉니다.
-
-```cmd
-set SUBTITLE_ROOT_PATH=/subtitle
-set SUBTITLE_ALLOWED_HOSTS=localhost,127.0.0.1,subtitle.internal
-python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-```
-
-```powershell
-$env:SUBTITLE_ROOT_PATH = '/subtitle'
-$env:SUBTITLE_ALLOWED_HOSTS = 'localhost,127.0.0.1,subtitle.internal'
-python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-```
-
-프록시는 `/subtitle/`와 그 하위 정적 파일·API·영상·SSE 요청을 같은 앱으로 전달해야 합니다. 접두사를 유지하는 mount와 제거하는 프록시 형태를 격리 테스트했습니다. 설정만으로 프록시·방화벽·Podman 포트가 생성되지는 않습니다. Uvicorn의 별도 root-path 옵션과 앱 설정을 혼용한다면 같은 접두사를 중복 적용하지 않는지 확인합니다. 루트 배포로 복귀할 때는 `SUBTITLE_ROOT_PATH`를 해제합니다. Host 허용은 로그인이나 사용자 권한을 대신하지 않으며 무조건 `*`로 풀지 않습니다.
-
-백엔드 변경 적용에는 정상적인 서버 재시작이 필요합니다. 이번 검증에서는 기존 실행 서버를 종료하거나 재시작하지 않았습니다. 처음 교체할 때는 Ctrl+F5로 기존 HTML 캐시를 갱신하고, 프록시가 서버 Cache-Control을 덮어쓰거나 CSS 요청에 HTML을 반환하지 않는지 확인합니다. 코드와 `frontend/` 전체(폰트·라이선스·이미지 포함)를 함께 배포해야 하며 `references/`만 복사해서는 이미지가 배포되지 않습니다.
-
-#### 실제 검증 결과와 한계
-
-| 검증 | 결과·근거 |
-|---|---|
-| 정적/API 회귀 | `tests.test_static_assets`, `test_upload_guard`, `test_app`, `test_video_review`, `test_four_formats`, `test_dictionary_learning` 40개 통과. 이후 접두사 제거 프록시 검증을 추가하고 static/upload 15개 재실행 통과. 중복 실행 수를 별도 성공 개수로 합산하지 않음 |
-| 실제 Chrome | `tests.static_assets_browser`: 새 프로필·캐시 비활성화·외부 DNS 차단/localhost 유지 상태에서 35항목 통과, 정적 응답 54건 모두 정상. 루트/하위 경로, Pretendard 실제 로드, CSP 위반 0, 미처리 JS 예외 0, 외부 페이지 요청 도메인 0 |
-| 화면·기존 기능 | 1920/1366/1024/768/390px에서 가로 overflow 없음. 루트/하위 경로의 글꼴·주요 grid·제목 일치. 영상/CC·자막 목록·사전 클릭·저장·4형식 응답과 prefixed SRT 실제 파일 다운로드 확인 |
-| 저장 회귀 | `tests.stability_browser` 15항목 통과. 지연 응답 중 입력·중복·실패·충돌·취소·사전 교정·원본 비교 등 기존 시나리오. 감사에서 별도로 발견한 IME/구조 편집 경쟁 상태까지 해결한 것은 아님 |
-| 결과 파일 | `test_runs/static-assets-20261019-102109/report.json`, `page.png`; 저장 회귀 `test_runs/stability-20261019-101723/report.json` |
-
-테스트는 별도 DB·CSV·합성 영상으로 수행했고 운영 DB·사용자 영상·자막·모델을 변경하지 않았습니다. 장시간 추론도 하지 않았습니다. 외부 DNS 차단은 시험 브라우저에 적용한 것이며 서버 전체의 완전한 네트워크 차단 증명은 아닙니다. CSS가 모든 브라우저에서 동일한 픽셀로 표시된다는 보장도 아닙니다.
-
-Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](INTEGRITY_AUDIT.md)에 미수정으로 구분했습니다.
-
-### 15.12 체크포인트 이어하기·작업 초기화·좌우 버튼 — 2026-10-19
-
-#### 기존 문제와 기술 선정 이유
-
-1단계 중지는 진행 중 네이티브 호출을 강제 종료하지 않는 안전장치는 있었으나, 중지 영상의 확정 인식 내용을 보존하지 않아 해당 영상을 처음부터 다시 처리했습니다. 단순 `processed`나 `segment.end`는 VAD 압축 시간과 원본 시간의 차이, 같은 디코딩 창에서 아직 반환되지 않은 결과를 표현하지 못하므로 이어하기 커서로 사용할 수 없습니다.
-
-새 `checkpoints.py:Checkpoints`는 설치된 faster-whisper의 **디코딩 창 seek 변경**을 관측합니다. 다음 seek의 첫 결과가 반환되면 이전 창 전체가 반환됐음을 확인하고, 이전 결과가 새 경계를 넘지 않는 경우만 확정합니다. 문장이나 5초/10초 자막이 체크포인트 단위인 것은 아닙니다. 화면용 자막 분할은 기존처럼 원시 인식이 완료된 뒤 `Store.complete()`에서 수행합니다.
-
-#### 실제 알고리즘·파일·함수
-
-| 단계 | 구현 및 데이터 |
-|---|---|
-| 입력/설정 식별 | `Checkpoints.identity()`: 입력 파일 SHA-256/크기/실제 경로, job/batch ID, 모델 저장소/revision 및 주요 모델 파일 크기·mtime, faster-whisper/CTranslate2 버전, 추론·분할 설정. 모델 가중치 전체 해시를 계산하는 방식은 아님 |
-| 음성 준비 | `prepare()`: 기존 설치 라이브러리의 `decode_audio`, 기본 `VadOptions`, `get_speech_timestamps`, `collect_chunks`를 사용. VAD 압축 float32 PCM을 `data/checkpoints/<job>/audio.npy`에 임시 쓰기/fsync/rename으로 저장하고 해시 기록 |
-| 추론 | 압축된 PCM을 `model.transcribe()`에 전달하므로 VAD를 다시 적용하지 않도록 내부 호출만 `vad_filter=False`. 한국어/beam/VAD 기본 분석 기준·모델·분할 옵션은 유지. 처음부터 음성을 고정 길이로 잘라 별도 문장 인식하는 방식 아님 |
-| 경계 확정 | `transcribe()`: `Segment.seek × time_per_frame × 16000`으로 압축 음성의 샘플 경계를 계산. 다음 창을 관측한 뒤 이전 창의 원시 구간·문맥 토큰·커서를 하나의 SQLite 트랜잭션으로 기록. `segment.end`는 커서로 사용하지 않음 |
-| 시간·문맥 | VAD speech chunks와 `SpeechTimestampsMap/restore_speech_timestamps`로 원본 시각 및 단어 시각 복원. 문맥 토큰은 모델의 반쪽 문맥 길이에 맞춰 제한하며 고온 fallback의 prompt reset을 반영 |
-| 재개 | 저장 음성을 mmap으로 읽어 `audio[cursor:]`만 실제 추론. 확정 앞 구간은 DB 원시 결과를 재사용. 현재 미확정 창은 다시 처리할 수 있음. 최종 EOF 체크포인트라면 추가 인식 없이 결과 저장 가능 |
-| 최종 저장 | 순서·유한 시각·빈 문구·비정상 겹침 검증 후 기존 `Store.complete()`가 원본/자막을 저장하고 CP DB 행을 같은 트랜잭션에서 제거. DB 완료 후 소유 CP 음성 캐시만 정리. 정리 실패는 완료 결과를 실패로 바꾸지 않고 후속 정리 대상으로 유지 |
-
-CP JSON과 해시·확정 인식 목록·커서는 `inference_checkpoints`에 함께 저장하므로 앞 구간만 있고 커서가 앞서 가는 부분 커밋을 방지합니다. 음성 파일 준비가 실패하면 준비 완료 상태를 기록하지 않습니다. 저장 시점에 아직 반환 중인 현재 창은 확정 결과로 넣지 않습니다. 다른 영상이나 기존 사용자 수정본에는 쓰지 않습니다.
-
-`Worker.batch()`는 모델 로딩 전후·음성 준비 후·결과 반환/확정 창 저장 사이·최종 저장 전에서 stop_requested를 확인합니다. 생성기 close·메모리 참조 정리를 끝낸 뒤 stopped를 기록합니다. 모델 로딩·디코딩·VAD·현재 CTranslate2 네이티브 호출 중에는 즉시 중단할 수 없으며 완료될 때까지 기다립니다. 모델 캐시는 후속 작업을 위해 유지합니다. 최대 중지 지연을 보장하지 않습니다.
-
-#### 재시작·서버 복구·무효 체크포인트
-
-기존 `/stop`, `/restart`를 재사용합니다. `Store.claim_job()`과 `BEGIN IMMEDIATE`가 중복 선점·중복 재시작을 막습니다. completed 영상의 원본·수정본·revision은 유지하고 중지된 영상과 아직 시작하지 않은 영상을 기존 순서로 처리합니다. CP를 가진 processing 작업이 서버 종료 후 남아 있으면 `Store.recover()`는 이를 stopped로 복구하고 해당 묶음의 대기 영상도 중지합니다. 자동 추론을 재시작하지 않습니다. 단일 인스턴스 DB lock은 유지합니다.
-
-`Checkpoints.read()/open()`은 버전·내용 해시·형식·원문 시간 정합성·입력/설정·저장 음성 해시를 검증합니다. 무효 CP는 409로 거부하며 자동으로 처음부터 처리하지 않습니다. 사용자가 확인창에서 승인한 경우에만 `/restart`의 `allow_from_beginning:true`로 해당 무효 CP를 제거하고 처음부터 시작합니다. 아직 한 번도 실행되지 않은 대기 영상은 정상적인 첫 추론 대상입니다. 현재 정책은 `restart_policy=confirmed_decoder_windows`, `resume_from_checkpoint=true`입니다.
-
-#### 작업 초기화의 삭제 범위와 실패 복구
-
-`reset_jobs.py:ResetJobs.plan()/reset()/finish()/recover()`는 실제 stopped 묶음만 초기화합니다. UI는 영상명 목록과 업로드/임시 음성·부분 결과/완료 자막/수정본/MP4/ZIP/DB 기록이 복구 불가능하게 삭제된다는 경고를 표시하고, 사용자가 승인한 plan_key를 보냅니다. 서버는 소유 경로·상태·revision·파일 계획을 다시 확인합니다. 진행 중 렌더·ZIP 준비/전송 lease·추론은 차단합니다.
-
-```mermaid
-flowchart TD
-  A[stopped 작업 삭제 계획 확인] --> B[사용자 승인 / plan_key 재검증]
-  B --> C[reset_intents moving / 새 처리 차단]
-  C --> D[소유 파일을 reset_trash로 격리 이동]
-  D --> E[SQLite 원자 삭제 / purging 기록]
-  E --> F[격리 파일 안전 제거]
-  F --> G[batch 삭제 / done 기록 / UI 새 작업]
-  C --> H[실패: reset_failed / 저널 유지]
-  D --> H
-  E --> H
-  F --> H
-  H --> I[같은 확인 정보로 재시도 또는 기동 복구]
-  I --> D
-```
-
-삭제 경로는 DB와 서버가 생성한 ID에서만 만듭니다. 업로드의 `<job ID>.<영상 확장자>`, 해당 job의 CP 폴더·모델/분할 메타데이터, render ID 폴더, 해당 묶음 ZIP 폴더만 포함합니다. 경로 이탈·심볼릭 링크·정션·공유 하드링크·다른 작업의 입력 참조와 잘못된 ZIP 폴더를 거부합니다. 공용 모델/캐시·CSV·소스·Git·백업·사용자 PC 원본은 대상이 아닙니다. 텍스트 자막은 DB 저장본에서 파생되므로 DB 원본/세그먼트/revision 정리로 제거됩니다.
-
-파일시스템과 SQLite는 한 트랜잭션이 아니므로 `reset_intents`를 영속 저널로 사용합니다. 소유 파일을 `data/reset_trash/<UUID>`로 격리한 뒤 DB를 정리하고, 마지막으로 격리 파일을 제거합니다. 이동·DB·purge 실패는 저널과 reset_failed를 남겨 재시도합니다. 완료 응답 전에는 UI를 새 작업으로 전환하지 않습니다. 완료 저널은 중복 초기화의 재삭제를 방지하는 tombstone으로 유지합니다. 이미 삭제된 batch의 오래된 큐 토큰도 Worker 장애로 처리하지 않습니다.
-
-`recognition_no_delete`는 전역 해제가 아닙니다. 새 테이블 설치와 보호 트리거 교체를 원자적으로 처리하고, **해당 batch의 영속 초기화 의도가 deleting인 삭제 트랜잭션에서만** 그 작업의 인식 원본 삭제를 허용합니다. 일반 원본 삭제/변경은 계속 거부됩니다. 기존 운영 DB에는 격리 시험을 실행하지 않았습니다. 배포 전 DB 백업과 정상 재기동 절차를 마련해야 하며 서버를 임의 재시작하지 않습니다.
-
-#### 좌우 버튼과 상태 동기화
-
-`index.html`의 `.generation-controls`가 두 버튼을 감쌉니다. `workspace-controls.css`는 Grid `repeat(2,minmax(0,1fr))`, gap 8px, 동일 최소 높이 40px와 가운데 정렬을 적용합니다. 단순히 width를 50%로 줄인 것이 아닙니다. 기존 전체 폭 버튼의 공간을 나누며 다른 좌측 요소 배치는 변경하지 않습니다. `app.js:updateGenerationControls()`와 `progress-status.js`가 API/SSE의 실제 상태를 표시하고, 부분 결과 검수 화면도 중지 요청/완료를 대기와 구별합니다. 기존 SVG만 재사용합니다.
-
-| 상태 | 왼쪽 | 오른쪽 |
-|---|---|---|
-| draft | 자막 생성 시작 | 일시중지 비활성 |
-| running | 자막 생성 중 비활성 | 일시중지 |
-| stop_requested | 일시중지 처리 중 비활성 | 처리 중 비활성 |
-| stopped | 재시작 | 작업 초기화 |
-| resetting / reset_failed | 비활성 | 처리 중 / 초기화 재시도 |
-
-새 프로필에서는 기존 Grid가 이미 적용됐으며 사용자 브라우저의 캐시 상태는 직접 확인하지 못했습니다. 시험에서 가로 규칙을 제거하면 부모 div가 block, 각 버튼이 전체 폭이 되어 세로로 쌓이는 것을 재현했습니다. 규칙 복원 후 계산된 display/grid columns·두 버튼의 Y좌표/폭/높이를 검증했습니다. CSS·app.js·progress-status.js URL 버전을 함께 갱신해 이전 리소스 혼용을 예방합니다. 최신 서버의 HTML no-store/정적 no-cache 정책도 유지합니다.
-
-#### 검증 결과와 기술적 한계
-
-- 실제 Chrome 작업 제어 **18항목 통과**: `test_runs/generation-control-20261019-142237/report.json`, `buttons.png`. 상태 전환·SSE 재연결·새로고침·초기화 취소/승인·JS 미처리 예외 0. 1920/1366/1024/768/390px에서 동일 높이 40px, 같은 폭/Y좌표, gap 8px, 가로 overflow 없음. 1366px에서 각 189.875px, 390px에서 각 154.5px. 캐시 누락 재현 시 Y=265/315, 복원 시 같은 Y좌표.
-- CP 합성 시험: 반복 재개 호출 시작 범위 **0→32,000→64,000 샘플**. 확정 앞 구간은 다시 호출하지 않았고, VAD 원본 시간 0~1/4~5/6~7초 및 텍스트가 합성 연속 실행과 일치. 실제 설치 라이브러리의 1초 무음 WAV 디코딩/VAD 준비도 시험.
-- SQLite 재열기/서버 복구, CP 손상/입력·설정 불일치/저장 롤백, 완료 영상 보존·다중 큐, 초기화 이동/DB/purge 오류 주입과 재시도, 공유·링크·ZIP lease·원본 보호를 격리 시험. 링크 중 일부는 모의 탐지이며 실제 OS별 전조합 검증 아님.
-- 전체 단위/API 발견 실행은 **153개 중 146개 통과·7개 의도적 건너뜀**(94.193초). 건너뜀은 더 이상 기본값이 아닌 과거 한국어 Turbo 프로필. 이후 최종 ZIP 경로 방어 보완은 관련 집중 회귀로 확인하며 중복 실행 수를 합산하지 않음.
-- 별도 IME/FFmpeg 수정과 CSV를 제외한 **staging 소스만 추출한 사본에서도 핵심 39개 통과**(11.939초, `test_runs/staged-control-e6976fa1`). 신규 기능이 무관한 로컬 미커밋 수정에 의존하지 않는지 확인했습니다. 실제 모델 추론을 한 시험은 아닙니다.
-- 최종 ZIP 소유 경로·정리 실패 방어를 포함한 CP/초기화/제어/진행 단계 집중 **33개 통과**. 기존 저장·IME Chrome 17개(`test_runs/stability-20261019-142325/report.json`), 오프라인 정적/영상/네 형식 Chrome 35개·54응답(`test_runs/static-assets-20261019-142323/report.json`)도 재통과. 이 두 Chrome 시험에는 별도 미커밋 IME 안정성 수정이 적용된 작업 트리를 사용했으며, 해당 무관한 수정까지 이번 기능 커밋에 포함했다는 뜻은 아님.
-- 실제 한국어 발화의 긴 Whisper 연속/재개 품질 비교, 실제 프로세스 강제 종료·전원 차단·디스크 고갈·RSS, Rocky Linux/Podman 실실행은 **미검증**입니다. 합성 결과의 동일성을 실제 ASR 품질 보장으로 해석하지 않습니다. 재개는 음성 문맥과 특징 추출 경계가 달라질 수 있어 100% 동일한 인식 결과를 보장하지 않습니다.
-- 출력이 없는 창이 연속되면 안전 경계 관측이 늦어져 미확정 재처리와 중지 지연이 커질 수 있습니다. 음성/VAD 준비 및 입력/음성 해시 I/O, CP 스냅샷과 음성 캐시의 디스크 비용이 추가됩니다. 가중치 식별은 stat 기반이며 전체 가중치 암호학적 검증은 아닙니다. 외부 프로그램의 동시 파일 조작까지 원자적으로 막는 설계는 아닙니다.
-- 기존 토큰은 사용자 로그인/권한 분리가 아닙니다. 초기화 소유 범위는 batch별 서버 데이터 기준이며 다중 사용자 공개 시 인증/권한은 별도 설계가 필요합니다. 사용자 CSV는 리소스로 별도 배치하며 이 기능 커밋에 사전 데이터·운영 DB·영상·모델을 포함하지 않습니다.
-
-## 16. 개발 상태와 다음 검증 과제
-
-### 구현·Windows 검증 기록이 있는 범위
-
-2026-10-19에는 15.8절의 수동 구간 편집과 원자적 revision snapshot 저장, 인라인 품질 검수·CC 동작 문구를 추가했습니다. 최신 원본 보존·출력 경로·실제 시험 결과는 해당 절을 참고합니다. 신고 영상의 조기 표시 원인은 아직 미확정입니다.
-
-파일/폴더 등록, 자연 정렬, 순차 STT, 진행 상태, 구간 재구성, 네 형식 공통 편집·저장·원본 비교, 영상/CC 검수, CSV 후보·클릭 교정·선택 등록, 개별 내보내기, FFmpeg MP4, 현재 batch ZIP, 저장 이력·재시작 중단 처리까지 코드가 있습니다.
-
-문장 우선은 설치 Kiwi·합성 단어 시각·기존 저장 원세그먼트·fake ASR 파이프라인으로 검증했습니다. **새 모드로 실제 영상에 word_timestamps를 켜고 추론하는 end-to-end 시험은 아직 수행하지 않았습니다.** 문장 경계의 실발화 품질, 전체 CPU 시간과 Whisper+Kiwi 총 메모리는 다음 짧은 실제 영상 검증 과제입니다. 기존 서버가 켜져 있다면 작업 완료 후 정상 종료·재실행해야 백엔드의 새 모드와 추가 열이 적용됩니다. 화면은 저장 후 Ctrl+F5로 새로고침합니다.
-
-현재 adaptive는 별도 실험 옵션입니다. 자동·과거 숫자·sentence의 의미를 유지하고, 기존 데이터 조회만으로 재분할하지 않습니다. 적응형 추가에는 새 DB 열이 필요하지 않습니다. 새 백엔드 적용은 진행 중 작업을 마친 뒤 정상 서버 재실행으로 수행하며, 사용자 서버를 자동 종료하지 않습니다. 다음 검증은 짧은 실제 영상에서 단어 정렬 비용과 음성·화자·화면을 함께 보는 수동 비교입니다.
-
-최신 구간 편집은 15.8절, 사전 기능의 과거 기록은 [KOREAN_REVIEW.md](KOREAN_REVIEW.md), 다음 과제와 최신 인수인계는 [NEXTSTEP.md](NEXTSTEP.md)에 있습니다. 다른 개발 문서의 과거 날짜와 현재 코드를 구분해 읽습니다.
-
-### 별도 검증·설계가 필요한 범위
-
-- Rocky Linux 9/10 및 ARM64 실제 설치·실행, Linux 한글 렌더, 서비스 운영.
-- 대상 업무망의 완전한 오프라인 패키지 묶음·모델 배치 재현성.
-- Windows 작업 DB의 Linux 경로 이식·전체 복구 훈련.
-- 실제 교육포털 CC 연결과 구형 플레이어 CP949 호환.
-- 긴 MP4·10GiB급 ZIP 전송·대량 DOM·메모리와 디스크 운영 한계.
-- 물리 Windows IME 및 대상 Chrome 버전별 입력·Undo 동작.
-- CSV와 외부 편집기의 동시 변경 운영 방식·백업 보관 정책.
-- 내부망 공개에 필요한 인증·권한·허용 Host·TLS·서비스/방화벽 구성.
-
-### 현재 제공하지 않는 기능
-
-새 문법 교정 AI/ET5, Kiwi 자동 맞춤법 검사, 사전에 없는 오인식의 자동 판단, 무확인 자동 사전 등록, 영상 미리보기 자동 트랜스코딩, 로그인·사용자별 데이터 분리, 자동 배포·Docker·systemd 설치는 현재 제공 기능이 아닙니다. 직접 시간 편집은 15.8절에서 지원합니다. stopped 작업의 초기화는 15.12절에서 지원하며, 용량 표시·모든 상태의 작업을 대상으로 하는 일반 삭제 관리는 보류입니다.
-
-[DEPLOYMENT.md](DEPLOYMENT.md)는 Windows 모델 배치와 과거 준비 기록을 포함합니다. [MANUAL.md](MANUAL.md) 및 개별 변경 보고서는 상세 참고 자료이지만 작성 이후 코드가 바뀐 내용은 현재 소스를 우선합니다. 이 README의 Linux 부분은 검증 계획과 제약을 정리한 것이며 완료된 운영 배포 문서가 아닙니다.
-
-## 17. Chrome 94 사전 호환성 점검 — 2026-10-19
-
-### 목적과 확인 범위
-
-업무망의 Chrome 94.0.4606.81을 지원 대상으로 사전 점검했다. 다른 프로그램에서 보고된 CSS 미적용 사례가 방울자막에서도 발생했다고 가정하지 않는다. 이번에 확인한 것은 소스의 미지원 기능 의존성이며, 실제 업무망 장애 원인이나 Chrome 94 실기 검증 결과가 아니다. FastAPI의 정적 파일 제공과 기존 HTML/CSS/JavaScript, 디자인을 유지한다.
-
-### 지원 자료와 실제 사용 여부
-
-| 기능 | Chrome 지원 기준 | 방울자막의 사용 및 대응 |
-|---|---|---|
-| CSS Nesting | Chrome 112부터 | 사용하지 않음. 전면 스타일 손상의 원인으로 분류하지 않음 |
-| `@layer` | Chrome 99부터 | 사용하지 않음 |
-| `:has()` | Chrome 105부터 | 영상 접힘 여백과 업로드 설명 헤더에서 사용하던 의존성을 제거. 과거 직접 입력 UI의 유효성 안내 선택자만 점진적 향상으로 남음. 현재 신규 UI에는 해당 입력 요소가 없어 핵심 동작에 영향 없음 |
-| `@container` | Chrome 94 기본 사용 불가 | 사용하지 않음 |
-| `color-mix()` | Chrome 111부터 | 사용하지 않음 |
-| 동적 뷰포트 단위 `dvh` | Chrome 108부터 | 작업 영역, 영상, 대화상자, 다운로드 메뉴 높이 등에 실제 사용. 모든 해당 선언 바로 앞에 같은 값의 `vh` 대체 선언 추가 |
-| Popover API | Chromium 114부터 | TXT 원문 도구에서 실제 사용. API 지원 검사 및 고정 오버레이 대체 구현 추가 |
-| Grid/Flexbox, CSS 변수, WOFF2 | Chrome 94 지원 | 기존 그리드·좌우 버튼·로컬 Pretendard·SVG 유지 |
-| 선택적 연결 `?.`, null 병합 `??`, `Array.at()` | Chrome 94 지원 (`at`은 Chrome 92부터) | 실제 사용하지만 불필요한 변환이나 전역 폴리필은 추가하지 않음 |
-
-지원 근거:
-
-- [Chrome Developers — CSS Nesting](https://developer.chrome.com/docs/css-ui/css-nesting)
-- [Chrome Developers — Cascade layers](https://developer.chrome.com/blog/cascade-layers)
-- [Chrome Developers — Chrome 105, :has()](https://developer.chrome.com/blog/new-in-chrome-105)
-- [Chrome Developers — Chrome 108, viewport units](https://developer.chrome.com/blog/new-in-chrome-108)
-- [Chrome Developers — Introducing the Popover API](https://developer.chrome.com/blog/introducing-popover-api)
-- [Chrome Developers — CSS color-mix](https://developer.chrome.com/docs/css-ui/css-color-mix)
-- [Can I Use — Container Queries](https://caniuse.com/css-container-queries), [Grid](https://caniuse.com/css-grid), [Flexbox](https://caniuse.com/flexbox), [CSS 변수](https://caniuse.com/css-variables), [WOFF2](https://caniuse.com/woff2)
-- [MDN 호환성 데이터 — Array.at](https://github.com/mdn/browser-compat-data/blob/main/javascript/builtins/Array.json)
-
-### 확인된 위험과 최소 수정
-
-1. **CSS 선언 호환성:** `style.css`의 `.workspace` 높이가 `calc(100dvh - 64px)`만 사용하면 Chrome 94는 해당 선언을 무시한다. 다른 CSS까지 전부 무시하는 것은 아니지만 작업 영역 높이와 내부 스크롤을 의도대로 제한하지 못할 수 있다. `style.css`, `subtitle-workspace.css`, `video-review.css`, `segment-editor.css`, `batch-download.css`에 `vh` → `dvh` 순서로 선언해 구형 브라우저는 전자를, 최신 브라우저는 후자를 사용한다. 화면 글꼴·색상·패딩은 변경하지 않는다.
-2. **JavaScript 실행 오류:** `review-tools.js`의 `close()`/`sync()`가 지원 검사 없이 `matches(':popover-open')`를 실행했다. Chrome 94는 미지원 선택자로 예외를 발생시킬 수 있으며 `showPopover()`/`hidePopover()`도 없다. `nativePopover`와 `isOpen()`으로 경로를 분리하고, 미지원 브라우저에서는 `hidden`과 `.popover-fallback`으로 본문 끝의 기존 패널을 고정 표시한다. 최신 Chrome은 네이티브 최상위 레이어를 계속 사용한다. `review-tools.css`는 초기 숨김, 열렸을 때 flex 배치와 대체 경로의 z-index 40을 정의한다. 기존 위치 계산, 내부 스크롤, X·외부 클릭·ESC 닫기, 초점 복귀, 비동기 TXT 조회를 재사용한다. 자막 DOM과 저장 데이터는 변경하지 않는다.
-3. **선택자 호환성:** `video-review.js`의 `setExpanded()`가 `.player-collapsed`를 갱신하고 `video-review.css`가 이를 사용한다. 업로드 설명 헤더는 `workspace-controls.css`에서 기본 `flex-wrap`을 허용해 `:has()` 없이 열린 설명을 다음 줄로 배치한다. 기존 버튼 좌우 Grid 설정은 유지한다.
-
-### 정적 리소스와 업무망 배포
-
-`LocalStaticFiles.get_response()`는 CSS/JS/WOFF2/PNG/SVG MIME을 명시하고 `Cache-Control: no-cache`로 재검증한다. HTML은 `no-store`, `/assets` 정적 마운트와 서버가 설정하는 base URL을 사용한다. 이 구조의 결함은 이번 검사에서 발견하지 않아 백엔드를 변경하지 않았다. 로컬 CSS·JS·Pretendard·SVG·이미지를 사용하며 외부 CDN이나 별도 프론트엔드 개발 서버가 필요하지 않다. 실제 테스트는 외부 DNS를 막고 localhost만 허용했다. 설치한 라이브러리나 다운로드한 폰트는 없다.
-
-### 실제 검증 결과와 한계
-
-- Windows / 설치된 Chrome **155.0.8059.80**, 격리된 DB·저장소·합성 4초 영상 사용. 운영 서버와 사용자 데이터는 변경하지 않음.
-- `python -B -X utf8 -m unittest tests.test_static_assets -q`: **6개 통과**. root 및 `/subtitle` 경로, 파일 대소문자·MIME·캐시, 업로드·저장·네 형식 다운로드, `dvh` 앞의 대체 선언 확인.
-- `python -B -X utf8 -m tests.static_assets_browser`: 최신 Chrome **45개 검사 통과**, 정적 리소스 54건 HTTP 200. TXT 열기·ESC/X/외부 클릭 닫기, 로컬 폰트·SVG, CC, 교정·저장·실제 SRT 다운로드 및 반응형 검사 포함.
-- `QA_NO_POPOVER=1`로 같은 브라우저 검사 실행: **47개 통과**. 시작 전 Popover 메서드를 제거하고, 별도 대체 스타일시트에서 `dvh` 선언을 제외해 `vh` 경로의 실제 높이를 검사했다. 이는 **기능 결손 주입 검사이며 Chrome 94 에뮬레이션이 아니다**. 해당 스크립트의 전용 실행 환경에서만 적용된다.
-- `python -B -X utf8 -m tests.generation_control_browser`: **18개 통과**. 상태/SSE/새로고침, 1920·1366·1024·768·390px에서 시작·일시중지 버튼의 동일 너비·높이·좌우 배치 확인. 모의 추론으로 검사했으며 실제 Whisper 재추론은 하지 않았다.
-- 테스트의 초기 TXT 대기 조건이 짧은 합성 문구에 맞지 않아 실패했다. 임의 글자 수 대신 실제 TXT 개행 도착을 기다리도록 검사 조건을 수정한 뒤 재실행했다. 실패를 Chrome 호환성 결함으로 분류하지 않는다.
-- 실제 Chrome 94 실행 파일과 Rocky Linux 환경이 없어 두 환경의 실기 검증은 **미완료**다. 구형 엔진의 전체 CSS 파서·영상 코덱·기업 정책까지 최신 Chrome의 기능 결손 검사로 보장할 수 없다. 모바일 `vh`는 주소창 변화에 따른 동적 높이를 정확히 반영하지 못할 수 있다.
-- 사내망 이전 전 새 프로필/캐시 비활성 상태로 CSS·JS HTTP 상태와 MIME, 폰트·이미지의 실제 대소문자, 프록시 하위 경로, CSP, 콘솔 오류, 영상/CC, 한글 IME 편집·저장·다운로드, TXT 도구와 열린 대화상자의 겹침을 Chrome 94에서 확인한다. 기준 브라우저 업데이트 가능 여부는 운영 측에서 별도 검토한다.
+- 루트에는 현재 안내 README, 다음 작업 NEXTSTEP, 감사 근거 INTEGRITY_AUDIT를 유지합니다.
+- 과거 사양·프롬프트·디자인·모델 실험·완료 보고서·구 매뉴얼은 `docs/history/`로 이동했습니다. 기술 선택 이유와 테스트 당시 근거는 삭제하지 않았습니다. 구문서를 현재 운영 명령으로 실행하지 않습니다.
+- 이전 README/NEXTSTEP 전체 내용도 보존했습니다. 정리 전부터 있던 두 문서의 미커밋 차이는 이력 사본의 **미커밋 변경**으로 남겨 무관한 작업을 이번 커밋에 섞지 않습니다.
+- 소스·테스트·배포 준비 도구·로컬 글꼴 라이선스·실험 호환 코드·JSON 보존본은 유지합니다. 사용 여부를 확정하기 어려운 이미지와 개인 자료도 보존합니다.
+- 안전성이 확인된 이번 작업의 중간 문서 조각만 삭제합니다. `test_runs` 전체·운영 파일·백업·모델은 정리 대상이 아닙니다. 필요 공간을 확보하려면 별도 보존 정책과 승인부터 정합니다.
