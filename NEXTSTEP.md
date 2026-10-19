@@ -59,3 +59,39 @@ Chrome 예방 검사: 정적 단위 6개, 최신 Chrome 45개, Popover 미지원
 ## 7. 모델 폴더 통합 — 2026-10-19
 
 운영 Small/Medium/Large-v3/Turbo를 `models/<ID>`에 모았습니다. 캐시 링크는 실제 파일로 복사하고 해시·mtime·revision을 보존했습니다. 기존 Small/캐시/한국어 실험 모델은 삭제하지 않았습니다. 현재 Worker가 네 로컬 폴더의 절대 경로를 전달하며 경로 하드코딩/추론 옵션 변경은 없습니다. 자세한 경로·검증·이식 절차는 [모델 관리](docs/MODELS.md) 참조. 가중치와 로컬 manifest는 Git 제외입니다. 남은 검증은 실제 한국어 음성 품질·Rocky Linux 로딩이며 캐시 삭제는 별도 결정합니다.
+
+## 8. 2026-10-19 작업 종료 및 2026-10-20 재개 안내
+
+### 오늘 완료
+
+- 3단계 범위를 FastAPI 저장·revision, 자막 시간 공백, 텍스트 출력과 ZIP 저장본 경로로 제한해 검증했다. 전체 재감사와 실제 Whisper 추론은 수행하지 않았다.
+- 합성 자막 A `00:00:00.000~00:00:02.000`, B `00:00:12.000~00:00:14.000`의 10초 공백이 SRT/VTT에 유지됐다. SMI는 2초에 `&nbsp;`로 화면을 비우고 12초에 B를 표시했다. TXT의 한국어·특수문자와 텍스트 순서도 보존됐다.
+- `video-review.js`의 활성 행 조건은 `start <= currentTime < end`이며, 격리 Chrome에서 자막 사이 공백에 활성 행이 없는 것을 확인했다. VTT 미리보기도 저장된 구간 시각을 사용한다.
+- TXT/SRT/VTT/SMI와 ZIP은 `current_segments()`의 최신 저장 revision을 사용하고 낡은 revision 저장은 거부됐다. MP4는 최신 revision 검사와 revision별 캐시 선택 코드만 확인했으며 실제 렌더하지 않았다.
+- 2초 구형 영상에 9초까지의 자막을 넣던 오래된 브라우저 테스트 픽스처를 영상 범위 안으로 수정하고, 정확한 10초 공백 회귀 테스트를 추가했다.
+- 관련 단위 검사 4개, 정확한 공백 검사 1개, 격리 Chrome stage 4의 3개 항목이 통과했다. 최초 Chrome 실행 1회는 위 픽스처 오류로 실패했으며 성공으로 기록하지 않는다.
+- 커밋 `ce225fe` (`test: 자막 무음 구간과 저장본 출력 회귀 검증`)가 생성됐다. 종료 확인 시 브랜치는 `main`, `HEAD...origin/main`은 `1 0`이어서 아직 원격에 push되지 않은 상태였다.
+
+### 미완료·미검증
+
+- 실제 신고 영상의 조기 표시 근본 원인과 Whisper 원본 ASR start/end 정확성은 확인하지 않았다. 원본을 읽기 전용으로 대조해 데이터 문제와 UI 문제를 구분해야 한다.
+- 실제 Chrome 94, Rocky Linux/Podman, 실제 영상 MP4 렌더, 긴 영상·다중 작업의 장시간 처리, 실제 Whisper 모델 추론은 실행하지 않았다.
+- 다중 작업 ID 혼합과 추론 취소·실패 전체 경로는 기존 감사·테스트 근거만 재사용했고 새로 전수 검사하지 않았다. 실제 영상 기반 출력 비교와 MP4 캐시 무효화 실기도 후속 과제다.
+- 사내망 다중 사용자 인증·작업별 접근 제어와 기존 DB 복사본의 영상 길이 초과 자막 1개 원인 확인도 미완료다. 운영 DB를 자동 수정하지 않는다.
+
+### 미커밋 변경 보호
+
+종료 시 다음은 `ce225fe`와 무관하며 그대로 보존했다.
+
+- 수정됨: `INTEGRITY_AUDIT.md`, `backend/app/config.py`(기존 FFmpeg 플랫폼 분기), `frontend/segment-editor.js`(기존 IME 저장 보호), `tests/stability_browser.py`(기존 IME 회귀), `docs/history/NEXTSTEP_before_cleanup.md`, `docs/history/README_before_cleanup.md`.
+- 미추적: `backend/dictionaries/korean_terms.csv`(사용자 사전 데이터), `docs/audit/`(로컬 감사 자료), `tests/test_ffmpeg_platform.py`(기존 플랫폼 시험).
+- staged 변경은 없었다. 위 파일을 자동 복구·삭제·커밋하지 않으며 SQLite, 영상, 출력, 모델·캐시, 백업과 `test_runs`도 건드리지 않는다.
+
+### 2026-10-20 권장 재개 순서
+
+1. 이 절과 `git status --short`, `git log -3 --oneline`, `HEAD...origin/main`을 확인한다. 3단계를 처음부터 반복하지 않는다.
+2. `ce225fe`와 이 인수인계 커밋의 원격 반영 여부를 확인한다. 반영됐다면 시간 공백·revision 검사를 불필요하게 반복하지 않는다.
+3. 실제 신고 영상의 DB/Whisper 원본 start/end와 다운로드 VTT 시각을 읽기 전용으로 비교한다. 사용자 자막과 운영 DB는 수정하지 않는다.
+4. 필요 시 `HelpersTests.test_exact_ten_second_gap_is_preserved_in_all_text_formats`, `tests.video_review_browser --stage 4`, `BatchDownloadTests.test_four_formats_sorted_saved_revisions_download_and_cleanup`을 재사용한다.
+5. 실제 결함이 재현될 때만 한 건씩 최소 수정한다. 이후 Chrome 94·Rocky Linux 등 환경이 필요한 미검증 항목을 별도 단계로 진행한다.
+6. CSV 사전, SQLite, 업로드 원본, 수정 이력, 모델/캐시, 백업과 기존 미커밋 파일을 삭제·초기화·일괄 staging하지 않는다. `git add .`, `git reset --hard`, `git clean`, 강제 push를 사용하지 않는다.
