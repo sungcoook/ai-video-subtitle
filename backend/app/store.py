@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import PurePosixPath
 from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
 from .segmentation import segment_subtitles, validate_mode
+from .segment_edits import current_segments, normalize_structure
 
 
 class DomainError(Exception):
@@ -294,7 +295,7 @@ class Store:
 
     def segments(self, job_id):
         with self.connection() as db:
-            return [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            return current_segments(db, job_id)
 
     def download_name(self, job_id, extension):
         from .download_names import download_filename
@@ -309,12 +310,14 @@ class Store:
             row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not row:
                 raise DomainError('영상을 찾을 수 없습니다.', 404)
-            segments = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            baseline = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            segments = current_segments(db, job_id)
             original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
             recognition = json.loads(original['content']) if original else [
-                {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in segments]
+                {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in baseline]
             result = {'job': self.public_job(dict(row)), 'segments': segments,
-                      'recognition_original': recognition}
+                      'recognition_original': recognition, 'original_segments': baseline,
+                      'structure_edited': any('source_ids' in s for s in segments)}
             if row['segmentation_mode'] == 'adaptive':
                 audit = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
                 try:
@@ -428,7 +431,7 @@ class Store:
             state = 'interrupted' if pending else ('completed' if not failed else ('failed' if failed == len(rows) else 'partial'))
             db.execute('UPDATE batches SET state=? WHERE id=?', (state, batch_id))
 
-    def save(self, job_id, revision, changes):
+    def save(self, job_id, revision, changes, segments=None):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
@@ -436,30 +439,41 @@ class Store:
                 raise DomainError('완료된 자막만 수정할 수 있습니다.', 409)
             if revision != job['revision']:
                 raise DomainError('다른 화면에서 저장되었습니다. 최신 결과를 다시 불러와주세요.', 409)
-            rows = db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,)).fetchall()
+            rows = current_segments(db, job_id)
             normalized = normalize_changes(rows, changes)
-            for sid, text in normalized.items():
-                db.execute('UPDATE segments SET saved_text=? WHERE id=? AND job_id=?', (text, sid, job_id))
+            if segments is not None and changes:
+                raise DomainError('구조 초안과 텍스트 변경 요청을 동시에 보낼 수 없습니다.')
+            if segments is not None:
+                snapshot = normalize_structure(db, job, segments)
+            elif any('source_ids' in r for r in rows):
+                snapshot = [{**r, 'saved_text': normalized.get(r['id'], r['saved_text'])} for r in rows]
+            else:
+                for sid, text in normalized.items():
+                    db.execute('UPDATE segments SET saved_text=? WHERE id=? AND job_id=?', (text, sid, job_id))
+                snapshot = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
             new_revision = revision + 1
-            snapshot = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
             db.execute('INSERT INTO revisions VALUES (?,?,?,?)',
                        (job_id, new_revision, time.time(), json.dumps(snapshot, ensure_ascii=False)))
             db.execute('UPDATE jobs SET revision=? WHERE id=?', (new_revision, job_id))
         return self.result(job_id)
 
-    def preview(self, job_id, revision, changes):
+    def preview(self, job_id, revision, changes, segments=None):
         # A read-only snapshot with a transient draft overlay. No format strings
         # or drafts are persisted and downloads always use the saved snapshot.
         with self.connection() as db:
             db.execute('BEGIN')
-            job = db.execute('SELECT state,revision FROM jobs WHERE id=?', (job_id,)).fetchone()
+            job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job:
                 raise DomainError('영상을 찾을 수 없습니다.', 404)
             if job['state'] != 'completed':
                 raise DomainError('완료된 자막만 미리 볼 수 있습니다.', 409)
             if job['revision'] != revision:
                 raise DomainError('다른 화면에서 저장되었습니다. 최신 결과를 다시 불러와주세요.', 409)
-            rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            rows = current_segments(db, job_id)
+            if segments is not None:
+                if changes:
+                    raise DomainError('구조 초안과 텍스트 변경을 동시에 미리 볼 수 없습니다.')
+                return normalize_structure(db, job, segments)
         normalized = normalize_changes(rows, changes)
         for row in rows:
             if row['id'] in normalized:
@@ -477,7 +491,7 @@ class Store:
                 return dict(existing), None
             rid = uuid.uuid4().hex
             db.execute("INSERT INTO renders VALUES (?,?,?,'queued',NULL,NULL,?)", (rid, job_id, revision, time.time()))
-            rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+            rows = current_segments(db, job_id)
             render = dict(db.execute('SELECT * FROM renders WHERE id=?', (rid,)).fetchone())
             return render, export_text(rows, 'srt')
 

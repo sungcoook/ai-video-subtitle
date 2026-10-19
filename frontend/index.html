@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="/assets/progress-status.css">
   <link rel="stylesheet" href="/assets/quality-review.css">
   <script src="/assets/quality-analysis.js" defer></script>
-  <script src="/assets/quality-review.js" defer></script>
+  <script src="/assets/segment-editor.js" defer></script>
+  <link rel="stylesheet" href="/assets/segment-editor.css">
   <link rel="stylesheet" href="/assets/review-tools.css">
   <script src="/assets/review-tools.js" defer></script>
   <link rel="stylesheet" href="/assets/batch-download.css">
@@ -26,6 +27,7 @@
   <script src="/assets/brand-easter-egg.js?v=20261015-10s" defer></script>
 </head>
 <body>
+<svg aria-hidden="true" style="display:none"><symbol id="i-edit-merge" viewBox="0 0 24 24"><path d="M3 4h5l4 8 4-8h5 M12 12v9 M8 17l4 4 4-4"/></symbol><symbol id="i-edit-split" viewBox="0 0 24 24"><path d="M5 4l14 16 M19 4L5 20 M3 4a2 2 0 104 0a2 2 0 10-4 0 M3 20a2 2 0 104 0a2 2 0 10-4 0"/></symbol><symbol id="i-edit-add" viewBox="0 0 24 24"><path d="M12 3v18 M3 12h18"/></symbol><symbol id="i-edit-time" viewBox="0 0 24 24"><path d="M12 8v5l4 2 M12 2a10 10 0 100 20a10 10 0 100-20"/></symbol><symbol id="i-edit-undo" viewBox="0 0 24 24"><path d="M8 4L3 9l5 5 M3 9h11a7 7 0 010 14"/></symbol><symbol id="i-edit-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol></svg>
 <svg class="symbols" aria-hidden="true"><defs>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7zM14 2v6h5M8 12h8M8 16h8"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6"/></symbol>
@@ -78,7 +80,7 @@
     <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
     <div class="player-tools">
      <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
-     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="false" disabled>CC 자막 끔</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
+     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="false" disabled>자막 켜기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
      <p id="cc-version" class="help">자막은 생성 완료 후 연결됩니다.</p>
      <p class="help">자막의 시간 버튼을 누르면 해당 구간을 재생합니다. 편집을 시작하면 자동 따라가기를 끕니다.</p>
     </div>
@@ -86,7 +88,7 @@
   </div>
   <div class="result-top"><div class="section-heading"><h2>자막 검수</h2><span class="small-label">원본을 보존하며 문구를 수정합니다</span></div>
    <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
-   <div class="result-toolbar"><div class="tabs" role="tablist" aria-label="자막 표시 형식"><button id="tab-txt" role="tab" aria-selected="true">TXT</button><button id="tab-srt" role="tab" aria-selected="false" tabindex="-1">SRT</button><button id="tab-vtt" role="tab" aria-selected="false" tabindex="-1">VTT</button><button id="tab-smi" role="tab" aria-selected="false" tabindex="-1">SMI</button></div><div class="review-tools" role="group" aria-label="검수 보조 도구"><button type="button" data-review-tool="quality" aria-expanded="false" aria-controls="review-tool-popover" disabled>품질 점검</button><button type="button" data-review-tool="text" aria-expanded="false" aria-controls="review-tool-popover" disabled>TXT 원문</button><button type="button" data-review-tool="split" aria-expanded="false" aria-controls="review-tool-popover" disabled>분할 내역</button></div></div><div class="result-meta"><span id="result-model">—</span><span id="edit-state">읽기 전용</span></div>
+   <div class="result-toolbar"><div class="tabs" role="tablist" aria-label="자막 표시 형식"><button id="tab-txt" role="tab" aria-selected="true">TXT</button><button id="tab-srt" role="tab" aria-selected="false" tabindex="-1">SRT</button><button id="tab-vtt" role="tab" aria-selected="false" tabindex="-1">VTT</button><button id="tab-smi" role="tab" aria-selected="false" tabindex="-1">SMI</button></div><div class="review-tools" role="group" aria-label="검수 보조 도구"><button type="button" data-review-tool="text" aria-expanded="false" aria-controls="review-tool-popover" disabled>TXT 원문</button></div></div><div class="result-meta"><span id="result-model">—</span><span id="edit-state">읽기 전용</span></div>
   </div>
   <div id="subtitle-body" class="subtitle-body" role="tabpanel" aria-label="자막 본문" tabindex="0"><div class="empty-state"><svg><use href="#i-file"/></svg><h3>검수할 자막을 기다리고 있습니다</h3><p>왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요.<br>완료된 영상은 처리 중에도 검수할 수 있습니다.</p></div></div>
   <div class="result-bottom"><div class="result-info"><span id="segment-count">0개 구간</span><span id="render-state"></span></div><div id="batch-download-job" hidden><p id="batch-download-status" role="status" aria-live="polite"></p><progress id="batch-download-progress" max="1" value="0" aria-label="ZIP progress"></progress><div class="batch-download-actions"><button id="batch-download-cancel" type="button">준비 취소</button><button id="batch-download-file" type="button" hidden>ZIP 받기</button></div></div><div class="actions"><button id="edit" disabled><svg><use href="#i-edit"/></svg>수정</button><button id="compare" disabled><svg><use href="#i-compare"/></svg>원본 비교</button><button id="save" class="primary" hidden>변경 저장</button><button id="cancel" hidden>취소</button><div class="download-wrap"><button id="download-toggle" aria-expanded="false" disabled><svg><use href="#i-download"/></svg>다운로드 <span>▾</span></button><div id="download-menu" class="download-menu" hidden><button id="download-txt">TXT 다운로드</button><button id="download-srt">SRT 다운로드</button><button id="download-vtt">VTT 다운로드 · CC 자막</button><button id="download-smi">SMI 다운로드</button><label class="smi-encoding-label" for="smi-encoding">SMI 인코딩<select id="smi-encoding"><option value="utf-8">UTF-8 (기본)</option><option value="cp949">CP949 (구형 플레이어)</option></select></label><p id="download-version">모든 파일은 마지막 저장본 기준입니다.</p><button id="download-mp4">자막 삽입 MP4 다운로드</button><p id="ffmpeg-help"></p></div></div>

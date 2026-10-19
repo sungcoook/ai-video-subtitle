@@ -140,9 +140,10 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(store.result('failure'),result)
 
     def test_split_does_not_touch_csv_or_create_saved_edit_candidates(self):
-        csv=ROOT/'backend/dictionaries/korean_terms.csv'
-        digest=hashlib.sha256(csv.read_bytes()).hexdigest()
         with tempfile.TemporaryDirectory() as folder:
+            csv=Path(folder)/'terms.csv'
+            csv.write_text('incorrect,correct\n',encoding='utf-8-sig')
+            digest=hashlib.sha256(csv.read_bytes()).hexdigest()
             store=Store(Path(folder)/'data/workspace.sqlite3')
             bid=store.register([dict(id='adaptive',name='qa.mp4',relative_path='qa.mp4',path=Path(folder)/'qa.mp4',digest='fixture',duration=30)])
             store.start(bid,'small',segmentation_mode='adaptive')
@@ -153,10 +154,10 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(initial['segmentation_report']['applied'],1)
             self.assertTrue(all(s['original_text']==s['saved_text'] for s in initial['segments']))
             store.save('adaptive',0,[])
-            learning=DictionaryLearning(KoreanReview())
+            learning=DictionaryLearning(KoreanReview(dictionary_path=csv))
             self.assertEqual(learning.saved_edits(store,'adaptive',1,set()),[])
             self.assertEqual(Store(store.path).result('adaptive')['segments'],store.result('adaptive')['segments'])
-        self.assertEqual(hashlib.sha256(csv.read_bytes()).hexdigest(),digest)
+            self.assertEqual(hashlib.sha256(csv.read_bytes()).hexdigest(),digest)
 
     def test_diagnostic_write_failure_discards_transformation_only(self):
         with tempfile.TemporaryDirectory() as folder:

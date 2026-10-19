@@ -70,6 +70,8 @@ class BatchDownloads:
             FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE batch_id=? ORDER BY position''', (batch_id,))]
         available, excluded = [], []
         for job in jobs:
+            from .segment_edits import current_segments
+            job['segment_count'] = len(current_segments(db, job['id']))
             if job['state'] == 'completed' and job['segment_count']:
                 available.append(job)
             else:
@@ -163,7 +165,8 @@ class BatchDownloads:
             for file in task['files']:
                 self._update(task, current_name=file['name'])
                 self._check(task)
-                rows = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (file['id'],))]
+                from .segment_edits import current_segments
+                rows = current_segments(db, file['id'])
                 content = export_text(rows, 'srt' if task['format'] == 'mp4' else task['format'], task['encoding'])
                 total += len(content)
                 self._check(task, total)

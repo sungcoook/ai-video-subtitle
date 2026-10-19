@@ -50,13 +50,21 @@ class DictionaryLearning:
             job = db.execute('SELECT state,revision FROM jobs WHERE id=?',(job_id,)).fetchone()
             if not job or job['state'] != 'completed' or job['revision'] != revision or revision < 1:
                 raise DomainError('최신 저장본에서 다시 확인해주세요. 자막 저장 내용은 유지됩니다.',409)
-            rows = list(db.execute('SELECT id,original_text,saved_text FROM segments WHERE job_id=? ORDER BY sequence',(job_id,)))
+            from .segment_edits import current_segments
+            rows = current_segments(db, job_id)
             old = db.execute('SELECT content FROM revisions WHERE job_id=? AND revision=?',(job_id,revision-1)).fetchone()
         if revision > 1 and not old:
             raise DomainError('이전 저장본을 확인할 수 없어 사전 후보를 만들지 않았습니다.',409)
-        previous = {row['id']:row['saved_text'] for row in json.loads(old['content'])} if old else {}
+        previous_rows = {row['id']:row for row in json.loads(old['content'])} if old else {}
+        previous = {sid: row['saved_text'] for sid, row in previous_rows.items()}
         found, examples = defaultdict(set), {}
         for row in rows:
+            if 'source_ids' in row:
+                before_row = previous_rows.get(row['id'])
+                # Never learn a structural operation, even if it resembles a typo.
+                if (not before_row or before_row.get('source_ids', [before_row['id']]) != row['source_ids']
+                        or before_row['start'] != row['start'] or before_row['end'] != row['end']):
+                    continue
             before, after = previous.get(row['id'],row['original_text']),row['saved_text']
             for wrong,correct in extract_pairs(before,after):
                 if (wrong,correct) in excluded:

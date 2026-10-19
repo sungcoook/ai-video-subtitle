@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, quote
 from typing import Literal
 
 import av
+import re
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -45,10 +46,17 @@ class Change(BaseModel):
     text: str = Field(max_length=10000)
 
 
+class SegmentEdit(Change):
+    start: float = Field(ge=0, allow_inf_nan=False, strict=True)
+    end: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    source_ids: list[str] = Field(max_length=100000)
+
+
 class SaveBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=0)
     changes: list[Change] = Field(max_length=100000)
+    segments: list[SegmentEdit] | None = Field(default=None, min_length=1, max_length=100000)
 
 
 class RenderBody(BaseModel):
@@ -209,7 +217,7 @@ def create_app(settings=None, model_factory=None):
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1}, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
@@ -407,7 +415,8 @@ def create_app(settings=None, model_factory=None):
 
     @app.put('/api/videos/{job_id}/subtitles')
     def save(job_id: str, body: SaveBody):
-        return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes])
+        return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
+                                    [s.model_dump() for s in body.segments] if body.segments is not None else None)
 
     @app.post('/api/videos/{job_id}/review')
     def review(job_id: str, body: ReviewBody):
@@ -415,10 +424,9 @@ def create_app(settings=None, model_factory=None):
         if job['state'] != 'completed' or job['revision'] != body.revision:
             raise DomainError('최신 저장 결과를 불러온 후 검수해주세요.', 409)
         requested = [s.id for s in body.segments]
-        with app.state.store.connection() as db:
-            ids = {row['id'] for row in db.execute(
-                'SELECT id FROM segments WHERE job_id=? AND id IN (' + ','.join('?' for _ in requested) + ')',
-                [job_id, *requested])}
+        ids = {row['id'] for row in app.state.store.segments(job_id)}
+        # New unsaved draft segments contain text only; review never persists it.
+        ids.update(sid for sid in requested if re.fullmatch(r'draft:[a-f0-9]{32}', sid))
         if (sum(len(s.text) for s in body.segments) > 2000
                 or len({s.id for s in body.segments}) != len(body.segments)
                 or any(s.id not in ids for s in body.segments)):
@@ -451,7 +459,8 @@ def create_app(settings=None, model_factory=None):
 
     @app.post('/api/videos/{job_id}/preview')
     def preview(job_id: str, body: SaveBody, format: str, encoding: str = 'utf-8'):
-        rows = app.state.store.preview(job_id, body.revision, [c.model_dump() for c in body.changes])
+        rows = app.state.store.preview(job_id, body.revision, [c.model_dump() for c in body.changes],
+                                       [s.model_dump() for s in body.segments] if body.segments is not None else None)
         content = export_text(rows, format, encoding)
         return {'format': format, 'encoding': encoding, 'revision': body.revision,
                 'text': content.decode('utf-8-sig' if format == 'txt' else encoding),

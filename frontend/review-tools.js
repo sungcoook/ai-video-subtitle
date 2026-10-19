@@ -21,14 +21,14 @@ window.ReviewTools=(()=>{
  async function loadText(){
   if(active!=='text'||!state.result||state.result.job.state!=='completed')return;
   const id=state.selected,revision=state.result.job.revision,changes=draftChanges();
-  const key=JSON.stringify([id,revision,changes]);
-  document.getElementById('file-preview-status').textContent=changes.length
+  const key=JSON.stringify([id,revision,editPayload()]);
+  document.getElementById('file-preview-status').textContent=dirty()
    ?'미저장 편집본 TXT 미리보기 · 다운로드는 마지막 저장본 기준':`마지막 저장본 r${revision} TXT 미리보기 · 다운로드와 동일`;
   if(key===textKey)return;
   textKey=key;const request=++textRequest;
   const pre=document.getElementById('file-preview-content');pre.textContent='미리보기 불러오는 중…';
   try{
-   const result=await api(`/api/videos/${id}/preview?format=txt`,{method:'POST',body:JSON.stringify({revision,changes})});
+   const result=await api(`/api/videos/${id}/preview?format=txt`,{method:'POST',body:JSON.stringify({revision,...editPayload()})});
    if(request===textRequest&&id===state.selected)pre.textContent=result.text;
   }catch(error){if(request===textRequest){textKey=null;pre.textContent=error.message;}}
  }
