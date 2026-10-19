@@ -343,29 +343,32 @@ class Store:
     def result(self, job_id):
         with self.connection() as db:
             db.execute('BEGIN')
-            row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not row:
-                raise DomainError('영상을 찾을 수 없습니다.', 404)
-            baseline = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
-            segments = current_segments(db, job_id)
-            original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
-            recognition = json.loads(original['content']) if original else [
-                {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in baseline]
-            result = {'job': self.public_job(dict(row)), 'segments': segments,
-                      'recognition_original': recognition, 'original_segments': baseline,
-                      'structure_edited': any('source_ids' in s for s in segments)}
-            if row['segmentation_mode'] == 'adaptive':
-                audit = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
-                try:
-                    from .adaptive_segmentation import source_digest
-                    details = json.loads(audit.read_text(encoding='utf-8'))
-                    if (details.get('version') != 1 or details.get('source_digest') != source_digest(recognition)
-                            or (row['segmentation_timing']=='adaptive-original' and details.get('applied'))):
-                        raise ValueError('Segmentation audit mismatch')
-                    result['segmentation_report'] = details
-                except (OSError, ValueError, TypeError, AttributeError):
-                    result['segmentation_report'] = {'status':'unavailable', 'viewing_quality':'unverified'}
-            return result
+            return self._result(db, job_id)
+
+    def _result(self, db, job_id):
+        row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+        if not row:
+            raise DomainError('영상을 찾을 수 없습니다.', 404)
+        baseline = [dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
+        segments = current_segments(db, job_id)
+        original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
+        recognition = json.loads(original['content']) if original else [
+            {'start': s['start'], 'end': s['end'], 'text': s['original_text']} for s in baseline]
+        result = {'job': self.public_job(dict(row)), 'segments': segments,
+                  'recognition_original': recognition, 'original_segments': baseline,
+                  'structure_edited': any('source_ids' in s for s in segments)}
+        if row['segmentation_mode'] == 'adaptive':
+            audit = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
+            try:
+                from .adaptive_segmentation import source_digest
+                details = json.loads(audit.read_text(encoding='utf-8'))
+                if (details.get('version') != 1 or details.get('source_digest') != source_digest(recognition)
+                        or (row['segmentation_timing']=='adaptive-original' and details.get('applied'))):
+                    raise ValueError('Segmentation audit mismatch')
+                result['segmentation_report'] = details
+            except (OSError, ValueError, TypeError, AttributeError):
+                result['segmentation_report'] = {'status':'unavailable', 'viewing_quality':'unverified'}
+        return result
 
     def start(self, batch_id, model, interval_seconds=None, model_identity=None, segmentation_mode=None):
         try:
@@ -400,7 +403,7 @@ class Store:
             db.execute("UPDATE jobs SET model=?,interval_seconds=?,segmentation_mode=?,state='queued' WHERE batch_id=?", (stored_model, interval_seconds, segmentation_mode, batch_id))
             db.execute("UPDATE batches SET model=?,interval_seconds=?,segmentation_mode=?,state='running' WHERE id=?", (stored_model, interval_seconds, segmentation_mode, batch_id))
 
-    def retry(self, job_id):
+    def retry(self, job_id, discard_checkpoint=False):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
@@ -408,6 +411,10 @@ class Store:
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'failed':
                 raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
+            if db.execute('SELECT 1 FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone():
+                raise DomainError('보존된 인식 원본이 있어 재시도를 차단했습니다.', 409)
+            if discard_checkpoint:
+                db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,finished=NULL WHERE id=?", (job_id,))
             db.execute("UPDATE batches SET state='running' WHERE id=?", (job['batch_id'],))
             return self._with_model_metadata(dict(job))
@@ -493,6 +500,19 @@ class Store:
 
     def complete(self, job_id, segments):
         job = self.job(job_id)
+        def validate(rows):
+            previous = 0.0
+            for row in rows:
+                start, end = row.get('start'), row.get('end')
+                if (isinstance(start, bool) or isinstance(end, bool)
+                        or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+                        or not math.isfinite(start) or not math.isfinite(end)
+                        or start < 0 or start >= end or start < previous - .001
+                        or (job['duration'] and end > job['duration'] + .001)
+                        or not isinstance(row.get('text'), str) or not row['text'].strip()):
+                    raise DomainError('생성 자막의 텍스트·시간 정합성이 올바르지 않아 저장하지 않았습니다.')
+                previous = end
+        validate(segments)
         if job['state'] in ('stop_requested', 'stopped'):
             raise JobStopped()
         mode = 'time' if job['interval_seconds'] is not None else job.get('segmentation_mode', 'auto')
@@ -505,6 +525,7 @@ class Store:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             state = db.execute('SELECT state FROM jobs WHERE id=?', (job_id,)).fetchone()
+            validate(canonical)
             if state and state['state'] in ('stop_requested', 'stopped'):
                 raise JobStopped()
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
@@ -574,7 +595,8 @@ class Store:
             db.execute('INSERT INTO revisions VALUES (?,?,?,?)',
                        (job_id, new_revision, time.time(), json.dumps(snapshot, ensure_ascii=False)))
             db.execute('UPDATE jobs SET revision=? WHERE id=?', (new_revision, job_id))
-        return self.result(job_id)
+            response = self._result(db, job_id)
+        return response
 
     def preview(self, job_id, revision, changes, segments=None):
         # A read-only snapshot with a transient draft overlay. No format strings

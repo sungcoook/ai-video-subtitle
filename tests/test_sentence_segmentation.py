@@ -196,7 +196,9 @@ class SentenceTests(unittest.TestCase):
                 bid = store.register([dict(id='render-sentence', name='시험영상.mp4', relative_path='시험영상.mp4',
                     path=source, digest='fixture', duration=2)])
                 store.start(bid, 'small', segmentation_mode='sentence')
-                store.complete('render-sentence', EXAMPLES['no_punctuation'])
+                # This media fixture is only two seconds long. Keep synthetic
+                # ASR timings within it, rather than persisting out-of-bounds cues.
+                store.complete('render-sentence', [timed(EXAMPLES['no_punctuation'][0]['text'], step=.2)])
                 store.finish_batch(bid)
                 initial = store.result('render-sentence')
                 store.save('render-sentence', 0, [{'id':initial['segments'][0]['id'], 'text':'문장 분할 후 저장한 자막'}])

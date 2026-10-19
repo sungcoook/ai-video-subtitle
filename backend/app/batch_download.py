@@ -57,7 +57,8 @@ class BatchDownloads:
         folder = folder.resolve()
         if folder.parent != self.root.resolve() or not re.fullmatch(r'[a-f0-9]{32}', folder.name):
             raise ValueError('invalid owned export folder')
-        shutil.rmtree(folder, ignore_errors=True)
+        if folder.exists():
+            shutil.rmtree(folder)
 
     def _plan(self, db, batch_id, fmt, encoding):
         if fmt not in FORMATS or encoding not in ('utf-8', 'cp949') or (fmt != 'smi' and encoding != 'utf-8'):
@@ -98,6 +99,8 @@ class BatchDownloads:
 
     def start(self, batch_id, fmt, encoding, plan_key, allow_partial, ffmpeg_available):
         with self.lock:
+            if self.stopping.is_set() or not self.thread.is_alive():
+                raise DomainError('일괄 다운로드 처리기가 중지되었습니다. 관리자에게 확인해주세요.', 503)
             self.cleanup()
             if any(task['state'] not in TERMINAL for task in self.tasks.values()):
                 raise DomainError('일괄 다운로드를 준비 중입니다. 완료하거나 취소한 뒤 다시 요청해주세요.', 409)
@@ -144,7 +147,7 @@ class BatchDownloads:
             if task['state'] in ('queued', 'ready'):
                 task['state'] = 'cancelled'
                 if not task['_leases']:
-                    self._delete_folder(task['_folder'])
+                    self._cleanup_task(task)
             return self.status(rid)
 
     def _check(self, task, additional=0):
@@ -256,6 +259,14 @@ class BatchDownloads:
         self._update(task, state='ready', current_name='', bytes=(task['_folder'] / 'download.zip').stat().st_size,
                      expires=time.time() + self.settings.batch_ttl_seconds)
 
+    def _cleanup_task(self, task):
+        try:
+            self._delete_folder(task['_folder'])
+            task.pop('cleanup_error', None)
+        except Exception as exc:
+            task['cleanup_error'] = True
+            logging.error('Batch cleanup failed (%s)', type(exc).__name__)
+
     def _run(self):
         while not self.stopping.is_set():
             try:
@@ -271,18 +282,16 @@ class BatchDownloads:
                 self._build(task)
             except InterruptedError:
                 with self.lock:
-                    self._delete_folder(task['_folder'])
                     task.update(state='cancelled', current_name='')
             except Exception as exc:
                 logging.error('Batch download failed (%s)', type(exc).__name__)
                 message = str(exc) if isinstance(exc, DomainError) else '일괄 다운로드에 실패했습니다. 디스크 공간·권한·파일 상태를 확인해주세요.'
                 with self.lock:
-                    self._delete_folder(task['_folder'])
                     task.update(state='failed', error=message, failed_video=task['current_name'])
             finally:
                 with self.lock:
                     if task['state'] != 'ready' and not task['_leases']:
-                        self._delete_folder(task['_folder'])
+                        self._cleanup_task(task)
                 self.queue.task_done()
 
     def acquire(self, rid):
@@ -305,14 +314,14 @@ class BatchDownloads:
                 return
             task['_leases'] = 0
             task['state'] = 'downloaded' if complete and not task['_cancel'].is_set() else 'cancelled'
-            self._delete_folder(task['_folder'])
+            self._cleanup_task(task)
 
     def cleanup(self):
         with self.lock:
             for task in self.tasks.values():
                 if task['state'] == 'ready' and task['expires'] < time.time() and not task['_leases']:
                     task['state'] = 'expired'
-                    self._delete_folder(task['_folder'])
+                    self._cleanup_task(task)
 
     def close(self):
         self.stopping.set()
@@ -324,4 +333,4 @@ class BatchDownloads:
         with self.lock:
             for task in self.tasks.values():
                 if not task['_leases']:
-                    self._delete_folder(task['_folder'])
+                    self._cleanup_task(task)

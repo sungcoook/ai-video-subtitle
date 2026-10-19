@@ -283,6 +283,8 @@ class Worker:
                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
                    '-c:a', 'aac', '-movflags', '+faststart', str(partial)]
         try:
+            from .file_safety import regular_media_file
+            regular_media_file(job['path'])
             self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

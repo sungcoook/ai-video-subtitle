@@ -125,7 +125,14 @@ class BatchDownloadBody(BaseModel):
 
 def probe(path):
     try:
-        with av.open(str(path)) as container:
+        demuxer = {'.mp4':'mov', '.mov':'mov', '.mkv':'matroska', '.webm':'matroska', '.avi':'avi'}.get(Path(path).suffix.lower())
+        if not demuxer:
+            raise DomainError('지원하지 않는 영상 확장자입니다.')
+        with av.open(str(path), format=demuxer, options={'protocol_whitelist':'file'}) as container:
+            families = {'.mp4': {'mov','mp4','m4a','3gp','3g2','mj2'}, '.mov': {'mov','mp4','m4a','3gp','3g2','mj2'},
+                        '.mkv': {'matroska','webm'}, '.webm': {'matroska','webm'}, '.avi': {'avi'}}
+            if not set(container.format.name.split(',')) & families.get(Path(path).suffix.lower(), set()):
+                raise DomainError('확장자와 실제 영상 컨테이너가 일치하지 않습니다.')
             if not container.streams.video:
                 raise DomainError('영상 스트림이 없는 파일입니다.')
             duration = container.duration / av.time_base if container.duration else 0
@@ -236,9 +243,14 @@ def create_app(settings=None, model_factory=None):
         path = route_path(request.scope)
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             origin = request.headers.get('origin')
-            if origin and urlsplit(origin).netloc != request.headers.get('host'):
+            try:
+                parsed = urlsplit(origin) if origin else None
+                valid_origin = not parsed or (parsed.scheme == request.url.scheme and parsed.netloc == request.headers.get('host') and not parsed.path and not parsed.query and not parsed.fragment)
+            except ValueError:
+                valid_origin = False
+            if not valid_origin:
                 return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
-            if not secrets.compare_digest(request.headers.get('x-workspace-token', ''), token):
+            if not secrets.compare_digest(request.headers.get('x-workspace-token', '').encode('utf-8'), token.encode('utf-8')):
                 return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -474,20 +486,32 @@ def create_app(settings=None, model_factory=None):
         return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
 
     @app.post('/api/videos/{job_id}/retry')
-    def retry(job_id: str):
+    def retry(job_id: str, body: RestartBody | None = None):
         with control:
             app.state.worker.ensure_available()
             job = app.state.store.job(job_id)
             if not model_factory and not settings.model_path(job['model'], job['model_repo']):
                 raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
-            job = app.state.store.retry(job_id)
+            from .checkpoints import Checkpoints
+            discard = False
+            with app.state.store.connection() as db:
+                checkpoint = db.execute('SELECT 1 FROM inference_checkpoints WHERE job_id=?', (job_id,)).fetchone()
+            if checkpoint:
+                try:
+                    Checkpoints(app.state.store, settings).open(job, Worker.inference_options(job))
+                except DomainError:
+                    if not body or not body.allow_from_beginning:
+                        raise DomainError('체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.', 409) from None
+                    discard = True
+            job = app.state.store.retry(job_id, discard_checkpoint=discard)
             app.state.worker.submit_batch(job['batch_id'])
         return app.state.store.batch(job['batch_id'])
 
     @app.api_route('/api/videos/{job_id}/source', methods=['GET', 'HEAD'])
     def video_source(job_id: str):
         job = app.state.store.job(job_id)
-        path = Path(job['path'])
+        from .file_safety import regular_media_file
+        path = regular_media_file(job['path'])
         if not path.is_file():
             raise DomainError('원본 영상 파일이 없습니다. 영상 보관 경로를 확인해주세요.', 404)
         mime = {'.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',

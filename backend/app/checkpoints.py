@@ -45,7 +45,8 @@ class Checkpoints:
         self.root = settings.data / 'checkpoints'
 
     def identity(self, job, options):
-        source = Path(job['path'])
+        from .file_safety import regular_media_file
+        source = regular_media_file(job['path'])
         if not source.is_file():
             raise DomainError('원본 입력 영상이 없습니다. 체크포인트 재개를 중단했습니다.', 409)
         model = self.settings.model_path(job['model'], job.get('model_repo'))

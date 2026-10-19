@@ -114,6 +114,19 @@ def run():
         result['layouts']=layouts
         assert layouts['root']==layouts['/subtitle'],layouts
         checks.append('root_prefix_identical_layout')
+        check('invalid_checkpoint_retry_requires_confirmation', """(async()=>{
+            const original=api, confirmation=window.confirm;let calls=[];
+            try{api=async(p,o)=>{calls.push(o);if(calls.length===1)throw Error('체크포인트 오류: 처음부터 확인');return {};};
+                window.confirm=()=>true;await retryJob('synthetic-retry');
+                return calls.length===2&&JSON.parse(calls[1].body).allow_from_beginning===true&&!state.busy;
+            }finally{api=original;window.confirm=confirmation;}
+        })()""")
+        check('cancelled_checkpoint_retry_does_not_submit_again', """(async()=>{
+            const original=api, confirmation=window.confirm;let calls=0;
+            try{api=async()=>{calls++;throw Error('체크포인트 오류: 처음부터 확인');};
+                window.confirm=()=>false;await retryJob('synthetic-retry');return calls===1&&!state.busy;
+            }finally{api=original;window.confirm=confirmation;}
+        })()""")
         cdp.call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':1000,'deviceScaleFactor':1,'mobile':False})
         cdp.evaluate("void download('srt')")
         deadline=time.monotonic()+5
