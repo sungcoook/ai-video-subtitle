@@ -46,8 +46,12 @@ def run(stage):
             ('review-legacy','04 구형 AVI.avi',legacy,2)]])
     store.start(bid,'small')
     for jid in ['review-a','review-b','review-missing','review-legacy']:
-        store.complete(jid,[{'start':.5,'end':2,'text':'첫 자막 <기호> & 한국어'},
-            {'start':3,'end':5,'text':'둘째 자막'}, {'start':6,'end':9,'text':'세 번째 자막'}])
+        segments = ([{'start':.1,'end':.4,'text':'첫 자막 <기호> & 한국어'},
+                     {'start':.6,'end':1,'text':'둘째 자막'}, {'start':1.2,'end':1.8,'text':'세 번째 자막'}]
+                    if jid == 'review-legacy' else
+                    [{'start':.5,'end':2,'text':'첫 자막 <기호> & 한국어'},
+                     {'start':3,'end':5,'text':'둘째 자막'}, {'start':6,'end':9,'text':'세 번째 자막'}])
+        store.complete(jid, segments)
     store.finish_batch(bid)
     flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
     env={**os.environ,'SUBTITLE_WORKSPACE_ROOT':str(root),'PYTHONDONTWRITEBYTECODE':'1'}

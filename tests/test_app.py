@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import ROOT, Settings
 from backend.app.main import create_app
-from backend.app.store import DomainError, Store, natural_key, safe_relative, timestamp
+from backend.app.store import DomainError, Store, export_text, natural_key, safe_relative, timestamp
 
 
 def video_bytes(duration=1):
@@ -224,6 +224,24 @@ class HelpersTests(unittest.TestCase):
         self.assertEqual(timestamp(59.9996),'00:01:00,000')
         self.assertEqual(timestamp(3601.23),'01:00:01,230')
         self.assertEqual(sorted(['video10','video2'],key=natural_key),['video2','video10'])
+
+    def test_exact_ten_second_gap_is_preserved_in_all_text_formats(self):
+        segments = [
+            {'start':0, 'end':2, 'saved_text':'첫 자막 <기호> & 한글'},
+            {'start':12, 'end':14, 'saved_text':'둘째 자막'},
+        ]
+        txt = export_text(segments, 'txt').decode('utf-8-sig')
+        srt = export_text(segments, 'srt').decode('utf-8')
+        vtt = export_text(segments, 'vtt').decode('utf-8')
+        smi = export_text(segments, 'smi').decode('utf-8')
+        self.assertEqual(txt, '첫 자막 <기호> & 한글\n둘째 자막\n')
+        self.assertIn('00:00:00,000 --> 00:00:02,000', srt)
+        self.assertIn('00:00:12,000 --> 00:00:14,000', srt)
+        self.assertIn('00:00:00.000 --> 00:00:02.000', vtt)
+        self.assertIn('00:00:12.000 --> 00:00:14.000', vtt)
+        self.assertNotIn('00:00:02.000 --> 00:00:12.000', vtt)
+        self.assertIn('<SYNC Start="2000"><P Class="KRCC">&nbsp;</P></SYNC>', smi)
+        self.assertIn('<SYNC Start="12000"><P Class="KRCC">둘째 자막</P></SYNC>', smi)
 
 
 if __name__=='__main__':
