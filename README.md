@@ -138,7 +138,9 @@ $env:TRANSFORMERS_OFFLINE = '1'
 | Large / `large-v3` | `Systran/faster-whisper-large-v3` |
 | Turbo / `turbo` | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` |
 
-`Settings.model_path()`는 명시한 `SUBTITLE_MODEL_*` 경로 → 작업/소스 루트의 `models/<ID>` → 해당 Hugging Face 캐시를 확인합니다. 명시 경로가 잘못되면 다른 모델로 대체하지 않습니다. 기본 캐시는 `~/.cache/huggingface/hub`, 앱의 탐색 변경 변수는 `HF_HUB_CACHE`입니다. `model.bin`, `config.json`, `tokenizer.json`과 vocabulary 파일이 필요합니다. 모델 파일은 Git에 없습니다. 앱은 `local_files_only=True`로 로딩하며 자동 다운로드하지 않습니다.
+2026-10-19에 네 운영 모델을 프로젝트의 `models/small`, `models/medium`, `models/large-v3`, `models/turbo`로 모았습니다. Small은 원래 파일을 유지했고 나머지는 Hugging Face 캐시의 링크를 따라 실제 파일로 복사했습니다. 기존 캐시와 보관 한국어 Turbo는 삭제하지 않았습니다. 모델별 출처·revision·파일 해시는 Git 제외된 `models/MODEL_MANIFEST.json`에 기록했습니다. 이동·반입 방법과 검증 범위는 [모델 관리](docs/MODELS.md)를 참조합니다.
+
+`Settings.model_path()`는 명시한 `SUBTITLE_MODEL_*` 경로 → 작업/소스 루트의 `models/<ID>` → 해당 Hugging Face 캐시를 확인합니다. 현재 네 모델에는 override가 없으며 모두 프로젝트 `models/<ID>`가 선택됩니다. `Worker.load_model()`은 이 **로컬 폴더의 절대 경로**를 `WhisperModel(str(path), ...)`에 전달하므로 이름만으로 캐시를 다시 찾는 방식이 아닙니다. 명시 경로가 잘못되면 다른 모델로 대체하지 않습니다. 기본 캐시는 `~/.cache/huggingface/hub`, 앱의 탐색 변경 변수는 `HF_HUB_CACHE`입니다. `model.bin`, `config.json`, `tokenizer.json`과 vocabulary 파일이 필요합니다. 모델 파일은 Git에 없습니다. 앱은 `local_files_only=True`로 로딩하며 자동 다운로드하지 않습니다.
 
 한국어 특화 Turbo `ghost613/...`는 보관된 실험 모델로 신규 Turbo 버튼에 연결하지 않습니다. 과거 저장소 이력·호환 코드·모델은 보존합니다. 모델 규모별 정확도·RAM·속도 수치를 이번에 측정하지 않았습니다.
 
