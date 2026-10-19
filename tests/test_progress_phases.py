@@ -18,6 +18,9 @@ class ProgressPhaseTests(unittest.TestCase):
         self.bid=self.register(self.store)
 
     def register(self,store):
+        # Checkpoint identity validation requires a real isolated input file,
+        # even though this controlled model never decodes its contents.
+        (self.settings.root/'unused.mp4').write_bytes(b'progress-phase-fixture')
         return store.register([{'id':'sample','name':'sample.mp4','relative_path':'sample.mp4',
             'path':self.settings.root/'unused.mp4','duration':2,'digest':'sample'}])
 

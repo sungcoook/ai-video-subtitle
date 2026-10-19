@@ -483,6 +483,8 @@ Excel/VS Code와 사이트에서 CSV를 동시에 저장하지 않는 편이 좋
 | 계층 | 역할 |
 |---|---|
 | `recognition_originals` | 구간 재구성 전 Whisper 문구·시각·가능한 단어 정보 |
+| 이어하기 체크포인트 | `inference_checkpoints`: 확정 원시 결과·디코더 커서·문맥·입력/설정 식별·버전·무결성 해시 |
+| 초기화 복구 기록 | `reset_intents`: 대상 묶음·소유 파일 계획·격리 식별자·진행 상태·오류. 완료 기록은 중복 요청 방지용으로 유지 |
 | `segments.original_text` | 선택한 구간 설정으로 구성된 AI 원본. DB trigger로 변경 방지 |
 | `segments.saved_text` | 구조 편집 전 작업의 저장 문구. 구조 편집 후에는 원본 행을 보존하고 최신 revision을 읽음 |
 | `revisions` | 전체 저장 snapshot. source_ids가 있는 구조 편집 작업에서는 문구·시간·구성의 현재 저장본 역할도 수행 |
@@ -880,7 +882,7 @@ Kiwi는 필요할 때 한 번 초기화해 재사용하고 num_workers=1과 lock
 
 완료된 자막·revision·작업 이력과 디스크 파일은 유지합니다. 단, 작업 큐를 그대로 이어서 실행하지는 않습니다.
 
-- 시작 시 `Store.recover()`가 남은 queued/processing job과 queued/rendering 렌더를 실패로 표시하고 실행 중 batch를 중단 상태로 바꿉니다. 사용자가 재시도하거나 새 렌더를 요청해야 합니다.
+- 시작 시 `Store.recover()`는 CP를 가진 processing 영상과 그 묶음의 대기 영상을 stopped로 복구합니다. stop_requested도 stopped로 복구하며 자동 재추론하지 않습니다. CP 없는 queued/processing과 queued/rendering 렌더는 기존 실패/중단 복구 정책을 유지합니다.
 - Worker 모델 객체·단계별 갱신 시각은 메모리 정보여서 재시작 후 다시 준비합니다.
 - 브라우저 localStorage는 선택한 batch·진행 중 렌더/ZIP ID를 기억합니다. 서버 메모리의 ZIP 작업 자체를 복원하지는 못합니다.
 - 저장하지 않은 초안은 페이지 이동·새로고침에서 사라질 수 있습니다. 경고가 나오더라도 필요한 내용은 먼저 저장해야 합니다.
@@ -959,6 +961,10 @@ FFmpeg 탐색은 **유효한 override → 소스의 tools/ffmpeg/bin/ffmpeg.exe 
 | POST | `/api/uploads` | multipart files, JSON 문자열 relative_paths, 선택 batch_id | 등록 batch·성공 수·제외 사유 |
 | GET | `/api/batches/{batch_id}` | batch ID | job 목록·진행 snapshot |
 | POST | `/api/batches/{batch_id}/start` | model, segmentation_mode(auto/adaptive/time/이전 sentence), interval_seconds(null 또는 숫자) | 모드 검증 후 추론 등록. 두 설정 모두 생략 시 auto |
+| POST | `/api/batches/{batch_id}/stop` | batch ID, 변경 요청 토큰 | 해당 묶음 미완료 추론만 협조적 중지. stop_requested와 stopped 구분 |
+| POST | `/api/batches/{batch_id}/restart` | batch ID, 선택 allow_from_beginning, 변경 요청 토큰 | 확정 CP부터 재개. 무효 CP는 명시 확인 필요. 완료 영상 보존 |
+| GET | `/api/batches/{batch_id}/reset-plan` | stopped batch ID | 영구 삭제 대상 영상명·경고·plan_key. 진행 중 추론/렌더/ZIP이면 거부 |
+| POST | `/api/batches/{batch_id}/reset` | plan_key, confirm:true, 변경 요청 토큰 | 작업 소유 데이터 초기화. 실패 시 저널을 유지해 재시도 |
 | GET | `/api/batches/{batch_id}/events` | batch ID | text/event-stream |
 | POST | `/api/videos/{job_id}/retry` | job ID | 실패 영상 재시도 |
 | GET/HEAD | `/api/videos/{job_id}/source` | 선택 Range 헤더 | 원본 영상 응답 |
@@ -1578,6 +1584,88 @@ python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 
 Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](INTEGRITY_AUDIT.md)에 미수정으로 구분했습니다.
 
+### 15.12 체크포인트 이어하기·작업 초기화·좌우 버튼 — 2026-10-19
+
+#### 기존 문제와 기술 선정 이유
+
+1단계 중지는 진행 중 네이티브 호출을 강제 종료하지 않는 안전장치는 있었으나, 중지 영상의 확정 인식 내용을 보존하지 않아 해당 영상을 처음부터 다시 처리했습니다. 단순 `processed`나 `segment.end`는 VAD 압축 시간과 원본 시간의 차이, 같은 디코딩 창에서 아직 반환되지 않은 결과를 표현하지 못하므로 이어하기 커서로 사용할 수 없습니다.
+
+새 `checkpoints.py:Checkpoints`는 설치된 faster-whisper의 **디코딩 창 seek 변경**을 관측합니다. 다음 seek의 첫 결과가 반환되면 이전 창 전체가 반환됐음을 확인하고, 이전 결과가 새 경계를 넘지 않는 경우만 확정합니다. 문장이나 5초/10초 자막이 체크포인트 단위인 것은 아닙니다. 화면용 자막 분할은 기존처럼 원시 인식이 완료된 뒤 `Store.complete()`에서 수행합니다.
+
+#### 실제 알고리즘·파일·함수
+
+| 단계 | 구현 및 데이터 |
+|---|---|
+| 입력/설정 식별 | `Checkpoints.identity()`: 입력 파일 SHA-256/크기/실제 경로, job/batch ID, 모델 저장소/revision 및 주요 모델 파일 크기·mtime, faster-whisper/CTranslate2 버전, 추론·분할 설정. 모델 가중치 전체 해시를 계산하는 방식은 아님 |
+| 음성 준비 | `prepare()`: 기존 설치 라이브러리의 `decode_audio`, 기본 `VadOptions`, `get_speech_timestamps`, `collect_chunks`를 사용. VAD 압축 float32 PCM을 `data/checkpoints/<job>/audio.npy`에 임시 쓰기/fsync/rename으로 저장하고 해시 기록 |
+| 추론 | 압축된 PCM을 `model.transcribe()`에 전달하므로 VAD를 다시 적용하지 않도록 내부 호출만 `vad_filter=False`. 한국어/beam/VAD 기본 분석 기준·모델·분할 옵션은 유지. 처음부터 음성을 고정 길이로 잘라 별도 문장 인식하는 방식 아님 |
+| 경계 확정 | `transcribe()`: `Segment.seek × time_per_frame × 16000`으로 압축 음성의 샘플 경계를 계산. 다음 창을 관측한 뒤 이전 창의 원시 구간·문맥 토큰·커서를 하나의 SQLite 트랜잭션으로 기록. `segment.end`는 커서로 사용하지 않음 |
+| 시간·문맥 | VAD speech chunks와 `SpeechTimestampsMap/restore_speech_timestamps`로 원본 시각 및 단어 시각 복원. 문맥 토큰은 모델의 반쪽 문맥 길이에 맞춰 제한하며 고온 fallback의 prompt reset을 반영 |
+| 재개 | 저장 음성을 mmap으로 읽어 `audio[cursor:]`만 실제 추론. 확정 앞 구간은 DB 원시 결과를 재사용. 현재 미확정 창은 다시 처리할 수 있음. 최종 EOF 체크포인트라면 추가 인식 없이 결과 저장 가능 |
+| 최종 저장 | 순서·유한 시각·빈 문구·비정상 겹침 검증 후 기존 `Store.complete()`가 원본/자막을 저장하고 CP DB 행을 같은 트랜잭션에서 제거. DB 완료 후 소유 CP 음성 캐시만 정리. 정리 실패는 완료 결과를 실패로 바꾸지 않고 후속 정리 대상으로 유지 |
+
+CP JSON과 해시·확정 인식 목록·커서는 `inference_checkpoints`에 함께 저장하므로 앞 구간만 있고 커서가 앞서 가는 부분 커밋을 방지합니다. 음성 파일 준비가 실패하면 준비 완료 상태를 기록하지 않습니다. 저장 시점에 아직 반환 중인 현재 창은 확정 결과로 넣지 않습니다. 다른 영상이나 기존 사용자 수정본에는 쓰지 않습니다.
+
+`Worker.batch()`는 모델 로딩 전후·음성 준비 후·결과 반환/확정 창 저장 사이·최종 저장 전에서 stop_requested를 확인합니다. 생성기 close·메모리 참조 정리를 끝낸 뒤 stopped를 기록합니다. 모델 로딩·디코딩·VAD·현재 CTranslate2 네이티브 호출 중에는 즉시 중단할 수 없으며 완료될 때까지 기다립니다. 모델 캐시는 후속 작업을 위해 유지합니다. 최대 중지 지연을 보장하지 않습니다.
+
+#### 재시작·서버 복구·무효 체크포인트
+
+기존 `/stop`, `/restart`를 재사용합니다. `Store.claim_job()`과 `BEGIN IMMEDIATE`가 중복 선점·중복 재시작을 막습니다. completed 영상의 원본·수정본·revision은 유지하고 중지된 영상과 아직 시작하지 않은 영상을 기존 순서로 처리합니다. CP를 가진 processing 작업이 서버 종료 후 남아 있으면 `Store.recover()`는 이를 stopped로 복구하고 해당 묶음의 대기 영상도 중지합니다. 자동 추론을 재시작하지 않습니다. 단일 인스턴스 DB lock은 유지합니다.
+
+`Checkpoints.read()/open()`은 버전·내용 해시·형식·원문 시간 정합성·입력/설정·저장 음성 해시를 검증합니다. 무효 CP는 409로 거부하며 자동으로 처음부터 처리하지 않습니다. 사용자가 확인창에서 승인한 경우에만 `/restart`의 `allow_from_beginning:true`로 해당 무효 CP를 제거하고 처음부터 시작합니다. 아직 한 번도 실행되지 않은 대기 영상은 정상적인 첫 추론 대상입니다. 현재 정책은 `restart_policy=confirmed_decoder_windows`, `resume_from_checkpoint=true`입니다.
+
+#### 작업 초기화의 삭제 범위와 실패 복구
+
+`reset_jobs.py:ResetJobs.plan()/reset()/finish()/recover()`는 실제 stopped 묶음만 초기화합니다. UI는 영상명 목록과 업로드/임시 음성·부분 결과/완료 자막/수정본/MP4/ZIP/DB 기록이 복구 불가능하게 삭제된다는 경고를 표시하고, 사용자가 승인한 plan_key를 보냅니다. 서버는 소유 경로·상태·revision·파일 계획을 다시 확인합니다. 진행 중 렌더·ZIP 준비/전송 lease·추론은 차단합니다.
+
+```mermaid
+flowchart TD
+  A[stopped 작업 삭제 계획 확인] --> B[사용자 승인 / plan_key 재검증]
+  B --> C[reset_intents moving / 새 처리 차단]
+  C --> D[소유 파일을 reset_trash로 격리 이동]
+  D --> E[SQLite 원자 삭제 / purging 기록]
+  E --> F[격리 파일 안전 제거]
+  F --> G[batch 삭제 / done 기록 / UI 새 작업]
+  C --> H[실패: reset_failed / 저널 유지]
+  D --> H
+  E --> H
+  F --> H
+  H --> I[같은 확인 정보로 재시도 또는 기동 복구]
+  I --> D
+```
+
+삭제 경로는 DB와 서버가 생성한 ID에서만 만듭니다. 업로드의 `<job ID>.<영상 확장자>`, 해당 job의 CP 폴더·모델/분할 메타데이터, render ID 폴더, 해당 묶음 ZIP 폴더만 포함합니다. 경로 이탈·심볼릭 링크·정션·공유 하드링크·다른 작업의 입력 참조와 잘못된 ZIP 폴더를 거부합니다. 공용 모델/캐시·CSV·소스·Git·백업·사용자 PC 원본은 대상이 아닙니다. 텍스트 자막은 DB 저장본에서 파생되므로 DB 원본/세그먼트/revision 정리로 제거됩니다.
+
+파일시스템과 SQLite는 한 트랜잭션이 아니므로 `reset_intents`를 영속 저널로 사용합니다. 소유 파일을 `data/reset_trash/<UUID>`로 격리한 뒤 DB를 정리하고, 마지막으로 격리 파일을 제거합니다. 이동·DB·purge 실패는 저널과 reset_failed를 남겨 재시도합니다. 완료 응답 전에는 UI를 새 작업으로 전환하지 않습니다. 완료 저널은 중복 초기화의 재삭제를 방지하는 tombstone으로 유지합니다. 이미 삭제된 batch의 오래된 큐 토큰도 Worker 장애로 처리하지 않습니다.
+
+`recognition_no_delete`는 전역 해제가 아닙니다. 새 테이블 설치와 보호 트리거 교체를 원자적으로 처리하고, **해당 batch의 영속 초기화 의도가 deleting인 삭제 트랜잭션에서만** 그 작업의 인식 원본 삭제를 허용합니다. 일반 원본 삭제/변경은 계속 거부됩니다. 기존 운영 DB에는 격리 시험을 실행하지 않았습니다. 배포 전 DB 백업과 정상 재기동 절차를 마련해야 하며 서버를 임의 재시작하지 않습니다.
+
+#### 좌우 버튼과 상태 동기화
+
+`index.html`의 `.generation-controls`가 두 버튼을 감쌉니다. `workspace-controls.css`는 Grid `repeat(2,minmax(0,1fr))`, gap 8px, 동일 최소 높이 40px와 가운데 정렬을 적용합니다. 단순히 width를 50%로 줄인 것이 아닙니다. 기존 전체 폭 버튼의 공간을 나누며 다른 좌측 요소 배치는 변경하지 않습니다. `app.js:updateGenerationControls()`와 `progress-status.js`가 API/SSE의 실제 상태를 표시하고, 부분 결과 검수 화면도 중지 요청/완료를 대기와 구별합니다. 기존 SVG만 재사용합니다.
+
+| 상태 | 왼쪽 | 오른쪽 |
+|---|---|---|
+| draft | 자막 생성 시작 | 일시중지 비활성 |
+| running | 자막 생성 중 비활성 | 일시중지 |
+| stop_requested | 일시중지 처리 중 비활성 | 처리 중 비활성 |
+| stopped | 재시작 | 작업 초기화 |
+| resetting / reset_failed | 비활성 | 처리 중 / 초기화 재시도 |
+
+새 프로필에서는 기존 Grid가 이미 적용됐으며 사용자 브라우저의 캐시 상태는 직접 확인하지 못했습니다. 시험에서 가로 규칙을 제거하면 부모 div가 block, 각 버튼이 전체 폭이 되어 세로로 쌓이는 것을 재현했습니다. 규칙 복원 후 계산된 display/grid columns·두 버튼의 Y좌표/폭/높이를 검증했습니다. CSS·app.js·progress-status.js URL 버전을 함께 갱신해 이전 리소스 혼용을 예방합니다. 최신 서버의 HTML no-store/정적 no-cache 정책도 유지합니다.
+
+#### 검증 결과와 기술적 한계
+
+- 실제 Chrome 작업 제어 **18항목 통과**: `test_runs/generation-control-20261019-142237/report.json`, `buttons.png`. 상태 전환·SSE 재연결·새로고침·초기화 취소/승인·JS 미처리 예외 0. 1920/1366/1024/768/390px에서 동일 높이 40px, 같은 폭/Y좌표, gap 8px, 가로 overflow 없음. 1366px에서 각 189.875px, 390px에서 각 154.5px. 캐시 누락 재현 시 Y=265/315, 복원 시 같은 Y좌표.
+- CP 합성 시험: 반복 재개 호출 시작 범위 **0→32,000→64,000 샘플**. 확정 앞 구간은 다시 호출하지 않았고, VAD 원본 시간 0~1/4~5/6~7초 및 텍스트가 합성 연속 실행과 일치. 실제 설치 라이브러리의 1초 무음 WAV 디코딩/VAD 준비도 시험.
+- SQLite 재열기/서버 복구, CP 손상/입력·설정 불일치/저장 롤백, 완료 영상 보존·다중 큐, 초기화 이동/DB/purge 오류 주입과 재시도, 공유·링크·ZIP lease·원본 보호를 격리 시험. 링크 중 일부는 모의 탐지이며 실제 OS별 전조합 검증 아님.
+- 전체 단위/API 발견 실행은 **153개 중 146개 통과·7개 의도적 건너뜀**(94.193초). 건너뜀은 더 이상 기본값이 아닌 과거 한국어 Turbo 프로필. 이후 최종 ZIP 경로 방어 보완은 관련 집중 회귀로 확인하며 중복 실행 수를 합산하지 않음.
+- 별도 IME/FFmpeg 수정과 CSV를 제외한 **staging 소스만 추출한 사본에서도 핵심 39개 통과**(11.939초, `test_runs/staged-control-e6976fa1`). 신규 기능이 무관한 로컬 미커밋 수정에 의존하지 않는지 확인했습니다. 실제 모델 추론을 한 시험은 아닙니다.
+- 최종 ZIP 소유 경로·정리 실패 방어를 포함한 CP/초기화/제어/진행 단계 집중 **33개 통과**. 기존 저장·IME Chrome 17개(`test_runs/stability-20261019-142325/report.json`), 오프라인 정적/영상/네 형식 Chrome 35개·54응답(`test_runs/static-assets-20261019-142323/report.json`)도 재통과. 이 두 Chrome 시험에는 별도 미커밋 IME 안정성 수정이 적용된 작업 트리를 사용했으며, 해당 무관한 수정까지 이번 기능 커밋에 포함했다는 뜻은 아님.
+- 실제 한국어 발화의 긴 Whisper 연속/재개 품질 비교, 실제 프로세스 강제 종료·전원 차단·디스크 고갈·RSS, Rocky Linux/Podman 실실행은 **미검증**입니다. 합성 결과의 동일성을 실제 ASR 품질 보장으로 해석하지 않습니다. 재개는 음성 문맥과 특징 추출 경계가 달라질 수 있어 100% 동일한 인식 결과를 보장하지 않습니다.
+- 출력이 없는 창이 연속되면 안전 경계 관측이 늦어져 미확정 재처리와 중지 지연이 커질 수 있습니다. 음성/VAD 준비 및 입력/음성 해시 I/O, CP 스냅샷과 음성 캐시의 디스크 비용이 추가됩니다. 가중치 식별은 stat 기반이며 전체 가중치 암호학적 검증은 아닙니다. 외부 프로그램의 동시 파일 조작까지 원자적으로 막는 설계는 아닙니다.
+- 기존 토큰은 사용자 로그인/권한 분리가 아닙니다. 초기화 소유 범위는 batch별 서버 데이터 기준이며 다중 사용자 공개 시 인증/권한은 별도 설계가 필요합니다. 사용자 CSV는 리소스로 별도 배치하며 이 기능 커밋에 사전 데이터·운영 DB·영상·모델을 포함하지 않습니다.
+
 ## 16. 개발 상태와 다음 검증 과제
 
 ### 구현·Windows 검증 기록이 있는 범위
@@ -1605,6 +1693,6 @@ Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파�
 
 ### 현재 제공하지 않는 기능
 
-새 문법 교정 AI/ET5, Kiwi 자동 맞춤법 검사, 사전에 없는 오인식의 자동 판단, 무확인 자동 사전 등록, 영상 미리보기 자동 트랜스코딩, 로그인·사용자별 데이터 분리, 자동 배포·Docker·systemd 설치는 현재 제공 기능이 아닙니다. 직접 시간 편집은 15.8절에서 지원합니다. 용량 표시·영상/작업 삭제는 여전히 보류입니다.
+새 문법 교정 AI/ET5, Kiwi 자동 맞춤법 검사, 사전에 없는 오인식의 자동 판단, 무확인 자동 사전 등록, 영상 미리보기 자동 트랜스코딩, 로그인·사용자별 데이터 분리, 자동 배포·Docker·systemd 설치는 현재 제공 기능이 아닙니다. 직접 시간 편집은 15.8절에서 지원합니다. stopped 작업의 초기화는 15.12절에서 지원하며, 용량 표시·모든 상태의 작업을 대상으로 하는 일반 삭제 관리는 보류입니다.
 
 [DEPLOYMENT.md](DEPLOYMENT.md)는 Windows 모델 배치와 과거 준비 기록을 포함합니다. [MANUAL.md](MANUAL.md) 및 개별 변경 보고서는 상세 참고 자료이지만 작성 이후 코드가 바뀐 내용은 현재 소스를 우선합니다. 이 README의 Linux 부분은 검증 계획과 제약을 정리한 것이며 완료된 운영 배포 문서가 아닙니다.

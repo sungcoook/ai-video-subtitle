@@ -41,7 +41,8 @@
     const jobs = batch?.jobs || [], running = batch?.state === 'running';
     const processing = jobs.find(job => job.state === 'processing');
     const finished = [...jobs].reverse().find(job => ['completed', 'failed'].includes(job.state));
-    const current = processing || (running ? jobs.find(job => job.state === 'queued') : finished);
+    const paused = jobs.find(job => ['stop_requested','stopped'].includes(job.state) && job.started);
+    const current = processing || (running ? jobs.find(job => job.state === 'queued') : paused || finished);
     el('batch-state').textContent = statusLabels[batch?.state] || '대기';
     el('overall-count').textContent = `${batch?.completed || 0} / ${jobs.length}개 완료`;
     const overallTarget = percentage(batch?.progress);
@@ -58,7 +59,7 @@
     el('current-percent').title = current ? `서버에서 확인된 진행률 ${target}% · 그 범위까지 1%씩 화면 갱신` : '';
     el('current-progress').setAttribute('aria-label', `현재 영상 확인된 진행률 ${target}%`);
     const elapsed = processing?.started ? clock((Date.now() / 1000) - processing.started) : null;
-    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
+    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state==='stopped'?'일시중지됨':batch?.state==='stop_requested'?'일시중지 처리 중':running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
     const stage = el('processing-stage');
     stage.hidden = !batch || batch.state === 'draft';
     stage.dataset.active = String(running && connected && Date.now() - lastResponse < 5000);
@@ -84,6 +85,10 @@
     else if (batch?.state === 'partial') label = batch.completed > 0 ? '일부 실패 · 성공 결과 저장 완료' : '영상 처리 실패 · 오류 확인 필요';
     else if (batch?.state === 'interrupted') label = '작업 중단 · 재시도 필요';
     else if (batch?.state === 'failed') label = '처리 실패 · 오류 확인 필요';
+    else if (batch?.state === 'stop_requested') {label='일시중지 처리 중';description=batch.stop_notice||'현재 네이티브 연산과 체크포인트 저장·자원 정리가 끝나기를 기다립니다.';}
+    else if (batch?.state === 'stopped') {label='일시중지 완료';description=batch.restart_notice||'확정 체크포인트부터 재개할 수 있습니다.';}
+    else if (batch?.state === 'resetting') label='작업 초기화 중 · 새 작업으로 전환하지 않습니다';
+    else if (batch?.state === 'reset_failed') label='초기화 미완료 · 디스크·권한 확인 후 재시도';
     el('processing-stage-text').textContent = label;
     const workerError=batch?.storage_error||(batch?.worker&&!batch.worker.accepting
       ?batch.worker.error||'작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.':null);

@@ -27,7 +27,7 @@ class WorkerRecoveryTests(unittest.TestCase):
         worker,store=self.make_worker()
         worker.batch=Mock(side_effect=[RuntimeError('inference'),None])
         worker.submit_batch('one');worker.submit_batch('two');worker.queue.join()
-        store.update_job.assert_called_once()
+        store.fail_job.assert_called_once()
         self.assertEqual(worker.batch.call_count,2)
         self.assertTrue(worker.health()['alive'])
         self.assertTrue(worker.health()['accepting'])
@@ -35,9 +35,9 @@ class WorkerRecoveryTests(unittest.TestCase):
     def test_transient_recovery_write_failure_retries_only_recording(self):
         worker,store=self.make_worker()
         worker.batch=Mock(side_effect=[RuntimeError('inference'),None])
-        store.update_job.side_effect=[OSError('temporary DB write'),None]
+        store.fail_job.side_effect=[OSError('temporary DB write'),None]
         worker.submit_batch('one');worker.queue.join()
-        self.assertEqual(store.update_job.call_count,2)
+        self.assertEqual(store.fail_job.call_count,2)
         self.assertEqual(worker.batch.call_count,1)
         worker.submit_batch('two');worker.queue.join()
         self.assertTrue(worker.health()['accepting'])
@@ -48,10 +48,10 @@ class WorkerRecoveryTests(unittest.TestCase):
         def operation(_):
             entered.set();release.wait(2);raise OSError('original DB write failure')
         worker.batch=Mock(side_effect=operation)
-        store.update_job.side_effect=OSError('persistent failure-state write')
+        store.fail_job.side_effect=OSError('persistent failure-state write')
         worker.submit_batch('one');self.assertTrue(entered.wait(2))
         worker.submit_batch('already queued');release.set();worker.queue.join()
-        self.assertEqual(store.update_job.call_count,2)
+        self.assertEqual(store.fail_job.call_count,2)
         self.assertEqual(worker.batch.call_count,1)
         self.assertTrue(worker.health()['alive'])
         self.assertFalse(worker.health()['accepting'])

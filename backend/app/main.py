@@ -53,6 +53,17 @@ class StartBody(BaseModel):
     segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
 
 
+class RestartBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    allow_from_beginning: bool = False
+
+
+class ResetBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    plan_key: str = Field(min_length=64,max_length=64)
+    confirm: Literal[True]
+
+
 class Change(BaseModel):
     model_config = ConfigDict(extra='forbid')
     id: str
@@ -181,6 +192,9 @@ def create_app(settings=None, model_factory=None):
             settings.uploads.mkdir(parents=True, exist_ok=True)
             settings.outputs.mkdir(parents=True, exist_ok=True)
             store = Store(settings.data / 'workspace.sqlite3')
+            from .reset_jobs import ResetJobs
+            resetter = ResetJobs(store,settings)
+            resetter.recover()
             store.recover()
             worker = Worker(store, settings, model_factory)
             app.state.store, app.state.worker = store, worker
@@ -188,6 +202,8 @@ def create_app(settings=None, model_factory=None):
             worker.start()
             downloads = BatchDownloads(store, settings, worker)
             app.state.batch_downloads = downloads
+            resetter.downloads=downloads
+            app.state.resetter=resetter
             yield
         finally:
             if downloads:
@@ -244,7 +260,7 @@ def create_app(settings=None, model_factory=None):
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1}, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1}, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
@@ -273,7 +289,9 @@ def create_app(settings=None, model_factory=None):
     @app.get('/api/batch-downloads/{download_id}/file')
     async def batch_download_file(download_id: str, request: Request):
         manager = app.state.batch_downloads
-        task, path = manager.acquire(download_id)
+        def lease():
+            with control: return manager.acquire(download_id)
+        task, path = await asyncio.to_thread(lease)
         size = path.stat().st_size
         async def stream_zip():
             complete = False
@@ -414,6 +432,47 @@ def create_app(settings=None, model_factory=None):
             app.state.worker.submit_batch(batch_id)
         return app.state.store.batch(batch_id)
 
+    @app.post('/api/batches/{batch_id}/stop')
+    def stop_batch(batch_id: str):
+        with control:
+            app.state.store.request_stop(batch_id)
+        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
+
+    @app.get('/api/batches/{batch_id}/reset-plan')
+    def reset_plan(batch_id: str):
+        with control: return app.state.resetter.plan(batch_id)
+
+    @app.post('/api/batches/{batch_id}/reset')
+    def reset_batch(batch_id: str,body: ResetBody):
+        with control: return app.state.resetter.reset(batch_id,body.plan_key)
+
+    @app.post('/api/batches/{batch_id}/restart')
+    def restart_batch(batch_id: str, body: RestartBody | None = None):
+        with control:
+            app.state.worker.ensure_available()
+            batch = app.state.store.batch(batch_id)
+            if batch['state'] == 'stopped' and not model_factory:
+                for public in batch['jobs']:
+                    if public['state'] == 'stopped':
+                        job = app.state.store.job(public['id'])
+                        if not settings.model_path(job['model'], job['model_repo']):
+                            raise DomainError('재시작할 로컬 Whisper 모델이 없습니다. 기존 모델 파일을 확인해주세요.', 409)
+            discard = []
+            if batch['state'] == 'stopped':
+                from .checkpoints import Checkpoints
+                checkpoints = Checkpoints(app.state.store, settings)
+                for public in batch['jobs']:
+                    if public['state'] != 'stopped' or public['started'] is None: continue
+                    job = app.state.store.job(public['id'])
+                    try:
+                        checkpoints.open(job, Worker.inference_options(job))
+                    except DomainError:
+                        if not body or not body.allow_from_beginning: raise
+                        discard.append(job['id'])
+            if app.state.store.restart(batch_id, discard):
+                app.state.worker.submit_batch(batch_id)
+        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
+
     @app.post('/api/videos/{job_id}/retry')
     def retry(job_id: str):
         with control:
@@ -442,8 +501,9 @@ def create_app(settings=None, model_factory=None):
 
     @app.put('/api/videos/{job_id}/subtitles')
     def save(job_id: str, body: SaveBody):
-        return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
-                                    [s.model_dump() for s in body.segments] if body.segments is not None else None)
+        with control:
+            return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
+                                        [s.model_dump() for s in body.segments] if body.segments is not None else None)
 
     @app.post('/api/videos/{job_id}/review')
     def review(job_id: str, body: ReviewBody):

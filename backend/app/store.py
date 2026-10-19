@@ -6,7 +6,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
 from .segmentation import segment_subtitles, validate_mode
 from .segment_edits import current_segments, normalize_structure
@@ -16,6 +16,10 @@ class DomainError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class JobStopped(Exception):
+    """Internal cooperative cancellation, never a completed partial result."""
 
 
 def natural_key(value):
@@ -169,6 +173,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS renders (
               id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), revision INTEGER NOT NULL,
               state TEXT NOT NULL, path TEXT, error TEXT, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS inference_checkpoints (
+              job_id TEXT PRIMARY KEY REFERENCES jobs(id), content TEXT NOT NULL, digest TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS reset_intents (
+              batch_id TEXT PRIMARY KEY, state TEXT NOT NULL, content TEXT NOT NULL, error TEXT);
             CREATE TRIGGER IF NOT EXISTS original_immutable BEFORE UPDATE OF original_text ON segments
               BEGIN SELECT RAISE(ABORT, 'original text is immutable'); END;
             CREATE TABLE IF NOT EXISTS recognition_originals (
@@ -178,6 +186,17 @@ class Store:
             CREATE TRIGGER IF NOT EXISTS recognition_no_delete BEFORE DELETE ON recognition_originals
               BEGIN SELECT RAISE(ABORT, 'recognition original is immutable'); END;
             ''')
+            # Replace the unconditional delete prohibition atomically, never
+            # disable it globally. Only an authorized batch reset transaction
+            # with its own persistent intent can delete that batch's originals.
+            trigger = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='recognition_no_delete'").fetchone()
+            if 'reset_intents' not in trigger['sql']:
+                db.execute('BEGIN IMMEDIATE')
+                db.execute('DROP TRIGGER recognition_no_delete')
+                db.execute("""CREATE TRIGGER recognition_no_delete BEFORE DELETE ON recognition_originals
+                    WHEN NOT EXISTS (SELECT 1 FROM reset_intents r JOIN jobs j ON j.batch_id=r.batch_id
+                                     WHERE j.id=OLD.job_id AND r.state='deleting')
+                    BEGIN SELECT RAISE(ABORT,'recognition original is immutable'); END""")
             # Additive migration only: existing original/saved text and revisions
             # remain unchanged. Old jobs retain automatic segmentation.
             for table, additions in {'batches': {'interval_seconds': 'REAL', 'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'"},
@@ -201,6 +220,15 @@ class Store:
 
     def recover(self):
         with self.connection() as db:
+            db.execute("UPDATE jobs SET state='stopped', error=NULL, finished=? WHERE state='stop_requested'",
+                       (time.time(),))
+            db.execute("""UPDATE jobs SET state='stopped',error=NULL,finished=? WHERE state='processing'
+                       AND id IN (SELECT job_id FROM inference_checkpoints)""",(time.time(),))
+            db.execute("""UPDATE jobs SET state='stopped',error=NULL,finished=? WHERE state='queued'
+                       AND batch_id IN (SELECT batch_id FROM jobs WHERE state='stopped')""",(time.time(),))
+            db.execute("""UPDATE batches SET state='stopped' WHERE state='running'
+                       AND id IN (SELECT batch_id FROM jobs WHERE state='stopped')""")
+            db.execute("UPDATE batches SET state='stopped' WHERE state='stop_requested'")
             db.execute("UPDATE jobs SET state='failed', error=?, finished=? WHERE state IN ('processing','queued')",
                        ('앱 재시작으로 작업이 중단되었습니다. 재시도해주세요.', time.time()))
             db.execute("UPDATE batches SET state='interrupted' WHERE state='running'")
@@ -244,6 +272,7 @@ class Store:
 
     def batch(self, batch_id):
         with self.connection() as db:
+            db.execute('BEGIN')
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
                 raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
@@ -253,6 +282,13 @@ class Store:
             result['jobs'] = jobs
             result['completed'] = sum(j['state'] == 'completed' for j in jobs)
             result['failed'] = sum(j['state'] == 'failed' for j in jobs)
+            result['stopped'] = sum(j['state'] == 'stopped' for j in jobs)
+            result['stop_requested'] = sum(j['state'] == 'stop_requested' for j in jobs)
+            result['restart_policy'] = 'confirmed_decoder_windows'
+            result['resume_from_checkpoint'] = True
+            result['restart_notice'] = '확정된 디코딩 창은 재사용하며 마지막 미확정 창부터 재개합니다. 유효한 체크포인트가 없으면 처음부터 시작할지 확인합니다.'
+            result['stop_notice'] = ('중지 요청을 기록했습니다. 현재 네이티브 처리의 안전한 지점과 자원 정리가 끝날 때까지 기다려주세요.'
+                                     if result['state'] == 'stop_requested' else None)
             result['progress'] = (sum(j['progress'] for j in jobs) / len(jobs)) if jobs else 0
             return result
 
@@ -338,7 +374,7 @@ class Store:
             raise DomainError('자막 분할 모드와 시간 설정이 일치하지 않습니다.') from None
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            if db.execute("SELECT 1 FROM batches WHERE state='running'").fetchone():
+            if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
                 raise DomainError('이미 처리 중인 작업이 있습니다.', 409)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
@@ -367,7 +403,7 @@ class Store:
     def retry(self, job_id):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            if db.execute("SELECT 1 FROM batches WHERE state='running'").fetchone():
+            if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
                 raise DomainError('진행 중인 작업이 끝난 후 재시도해주세요.', 409)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'failed':
@@ -383,8 +419,82 @@ class Store:
         with self.connection() as db:
             db.execute('UPDATE jobs SET ' + ','.join(k+'=?' for k in fields) + ' WHERE id=?', (*fields.values(), job_id))
 
+    def request_stop(self, batch_id):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if not batch:
+                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
+            if batch['state'] in ('stopped', 'stop_requested', 'completed', 'partial', 'failed', 'interrupted'):
+                return False
+            if batch['state'] != 'running':
+                raise DomainError('시작된 자막 생성 작업만 중지할 수 있습니다.', 409)
+            now = time.time()
+            db.execute("UPDATE jobs SET state='stopped',finished=?,error=NULL WHERE batch_id=? AND state='queued'", (now, batch_id))
+            db.execute("UPDATE jobs SET state='stop_requested' WHERE batch_id=? AND state='processing'", (batch_id,))
+            pending = db.execute("SELECT 1 FROM jobs WHERE batch_id=? AND state='stop_requested'", (batch_id,)).fetchone()
+            stopped = db.execute("SELECT 1 FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchone()
+            if pending or stopped:
+                state = 'stop_requested' if pending else 'stopped'
+            else:
+                states = [r['state'] for r in db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,))]
+                failed = states.count('failed')
+                state = 'completed' if not failed else 'failed' if failed == len(states) else 'partial'
+            db.execute("UPDATE batches SET state=? WHERE id=? AND state NOT IN ('resetting','reset_failed')", (state, batch_id))
+            return True
+
+    def restart(self, batch_id, discard_checkpoints=()):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if not batch:
+                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
+            if batch['state'] == 'running':
+                return False  # An identical restart cannot enqueue another attempt.
+            if batch['state'] != 'stopped':
+                raise DomainError('중지 완료된 작업만 재시작할 수 있습니다. 중지 요청 중이면 기다려주세요.', 409)
+            if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
+                raise DomainError('다른 자막 생성 작업이 끝난 후 재시작해주세요.', 409)
+            jobs = db.execute("SELECT id,path FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchall()
+            if not jobs:
+                raise DomainError('재시작할 중지 영상이 없습니다.', 409)
+            for job in jobs:
+                if not Path(job['path']).is_file():
+                    raise DomainError('재시작할 원본 영상 파일이 없습니다. 원본 입력 파일을 확인해주세요.', 409)
+                if (db.execute('SELECT 1 FROM recognition_originals WHERE job_id=?', (job['id'],)).fetchone()
+                        or db.execute('SELECT 1 FROM segments WHERE job_id=?', (job['id'],)).fetchone()):
+                    raise DomainError('중지 영상에 기존 원본 결과가 있어 덮어쓰지 않았습니다. 작업 상태를 확인해주세요.', 409)
+            for identifier in discard_checkpoints:
+                if identifier not in {j['id'] for j in jobs}:
+                    raise DomainError('체크포인트 초기화 대상이 다릅니다.', 409)
+                db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (identifier,))
+            db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,finished=NULL WHERE batch_id=? AND state='stopped'", (batch_id,))
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (batch_id,))
+            return True
+
+    def claim_job(self, job_id):
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            changed = db.execute("""UPDATE jobs SET state='processing',started=?,error=NULL
+                WHERE id=? AND state='queued' AND batch_id IN (SELECT id FROM batches WHERE state='running')""",
+                (time.time(), job_id)).rowcount
+            return bool(changed)
+
+    def acknowledge_stop(self, job_id):
+        with self.connection() as db:
+            db.execute("UPDATE jobs SET state='stopped',finished=?,error=NULL WHERE id=? AND state='stop_requested'",
+                       (time.time(), job_id))
+
+    def fail_job(self, job_id, message):
+        with self.connection() as db:
+            # A racing stop is acknowledged by the worker only after cleanup.
+            db.execute("""UPDATE jobs SET state='failed',error=?,finished=?
+                WHERE id=? AND state IN ('processing','queued')""", (message, time.time(), job_id))
+
     def complete(self, job_id, segments):
         job = self.job(job_id)
+        if job['state'] in ('stop_requested', 'stopped'):
+            raise JobStopped()
         mode = 'time' if job['interval_seconds'] is not None else job.get('segmentation_mode', 'auto')
         audit = {}
         try:
@@ -394,6 +504,9 @@ class Store:
             raise DomainError('Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.') from None
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            state = db.execute('SELECT state FROM jobs WHERE id=?', (job_id,)).fetchone()
+            if state and state['state'] in ('stop_requested', 'stopped'):
+                raise JobStopped()
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
                 raise DomainError('기존 원본 자막을 덮어쓸 수 없습니다.', 409)
             if mode == 'adaptive':
@@ -422,14 +535,18 @@ class Store:
                            (uuid.uuid4().hex, job_id, i, s['start'], s['end'], s['text'], s['text']))
             db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,segmentation_timing=?,segmentation_note=? WHERE id=?",
                        (time.time(), timing, note, job_id))
+            db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
 
     def finish_batch(self, batch_id):
         with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
             rows = db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,)).fetchall()
             failed = sum(r['state'] == 'failed' for r in rows)
             pending = any(r['state'] in ('queued', 'processing') for r in rows)
-            state = 'interrupted' if pending else ('completed' if not failed else ('failed' if failed == len(rows) else 'partial'))
-            db.execute('UPDATE batches SET state=? WHERE id=?', (state, batch_id))
+            state = ('stop_requested' if any(r['state'] == 'stop_requested' for r in rows) else
+                     'stopped' if any(r['state'] == 'stopped' for r in rows) else
+                     'interrupted' if pending else ('completed' if not failed else ('failed' if failed == len(rows) else 'partial')))
+            db.execute("UPDATE batches SET state=? WHERE id=? AND state NOT IN ('resetting','reset_failed')", (state, batch_id))
 
     def save(self, job_id, revision, changes, segments=None):
         with self.connection() as db:
@@ -437,6 +554,8 @@ class Store:
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed':
                 raise DomainError('완료된 자막만 수정할 수 있습니다.', 409)
+            if db.execute("SELECT 1 FROM batches WHERE id=? AND state IN ('resetting','reset_failed')", (job['batch_id'],)).fetchone():
+                raise DomainError('작업 초기화 중에는 저장할 수 없습니다.', 409)
             if revision != job['revision']:
                 raise DomainError('다른 화면에서 저장되었습니다. 최신 결과를 다시 불러와주세요.', 409)
             rows = current_segments(db, job_id)
@@ -486,6 +605,8 @@ class Store:
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed' or revision != job['revision']:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
+            if db.execute("SELECT 1 FROM batches WHERE id=? AND state IN ('resetting','reset_failed')",(job['batch_id'],)).fetchone():
+                raise DomainError('작업 초기화 중에는 렌더링할 수 없습니다.',409)
             existing = db.execute("SELECT * FROM renders WHERE job_id=? AND revision=? AND state IN ('queued','rendering','completed') ORDER BY created DESC LIMIT 1", (job_id, revision)).fetchone()
             if existing:
                 return dict(existing), None
