@@ -75,6 +75,25 @@ class SegmentEditTests(unittest.TestCase):
         smi=export_text(rows,'smi').decode()
         self.assertIn('<SYNC Start="2000"><P Class="KRCC">&nbsp;',smi)
 
+    def test_overlap_reports_exact_pair_range_duration_and_preserves_saved_data(self):
+        def rows():
+            return [dict(id=s['id'],start=s['start'],end=s['end'],text=s['saved_text'],source_ids=[s['id']]) for s in self.original['segments']]
+        for field,value,expected_range,duration in [('start',1.5,'00:00:01.500 ~ 00:00:02.000','0.500'),
+                                                    ('end',13.,'00:00:12.000 ~ 00:00:13.000','1.000')]:
+            items=rows();items[1 if field=='start' else 0][field]=value
+            with self.assertRaises(DomainError) as error:self.store.save('j',0,[],items)
+            message=str(error.exception)
+            for part in ('001번','002번',expected_range,duration+'초'):
+                self.assertIn(part,message)
+            self.assertEqual(self.store.result('j'),self.original)
+        # Full containment uses the actual intersection, not end-start of a gap.
+        items=rows();items[0]['end']=16.
+        with self.assertRaises(DomainError) as error:self.store.preview('j',0,[],items)
+        self.assertIn('2.000초',str(error.exception))
+        self.assertEqual(self.store.result('j'),self.original)
+        items=rows();items[0]['end']=12.
+        self.assertEqual(self.store.save('j',0,[],items)['job']['revision'],1)
+
     def test_api_structure_preview_review_and_zip_use_same_revision(self):
         from fastapi.testclient import TestClient
         from backend.app.main import create_app

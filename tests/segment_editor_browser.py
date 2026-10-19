@@ -20,16 +20,17 @@ def make_app():
         'color=c=white:s=160x90:r=2:d=16','-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,
         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     store=Store(settings.data/'workspace.sqlite3')
-    bid=store.register([dict(id=key,name=key+'.mp4',relative_path=key+'.mp4',path=video,duration=16,digest='fixture') for key in ('gap','other','quality')])
+    bid=store.register([dict(id=key,name=key+'.mp4',relative_path=key+'.mp4',path=video,duration=16,digest='fixture') for key in ('gap','other','quality','overlap')])
     store.start(bid,'small')
     for key in ('gap','other'):
         store.complete(key,[dict(start=0,end=2,text='타자마 첫 문구'),dict(start=12,end=14,text='둘째 문구입니다.')])
     store.complete('quality',[dict(start=0,end=.8,text='타자마 첫 문구'),dict(start=1,end=10,text='긴 자막에서 구간 편집 검토가 필요합니다.')])
+    store.complete('overlap',[dict(start=0,end=2,text='앞 자막'),dict(start=4,end=6,text='수정할 자막'),dict(start=8,end=10,text='뒤 자막')])
     store.finish_batch(bid)
     return create_app(settings,model_factory=lambda _:None)
 
 
-def run():
+def run(overlap_only=False):
     folder=ROOT/'test_runs'/('segment-editor-'+datetime.now().strftime('%Y%m%d-%H%M%S'));folder.mkdir()
     (folder/'terms.csv').write_text('incorrect,correct\n타자마,파자마\n',encoding='utf-8-sig')
     env={**os.environ,'SUBTITLE_WORKSPACE_ROOT':str(folder),'SUBTITLE_TERM_DICTIONARY':str(folder/'terms.csv'),'PYTHONDONTWRITEBYTECODE':'1'}
@@ -58,6 +59,28 @@ def run():
         cdp.call('Runtime.enable');cdp.call('Page.enable');cdp.call('Page.navigate',{'url':'http://127.0.0.1:8778/'})
         wait("typeof state!=='undefined'&&state.selected==='gap'&&state.result&&!state.busy&&$('review-video').readyState>=2&&!$('cc-toggle').disabled")
         cdp.evaluate('window.confirm=()=>true;window.ids=state.result.segments.map(s=>s.id);')
+        if overlap_only:
+            cdp.evaluate("selectJob('overlap')")
+            wait("state.selected==='overlap'&&!state.loading&&state.result?.job.id==='overlap'")
+            cdp.evaluate("$('edit').click();window.overlapBefore=JSON.stringify(SegmentEditor.serialize());SegmentEditor.timeEdit(state.result.segments[1].id)")
+            def set_times(start,end):
+                cdp.evaluate("(()=>{const d=document.querySelector('dialog[open]'),f=d.querySelectorAll('input');f[0].value="+json.dumps(start)+";f[1].value="+json.dumps(end)+";f[0].dispatchEvent(new Event('input',{bubbles:true}));[...d.querySelectorAll('button')].find(b=>b.textContent==='시간 수정 미리보기').click();})()")
+            set_times('00:00:01.500','00:00:06.000')
+            check('previous_overlap_detail',"(()=>{const d=document.querySelector('dialog[open]'),t=d.querySelector('[role=alert]').textContent;return t.includes('001번')&&t.includes('002번')&&t.includes('00:00:01.500 ~ 00:00:02.000')&&t.includes('0.500초')&&!d.querySelector('.edit-preview button');})()")
+            set_times('00:00:04.000','00:00:09.000')
+            check('next_overlap_detail',"(()=>{const d=document.querySelector('dialog[open]'),t=d.querySelector('[role=alert]').textContent;return t.includes('002번')&&t.includes('003번')&&t.includes('00:00:08.000 ~ 00:00:09.000')&&t.includes('1.000초')&&!d.querySelector('.edit-preview button');})()")
+            set_times('00:00:01.000','00:00:09.000')
+            check('both_neighbors_reported',"(()=>{const t=document.querySelector('dialog[open] [role=alert]').textContent;return t.includes('001번')&&t.includes('002번')&&t.includes('003번');})()")
+            check('blocked_draft_unchanged',"JSON.stringify(SegmentEditor.serialize())===overlapBefore&&!dirty()&&state.result.job.revision===0")
+            set_times('00:00:02.000','00:00:08.000')
+            check('touching_boundaries_allowed',"!!document.querySelector('dialog[open] .edit-preview button')")
+            cdp.evaluate("const f=document.querySelector('dialog[open] input');f.value='00:00:01.000';f.dispatchEvent(new Event('input',{bubbles:true}));")
+            check('changed_input_invalidates_old_preview',"!document.querySelector('dialog[open] .edit-preview')&&!dirty()")
+            set_times('00:00:02.000','00:00:08.000')
+            cdp.evaluate("document.querySelector('dialog[open] .edit-field button').click()")
+            check('current_video_time_invalidates_old_preview',"!document.querySelector('dialog[open] .edit-preview')&&!dirty()")
+            print(json.dumps({'folder':str(folder),'checks':checks},ensure_ascii=True))
+            return
         check('read_only_no_actions',"!document.querySelector('.segment-action')&&!document.querySelector('[data-review-tool=quality]')&&!document.querySelector('[data-review-tool=split]')&&!!document.querySelector('[data-review-tool=text]')")
         check('cc_off_action',"$('cc-toggle').textContent==='자막 켜기'")
         cdp.evaluate("$('cc-toggle').click()")
@@ -178,4 +201,4 @@ if __name__=='__main__':
     if '--serve' in sys.argv:
         import uvicorn
         uvicorn.run(make_app(),host='127.0.0.1',port=8778,access_log=False)
-    else:run()
+    else:run('--overlap' in sys.argv)

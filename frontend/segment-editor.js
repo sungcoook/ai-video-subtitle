@@ -21,13 +21,21 @@ window.SegmentEditor=(()=>{
  }
  function payload(){return structureChanged()?{changes:[],segments:serialize()}:{changes:draftChanges()};}
  function valid(items){
-  let end=0;const ids=new Set(),duration=state.result.job.duration;
+  const ids=new Set(),duration=state.result.job.duration;
   if(!items.length)throw Error('자막은 최소 1개가 필요합니다.');
   for(const s of items){
-   if(ids.has(s.id)||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.start<0||s.start>=s.end||s.start<end-.000001||(duration>0&&s.end>duration+.000001))throw Error('시간 역전·겹침·0초 구간 또는 영상 길이 초과를 확인해주세요.');
+   if(ids.has(s.id)||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.start<0||s.start>=s.end||(duration>0&&s.end>duration+.000001))throw Error('시간 역전·0초 구간 또는 영상 길이 초과를 확인해주세요.');
    const value=s.saved_text;if(!value.trim()||value.includes('\n\n')||value.length>10000||value.includes('\0'))throw Error('문구가 비었거나 빈 줄·최대 길이를 확인해주세요.');
-   ids.add(s.id);end=s.end;
+   ids.add(s.id);
   }
+  const conflicts=[],pairs=new Set();
+  function compare(a,i,b,j){const start=Math.max(a.start,b.start),end=Math.min(a.end,b.end),key=[i,j].sort((a,b)=>a-b).join(':');if(end-start<=.000001||pairs.has(key))return;pairs.add(key);if(conflicts.length<5)conflicts.push(`${String(i+1).padStart(3,'0')}번 자막 (${stamp(a.start)} ~ ${stamp(a.end)})과 ${String(j+1).padStart(3,'0')}번 자막 (${stamp(b.start)} ~ ${stamp(b.end)})이 ${stamp(start)} ~ ${stamp(end)} 구간에서 ${(end-start).toFixed(3)}초 겹칩니다.`);}
+  // A manual operation changes at most a few rows. Report both neighbors,
+  // including intervals fully contained in an extended candidate.
+  for(const [i,s] of items.entries())if(s._changed)for(const [j,other] of items.entries())if(i!==j)compare(s,i,other,j);
+  let frontier=null,previous=null;
+  for(const [i,s] of items.entries()){if(frontier)compare(s,i,frontier.s,frontier.i);if(!frontier||s.end>frontier.s.end)frontier={s,i};if(previous&&s.start<previous.start&&!conflicts.length)throw Error(`${String(i+1).padStart(3,'0')}번 자막의 시작 시각이 앞선 자막보다 이릅니다. 자막 순서를 확인해주세요.`);previous=s;}
+  if(conflicts.length)throw Error('시간 수정은 적용되지 않았습니다.\n'+conflicts.join('\n')+'\n겹치지 않도록 시작·종료 시각을 수정한 뒤 다시 미리보기를 눌러주세요.');
  }
  function draftRows(){return rows().map(s=>({...clone(s),saved_text:text(s),source_ids:sources(s)}));}
  function ensure(){if(!active()||state.busy)throw Error('수정 모드에서 저장이 끝난 후 사용해주세요.');if($('subtitle-body').querySelector('[data-composing]'))throw Error('한글 입력을 완료한 뒤 사용해주세요.');}
@@ -35,12 +43,13 @@ window.SegmentEditor=(()=>{
  function show(title){
   ensure();dialog?.remove();dialog=node('dialog','segment-dialog');dialog.setAttribute('aria-label',title);
   dialog.append(node('h3','',title));const close=node('button','','닫기');close.type='button';close.onclick=()=>dialog.close();dialog.append(close);
+  dialog.addEventListener('input',()=>dialog.querySelector('.edit-preview')?.remove());
   document.body.append(dialog);dialog.showModal();return dialog;
  }
  function describe(root,items){for(const s of items)root.append(node('p','',`${timecode(s.start).replace(',','.')} ~ ${timecode(s.end).replace(',','.')}\n${s.saved_text}`));}
  function preview(root,items,warning=''){
   root.querySelector('.edit-preview')?.remove();const area=node('section','edit-preview');
-  try{valid(items);}catch(e){area.append(node('p','segment-warning',e.message));root.append(area);return;}
+  try{valid(items);}catch(e){area.setAttribute('role','alert');area.append(node('p','segment-warning',e.message));root.append(area);return;}
   area.append(node('h4','','적용 후 미리보기'));if(warning)area.append(node('p','segment-warning',warning));describe(area,items.filter(s=>s._changed));
   // Freeze the exact draft generation; stale dialogs must never overwrite input.
   const before=JSON.stringify(serialize()),token=revision;
@@ -65,12 +74,12 @@ window.SegmentEditor=(()=>{
  }
  function stamp(value){return timecode(value).replace(',','.');}
  function parse(value){const m=/^(\d{2,}):([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(value.trim());if(!m)throw Error('HH:MM:SS.mmm 형식으로 입력해주세요.');return Number(m[1])*3600+Number(m[2])*60+Number(m[3])+Number(m[4])/1000;}
- function timeField(root,label,value){const line=node('label','edit-field',label),input=node('input');input.value=stamp(value);input.setAttribute('aria-label',label);line.append(input,button('현재 영상 시각 사용','time',()=>{const v=$('review-video');if(v.readyState<1||!Number.isFinite(v.currentTime))throw Error('영상을 먼저 불러와주세요.');input.value=stamp(v.currentTime);}));root.append(line);return input;}
+ function timeField(root,label,value){const line=node('label','edit-field',label),input=node('input');input.value=stamp(value);input.setAttribute('aria-label',label);line.append(input,button('현재 영상 시각 사용','time',()=>{const v=$('review-video');if(v.readyState<1||!Number.isFinite(v.currentTime))throw Error('영상을 먼저 불러와주세요.');input.value=stamp(v.currentTime);input.dispatchEvent(new Event('input',{bubbles:true}));}));root.append(line);return input;}
  function split(id){
   const items=draftRows(),i=items.findIndex(s=>s.id===id);if(i<0)return;const s=items[i],root=show('자막 분할');
   root.append(node('p','','텍스트에서 분할할 위치에 커서를 두세요. 시간은 별도로 지정합니다.'));
   const input=node('textarea');input.value=s.saved_text;input.readOnly=true;input.setAttribute('aria-label','텍스트 분할 위치');root.append(input);
-  let point=0;for(const event of ['click','keyup','select'])input.addEventListener(event,()=>{point=input.selectionStart;});
+  let point=0;for(const event of ['click','keyup','select'])input.addEventListener(event,()=>{if(point!==input.selectionStart)root.querySelector('.edit-preview')?.remove();point=input.selectionStart;});
   const boundary=timeField(root,'분할 시각',s.start);root.append(node('p','','시각 추천은 제공하지 않습니다. 음성과 대조하여 직접 지정해주세요.'));
   root.append(button('분할 미리보기','split',()=>{
    const at=parse(boundary.value);if(point<=0||point>=s.saved_text.length||at<=s.start||at>=s.end)throw Error('문구 내부와 시작·종료 사이의 시각을 선택해주세요.');
@@ -81,6 +90,7 @@ window.SegmentEditor=(()=>{
  }
  function timeEdit(id){
   const items=draftRows(),i=items.findIndex(s=>s.id===id);if(i<0)return;const s=items[i],root=show('자막 시간 수정');describe(root,[s]);
+  root.append(node('p','',`${i?`이전 ${String(i).padStart(3,'0')}번 종료: ${stamp(items[i-1].end)}`:'첫 자막 · 시작은 00:00:00.000 이상'} / ${i+1<items.length?`다음 ${String(i+2).padStart(3,'0')}번 시작: ${stamp(items[i+1].start)}`:`마지막 자막 · 영상 종료: ${stamp(state.result.job.duration)}`}`));
   const start=timeField(root,'시작 시각',s.start),end=timeField(root,'종료 시각',s.end);
   root.append(button('시간 수정 미리보기','time',()=>{const next=clone(items);next[i]={...s,start:parse(start.value),end:parse(end.value),_changed:true};preview(root,next);}));
  }
