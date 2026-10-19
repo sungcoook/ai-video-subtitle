@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import math
@@ -16,7 +17,7 @@ from typing import Literal
 import av
 import re
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -28,9 +29,21 @@ from .worker import Worker
 from .batch_download import BatchDownloads
 from .korean_review import KoreanReview
 from .dictionary_learning import DictionaryLearning
-from .upload_guard import UploadGuard, UploadLimit, check_space
+from .upload_guard import UploadGuard, UploadLimit, check_space, route_path
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
+
+
+class LocalStaticFiles(StaticFiles):
+    """OS-independent asset MIME and conditional cache revalidation."""
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers['Cache-Control'] = 'no-cache'
+        mime = {'.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+                '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'}.get(PurePosixPath(path).suffix.lower())
+        if mime and response.status_code in (200, 206):
+            response.headers['Content-Type'] = mime
+        return response
 
 
 class StartBody(BaseModel):
@@ -134,6 +147,9 @@ def ffmpeg_status(settings):
 
 def create_app(settings=None, model_factory=None):
     settings = settings or Settings()
+    if settings.root_path and (not re.fullmatch(r'(?:/[A-Za-z0-9._~-]+)+', settings.root_path)
+                               or any(p in ('.', '..') for p in settings.root_path.split('/'))):
+        raise ValueError('SUBTITLE_ROOT_PATH must be a safe absolute URL prefix, e.g. /subtitle')
     token = secrets.token_urlsafe(32)
     control = threading.Lock()
     korean_review = KoreanReview(os.getenv('SUBTITLE_TERM_DICTIONARY'))
@@ -185,12 +201,23 @@ def create_app(settings=None, model_factory=None):
                 fcntl.flock(lockfile, fcntl.LOCK_UN)
             lockfile.close()
 
-    app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, root_path=settings.root_path,
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(UploadGuard, settings=settings)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]', 'testserver'])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
 
     @app.middleware('http')
     async def guard(request, call_next):
+        root = request.scope.get('root_path', '').rstrip('/')
+        incoming = request.scope['path']
+        # A prefix-stripping proxy may supply /assets/... while root_path is
+        # /subtitle. StaticFiles mounts need the full ASGI path, like Uvicorn's
+        # --root-path handling. Do not duplicate an already present prefix.
+        if root and incoming != root and not incoming.startswith(root + '/'):
+            request.scope['path'] = root + incoming
+            if 'raw_path' in request.scope:
+                request.scope['raw_path'] = quote(root, safe='/').encode('ascii') + request.scope['raw_path']
+        path = route_path(request.scope)
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             origin = request.headers.get('origin')
             if origin and urlsplit(origin).netloc != request.headers.get('host'):
@@ -201,7 +228,7 @@ def create_app(settings=None, model_factory=None):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if request.url.path.startswith('/api/'):
+        if path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -491,10 +518,16 @@ def create_app(settings=None, model_factory=None):
                             filename=app.state.store.download_name(job['id'], 'mp4'))
 
     @app.get('/')
-    def index():
-        return FileResponse(Path(__file__).resolve().parents[2] / 'frontend/index.html')
+    def index(request: Request):
+        # The prefix comes from ASGI configuration/mounting, never an arbitrary
+        # forwarded header. Escape it even when supplied by the operator.
+        root = request.scope.get('root_path', '').rstrip('/')
+        base = html.escape(quote(root, safe='/') + '/', quote=True)
+        document = (Path(__file__).resolve().parents[2] / 'frontend/index.html').read_text(encoding='utf-8')
+        return HTMLResponse(document.replace('<base href="/">', f'<base href="{base}">'),
+                            headers={'Cache-Control': 'no-store'})
 
-    app.mount('/assets', StaticFiles(directory=Path(__file__).resolve().parents[2] / 'frontend'), name='assets')
+    app.mount('/assets', LocalStaticFiles(directory=Path(__file__).resolve().parents[2] / 'frontend'), name='assets')
     return app
 
 

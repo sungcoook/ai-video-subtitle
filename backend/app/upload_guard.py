@@ -7,6 +7,12 @@ from starlette.formparsers import MultiPartException
 from starlette.responses import JSONResponse
 
 
+def route_path(scope):
+    """Normalize a trusted ASGI deployment prefix, without changing routing."""
+    path, root = scope.get('path', ''), scope.get('root_path', '').rstrip('/')
+    return (path[len(root):] or '/') if root and (path == root or path.startswith(root + '/')) else path
+
+
 def check_space(path, reserve, additional=0):
     if shutil.disk_usage(path).free < reserve + additional:
         raise UploadLimit('업로드 저장공간이 부족합니다. 임시 폴더와 작업 폴더의 여유 공간을 확인해주세요.', 507)
@@ -25,7 +31,7 @@ class UploadGuard:
         self.lock=threading.Lock()
 
     async def __call__(self, scope, receive, send):
-        if scope['type']!='http' or scope['method']!='POST' or scope['path']!='/api/uploads':
+        if scope['type']!='http' or scope['method']!='POST' or route_path(scope)!='/api/uploads':
             return await self.app(scope,receive,send)
         if not self.lock.acquire(blocking=False):
             return await JSONResponse({'detail':'다른 영상 업로드를 처리 중입니다. 완료 후 다시 등록해주세요.'},429)(scope,receive,send)

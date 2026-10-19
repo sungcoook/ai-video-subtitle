@@ -29,6 +29,9 @@ class Settings:
     batch_max_bytes: int = int(os.getenv('SUBTITLE_BATCH_MAX_MB', '10240')) * 1024 * 1024
     batch_reserve_bytes: int = int(os.getenv('SUBTITLE_BATCH_RESERVE_MB', '512')) * 1024 * 1024
     batch_ttl_seconds: int = int(os.getenv('SUBTITLE_BATCH_TTL_SECONDS', '3600'))
+    root_path: str = field(default_factory=lambda: os.getenv('SUBTITLE_ROOT_PATH', '').rstrip('/'))
+    allowed_hosts: tuple = field(default_factory=lambda: tuple(
+        host.strip() for host in os.getenv('SUBTITLE_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1],testserver').split(',') if host.strip()))
 
     @property
     def data(self):

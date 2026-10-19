@@ -919,6 +919,8 @@ UI의 일괄 버튼은 **현재 batch가 2영상 이상이고 추론을 시작�
 | 변수 | 기본값 | 적용 범위 |
 |---|---|---|
 | `SUBTITLE_WORKSPACE_ROOT` | 소스 프로젝트 루트 | data/uploads/outputs의 기준. 모델 탐색 첫 위치에도 사용 |
+| `SUBTITLE_ROOT_PATH` | 빈 문자열 | 리버스 프록시의 URL 접두사. 예: `/subtitle`. 루트 배포에서는 설정하지 않음 |
+| `SUBTITLE_ALLOWED_HOSTS` | localhost,127.0.0.1,[::1],testserver | 쉼표로 구분하는 허용 Host. 내부망 접근 시 승인된 서버 IP/DNS만 추가. listen 주소나 인증 설정은 아님 |
 | `SUBTITLE_MAX_FILE_MB` | 2048 | 파일당 업로드 상한, 1024² bytes 기준 |
 | `SUBTITLE_MAX_FILES` | 200 | batch 등록 상한 |
 | `SUBTITLE_UPLOAD_MAX_MB` | 8192 | `/api/uploads` 요청 본문 전체 상한. 파일 합계뿐 아니라 multipart 헤더·경로 필드·구분자 포함, 1024² bytes 기준 |
@@ -1517,6 +1519,64 @@ python -B -X utf8 -m tests.stability_browser
 ```
 
 운영 DB·기존 영상/결과·모델을 바꾸지 않고 임시 DB와 합성 16초 무음 영상으로 검증했습니다. 구조 편집 후 MP4 렌더와 다운로드도 이 영상으로 확인했고, 기존 batch 회귀에는 별도 보존된 짧은 테스트 영상과 MP4 경로가 포함됩니다. **실제 교육영상의 새 구조 MP4 시청, 물리 IME·Ctrl+Z 전체 환경, Linux 실행, 신고 영상의 실제 발화 대조, 대규모 편집 RAM 측정은 미실행**입니다. 합성 영상에는 실제 발화가 없어 음성 정렬 품질을 증명하지 않습니다. 용량 관리·파일 삭제는 이번 개발 범위에서 보류했습니다.
+
+### 15.9 폐쇄망 정적 리소스와 배포 경로 안정성 — 2026-10-19
+
+#### 개발 목적과 확인된 원인
+
+인터넷이 없는 환경에서도 같은 화면을 제공하고, 운영 경로·OS별 MIME·캐시 차이 때문에 스타일이 손상되는 일을 예방하기 위한 변경입니다. FastAPI가 HTML과 `/assets`를 직접 제공하는 구조를 유지했습니다. Vite·Express·npm 빌드나 별도 프론트엔드 개발 서버는 필요하지 않습니다.
+
+조사 당시 서비스 CSS/JS/이미지/폰트의 외부 CDN·Google Fonts 의존성은 없었습니다. 기존 Pretendard WOFF2와 라이선스, 브랜드 PNG를 그대로 사용했으며 새 다운로드나 라이브러리 추가는 없습니다. 파일명 대소문자도 실제 파일과 일치했습니다. 따라서 외부 의존성을 제거한 것이 아니라 다음 **실제 재현 문제와 배포 위험**을 수정했습니다.
+
+| 항목 | 수정 전 근거 | 수정 방법 |
+|---|---|---|
+| SVG 숨김 스타일 | HTML의 inline `display:none`이 기존 CSP에 차단되어 SVG 영역 높이 20px 발생 | `index.html`의 기존 `.symbols` 클래스 재사용. CSP 완화 없이 숨김 복구 |
+| 하위 경로 | `/subtitle/` 전용 프록시에서 HTML의 `/assets/...` 요청이 404 | 서버가 주입하는 `<base>`와 상대 정적 경로, 공통 요청 URL 변환 사용 |
+| 내부 서버 Host | localhost 이외 IP/DNS는 TrustedHost가 400 반환 | 명시적인 `SUBTITLE_ALLOWED_HOSTS` 설정 지원. 기본 보호는 유지 |
+| 폰트 MIME | Windows에서 WOFF2가 `application/octet-stream`으로 반환됨. 당시 Chrome 폰트 로딩 자체는 성공 | 정적 응답에 `font/woff2` 명시, CSS/JS/PNG/SVG도 일관된 MIME 지정 |
+| 캐시 정책 | HTML/정적 파일에 Cache-Control이 없고 일부 버전 문자열이 과거 값 | HTML `no-store`, 정적 파일 `no-cache`와 기존 ETag 재검증. 오래된 캐시 장애 자체를 재현한 것은 아님 |
+
+#### 실제 처리 구조와 변경 함수
+
+1. `config.py:Settings`가 URL 접두사와 허용 Host를 읽습니다. `main.py:create_app()`는 안전한 절대 URL 접두사만 허용하고 FastAPI의 `root_path`에 전달합니다. 임의의 `X-Forwarded-Prefix` 헤더를 신뢰하지 않습니다.
+2. `main.py:index()`가 소스 HTML의 `<base href="/">`를 ASGI 접두사에 맞게 escape하여 넣습니다. 루트는 `/`, 하위 배포는 `/subtitle/`입니다. HTML 자체를 API 응답이나 사용자 자막으로 구성하지 않습니다.
+3. HTML은 `assets/...`, `tokens.css`의 폰트는 CSS 기준 `fonts/...`를 사용합니다. `app.js:appURL()`은 `document.baseURI` 기준 같은 origin의 URL만 만듭니다. 기존 fetch·SSE·XHR 업로드·영상 source·교정 요청·다운로드 링크에 적용하여 정적 파일만 하위 경로로 가고 API는 루트로 빠지는 불일치를 방지합니다. 다운로드 내용 생성 로직은 변경하지 않았습니다.
+4. `main.py:guard()`는 접두사를 제거하는 프록시에서도 StaticFiles mount가 올바르게 해석되도록 ASGI path를 정규화합니다. 이미 접두사가 있으면 중복 추가하지 않습니다. `upload_guard.py:route_path()`를 함께 사용하여 하위 경로에서도 업로드 수신 제한과 API `no-store` 정책이 우회되지 않도록 했습니다. 용량 기준·multipart 처리 방식은 그대로입니다.
+5. `main.py:LocalStaticFiles.get_response()`는 MIME과 캐시 헤더만 보강합니다. `no-cache`는 파일을 저장하지 못하게 하는 설정이 아니라 사용 전 재검증하도록 하는 설정이며, ETag 일치 시 304 응답을 유지합니다. 기존 디자인 토큰·레이아웃 규칙·글꼴 파일은 바꾸지 않았습니다.
+
+#### 실행과 운영 설정
+
+기존 루트 실행 명령은 그대로 사용합니다. 하위 경로를 제공하는 프록시를 실제로 구성할 경우 다음처럼 **서버 시작 전** 설정할 수 있습니다. 아래 이름은 예시이며 승인된 실제 주소로 바꿉니다.
+
+```cmd
+set SUBTITLE_ROOT_PATH=/subtitle
+set SUBTITLE_ALLOWED_HOSTS=localhost,127.0.0.1,subtitle.internal
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+$env:SUBTITLE_ROOT_PATH = '/subtitle'
+$env:SUBTITLE_ALLOWED_HOSTS = 'localhost,127.0.0.1,subtitle.internal'
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+프록시는 `/subtitle/`와 그 하위 정적 파일·API·영상·SSE 요청을 같은 앱으로 전달해야 합니다. 접두사를 유지하는 mount와 제거하는 프록시 형태를 격리 테스트했습니다. 설정만으로 프록시·방화벽·Podman 포트가 생성되지는 않습니다. Uvicorn의 별도 root-path 옵션과 앱 설정을 혼용한다면 같은 접두사를 중복 적용하지 않는지 확인합니다. 루트 배포로 복귀할 때는 `SUBTITLE_ROOT_PATH`를 해제합니다. Host 허용은 로그인이나 사용자 권한을 대신하지 않으며 무조건 `*`로 풀지 않습니다.
+
+백엔드 변경 적용에는 정상적인 서버 재시작이 필요합니다. 이번 검증에서는 기존 실행 서버를 종료하거나 재시작하지 않았습니다. 처음 교체할 때는 Ctrl+F5로 기존 HTML 캐시를 갱신하고, 프록시가 서버 Cache-Control을 덮어쓰거나 CSS 요청에 HTML을 반환하지 않는지 확인합니다. 코드와 `frontend/` 전체(폰트·라이선스·이미지 포함)를 함께 배포해야 하며 `references/`만 복사해서는 이미지가 배포되지 않습니다.
+
+#### 실제 검증 결과와 한계
+
+| 검증 | 결과·근거 |
+|---|---|
+| 정적/API 회귀 | `tests.test_static_assets`, `test_upload_guard`, `test_app`, `test_video_review`, `test_four_formats`, `test_dictionary_learning` 40개 통과. 이후 접두사 제거 프록시 검증을 추가하고 static/upload 15개 재실행 통과. 중복 실행 수를 별도 성공 개수로 합산하지 않음 |
+| 실제 Chrome | `tests.static_assets_browser`: 새 프로필·캐시 비활성화·외부 DNS 차단/localhost 유지 상태에서 35항목 통과, 정적 응답 54건 모두 정상. 루트/하위 경로, Pretendard 실제 로드, CSP 위반 0, 미처리 JS 예외 0, 외부 페이지 요청 도메인 0 |
+| 화면·기존 기능 | 1920/1366/1024/768/390px에서 가로 overflow 없음. 루트/하위 경로의 글꼴·주요 grid·제목 일치. 영상/CC·자막 목록·사전 클릭·저장·4형식 응답과 prefixed SRT 실제 파일 다운로드 확인 |
+| 저장 회귀 | `tests.stability_browser` 15항목 통과. 지연 응답 중 입력·중복·실패·충돌·취소·사전 교정·원본 비교 등 기존 시나리오. 감사에서 별도로 발견한 IME/구조 편집 경쟁 상태까지 해결한 것은 아님 |
+| 결과 파일 | `test_runs/static-assets-20261019-102109/report.json`, `page.png`; 저장 회귀 `test_runs/stability-20261019-101723/report.json` |
+
+테스트는 별도 DB·CSV·합성 영상으로 수행했고 운영 DB·사용자 영상·자막·모델을 변경하지 않았습니다. 장시간 추론도 하지 않았습니다. 외부 DNS 차단은 시험 브라우저에 적용한 것이며 서버 전체의 완전한 네트워크 차단 증명은 아닙니다. CSS가 모든 브라우저에서 동일한 픽셀로 표시된다는 보장도 아닙니다.
+
+Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](INTEGRITY_AUDIT.md)에 미수정으로 구분했습니다.
 
 ## 16. 개발 상태와 다음 검증 과제
 

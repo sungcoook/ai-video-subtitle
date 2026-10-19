@@ -183,7 +183,7 @@
     video.removeAttribute('src');
     video.load();
     jobId = job?.id || null;
-    sourceURL = jobId ? new URL(`/api/videos/${encodeURIComponent(jobId)}/source`, location.href).href : '';
+    sourceURL = jobId ? appURL(`/api/videos/${encodeURIComponent(jobId)}/source`) : '';
     if (!jobId) return;
     status('원본 영상을 불러오는 중입니다.');
     video.src = sourceURL;
