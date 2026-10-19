@@ -59,6 +59,9 @@ def run():
         tabs=wait_url('http://127.0.0.1:9292/json',seconds=8);cdp=CDP(next(t for t in tabs if t['type']=='page')['webSocketDebuggerUrl'])
         cdp.call('Page.enable');cdp.call('Runtime.enable');cdp.call('Network.enable');cdp.call('Log.enable')
         cdp.call('Network.setCacheDisabled',{'cacheDisabled':True})
+        if os.environ.get('QA_NO_POPOVER') == '1':
+            cdp.call('Page.addScriptToEvaluateOnNewDocument', {'source':
+                "delete HTMLElement.prototype.showPopover;delete HTMLElement.prototype.hidePopover;"})
         cdp.call('Page.addScriptToEvaluateOnNewDocument',{'source':"window.qaCsp=[];document.addEventListener('securitypolicyviolation',e=>qaCsp.push({directive:e.effectiveDirective,blocked:e.blockedURI}));"})
         cdp.call('Page.setDownloadBehavior',{'behavior':'allow','downloadPath':str(folder/'downloads')})
         layouts={}
@@ -74,6 +77,24 @@ def run():
             check(label+'_symbols_hidden',"getComputedStyle(document.body.firstElementChild).height==='0px'")
             check(label+'_video_cc',"(()=>{$('cc-toggle').click();return $('cc-toggle').textContent==='자막 끄기'&&$('review-video').textTracks[0].mode==='showing';})()")
             check(label+'_css15_loaded',"document.styleSheets.length===15")
+            if os.environ.get('QA_NO_POPOVER') == '1':
+                # Capability fault injection, NOT a Chrome 94 emulation.
+                cdp.evaluate("""(async()=>{const replacements=[];for(const sheet of [...document.styleSheets]){
+                  const source=await (await fetch(sheet.href)).text();const replacement=new CSSStyleSheet();
+                  replacement.replaceSync(source.replace(/[\\w-]+\\s*:\\s*[^;{}]*dvh[^;{}]*;?/g,''));
+                  sheet.disabled=true;replacements.push(replacement);
+                }document.adoptedStyleSheets=replacements;})()""")
+                check(label+'_fallback_workspace_height',"document.querySelector('.workspace').getBoundingClientRect().height>700")
+            check(label+'_txt_tool_initial_closed',"document.querySelector('[data-review-tool=text]').getAttribute('aria-expanded')==='false'")
+            cdp.evaluate("document.querySelector('[data-review-tool=text]').click()")
+            wait("document.querySelector('[data-review-tool=text]').getAttribute('aria-expanded')==='true'&&document.querySelector('#file-preview-content').textContent.includes('\\n')")
+            check(label+'_txt_tool_visible',"(()=>{const r=document.querySelector('#review-tool-popover').getBoundingClientRect();return r.width>100&&r.height>30&&r.right<=innerWidth;})()")
+            cdp.evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
+            check(label+'_txt_tool_escape_close',"document.querySelector('[data-review-tool=text]').getAttribute('aria-expanded')==='false'")
+            cdp.evaluate("document.querySelector('[data-review-tool=text]').click();document.querySelector('#review-tool-close').click()")
+            check(label+'_txt_tool_x_close',"document.querySelector('[data-review-tool=text]').getAttribute('aria-expanded')==='false'")
+            cdp.evaluate("document.querySelector('[data-review-tool=text]').click();document.body.click()")
+            check(label+'_txt_tool_outside_close',"document.querySelector('[data-review-tool=text]').getAttribute('aria-expanded')==='false'")
             layouts[label]=cdp.evaluate("({font:getComputedStyle(document.body).fontFamily,grid:getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns,title:document.querySelector('h1').textContent})")
             check(label+'_all_urls_scoped',"performance.getEntriesByType('resource').filter(e=>e.name.includes('/assets/')||e.name.includes('/api/')).every(e=>new URL(e.name).pathname.startsWith("+json.dumps(prefix+'/')+"))")
             cdp.evaluate("window.confirm=()=>true;$('edit').click()")

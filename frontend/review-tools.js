@@ -3,12 +3,15 @@
 window.ReviewTools=(()=>{
  const panel=document.getElementById('review-tool-popover'),title=document.getElementById('review-tool-title');
  const buttons=[...document.querySelectorAll('[data-review-tool]')];
+ const nativePopover=typeof panel.showPopover==='function'&&typeof panel.hidePopover==='function';
+ if(!nativePopover){panel.removeAttribute('popover');panel.classList.add('popover-fallback');panel.hidden=true;}
+ const isOpen=()=>nativePopover?panel.matches(':popover-open'):!panel.hidden;
  let active=null,job=null,trigger=null,textKey=null,textRequest=0,timer;
  const labels={quality:'자막 품질 점검',text:'실제 TXT 파일 내용 · 읽기 전용',split:'분할 판단 내역 · 시청 가독성 개선 검증 전'};
  function paint(){for(const button of buttons)button.setAttribute('aria-expanded',String(button.dataset.reviewTool===active));}
  function close(restore=false){
   const back=trigger;active=null;paint();
-  if(panel.matches(':popover-open'))panel.hidePopover();
+  if(isOpen()){if(nativePopover)panel.hidePopover();else panel.hidden=true;}
   if(restore&&back?.isConnected&&!back.disabled)back.focus({preventScroll:true});
  }
  function position(){
@@ -38,7 +41,7 @@ window.ReviewTools=(()=>{
   active=kind;trigger=button;title.textContent=labels[kind];
   for(const pane of panel.querySelectorAll('.review-tool-pane'))pane.hidden=pane.dataset.toolPane!==kind;
   paint();position();
-  if(!panel.matches(':popover-open'))panel.showPopover();
+  if(!isOpen()){if(nativePopover)panel.showPopover();else panel.hidden=false;}
   document.getElementById('review-tool-content').scrollTop=0;
   document.getElementById('review-tool-close').focus({preventScroll:true});
   if(kind==='text')loadText();
@@ -56,8 +59,8 @@ window.ReviewTools=(()=>{
  }
  for(const button of buttons)button.onclick=()=>open(button.dataset.reviewTool,button);
  document.getElementById('review-tool-close').onclick=()=>close(true);
- panel.addEventListener('toggle',()=>{if(!panel.matches(':popover-open')){active=null;paint();}});
- document.addEventListener('keydown',event=>{if(event.key==='Escape'&&panel.matches(':popover-open')){event.preventDefault();close(true);}});
+ panel.addEventListener('toggle',()=>{if(!isOpen()){active=null;paint();}});
+ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&isOpen()){event.preventDefault();close(true);}});
  document.addEventListener('click',event=>{if(active&&!panel.contains(event.target)&&!event.target.closest('[data-review-tool]'))close();});
  addEventListener('resize',position);
  addEventListener('scroll',event=>{if(!panel.contains(event.target))position();},true);

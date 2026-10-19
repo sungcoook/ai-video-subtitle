@@ -636,3 +636,12 @@ tests/test_progress_phases.py
 종료 백업의 git-status.txt는 생성 완료되지 않았습니다. 현재 변경 목록은 읽기 전용 `git status --short`로 확인합니다. Git 실행 파일은 `C:\Program Files\Git\cmd\git.exe`이며 PATH 등록/설치 변경은 하지 않았습니다.
 
 </details>
+
+## Chrome 94 사전 호환성 점검 — 2026-10-19 추가 인수인계
+
+- 방울자막에서 업무망 CSS 미적용 장애가 실제 발생한 것으로 판단하지 않는다. 다른 프로그램 사례를 근거로 한 예방 점검이다.
+- 완료: 모든 `dvh` 높이 선언 앞에 `vh` 대체 선언, TXT 원문 도구의 Popover 기능 검사/고정 오버레이 대체, 영상 접힘 및 업로드 설명 헤더의 `:has()` 의존성 제거. 기존 디자인·좌우 생성 버튼·정적 파일 제공·인식·저장 구조 유지.
+- 미변경: 과거 직접 입력 설정 UI의 `:has()` 유효성 안내 선택자는 현재 신규 UI에 대상 입력 요소가 없다. Grid/Flexbox/변수/WOFF2/Array.at은 Chrome 94 지원 범위라 불필요하게 변경하지 않음. Nesting/@layer/@container/color-mix는 사용하지 않음.
+- 검증: 정적 리소스 단위 테스트 6개, 최신 Chrome 정적·편집·다운로드 검사 45개, Popover 제거 및 dvh 제외 조건 검사 47개, 생성 제어 브라우저 검사 18개 통과. 후자의 대체 경로 검사는 Chrome 94 에뮬레이션이 아님.
+- 실기 미검증: Chrome 94.0.4606.81 및 Rocky Linux. 실제 배포 전 새 프로필에서 HTTP/MIME/캐시/CSP/대소문자/하위 경로, 로컬 글꼴·SVG·이미지, 영상 CC, IME 저장·취소·다운로드, TXT 원문 및 대화상자 겹침 확인. 상세 출처와 한계는 README 17절 참조.
+- 기존 미커밋 CSV 복원·IME·FFmpeg·감사 문서 변경은 이번 호환성 커밋에 섞지 않는다. 운영 DB·영상·모델·CSV 데이터 불변, 운영 서버 임의 종료/재시작 없음.

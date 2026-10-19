@@ -1696,3 +1696,55 @@ flowchart TD
 새 문법 교정 AI/ET5, Kiwi 자동 맞춤법 검사, 사전에 없는 오인식의 자동 판단, 무확인 자동 사전 등록, 영상 미리보기 자동 트랜스코딩, 로그인·사용자별 데이터 분리, 자동 배포·Docker·systemd 설치는 현재 제공 기능이 아닙니다. 직접 시간 편집은 15.8절에서 지원합니다. stopped 작업의 초기화는 15.12절에서 지원하며, 용량 표시·모든 상태의 작업을 대상으로 하는 일반 삭제 관리는 보류입니다.
 
 [DEPLOYMENT.md](DEPLOYMENT.md)는 Windows 모델 배치와 과거 준비 기록을 포함합니다. [MANUAL.md](MANUAL.md) 및 개별 변경 보고서는 상세 참고 자료이지만 작성 이후 코드가 바뀐 내용은 현재 소스를 우선합니다. 이 README의 Linux 부분은 검증 계획과 제약을 정리한 것이며 완료된 운영 배포 문서가 아닙니다.
+
+## 17. Chrome 94 사전 호환성 점검 — 2026-10-19
+
+### 목적과 확인 범위
+
+업무망의 Chrome 94.0.4606.81을 지원 대상으로 사전 점검했다. 다른 프로그램에서 보고된 CSS 미적용 사례가 방울자막에서도 발생했다고 가정하지 않는다. 이번에 확인한 것은 소스의 미지원 기능 의존성이며, 실제 업무망 장애 원인이나 Chrome 94 실기 검증 결과가 아니다. FastAPI의 정적 파일 제공과 기존 HTML/CSS/JavaScript, 디자인을 유지한다.
+
+### 지원 자료와 실제 사용 여부
+
+| 기능 | Chrome 지원 기준 | 방울자막의 사용 및 대응 |
+|---|---|---|
+| CSS Nesting | Chrome 112부터 | 사용하지 않음. 전면 스타일 손상의 원인으로 분류하지 않음 |
+| `@layer` | Chrome 99부터 | 사용하지 않음 |
+| `:has()` | Chrome 105부터 | 영상 접힘 여백과 업로드 설명 헤더에서 사용하던 의존성을 제거. 과거 직접 입력 UI의 유효성 안내 선택자만 점진적 향상으로 남음. 현재 신규 UI에는 해당 입력 요소가 없어 핵심 동작에 영향 없음 |
+| `@container` | Chrome 94 기본 사용 불가 | 사용하지 않음 |
+| `color-mix()` | Chrome 111부터 | 사용하지 않음 |
+| 동적 뷰포트 단위 `dvh` | Chrome 108부터 | 작업 영역, 영상, 대화상자, 다운로드 메뉴 높이 등에 실제 사용. 모든 해당 선언 바로 앞에 같은 값의 `vh` 대체 선언 추가 |
+| Popover API | Chromium 114부터 | TXT 원문 도구에서 실제 사용. API 지원 검사 및 고정 오버레이 대체 구현 추가 |
+| Grid/Flexbox, CSS 변수, WOFF2 | Chrome 94 지원 | 기존 그리드·좌우 버튼·로컬 Pretendard·SVG 유지 |
+| 선택적 연결 `?.`, null 병합 `??`, `Array.at()` | Chrome 94 지원 (`at`은 Chrome 92부터) | 실제 사용하지만 불필요한 변환이나 전역 폴리필은 추가하지 않음 |
+
+지원 근거:
+
+- [Chrome Developers — CSS Nesting](https://developer.chrome.com/docs/css-ui/css-nesting)
+- [Chrome Developers — Cascade layers](https://developer.chrome.com/blog/cascade-layers)
+- [Chrome Developers — Chrome 105, :has()](https://developer.chrome.com/blog/new-in-chrome-105)
+- [Chrome Developers — Chrome 108, viewport units](https://developer.chrome.com/blog/new-in-chrome-108)
+- [Chrome Developers — Introducing the Popover API](https://developer.chrome.com/blog/introducing-popover-api)
+- [Chrome Developers — CSS color-mix](https://developer.chrome.com/docs/css-ui/css-color-mix)
+- [Can I Use — Container Queries](https://caniuse.com/css-container-queries), [Grid](https://caniuse.com/css-grid), [Flexbox](https://caniuse.com/flexbox), [CSS 변수](https://caniuse.com/css-variables), [WOFF2](https://caniuse.com/woff2)
+- [MDN 호환성 데이터 — Array.at](https://github.com/mdn/browser-compat-data/blob/main/javascript/builtins/Array.json)
+
+### 확인된 위험과 최소 수정
+
+1. **CSS 선언 호환성:** `style.css`의 `.workspace` 높이가 `calc(100dvh - 64px)`만 사용하면 Chrome 94는 해당 선언을 무시한다. 다른 CSS까지 전부 무시하는 것은 아니지만 작업 영역 높이와 내부 스크롤을 의도대로 제한하지 못할 수 있다. `style.css`, `subtitle-workspace.css`, `video-review.css`, `segment-editor.css`, `batch-download.css`에 `vh` → `dvh` 순서로 선언해 구형 브라우저는 전자를, 최신 브라우저는 후자를 사용한다. 화면 글꼴·색상·패딩은 변경하지 않는다.
+2. **JavaScript 실행 오류:** `review-tools.js`의 `close()`/`sync()`가 지원 검사 없이 `matches(':popover-open')`를 실행했다. Chrome 94는 미지원 선택자로 예외를 발생시킬 수 있으며 `showPopover()`/`hidePopover()`도 없다. `nativePopover`와 `isOpen()`으로 경로를 분리하고, 미지원 브라우저에서는 `hidden`과 `.popover-fallback`으로 본문 끝의 기존 패널을 고정 표시한다. 최신 Chrome은 네이티브 최상위 레이어를 계속 사용한다. `review-tools.css`는 초기 숨김, 열렸을 때 flex 배치와 대체 경로의 z-index 40을 정의한다. 기존 위치 계산, 내부 스크롤, X·외부 클릭·ESC 닫기, 초점 복귀, 비동기 TXT 조회를 재사용한다. 자막 DOM과 저장 데이터는 변경하지 않는다.
+3. **선택자 호환성:** `video-review.js`의 `setExpanded()`가 `.player-collapsed`를 갱신하고 `video-review.css`가 이를 사용한다. 업로드 설명 헤더는 `workspace-controls.css`에서 기본 `flex-wrap`을 허용해 `:has()` 없이 열린 설명을 다음 줄로 배치한다. 기존 버튼 좌우 Grid 설정은 유지한다.
+
+### 정적 리소스와 업무망 배포
+
+`LocalStaticFiles.get_response()`는 CSS/JS/WOFF2/PNG/SVG MIME을 명시하고 `Cache-Control: no-cache`로 재검증한다. HTML은 `no-store`, `/assets` 정적 마운트와 서버가 설정하는 base URL을 사용한다. 이 구조의 결함은 이번 검사에서 발견하지 않아 백엔드를 변경하지 않았다. 로컬 CSS·JS·Pretendard·SVG·이미지를 사용하며 외부 CDN이나 별도 프론트엔드 개발 서버가 필요하지 않다. 실제 테스트는 외부 DNS를 막고 localhost만 허용했다. 설치한 라이브러리나 다운로드한 폰트는 없다.
+
+### 실제 검증 결과와 한계
+
+- Windows / 설치된 Chrome **155.0.8059.80**, 격리된 DB·저장소·합성 4초 영상 사용. 운영 서버와 사용자 데이터는 변경하지 않음.
+- `python -B -X utf8 -m unittest tests.test_static_assets -q`: **6개 통과**. root 및 `/subtitle` 경로, 파일 대소문자·MIME·캐시, 업로드·저장·네 형식 다운로드, `dvh` 앞의 대체 선언 확인.
+- `python -B -X utf8 -m tests.static_assets_browser`: 최신 Chrome **45개 검사 통과**, 정적 리소스 54건 HTTP 200. TXT 열기·ESC/X/외부 클릭 닫기, 로컬 폰트·SVG, CC, 교정·저장·실제 SRT 다운로드 및 반응형 검사 포함.
+- `QA_NO_POPOVER=1`로 같은 브라우저 검사 실행: **47개 통과**. 시작 전 Popover 메서드를 제거하고, 별도 대체 스타일시트에서 `dvh` 선언을 제외해 `vh` 경로의 실제 높이를 검사했다. 이는 **기능 결손 주입 검사이며 Chrome 94 에뮬레이션이 아니다**. 해당 스크립트의 전용 실행 환경에서만 적용된다.
+- `python -B -X utf8 -m tests.generation_control_browser`: **18개 통과**. 상태/SSE/새로고침, 1920·1366·1024·768·390px에서 시작·일시중지 버튼의 동일 너비·높이·좌우 배치 확인. 모의 추론으로 검사했으며 실제 Whisper 재추론은 하지 않았다.
+- 테스트의 초기 TXT 대기 조건이 짧은 합성 문구에 맞지 않아 실패했다. 임의 글자 수 대신 실제 TXT 개행 도착을 기다리도록 검사 조건을 수정한 뒤 재실행했다. 실패를 Chrome 호환성 결함으로 분류하지 않는다.
+- 실제 Chrome 94 실행 파일과 Rocky Linux 환경이 없어 두 환경의 실기 검증은 **미완료**다. 구형 엔진의 전체 CSS 파서·영상 코덱·기업 정책까지 최신 Chrome의 기능 결손 검사로 보장할 수 없다. 모바일 `vh`는 주소창 변화에 따른 동적 높이를 정확히 반영하지 못할 수 있다.
+- 사내망 이전 전 새 프로필/캐시 비활성 상태로 CSS·JS HTTP 상태와 MIME, 폰트·이미지의 실제 대소문자, 프록시 하위 경로, CSP, 콘솔 오류, 영상/CC, 한글 IME 편집·저장·다운로드, TXT 도구와 열린 대화상자의 겹침을 Chrome 94에서 확인한다. 기준 브라우저 업데이트 가능 여부는 운영 측에서 별도 검토한다.

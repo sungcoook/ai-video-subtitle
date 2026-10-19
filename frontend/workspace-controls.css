@@ -17,7 +17,7 @@
 .setup .upload-buttons { margin-top: 6px; gap: 8px; }
 .setup .upload-buttons button { height: 32px; }
 .setup .upload-guide { margin: 0 0 0 auto; color: var(--color-muted); }
-.settings-section .section-heading:has(.upload-guide[open]) { flex-wrap: wrap; }
+.settings-section .section-heading { flex-wrap: wrap; }
 .settings-section .upload-guide[open] { order: 3; flex-basis: 100%; margin: 0; padding-bottom: 6px; }
 .upload-guide summary { cursor: pointer; font-size: 12px; line-height: 18px; }
 .setup .model-field { margin-top: 6px; }

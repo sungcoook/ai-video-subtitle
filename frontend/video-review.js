@@ -207,6 +207,7 @@
   function setExpanded(expanded) {
     const content = el('player-content');
     content.hidden = !expanded;
+    el('review-player').classList.toggle('player-collapsed', content.hidden);
     el('player-toggle').setAttribute('aria-expanded', String(!content.hidden));
     el('player-toggle').textContent = content.hidden ? '영상 펼치기' : '영상 접기';
     if (content.hidden) video.pause();

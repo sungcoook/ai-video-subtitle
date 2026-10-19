@@ -62,7 +62,7 @@
 .actions #download-toggle { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-surface); }
 .actions #download-toggle:hover:not(:disabled), .actions #download-toggle[aria-expanded=true] { background: var(--color-selected); }
 .actions #download-toggle:disabled { border-color: var(--color-border); color: var(--color-disabled-text); background: var(--color-disabled-bg); }
-.download-menu { width: min(288px,calc(100vw - 40px)); bottom: 44px; padding: 6px; max-height: min(480px,65dvh); overflow-y: auto; box-shadow: 0 4px 16px rgb(31 41 55 / 10%); border-radius: 6px; }
+.download-menu { width: min(288px,calc(100vw - 40px)); bottom: 44px; padding: 6px; max-height: min(480px,65vh);max-height: min(480px,65dvh); overflow-y: auto; box-shadow: 0 4px 16px rgb(31 41 55 / 10%); border-radius: 6px; }
 .download-menu button { height: 36px; border-radius: 4px; }
 .download-menu #download-mp4 { border-top: 1px solid var(--color-divider); border-radius: 0; margin-top: 4px; padding-top: 4px; height: 40px; }
 .smi-encoding-label { font-size: 12px; }
@@ -102,7 +102,7 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
   .settings-section { max-height: none; overflow: visible; }
   .settings-body { overflow: visible; }
   .setup .queue-section { flex: none; height: 240px; }
-  .results { height: 80dvh; min-height: 540px; }
+  .results { height: 80vh;height: 80dvh; min-height: 540px; }
 }
 @media (max-width: 480px) {
   .result-top { padding: 12px 12px 0; }

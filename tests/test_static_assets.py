@@ -10,6 +10,17 @@ from backend.app.main import create_app
 
 
 class StaticAssetTests(unittest.TestCase):
+    def test_dynamic_viewport_declarations_have_classic_fallbacks(self):
+        # Match source declarations: CSSOM retains only the winning declaration.
+        found=0
+        for path in (ROOT/'frontend').glob('*.css'):
+            source=path.read_text(encoding='utf-8')
+            for match in re.finditer(r'([\w-]+\s*:\s*[^;{}]*dvh[^;{}]*)(?=[;}])',source):
+                declaration=match[0]
+                self.assertTrue(source[:match.start()].rstrip().endswith(declaration.replace('dvh','vh')+';'),str(path))
+                found+=1
+        self.assertGreater(found,8)
+
     def test_root_and_prefix_assets_mime_cache_and_exact_case(self):
         for prefix in ('','/subtitle'):
             with self.subTest(prefix=prefix),tempfile.TemporaryDirectory() as directory:
