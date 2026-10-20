@@ -1,5 +1,15 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 보안 및 운영 안정성 최종 확인
+
+- 범위: 기존 `INTEGRITY_AUDIT.md`/`docs/SECURITY_INTEGRITY.md`와 5단계 Windows 성능·호환성 기록에서 발견된 항목의 현재 상태 및 회귀만 확인. `AGENTS.md`는 저장소 파일 목록에서 찾지 못함. 시작 Git 상태는 `main`이 `origin/main`과 동기화된 clean 상태였다.
+- PASS: 지정 Conda Python 3.12.15에서 `tests.test_security_integrity`, `tests.test_upload_guard`, `tests.test_worker_render_limits`, `tests.test_static_assets` 총 32개, `tests.test_dictionary_learning` 6개. 모두 격리 DB/임시 파일·합성 입력 기반. 범위에는 cross-job ID/revision, symlink/hardlink·위장 미디어, Origin/token, 백업 보호, 업로드 크기/임시 공간/실패 정리, 렌더 제한·부분 파일 정리, Host/prefix/MIME/cache, CSV 원자 갱신이 포함된다. 예상 오류 주입 테스트의 `ERROR:root` 로그는 해당 assertion 성공과 함께 발생했다.
+- 재현 P1 / 수정 보류: 과거 감사 10절은 기본 CSV 복원을 완료로 기록했으나 현재 `backend/dictionaries/korean_terms.csv`가 없고 Git 추적/ignore 대상도 아니다. 격리 SQLite와 synthetic completed 작업으로 기본 사전 경로를 비워 호출한 결과 `/review`와 `/dictionary-candidates` 모두 HTTP 503. 기존 사전 테스트 6개는 임시 CSV를 사용해 통과하므로 기본 배포 파일 부재를 덮지 못한다. 이 CSV는 사용자 사전 데이터일 수 있어 예시 생성·과거 내용 복원·커밋을 하지 않았다. 사전 소유자/보존본 확인 후 별도 승인된 복구가 필요하며, P1은 해결되지 않았다.
+- 기존 보완 상태: A02 IME 경쟁 수정과 A05 Windows/Linux FFmpeg 선택 분기는 현재 코드 및 과거 회귀 근거와 일치한다. A05의 Linux 실행은 미검증. A03/A04 등의 Host·prefix 수정은 과거 Windows/Chrome 검사 범위에서 유효하나 운영 proxy/실제 허용 Host 설정은 현장 확인 필요.
+- 제한된 코드/환경 확인: SQL은 기존 ID 바인딩·허용 필드 목록 및 cross-job 테스트를 재사용했고, 선택 조사에서 `shell=True`, `os.system`, `innerHTML`을 찾지 못했다. Worker는 argv 배열로 `Popen`을 호출한다. 정적 CSS/JS/SVG의 외부 URL 의존은 발견하지 못했으며 SVG namespace는 로컬 API URI, 글꼴은 저장소의 WOFF2를 사용한다. tracked secret/credential 이름 및 `.env` 파일은 발견되지 않았으나 Git 전체 이력의 비밀정보 부재를 인증하지는 않았다.
+- 운영 범위/남은 위험: 포트 8000의 listener는 없었다. Python 프로세스 전수 조회는 Windows WMI 권한 거부로 확인 불가해 다른 인터페이스의 실제 노출 범위는 PASS가 아니다. 기본 서버 실행 예시는 `127.0.0.1`; 공유 작업 토큰은 사용자 인증/작업별 권한이 아니므로 사내망 다중 사용자 공개 전 인증·권한·TLS/방화벽이 필요하다. 디스크 사전 여유 검사만으로 동시 사용/실제 고갈을 막지 않으며 동일 OS 계정의 파일 교체 TOCTOU, 실제 디스크 고갈·강제 종료 미검증. OSV 네트워크 의존성 취약점 조회는 기존 연결 실패 기록대로 BLOCKED. Rocky/Podman·실제 Linux FFmpeg/권한/폰트, Chrome 94, ARM64는 미실행.
+- 제품 코드 변경 없음. 새 보안 시스템·데이터·배포 방식은 만들지 않았다. 다음 조치는 CSV의 승인된 원본 확인 및 복구 결정, 실제 배포 Host/proxy와 사내망 접근 경계 확인, 승인된 네트워크에서 SCA, 대상 Rocky 환경의 오프라인 검증이다.
+
 ## 2026-10-20 실제 브라우저 E2E 회귀
 
 - 환경/격리: Windows 11, Chrome **155.0.8059.85**, `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15). 기존 Chrome/CDP 스크립트는 격리된 `test_runs` DB·작은 합성 미디어·합성 CSV만 사용했다. 실제 Whisper 추론과 운영 자료 접근 없음.

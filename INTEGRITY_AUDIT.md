@@ -4,7 +4,7 @@
 
 ## 1. 범위와 근거
 
-> **최신 상태:** 정적 리소스 수정은 `6f5ca18`에 커밋·푸시됐습니다. 이후 사용자 승인에 따른 A01/A02/A05 안정성 보완 결과는 10절을 우선합니다. 3~9절의 미수정·추가 승인 표현은 이전 단계 기록입니다.
+> **최신 상태:** 정적 리소스 수정은 `6f5ca18`에 커밋·푸시됐습니다. 2026-10-20 현재 파일 상태와 선별 보안 회귀는 11절을 우선합니다. 10절의 A01 복원 완료 기록과 달리 현재 기본 CSV가 없고 복구 근거가 확인되지 않아 P1로 다시 미해결 기록했습니다. 3~9절은 이전 단계 기록입니다.
 
 - README/NEXTSTEP, `backend/app`의 API·Store·revision overlay·업로드 guard·Worker·ZIP·CSV, `frontend`의 문서/스타일/영상/편집/사전/요청 경로, requirements·환경 기록·기존 테스트를 조사했습니다.
 - Windows Python 3.12.15 / SQLite 3.53.4 / FastAPI 0.143.0 / Starlette 1.7.0 / Uvicorn 0.54.0 / faster-whisper 1.2.1 / CTranslate2 4.8.2 / PyAV 18.1.0 / Kiwi 0.24.0 / ONNX Runtime 1.31.0 / httpx 0.28.1을 설치 메타데이터로 확인했습니다.
@@ -150,3 +150,11 @@ Windows에서 확인된 수정이며 Linux/Podman 실가동은 미검증입니�
 운영 DB와 기존 결과 파일은 변경하지 않았습니다. DB 스키마/트랜잭션·Whisper·분할 알고리즘 수정 없음. 기존 서버 재시작 없음. 실제 프로세스 강제 종료/디스크 고갈·Linux/Podman·물리 IME 전조합·대규모 병행 부하는 미실행입니다.
 
 ZIP cleanup 추가 파일시스템 예외와 장기 tasks 누적, 개별 MP4 디스크 경쟁은 잠재 위험이며 현재 장애로 재현하지 않았습니다. 근거 없이 전체 작업 큐를 바꾸지 않았습니다. 실제 신고 영상 조기 표시 원인, Windows DB 절대 경로의 Linux 이식, Linux 폰트·SELinux·패키지/CPU·프록시는 후속 검증 대상입니다. 인증/권한·DB 이식/스키마·운영 데이터 정리 등 위험 있는 변경은 별도 설계/승인 후 진행합니다.
+
+## 11. 선별 보안·운영 회귀 — 2026-10-20
+
+현재 기본 사전 파일 `backend/dictionaries/korean_terms.csv`는 작업 트리에 없고 Git 추적·ignore 대상도 아니다. 이는 10절의 복원 완료 기록과 현재 상태가 다르다는 뜻이다. 격리 SQLite와 synthetic completed 작업에서 기본 사전 경로를 비워 호출했을 때 `/review`와 `/dictionary-candidates` 모두 HTTP 503을 반환했다. 임의 CSV 생성/복원은 하지 않았으며 보존본과 소유자 확인 후 승인된 복구가 필요하다. 기존 503 복구·CSV 안정성 자체를 검증하는 단위 테스트 6개는 테스트용 CSV를 사용해 통과했지만 기본 배포 파일 부재는 이 테스트에 포함되지 않는다. 따라서 A01은 현재 P1 미해결이다.
+
+지정 Conda Python 3.12.15에서 `test_security_integrity` 14개, `test_upload_guard` 10개, `test_worker_render_limits` 2개, `test_static_assets` 6개, `test_dictionary_learning` 6개가 통과했다. 모두 격리 fixture 기반이며 운영 자료·실제 대형 모델·대용량 부하는 사용하지 않았다. 예상 오류 주입에 따른 ERROR 로그는 해당 assertion 통과와 함께 발생했다. 선택 코드 조사에서 shell 명령 문자열 실행·DOM `innerHTML`·정적 외부 URL 의존은 발견하지 않았다. 전체 Git 이력의 비밀정보 검증이나 전수 보안 감사는 수행하지 않았다.
+
+포트 8000에는 listener가 없었으나, WMI 권한 거부로 Python 프로세스 전체의 listener 확인은 불가했다. 기본 실행 예시의 bind는 loopback이며 현재 실행 서버의 다른 인터페이스 노출 여부를 확인한 것은 아니다. 공유 workspace token은 사용자 인증/작업 권한을 제공하지 않는다. 사내망 다중 사용자 노출 전 별도 인증·권한 및 네트워크 경계가 필요하다. OSV 조회의 기존 네트워크 BLOCKED, Rocky/Podman·실제 Linux FFmpeg 및 파일 권한, Chrome 94, ARM64, 실제 디스크 고갈·강제 종료, 동일 계정 파일 교체 TOCTOU는 미검증으로 유지한다. 제품 코드·사용자 데이터를 변경하지 않았다.
