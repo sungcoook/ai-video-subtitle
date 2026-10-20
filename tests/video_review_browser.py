@@ -267,6 +267,8 @@ def run(stage):
             cdp.call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':900,'deviceScaleFactor':1,'mobile':False})
             # Exercise real upload widgets without starting inference.
             cdp.evaluate("(async()=>{await openBatch('');return true})()")
+            assert cdp.evaluate("document.getElementById('limits').textContent===`MP4 · MOV · MKV · AVI · WEBM / 파일당 ${state.config.max_file_bytes/1024/1024}MiB · 1회 합계 ${state.config.upload_max_bytes/1024/1024}MiB · 작업당 ${state.config.max_files}개`")
+            checks.append('upload_limits_match_server_config')
             cdp.call('DOM.enable')
             document=cdp.call('DOM.getDocument')['root']['nodeId']
             file_node=cdp.call('DOM.querySelector',{'nodeId':document,'selector':'#files-input'})['nodeId']

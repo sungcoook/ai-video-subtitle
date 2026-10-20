@@ -1,5 +1,11 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 업로드·작업 목록 UI (부분 수정, 검증 BLOCKED)
+
+- 기존 `tests.video_review_browser`의 업로드 assertion은 파일 input 등록 후 대기 상태·비자동 시작, 폴더의 중첩 경로·`video2`/`video10` 자연 정렬, 드롭 등록을 확인한다. 해당 자동화는 `av` import 오류로 실행되지 않았다. FastAPI/API 테스트도 이 Python 환경에는 `fastapi` 등 필수 모듈이 없어 실행할 수 없다. 연속 클릭·빠른 작업 전환·등록 취소, 빈 선택, 실제 업로드 진행/오류 UI, 크기 초과 브라우저 동작은 미검증이다.
+- 재현된 안내 불일치 1건: 화면은 파일별 2,048MiB와 작업당 개수만 표시했지만 API는 한 번의 업로드 합계 8,192MiB 제한도 적용했다. API 구조는 그대로 두고 안내에 서버 설정의 합계 상한을 표시하도록 수정했으며, 기존 브라우저 검사에 설정값 일치 assertion을 추가했다. `MB` 표기는 실제 계산 단위에 맞춰 `MiB`로 고쳤다.
+- 테스트 완료로 간주하지 않는다. 현재 가능한 검증은 브라우저/Python 자동화 실행이 환경 의존성 부족으로 BLOCKED이며 Chrome UI assertion은 미실행이다. Python 테스트 파일 문법 검사와 `git diff --check`는 통과했다. 업로드 계약 테스트를 실행할 수 있는 기존 앱 환경에서 `tests.video_review_browser --stage 1`, `tests.test_app`, `tests.test_upload_guard`를 재실행한다.
+
 ## 2026-10-20 첫 화면·정적 리소스 검증 (BLOCKED)
 
 - 기존 `tests.test_static_assets`는 `fastapi` 미설치로 import 단계에서 실행되지 않았다. Chrome 실행 파일은 있으나 `av` 미설치로 격리 앱 서버가 시작되지 않아 첫 화면, 자산 로딩, 오류/외부 요청 및 초기 버튼·메뉴 목록을 브라우저에서 확인하지 못했다.
