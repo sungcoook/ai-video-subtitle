@@ -378,3 +378,7 @@ python -B -X utf8 scripts/backup_workspace.py backups/manual-YYYYMMDD-HHMMSS.sql
 Windows `subtitle-ai` 환경의 격리 검사에서 관련 파이프라인 단위/API 검사 112개가 통과했다. 여기에는 다중 큐·자연 정렬, 모델/분할 옵션, 체크포인트 중지·복구, 원본 불변, revision 경쟁, 구조 편집, 네 출력 형식과 한국어·특수문자·이모지·여러 줄, ZIP snapshot, 실제 2초 MP4 렌더·디코딩·자막 픽셀 확인이 포함된다. 최신 Chrome 격리 검사 stage 12도 외부 revision 자동 갱신, CC 교체, 편집 초안 보존, 10초 무음 구간에서 활성 자막 없음과 콘솔 런타임 오류 없음을 통과했다.
 
 로컬 `models/small`을 `device='cpu'`, `compute_type='int8'`, `local_files_only=True`로 직접 로딩해 5초 시험 클립 추론이 7.843초에 완료되는 것도 확인했다. 이 제한 표본에서 Whisper 원시 구간 종료가 6.98초로 입력 보고 길이 5.013초를 넘었다. 애플리케이션의 `Store.complete()`는 이런 비정상 시각을 임의 보정하거나 저장하지 않고 거부하도록 기존 검사가 유지된다. 이 단일 표본은 인식 품질·성능 대표값이 아니며, 네 모델 전체 실제 추론, 실제 신고 영상의 원시 시각, 장시간 8GB 환경, 실제 Chrome 94와 Rocky Linux는 여전히 미검증이다.
+
+### 2026-10-20 Windows 호환성 확인 범위
+
+Windows 11 / Python 3.12.15 AMD64에서 FFmpeg 플랫폼·정적 자산·업로드·4개 자막 형식 테스트 28개, `pip check`, 번들 FFmpeg의 libass 필터, 격리된 한글/공백/특수문자 SQLite 경로 쓰기를 확인했습니다. Rocky Linux 9/10, Linux 권한·잠금·코덱/글꼴, 오프라인 실제 모델 로딩, ARM64/x86_64 간 호환 및 Podman은 실행하지 않았으며 PASS가 아닙니다. 오프라인 Chrome 브라우저 실행은 GPU 프로세스 종료로 검사 불가였습니다. 상세한 미검증 목록과 Rocky 재현 명령은 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.

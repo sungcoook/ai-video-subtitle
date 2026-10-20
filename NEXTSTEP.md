@@ -1,5 +1,14 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 Windows·Rocky Linux·오프라인 검증
+
+- Windows 실측 환경: Windows 11 10.0.26100, Miniforge `subtitle-ai` Python 3.12.15 64-bit AMD64, SQLite 3.53.4, faster-whisper 1.2.1, av 18.1.0. `pip check` 통과. Rocky/Chrome 94/Podman은 이 환경에서 실행하지 않았다.
+- 현재 OS에서 확인: `tests.test_ffmpeg_platform`, `tests.test_static_assets`, `tests.test_upload_guard`, `tests.test_four_formats` 합계 28개 통과. 기존 FFmpeg Windows 번들 9.0.2가 선택되고 `subtitles`/`ass`(libass) 필터가 존재했다. 격리 임시 폴더의 198자 한글·공백·특수문자 SQLite 경로에서 DB 생성 및 한글 UTF-8 왕복 성공. 앱이 경로 부모 디렉터리를 생성했고 테스트 프로세스가 해당 임시 위치에 쓸 수 있었다.
+- 오프라인/정적 리소스: HF 오프라인 플래그를 설정하고 로컬 `models/small` 존재 및 `local_files_only=True` 코드 경로를 확인했다(이번에는 모델 로딩·추론을 하지 않아 오프라인 추론 PASS가 아니다). `tests.test_static_assets`에서 루트·하위 경로의 로컬 CSS/JS/폰트 MIME·대소문자·ETag 검증 통과. 프런트엔드의 `http(s)` 문자열은 SVG namespace URI뿐이고 외부 CDN/폰트 참조는 없었다. 오프라인 Chrome 브라우저 검사는 Chrome GPU 프로세스 fatal 종료로 실패하여 UI 외부요청 검사는 BLOCKED다.
+- 범위 밖/미검증: Linux 경로·대소문자 구분 파일시스템, chmod/서비스 계정·SQLite 잠금, Linux FFmpeg 실행/코덱/한글 글꼴, Rocky 9/10 wheel과 CPU 명령어 호환, 모델 오프라인 실제 로딩, 서버 복구·사내망 방화벽/접근통제, Podman 볼륨·SELinux, ARM64. 이번의 `test_ffmpeg_platform` Linux 분기는 mock이며 Rocky 검증이 아니다. Chrome 94도 실기 PASS가 아니다. 현재 확인은 Windows AMD64 한 대에 한정된다.
+- Rocky 후속 재현(대상에 이미 준비된 도구/패키지만 사용, 설치·다운로드하지 말 것): `cat /etc/rocky-release; uname -m; python3 --version; python3 -m pip check; command -v ffmpeg; ffmpeg -hide_banner -filters | grep -E ' subtitles | ass '`; `python3 -B -m unittest tests.test_ffmpeg_platform tests.test_static_assets tests.test_upload_guard tests.test_four_formats -q`. 승인된 서비스 계정으로 격리 경로를 지정하고 `test -w "$SUBTITLE_WORKSPACE_ROOT"` 및 해당 경로 아래 한글 파일명 SQLite 쓰기/삭제 테스트를 수행한다. `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` 상태에서 로컬 모델만 로드하고 짧은 합성 음성 1회로 확인한다. 그 뒤 loopback 단일 worker로 서버를 시작해 `/api/config` 상태 코드와 assets/font를 확인하고 Ctrl+C 종료 및 재시작 후 작업 복구를 확인한다. 외부 DNS/인터넷은 차단된 상태로 검사한다.
+- Podman은 이미지/Containerfile을 새로 만들지 않고 별도 배포 승인 후에만 검증한다: 기존 승인 이미지 digest, 비특권 서비스 사용자, 제한된 호스트 포트/loopback, 전용 데이터 볼륨의 UID/GID·`:Z` SELinux 라벨, 재시작 후 같은 격리 작업 복구, 종료 유예 및 로그/외부 통신 정책을 확인한다. 실제 Rocky/Podman 검증 전까지 배포 가능 판정은 보류한다. 제품 코드 변경 및 패키지 설치는 없었다.
+
 ## 2026-10-20 프론트엔드 성능 검사
 
 - 환경/범위: Windows Chrome **155.0.8059.85**, Python 테스트 실행 파일은 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`. 300개 합성 자막, 앱 격리 저장소, 기존 Chrome stage 12 플레이어 회귀를 사용했다. 실제 영상/Whisper 추론은 실행하지 않았다.
