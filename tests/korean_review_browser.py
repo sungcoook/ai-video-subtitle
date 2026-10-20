@@ -11,13 +11,14 @@ from backend.app.config import ROOT
 from backend.app.store import Store, export_text
 from scripts.cdp import CDP
 from tests.browser_integration import wait_url
+from tests.dictionary_fixture import write_dictionary
 
 
 def run():
     root=ROOT/'test_runs'/('dictionary-review-browser-'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     root.mkdir()
     dictionary=root/'korean_terms.csv'
-    dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
+    fixture=write_dictionary(dictionary)
     source=ROOT/'test_runs/four-formats-20261013-142715/test-only.mp4'
     store=Store(root/'data/workspace.sqlite3')
     original='타자마를 착용하지 마세요. HR 디본관에서 교육합니다.'
@@ -52,6 +53,7 @@ def run():
         tabs=wait_url('http://127.0.0.1:9235/json')
         cdp=CDP(next(t for t in tabs if t['type']=='page')['webSocketDebuggerUrl'])
         cdp.call('Page.enable');cdp.call('Runtime.enable')
+        browser_version=cdp.call('Browser.getVersion')
         cdp.call('Page.navigate',{'url':'http://127.0.0.1:8767/'})
         wait("typeof state!=='undefined' && state.result?.segments.length===2 && !state.loading")
         assert cdp.evaluate("!document.querySelector('.review-hint') && document.getElementById('korean-review-notice').hidden")
@@ -59,6 +61,8 @@ def run():
         wait("document.querySelectorAll('.review-hint').length===2 && document.getElementById('korean-review-notice').textContent.includes('검수 완료')")
         assert cdp.evaluate("!document.querySelector('.review-backdrop').querySelector('mark') && [...document.querySelectorAll('.review-hint')].map(b=>b.textContent).join('|')==='\"타자마\" → \"파자마\"|\"HR 디본관\" → \"HRD 본관\"' && document.getElementById('korean-review-notice').textContent.includes('사용자 사전에 등록된 교정 대상')")
         checks.append('normal_and_former_kiwi_cases_no_highlight_dictionary_only')
+        assert cdp.evaluate("getComputedStyle(document.querySelector('.review-hint')).color==='rgb(155, 85, 21)' && !document.getElementById('korean-review-notice').textContent.includes('CSV 오류')")
+        checks.append('orange_style_and_no_csv_error_when_loaded')
         for fmt in ('txt','srt','vtt','smi'):
             cdp.evaluate(f"setTab('{fmt}')")
             wait("document.querySelectorAll('.review-hint').length===2")
@@ -95,7 +99,7 @@ def run():
         dictionary.write_text('incorrect,correct\r\n',encoding='utf-8-sig')
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
         wait("document.getElementById('korean-review-notice').textContent.includes('검토할 후보 없음')")
-        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
+        dictionary.write_bytes(fixture)
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
         wait("document.querySelectorAll('.review-hint').length===2")
         checks.append('dictionary_hot_reload_same_text_without_restart')
@@ -103,7 +107,7 @@ def run():
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new Event('input',{bubbles:true}))")
         wait("document.getElementById('korean-review-notice').textContent.includes('CSV 오류')")
         assert cdp.evaluate("state.editing && !document.querySelector('textarea').disabled && !document.querySelector('.review-hint')")
-        dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
+        dictionary.write_bytes(fixture)
         cdp.evaluate("(()=>{const t=document.querySelectorAll('textarea')[1];t.value="+json.dumps('😀\n타자마 HR 디본관')+";t.dispatchEvent(new Event('input',{bubbles:true}));})()")
         wait("document.querySelectorAll('.review-hint').length===2")
         cdp.evaluate("(()=>{const t=document.querySelectorAll('textarea')[1];t.focus();t.setSelectionRange(0,0);t.dispatchEvent(new CompositionEvent('compositionstart'));})()")
@@ -112,6 +116,7 @@ def run():
         cdp.evaluate("document.querySelectorAll('textarea')[1].dispatchEvent(new CompositionEvent('compositionend'))")
         wait("document.querySelectorAll('.review-hint').length===2")
         assert cdp.evaluate("document.querySelectorAll('textarea')[1].selectionStart===3")
+        assert cdp.evaluate("!document.getElementById('korean-review-notice').textContent.includes('CSV 오류')")
         checks.append('json_error_recovery_unicode_newline_composition_caret')
         cdp.evaluate("document.querySelector('.review-hint').click();document.querySelector('.review-hint').click()")
         expected='검토 😀\n파자마 HRD 본관'
@@ -119,6 +124,8 @@ def run():
         cdp.evaluate("document.getElementById('save').click()")
         wait("!state.editing && state.result?.job.revision===1")
         saved=store.result(selected)
+        reloaded=cdp.evaluate(f"fetch('/api/videos/{selected}/subtitles').then(r=>r.json())")
+        assert reloaded['segments'][1]['saved_text']==expected
         assert saved['segments'][1]['saved_text']==expected and saved['segments'][1]['original_text']==original
         assert (saved['segments'][1]['start'],saved['segments'][1]['end'])==(1,1.8)
         for fmt in ('txt','srt','vtt','smi'):
@@ -137,7 +144,9 @@ def run():
         assert cdp.evaluate("!document.querySelector('.review-hint') && !document.querySelector('.review-backdrop mark')")
         checks.append('frontend_blocks_kiwi_payload_even_if_received')
         (root/'screen.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
-        (root/'report.json').write_text(json.dumps({'passed':len(checks),'checks':checks,
+        errors=[e['params']['exceptionDetails'].get('text') for e in cdp.events if e.get('method')=='Runtime.exceptionThrown']
+        assert not errors,errors
+        (root/'report.json').write_text(json.dumps({'passed':len(checks),'checks':checks,'browser':browser_version,'python':sys.executable,'js_errors':errors,
             'limits':['Physical Windows IME and MP4/playback not retested; existing output logic unchanged.']},ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps({'passed':len(checks),'report':str(root/'report.json')},ensure_ascii=False),flush=True)
     finally:

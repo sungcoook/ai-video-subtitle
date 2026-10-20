@@ -12,11 +12,20 @@ from backend.app.korean_review import KoreanReview
 from backend.app.config import ROOT, Settings
 from backend.app.main import create_app
 from backend.app.store import Store, DomainError, export_text
+from tests.dictionary_fixture import write_dictionary
 
 
 class KoreanReviewTests(unittest.TestCase):
     def setUp(self):
-        self.review = KoreanReview()
+        (ROOT/'test_runs').mkdir(exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=ROOT/'test_runs')
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name)/'terms.csv'
+        write_dictionary(self.path)
+        self.review = KoreanReview(self.path)
+        environment = patch.dict('os.environ', {'SUBTITLE_TERM_DICTIONARY':str(self.path)})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def analyze(self,text):
         return self.review.review([SimpleNamespace(id='s',text=text)])['items'][0]['issues']
@@ -74,18 +83,25 @@ class KoreanReviewTests(unittest.TestCase):
             path.write_text('incorrect,correct\n주,주\n',encoding='utf-8-sig')
             with self.assertRaises(DomainError):KoreanReview(path).review([SimpleNamespace(id='s',text='주')])
 
-    def test_migration_preserves_every_json_variant_and_empty_reason(self):
+    def test_legacy_json_variants_can_be_loaded_without_changing_source(self):
         source=ROOT/'backend/dictionaries/korean_terms.json'
         raw=source.read_bytes();data=json.loads(raw.decode('utf-8-sig'))
         if isinstance(data,dict):data=data['terms']
         expected=[{'incorrect':wrong,'correct':item['correct']} for item in data for wrong in item['incorrect']]
-        target=source.with_suffix('.csv')
+        # Exercise the historical schema conversion in a temporary CSV only.
+        target=self.path
+        with target.open('w',encoding='utf-8-sig',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=['incorrect','correct'])
+            writer.writeheader();writer.writerows(expected)
         with target.open(encoding='utf-8-sig',newline='') as f:
             actual=list(csv.DictReader(f))
         for mapping in expected:self.assertIn(mapping,actual)
         self.assertTrue(target.read_bytes().startswith(b'\xef\xbb\xbf'))
         self.assertEqual(source.read_bytes(),raw)
-        self.assertEqual(self.analyze('모비')[0]['suggestion'],'로비')
+        service=KoreanReview(target)
+        for mapping in expected:
+            issues=service.review([SimpleNamespace(id='s',text=mapping['incorrect'])])['items'][0]['issues']
+            self.assertTrue(any(issue['suggestion']==mapping['correct'] for issue in issues))
 
     def test_csv_quoted_commas_quotes_newlines_and_multiple_variants(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'test_runs') as directory:

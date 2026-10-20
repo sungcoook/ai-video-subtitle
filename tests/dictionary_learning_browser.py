@@ -13,12 +13,14 @@ from backend.app.config import ROOT
 from backend.app.store import Store,export_text
 from scripts.cdp import CDP
 from tests.browser_integration import wait_url
+from tests.dictionary_fixture import write_dictionary
 
 
 def run():
     root=ROOT/'test_runs'/('dictionary-learning-browser-'+datetime.now().strftime('%Y%m%d-%H%M%S'));root.mkdir()
-    dictionary=root/'terms.csv';dictionary.write_bytes((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes())
-    initial=dictionary.read_bytes();production_hash=hashlib.sha256(initial).hexdigest()
+    dictionary=root/'terms.csv';initial=write_dictionary(dictionary)
+    production=ROOT/'backend/dictionaries/korean_terms.csv'
+    production_hash=hashlib.sha256(production.read_bytes()).hexdigest() if production.exists() else None
     source=ROOT/'test_runs/four-formats-20261013-142715/test-only.mp4'
     store=Store(root/'data/workspace.sqlite3')
     bid=store.register([{'id':f'learn{i}','name':f'사전검증{i}.mp4','relative_path':f'사전검증{i}.mp4','path':source,'digest':'fixture','duration':2} for i in range(3)])
@@ -51,6 +53,7 @@ def run():
         browser=subprocess.Popen(['C:/Program Files/Google/Chrome/Application/chrome.exe','--headless=new','--disable-gpu','--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--remote-debugging-port=9236',f'--user-data-dir={root/"browser-profile"}','about:blank'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
         cdp=CDP(next(tab for tab in wait_url('http://127.0.0.1:9236/json') if tab['type']=='page')['webSocketDebuggerUrl'])
         cdp.call('Page.enable');cdp.call('Runtime.enable');cdp.call('Page.navigate',{'url':'http://127.0.0.1:8768/'})
+        browser_version=cdp.call('Browser.getVersion')
         wait("typeof state!=='undefined' && state.selected==='learn0' && state.result?.segments.length===3 && !state.loading")
         assert cdp.evaluate("!document.getElementById('dictionary-learning') || document.getElementById('dictionary-learning').hidden")
         edit_save()
@@ -98,8 +101,10 @@ def run():
         cdp.evaluate("window.__confirm=window.confirm;window.confirm=()=>true;document.getElementById('cancel').click();window.confirm=window.__confirm")
         assert store.result('learn2')['job']['revision']==0
         checks.append('new_term_next_review_without_restart_cancel_never_learns')
-        assert hashlib.sha256((ROOT/'backend/dictionaries/korean_terms.csv').read_bytes()).hexdigest()==production_hash
-        report={'passed':len(checks),'checks':checks,'production_csv_hash_unchanged':True,
+        assert (hashlib.sha256(production.read_bytes()).hexdigest() if production.exists() else None)==production_hash
+        errors=[e['params']['exceptionDetails'].get('text') for e in cdp.events if e.get('method')=='Runtime.exceptionThrown']
+        assert not errors,errors
+        report={'passed':len(checks),'checks':checks,'production_csv_hash_unchanged':True,'browser':browser_version,'python':sys.executable,'js_errors':errors,
                 'limits':['Physical Windows IME and long Whisper/MP4 not rerun.']}
         (root/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps({'passed':len(checks),'report':str(root/'report.json')},ensure_ascii=False),flush=True)

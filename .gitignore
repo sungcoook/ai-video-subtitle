@@ -34,3 +34,5 @@ backups/
 *.pth
 *.onnx
 *.bin
+# User-maintained deployment data; commit only the empty schema example.
+/backend/dictionaries/korean_terms.csv
