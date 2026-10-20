@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 파일 입출력·FFmpeg·디스크 검사
+
+- 환경/의존성 확인: 셸 기본 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe` (Python 3.12)이며 `fastapi`, `starlette`, `av`, `numpy`, `faster_whisper`, `uvicorn`, `httpx`, `multipart`, `psutil`이 모두 import 불가였다. 그래서 첫 시도에서 `tests.test_upload_guard`와 `tests.test_batch_download`는 `ModuleNotFoundError: No module named 'fastapi'`로 수집되지 않았다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 위 모듈이 모두 설치되어 있었다. 임의 설치 없이 해당 환경에서 이어 검사했다. `Settings().ffmpeg()`는 저장소 번들 `tools/ffmpeg/bin/ffmpeg.exe`를 반환했고 파일이 존재했다.
+- 기존 격리 테스트: Conda 환경에서 `tests.test_upload_guard`, `tests.test_ffmpeg_platform`, `tests.test_batch_download` 총 21개 통과. 업로드 임시 multipart spool 종료, 크기/공간 부족·중단 시 부분 파일 정리, ZIP의 디스크 파일 생성·1MiB 청크 복사·취소·실패·TTL 삭제 범위·MP4 결과 캐시 재사용을 확인했다. ZIP 응답은 1MiB 스트리밍이며 전체 응답을 메모리에 모으지 않는다. 대량 스트레스나 긴 영상 렌더는 실행하지 않았다.
+- 재현 및 수정 1건: 개별 MP4 API는 `submit_render()`에 용량/예약 공간 한도를 넘기지 않아 `Worker.render()`가 블로킹 `wait()` 경로로 감시 없이 FFmpeg를 기다렸다. ZIP MP4와 달리 개별 렌더는 크기·디스크 한도 및 cooperative stop 점검이 빠지는 경로를 코드와 격리 fake-process 테스트로 확인했다. 개별 렌더도 기존 `SUBTITLE_BATCH_MAX_MB`/`SUBTITLE_BATCH_RESERVE_MB` 한도를 전달하고, 250ms polling 중 취소·크기·여유 공간을 확인하도록 했다. 합성 FFmpeg가 11B partial을 쓰고 제한이 10B인 동일 조건에서 수정 전 로직은 wait 완료 후 11B를 final로 확정했지만, 수정 후에는 즉시 실패 처리·프로세스 종료·partial 11B 제거(final 0B)했다. free=9B/reserve=10B 조건도 수정 후 즉시 실패하고 partial을 제거했다. 이는 mock 파일 동작 비교이며 실제 렌더 성능 측정은 아니다.
+- 회귀: `tests.test_worker_render_limits`, `tests.test_worker_recovery`, `tests.test_app`, `tests.test_four_formats` 28개 통과. 기존 실제 2초 합성 영상 FFmpeg 렌더 및 원본 불변 테스트 포함. 앞서 실행한 업로드·FFmpeg 플랫폼·batch ZIP 21개도 전부 통과했다. 대용량 파일·실제 디스크 고갈·강제 프로세스 종료는 시험하지 않았다.
+- 보존/미검증: 업로드·ZIP·MP4 파일 삭제 정책과 저장 구조는 바꾸지 않았다. 업로드 원본 및 기존 완료 렌더 삭제 없음. 모델·사용자 데이터·운영 서버 미접촉. 반복 다운로드의 OS/프록시 캐시 정책과 운영 규모 디스크 증가량은 측정하지 않았다.
+
 ## 2026-10-20 Whisper·작업 큐 자원 검사
 
 - 범위/환경: Windows 11 10.0.26100, Python 3.12.10, 논리 CPU 6개. 운영 DB/서버/모델을 건드리지 않았고 Whisper 추론·모델 다운로드·장시간 작업은 실행하지 않았다. 현재 `av`, FastAPI, Uvicorn, NumPy, faster-whisper가 없어 앱·실제 모델 테스트는 실행 불가했다.

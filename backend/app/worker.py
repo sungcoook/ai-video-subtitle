@@ -293,21 +293,18 @@ class Worker:
             self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            if cancel_event is None:
-                code = self.process.wait()
-            else:
-                while self.process.poll() is None:
-                    if cancel_event.is_set() or self.stop_event.is_set():
-                        raise DomainError('일괄 MP4 생성이 취소되었습니다.')
-                    if max_bytes and partial.is_file() and partial.stat().st_size > max_bytes:
-                        raise DomainError('MP4 파일 용량 제한을 초과했습니다. 영상을 나눠주세요.')
-                    if shutil.disk_usage(folder).free < reserve_bytes:
-                        raise DomainError('MP4 생성 중 디스크 여유 공간이 부족합니다.')
-                    try:
-                        self.process.wait(timeout=.25)
-                    except subprocess.TimeoutExpired:
-                        pass
-                code = self.process.returncode
+            while self.process.poll() is None:
+                if (cancel_event and cancel_event.is_set()) or self.stop_event.is_set():
+                    raise DomainError('MP4 생성이 취소되었습니다.')
+                if max_bytes and partial.is_file() and partial.stat().st_size > max_bytes:
+                    raise DomainError('MP4 파일 용량 제한을 초과했습니다. 영상을 나눠주세요.')
+                if shutil.disk_usage(folder).free < reserve_bytes:
+                    raise DomainError('MP4 생성 중 디스크 여유 공간이 부족합니다.')
+                try:
+                    self.process.wait(timeout=.25)
+                except subprocess.TimeoutExpired:
+                    pass
+            code = self.process.returncode
             if code or self.stop_event.is_set() or not partial.is_file() or not partial.stat().st_size:
                 raise RuntimeError('FFmpeg rendering failed')
             partial.replace(final)

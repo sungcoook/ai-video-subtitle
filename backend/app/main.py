@@ -585,7 +585,8 @@ def create_app(settings=None, model_factory=None):
             app.state.worker.ensure_available()
             render, srt = app.state.store.create_render(job_id, body.revision)
             if srt is not None:
-                app.state.worker.submit_render(render['id'], srt)
+                app.state.worker.submit_render(render['id'], srt,
+                    max_bytes=settings.batch_max_bytes, reserve_bytes=settings.batch_reserve_bytes)
         return {k: v for k, v in render.items() if k != 'path'}
 
     @app.get('/api/renders/{render_id}')

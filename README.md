@@ -240,6 +240,8 @@ SMI CP949 변환 불가 문자는 조용히 버리지 않고 오류를 냅니다
 
 `BatchDownloads`는 plan_key/revision을 확인한 뒤 DB 읽기 snapshot을 고정하여 ZIP을 생성합니다. 이후 편집을 기존 ZIP에 섞지 않습니다. 준비 상태는 메모리이므로 서버 재시작 뒤 다시 요청해야 합니다. 자체 marker가 있는 임시 폴더만 전송 종료/취소/TTL 등에 정리합니다. 정상 작업의 업로드 원본은 자막 생성 완료만으로 자동 삭제하지 않습니다.
 
+개별 및 ZIP MP4 렌더는 `SUBTITLE_BATCH_MAX_MB`와 `SUBTITLE_BATCH_RESERVE_MB` 한도를 감시합니다. 취소·한도 초과·공간 부족 시 해당 렌더의 미완성 `partial.mp4`만 제거하며, 기존 완료 렌더나 업로드 원본은 건드리지 않습니다.
+
 SQLite는 `data/workspace.sqlite3`, 원본은 `uploads/`, 결과와 렌더는 `outputs/`, 체크포인트는 `data/checkpoints/`, 초기화 격리는 `data/reset_trash/`입니다. 단일 앱 소유 lock을 사용합니다. 배포 이관 전 저장 경로 이식·백업·복구를 별도 검증해야 하며 DB/영상/모델/CSV를 Git으로 옮기지 않습니다.
 
 ## 9. API와 설정
