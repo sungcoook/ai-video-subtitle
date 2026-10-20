@@ -1,5 +1,11 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 테스트 환경·결과 신뢰성 감사
+
+- 기본 셸 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe`이며 FastAPI 등 모듈이 없어 이전 일부 테스트 수집이 실패했다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 의존성이 준비되어 있었다. 과거 기록에 Python 경로가 없으면 소급 추정하지 않고 `환경 확인 불가`로 분류한다.
+- Conda에서 체크포인트·작업 제어·초기화·편집/저장·앱/MP4·ZIP·worker·업로드·FFmpeg 플랫폼 관련 **85개** 회귀 통과. 별도 기존 5.013초 합성 클립 실제 small CPU/int8 smoke 1회: 로딩 1.841초, 추론 2.757초, 구간 1개. 회귀는 주로 격리 DB/합성 입력/Mock 모델이며 실제 모델 smoke는 정확도 확인이 아니다.
+- 세 범주와 상세 명령, 과거 기록의 환경 추적 한계 및 미검증 범위를 [TEST_VALIDATION.md](TEST_VALIDATION.md)에 정리했다. README의 과거 집계와 Chrome 94 표현을 현행 판정과 구분했다. 운영 데이터/모델/DB 변경 및 패키지 설치 없음.
+
 ## 2026-10-20 파일 입출력·FFmpeg·디스크 검사
 
 - 환경/의존성 확인: 셸 기본 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe` (Python 3.12)이며 `fastapi`, `starlette`, `av`, `numpy`, `faster_whisper`, `uvicorn`, `httpx`, `multipart`, `psutil`이 모두 import 불가였다. 그래서 첫 시도에서 `tests.test_upload_guard`와 `tests.test_batch_download`는 `ModuleNotFoundError: No module named 'fastapi'`로 수집되지 않았다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 위 모듈이 모두 설치되어 있었다. 임의 설치 없이 해당 환경에서 이어 검사했다. `Settings().ffmpeg()`는 저장소 번들 `tools/ffmpeg/bin/ffmpeg.exe`를 반환했고 파일이 존재했다.

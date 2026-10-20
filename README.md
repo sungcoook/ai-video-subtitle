@@ -320,13 +320,16 @@ Chrome 대체 경로 시험은 CMD에서 `set QA_NO_POPOVER=1` 후 static_assets
 
 **주의:** 모든 `tests/*.py`가 재생성 가능한 단위 검사인 것은 아닙니다. 일부는 기존 `test_runs/four-formats-20261013-142715/test-only.mp4`, references, 원본 또는 과거 모델을 필요로 합니다. `test_runs`를 일괄 삭제하거나 모든 실험 스크립트를 실행하지 않습니다. 루트 `test_whisper.py`도 수동 실험이며 기본 unittest 탐색에 넣지 않습니다. 누락 조사/실제 모델 검사는 별도 승인·짧은 샘플을 전제로 합니다.
 
-최근 검증 근거:
+최근 검증 근거(과거 기록과 이번 재현은 구분합니다):
 
 | 시점/환경 | 실제 결과 |
 |---|---|
-| 체크포인트 개발 당시 | 전체 153개 실행: 146 통과·7 skip, 모의 작업/체크포인트/초기화 포함 |
-| Chrome 94 예방 점검 / Windows Chrome 155 | 단위 6개, 일반 브라우저 45개, 기능 결손 경로 47개, 생성 제어 18개 통과 |
+| 체크포인트 개발 당시(과거 기록) | 전체 153개 실행: 146 통과·7 skip으로 기록됨. 사용한 Python 실행 파일 경로는 보존 기록에서 확인 불가하며, 모의 작업/체크포인트/초기화 포함 |
+| 브라우저 과거 기록 | Windows Chrome 155에서 일부 browser assertion 통과 기록. Chrome 94 실기 검증이 아니며, Python 실행 파일 경로는 확인 불가 |
+| 2026-10-20 테스트 신뢰성 재검증 | 지정 Conda Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에서 핵심 85개 테스트 통과; 기존 5.013초 fixture에 대한 실제 small CPU/int8 smoke 1회 성공. 범위·Mock 여부는 [테스트 검증](TEST_VALIDATION.md) |
 | 이번 파일 정리 | 최종 결과는 [파일 감사의 검증 절](docs/FILE_AUDIT.md#검증-결과) 참조. 미실행 검사를 완료로 기록하지 않음 |
+
+과거 README/NEXTSTEP의 “현재 Python 환경에 의존성이 없어 BLOCKED”라는 표현은 당시 사용한 시스템 Python에 한정된 설명입니다. 프로젝트에 준비된 Conda `subtitle-ai` 환경 전체가 의존성 부족이었다는 뜻은 아니며, 이전 실행 기록에 인터프리터 경로가 없으면 환경을 소급 추정하지 않습니다. 과거 집계와 이번 재실행 결과의 차이는 [테스트 신뢰성 감사](TEST_VALIDATION.md)를 기준으로 해석하세요.
 
 알려진 한계는 실제 한국어 체크포인트 경계 품질/메모리 비용, 복잡한 구조 원본 비교, 실제 신고 영상의 원시 ASR 시각, 물리 IME, 구형 Chrome·Linux·오프라인 반입 실기, 대용량·강제 종료/디스크 장애 시험입니다. 시간 공백·장시간 표시·반복은 검토 후보이지 오류 확정이 아닙니다. 2026-10-19 제한 검증에서는 `00:00~00:02`, `00:12~00:14` 합성 구간의 10초 공백이 SRT/VTT에 그대로 유지되고 SMI는 2초에 명시적으로 화면을 비웠으며, 브라우저 행 강조도 실제 `start <= currentTime < end` 구간에서만 활성화됐다. TXT/SRT/VTT/SMI와 ZIP은 최신 저장 revision을 사용했다. 실제 신고 영상의 Whisper 원본 시각이 올바른지는 별도 확인 대상이다.
 
@@ -358,13 +361,13 @@ python -B -X utf8 scripts/backup_workspace.py data/workspace.sqlite3 backups/man
 python -B -X utf8 scripts/backup_workspace.py backups/manual-YYYYMMDD-HHMMSS.sqlite3 test_runs/restore-YYYYMMDD-HHMMSS.sqlite3
 ```
 
-이번 실제 검증: Windows `subtitle-ai` Python에서 전체 단위 검사 **167개 실행: 160 통과·7 skip**, 이후 추가 수정 관련 **50개 통과**(새 보안·무결성 14개 포함). 초기 전체 검사에서는 기존 2초 영상에 범위를 넘는 합성 자막을 넣던 시험 1개가 실패했으며 해당 픽스처의 시간만 맞춘 후 재검증했다. 중간 관련 시험 명령의 모듈명 오타도 바로잡아 최종 명령에서 통과했다. 최신 Chrome 격리 검사 **47개·정적 자산 응답 54개**, 생성 제어 **18개** 통과. 운영 DB 읽기 전용 백업·복원은 integrity/FK/revision/기본 시간 오류가 없고 전체 논리 덤프가 일치했다. 다만 확장 업무 규칙 검사에서 기존 영상 길이 초과 구간 **1개**가 확인돼 자동 수정하지 않았다.
+과거 보안·무결성 기록은 전체 단위 검사 **167개 실행: 160 통과·7 skip**, 이후 관련 **50개 통과** 및 Chrome 검사 결과를 기록한다. 당시 Python 실행 파일 경로가 남지 않아 이 기록의 환경은 **확인 불가**이며 현재 지정 Conda 환경에서 재현한 수치가 아니다. 초기 전체 검사 실패 1개를 합성 fixture 수정 후 재검증했다는 내용도 과거 근거다. 운영 DB 백업/복원 및 확장 검사 역시 당시 기록에 한정하며, 상세 판정은 [TEST_VALIDATION.md](TEST_VALIDATION.md)를 참조한다.
 
 운영 DB 쓰기·마이그레이션·기존 파일 삭제·장시간 재추론은 하지 않았다. OSV 온라인 취약점 일괄 조회는 연결 실패로 **검증 불가**이며 의존성을 임의 업그레이드하지 않았다. 실제 Chrome 94·Rocky Linux·Podman, 전원 장애, 8GB 장시간 처리와 동일 OS 계정의 파일 교체 경쟁은 추가 검증 대상이다.
 
 ## 14. 자막 파이프라인 3단계 후속 검증 (2026-10-20)
 
-업로드부터 순차 Worker, 추론 결과 검증, SQLite 원본·AI 분할·revision 저장, 검수와 TXT/SRT/VTT/SMI·ZIP·MP4 출력까지의 기존 경로를 합성 데이터와 격리 저장소로 다시 확인했다. 운영 DB·업로드 영상·사용자 사전·모델 파일은 수정하거나 삭제하지 않았다. 자동 모드는 Whisper 구간을 유지하고, 적응형·고정 시간·과거 sentence 호환 모드는 각각 기존 함수와 검증 정책을 사용한다. Worker는 CPU/int8 로컬 모델을 작업 사이에 재사용하고 모델 키가 바뀔 때만 해제·재로딩한다.
+과거 단계 기록은 업로드부터 순차 Worker, SQLite 원본·AI 분할/revision, 검수와 TXT/SRT/VTT/SMI·ZIP·MP4까지의 합성 데이터·격리 저장소 검사를 보고한다. 운영 DB·사용자 데이터·모델 파일을 수정하지 않았다는 당시 기록은 보존한다. 다만 당시 Python executable 경로는 남지 않아 실행 환경은 확인 불가이며 이번 재검증과 별도다. 자동/적응형/고정 시간/sentence 모드와 CPU/int8 모델 재사용 설명은 현재 코드 기준이다.
 
 두 결함을 실제로 재현해 최소 수정했다.
 
