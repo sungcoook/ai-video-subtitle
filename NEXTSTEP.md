@@ -1,5 +1,14 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 백엔드·SQLite 최종 회귀
+
+- 환경/격리: `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15), Windows 11. 운영 DB·기존 작업을 사용하지 않고 기존 테스트의 임시 SQLite/합성 파일만 사용했다. 애플리케이션 코드 및 테스트 assertion 변경 없음.
+- PASS, 핵심 85개: `test_checkpoints`+`test_batch_control` 20, `test_reset_jobs` 10, `test_segment_edits` 6, `test_app` 10, `test_batch_download` 8, `test_four_formats` 9, `test_worker_recovery`+`test_worker_render_limits` 9, `test_upload_guard` 10, `test_ffmpeg_platform` 3. 총괄 실행 51.052초, `OK`.
+- PASS, 저장 무결성/호환성 추가 24개: `test_security_integrity` 14, `test_sentence_segmentation` 10. 총괄 실행 24.010초, `OK`. 두 명 동시 동일 revision 저장은 한 건만 성공하고 나머지는 409였으며, snapshot 생성 실패는 저장과 revision을 롤백했다. 구형 SQLite 스키마의 additive migration 후 기존 저장본·원본·revision 유지, 구형 API 및 기본 segmentation 설정도 합성 DB에서 확인했다.
+- 확인된 동작: 저장 충돌·중복 시작/재시작·취소·재기동 복구·원본 불변·오류 응답 계약·업로드 오류 정리·ZIP/MP4 snapshot 및 기존 결과 보호가 포함됐다. 기존 짧은 합성 MP4 렌더 경로도 테스트에서 실행했다. Whisper 관련 worker/checkpoint는 mock 합성 추론이며 실제 모델 추론 결과로 분류하지 않는다.
+- 로그 분류: `ERROR:root`/`WARNING:root`는 rollback, 실패 후 복구, invalid input, 공간 제한 등을 주입한 테스트에서 예상된 로그였고 해당 테스트는 모두 `ok`; unittest의 실패·오류는 0이다. BLOCKED 없음.
+- 남은 위험: 실제 운영 DB에서의 마이그레이션은 수행하지 않았고 production 복사본도 테스트하지 않았다. 실제 Whisper 추론/정확도·native 자원, 전원 차단 및 실제 디스크 고갈, 별도 프로세스/네트워크 장애 시 경합은 이번 회귀의 범위가 아니다. DB/API 계약은 테스트 fixture 기준으로만 호환성을 확인했다.
+
 ## 2026-10-20 Windows·Rocky Linux·오프라인 검증
 
 - Windows 실측 환경: Windows 11 10.0.26100, Miniforge `subtitle-ai` Python 3.12.15 64-bit AMD64, SQLite 3.53.4, faster-whisper 1.2.1, av 18.1.0. `pip check` 통과. Rocky/Chrome 94/Podman은 이 환경에서 실행하지 않았다.
