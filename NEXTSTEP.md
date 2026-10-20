@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 모델·분할 옵션·추론 상태 UI (BLOCKED)
+
+- 코드 확인: `/api/config`의 모델 목록으로 선택 UI를 구성하며 현재 설정은 `small`, `medium`, `large-v3`, `turbo`다. 각 모델의 로컬 준비 여부가 선택 및 시작 조건에 반영된다. 분할 UI는 기본 `auto`, `adaptive`, 5초, 10초이며, 기존 `sentence` 모드는 해당 작업을 열 때만 호환 옵션으로 표시한다. 기존 작업 선택 시 모델·분할 설정을 복원한다.
+- 시작 버튼은 빈 작업·미준비 모델·잘못된 시간·진행 중 요청/작업 스레드 오류에서 비활성화되며, `start()`도 `state.busy`를 검사한다. 진행률 표시는 서버가 확인한 값만 반영하고 종료 전 100%를 표시하지 않는다. SSE는 현재 batch ID만 적용하며 자막 응답은 요청 version과 선택 ID가 여전히 일치할 때만 적용한다.
+- 이번 환경의 재실행: `tests.generation_control_browser`는 `numpy` import 실패, `tests.progress_status_browser`는 API 서버 준비 실패로 BLOCKED. `tests.test_adaptive_segmentation`도 `fastapi` import 실패. 따라서 모델 실제 가용 목록, 옵션 전환/설정 복원, 중복 클릭, 실패·완료 상태, SSE 및 늦은 응답 race는 이번 실행에서 PASS가 아니다.
+- 참고 가능한 이전 격리 증거: `test_runs/generation-control-20261019-153241/report.json`의 18개 mock Chrome assertion은 대기→실행→일시중지/재개, SSE 재연결, 버튼 상태, 종료·초기화 문구, 예외 부재를 통과했다. 현재 실행 결과와 구분한다. 자동화에는 빠른 이중 시작 및 늦은 응답의 다른 작업 덮어쓰기 assertion이 없어, 의존성 복구 뒤 이 두 시나리오를 보강·검증한다.
+- 이번 작업에서 제품 코드는 수정하지 않았다. README 변경은 없다. 실제 Whisper 추론은 수행하지 않았다.
+
 ## 2026-10-20 업로드·작업 목록 UI (부분 수정, 검증 BLOCKED)
 
 - 기존 `tests.video_review_browser`의 업로드 assertion은 파일 input 등록 후 대기 상태·비자동 시작, 폴더의 중첩 경로·`video2`/`video10` 자연 정렬, 드롭 등록을 확인한다. 해당 자동화는 `av` import 오류로 실행되지 않았다. FastAPI/API 테스트도 이 Python 환경에는 `fastapi` 등 필수 모듈이 없어 실행할 수 없다. 연속 클릭·빠른 작업 전환·등록 취소, 빈 선택, 실제 업로드 진행/오류 UI, 크기 초과 브라우저 동작은 미검증이다.
