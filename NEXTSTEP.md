@@ -1,5 +1,11 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 첫 화면·정적 리소스 검증 (BLOCKED)
+
+- 기존 `tests.test_static_assets`는 `fastapi` 미설치로 import 단계에서 실행되지 않았다. Chrome 실행 파일은 있으나 `av` 미설치로 격리 앱 서버가 시작되지 않아 첫 화면, 자산 로딩, 오류/외부 요청 및 초기 버튼·메뉴 목록을 브라우저에서 확인하지 못했다.
+- 수정된 제품 코드는 없다. 원인 재현과 후속 실행을 위한 첫 화면 한정 Chrome 자동화는 `tests/first_screen_browser.py`에 두었다. `fastapi`와 `av`가 준비된 기존 프로젝트 환경에서 `python -B -m unittest tests.test_static_assets` 및 `python -B -m tests.first_screen_browser`를 실행하고, 기록된 결과를 갱신한다.
+- Chrome 94 실기 검증은 수행하지 않았으며 PASS가 아니다. README 동작 변경은 없다.
+
 ## 2026-10-20 자막 파이프라인 3단계 후속 결과
 
 - 완료: 합성·격리 데이터로 업로드→순차 Worker→추론 결과 검증→SQLite 원본/AI 분할/revision→검수→TXT/SRT/VTT/SMI·ZIP·MP4 경로를 확인했다. 관련 단위/API 112개와 최신 Chrome stage 12가 통과했다. `00:00~00:02`, `00:12~00:14` 공백 검증은 기존 결과를 재사용했고 브라우저 검사에서도 공백 중 활성 자막이 없었다.
