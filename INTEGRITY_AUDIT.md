@@ -4,6 +4,8 @@
 
 ## 1. 범위와 근거
 
+> **최신 상태:** 정적 리소스 수정은 `6f5ca18`에 커밋·푸시됐습니다. 이후 사용자 승인에 따른 A01/A02/A05 안정성 보완 결과는 10절을 우선합니다. 3~9절의 미수정·추가 승인 표현은 이전 단계 기록입니다.
+
 - README/NEXTSTEP, `backend/app`의 API·Store·revision overlay·업로드 guard·Worker·ZIP·CSV, `frontend`의 문서/스타일/영상/편집/사전/요청 경로, requirements·환경 기록·기존 테스트를 조사했습니다.
 - Windows Python 3.12.15 / SQLite 3.53.4 / FastAPI 0.143.0 / Starlette 1.7.0 / Uvicorn 0.54.0 / faster-whisper 1.2.1 / CTranslate2 4.8.2 / PyAV 18.1.0 / Kiwi 0.24.0 / ONNX Runtime 1.31.0 / httpx 0.28.1을 설치 메타데이터로 확인했습니다.
 - 기존 운영 서버와 DB는 시험에 사용하지 않았습니다. `test_runs/integrity-audit-20261019/`의 별도 DB·합성 4초 영상·전용 Chrome 프로필/8784 서버로 검증했습니다. 실제 Whisper 추론·모델 다운로드·Linux 실행은 하지 않았습니다.
@@ -121,3 +123,30 @@ Windows 작업 DB의 `jobs.path`는 절대 경로 문자열입니다. Linux에 D
 Windows에서 확인된 수정이며 Linux/Podman 실가동은 미검증입니다. 대상 환경의 정확한 파일 대소문자·권한·컨테이너 포함 파일·SELinux·프록시 prefix/Host·MIME·캐시를 재검증해야 합니다. 오프라인용 패키지·모델·Linux FFmpeg·자막 렌더링 폰트 준비는 별도입니다. 서버 전체의 외부 네트워크 차단 검증도 아닙니다.
 
 현재 앱 기본 CSV 부재(A01), IME 구조 편집 경쟁(A02), Linux에 Windows FFmpeg를 함께 복사하는 위험(A05)은 미해결입니다. 먼저 사전 삭제 의도와 보존본을 확인하고, 별도 승인 범위에서 A02 회귀를 추가해 수정한 뒤 Linux 실행 파일/폰트와 실제 프록시 검증을 진행하는 순서를 권장합니다. 이번 변경 적용에는 정상 서버 재시작이 필요하며 기존 실행 서버는 그대로 두었습니다. Git commit/push는 하지 않았습니다.
+
+## 10. 확인된 오류 안정성 보완 결과 — 2026-10-19
+
+> 후속 작업 제어 개발에서 수정된 플랫폼 테스트를 포함한 관련 84개 전체 실행이 통과했습니다. 아래 최초 실행의 시험 코드 오류는 해결됐으며 당시 결과는 이력으로 보존합니다. 최신 저장 Chrome 17항목과 정적 Chrome 35항목도 재통과했습니다(README 15.11절). 이번 신규 백엔드 작업 제어는 별도 테스트/문서 범위이며 광범위한 감사 항목 전체 해결을 뜻하지 않습니다.
+
+시작 HEAD `6f5ca18`, 작업 트리 clean을 확인했습니다. P0는 새로 확인되지 않았습니다. 신규 기능·스키마 변경·운영 데이터 수정 없이 재현된 A01/A02/A05만 수정했습니다. 이번 단계는 commit/push하지 않았습니다.
+
+| ID | 최종 상태 | 실제 원인·최소 수정·근거 |
+|---|---|---|
+| A01 P1 | 복원 완료 | 사용자에게 삭제된 CSV 복원 여부를 질문하고 'Git의 마지막 CSV 복원' 승인을 받음. `9614252^:backend/dictionaries/korean_terms.csv` 109 bytes를 그대로 복원하고 byte equality 확인. JSON/예시 덮어쓰기 없음. 사전 검수·갱신·선택 등록 회귀 실행 |
+| A02 P2 | 재현 후 수정·Chrome 검증 완료 | compositionstart만 발생한 응답 경쟁에서 accepted()가 baseline을 해제. 조합 중 baseline 종료를 막아 editing/active 불일치 해결. 수정 전 새 assertion 실패, 수정 후 17항목 통과 |
+| A05 조건부 P1 | 선택 로직 수정·모의 검증 완료 | bundled exe 자동 탐색을 Windows에 한정. Linux는 override 또는 PATH 사용. 3개 플랫폼/override 테스트 통과. Linux 실제 실행은 미검증 |
+| A03/A04/A06/A07/A08 | 이전 수정 유지·Chrome 재검증 | 정적 브라우저 35항목, 54응답 정상. 외부 페이지 요청/CSP 위반/미처리 JS 예외 0 |
+
+### 테스트 근거
+
+- 새 A02 재현: `tests.stability_browser` 수정 전 `composition_without_input_preserves_structural_draft` assertion 실패. 수정 후 `test_runs/stability-20261019-102513/report.json` 17항목 통과. 실시간 추가 입력·실패·충돌·취소·사전 클릭·원본 비교·4형식 포함. 합성 composition 이벤트이며 물리 IME 전환경 검증 아님.
+- 단위/API 11모듈 74개 실행: 73개 통과, 플랫폼 모의 1개 오류. 이는 `os.name` 모의가 Windows pathlib를 잘못 바꾼 시험 코드 문제였습니다. `sys.platform` 모의로 고친 뒤 플랫폼 테스트 3개 재실행 모두 통과. 수정 후 전체 74개 재실행으로 기록하지 않습니다. 모듈 목록과 범위는 README 15.10절 참조.
+- 테스트는 원자 저장/롤백·revision 충돌·Whisper 원본 보호·구조 시간/순서·Worker 실패/DB 복구·단일/다중 업로드·용량/정리·CSV·4형식·ZIP·기존 MP4 경로를 포함합니다. 실제 Whisper 추론은 모의이며 업무용 교육영상 재추론 없음. 오류 주입 ERROR 로그와 실패 assertion을 혼동하지 않습니다.
+- 정적 브라우저 근거 `test_runs/static-assets-20261019-102613/report.json`. 새 프로필·캐시 비활성화·외부 DNS 차단/localhost 예외, 루트/접두사·5개 폭·영상/CC·저장/다운로드 확인.
+- 변경 코드: `config.py:Settings.ffmpeg()`, `segment-editor.js:accepted()`, 기존 CSV 복원. 테스트: `test_ffmpeg_platform.py` 추가, `stability_browser.py` 재현 확장. 문서: README/본 보고서/NEXTSTEP.
+
+### 남은 위험과 다음 검증
+
+운영 DB와 기존 결과 파일은 변경하지 않았습니다. DB 스키마/트랜잭션·Whisper·분할 알고리즘 수정 없음. 기존 서버 재시작 없음. 실제 프로세스 강제 종료/디스크 고갈·Linux/Podman·물리 IME 전조합·대규모 병행 부하는 미실행입니다.
+
+ZIP cleanup 추가 파일시스템 예외와 장기 tasks 누적, 개별 MP4 디스크 경쟁은 잠재 위험이며 현재 장애로 재현하지 않았습니다. 근거 없이 전체 작업 큐를 바꾸지 않았습니다. 실제 신고 영상 조기 표시 원인, Windows DB 절대 경로의 Linux 이식, Linux 폰트·SELinux·패키지/CPU·프록시는 후속 검증 대상입니다. 인증/권한·DB 이식/스키마·운영 데이터 정리 등 위험 있는 변경은 별도 설계/승인 후 진행합니다.

@@ -17,7 +17,9 @@ window.SegmentEditor=(()=>{
   if(!active())return;
   const live=rows(),saved=new Map(result.segments.map(s=>[s.id,s]));baseline=clone(result);history=[];
   state.result={...result,segments:live.map(s=>({...s,...(saved.get(s.id)||{}),start:s.start,end:s.end}))};revision++;
-  if(!dirty()){state.result=result;baseline=null;history=[];}
+  // A save can finish after compositionstart but before the first input event.
+  // Keep the structural baseline until the IME session has finished as well.
+  if(!dirty()&&!$('subtitle-body').querySelector('textarea[data-composing]')){state.result=result;baseline=null;history=[];}
  }
  function payload(){return structureChanged()?{changes:[],segments:serialize()}:{changes:draftChanges()};}
  function valid(items){

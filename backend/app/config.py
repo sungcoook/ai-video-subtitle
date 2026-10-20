@@ -1,4 +1,5 @@
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 import shutil
@@ -102,4 +103,4 @@ class Settings:
         if configured:
             return str(Path(configured).resolve()) if Path(configured).is_file() else None
         bundled = ROOT / 'tools/ffmpeg/bin/ffmpeg.exe'
-        return str(bundled) if bundled.is_file() else shutil.which('ffmpeg')
+        return str(bundled) if sys.platform == 'win32' and bundled.is_file() else shutil.which('ffmpeg')
