@@ -235,7 +235,9 @@ class Store:
             db.execute("UPDATE renders SET state='failed',error=? WHERE state IN ('queued','rendering')",
                        ('앱 재시작으로 렌더링이 중단되었습니다. 다시 요청해주세요.',))
 
-    def register(self, entries, batch_id=None, max_files=200):
+    def register(self, entries, batch_id=None, max_files=200, *, new_batch_id=None):
+        if new_batch_id is not None and (batch_id or not re.fullmatch(r'[a-f0-9]{32}', new_batch_id)):
+            raise ValueError('invalid new batch identifier')
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if batch_id:
@@ -245,7 +247,7 @@ class Store:
                 if batch['state'] != 'draft':
                     raise DomainError('이미 시작한 작업에는 파일을 추가할 수 없습니다.', 409)
             else:
-                batch_id = uuid.uuid4().hex
+                batch_id = new_batch_id or uuid.uuid4().hex
                 db.execute('INSERT INTO batches (id,created,model,state) VALUES (?,?,NULL,?)', (batch_id, time.time(), 'draft'))
             count = db.execute('SELECT count(*) FROM jobs WHERE batch_id=?', (batch_id,)).fetchone()[0]
             if count + len(entries) > max_files:

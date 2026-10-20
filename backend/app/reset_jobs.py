@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .checkpoints import packed, safe_directory
 from .store import DomainError
+from .upload_storage import validate_upload_name
 
 
 class ResetJobs:
@@ -59,13 +60,23 @@ class ResetJobs:
                 raise DomainError('렌더링이 끝난 뒤 초기화해주세요.',409)
             for job in jobs:
                 path=Path(job['path']).absolute()
-                if (path.parent!=self.settings.uploads.absolute() or path.stem!=job['id']
-                        or path.suffix.lower() not in ('.mp4','.mov','.mkv','.avi','.webm')):
+                root=self.settings.uploads.absolute()
+                legacy=path.parent==root and path.stem==job['id']
+                expected=root/batch_id/job['id']/job['name']
+                grouped=(bool(re.fullmatch(r'[A-Za-z0-9_-]{1,128}',job['id']))
+                         and path==expected and validate_upload_name(job['name'])==job['name'])
+                if (not (legacy or grouped) or path.suffix.lower() not in ('.mp4','.mov','.mkv','.avi','.webm')):
                     raise DomainError('서버가 소유한 업로드 영상이 아니므로 초기화하지 않았습니다.',409)
-                other=db.execute('SELECT path FROM jobs WHERE batch_id!=?',(batch_id,)).fetchall()
-                if any(Path(r['path']).absolute()==path for r in other):
+                # Grouped uploads own their exclusive per-video directory;
+                # legacy uploads still own only their individual UUID file.
+                owned=path.parent if grouped else path
+                self.validate_path(owned)
+                if grouped and owned.is_dir() and any(p!=path for p in owned.iterdir()):
+                    raise DomainError('영상 폴더에 소유를 확인할 수 없는 파일이 있어 초기화하지 않았습니다.',409)
+                other=db.execute('SELECT path FROM jobs WHERE id!=?',(job['id'],)).fetchall()
+                if any(Path(r['path']).absolute().is_relative_to(owned) for r in other):
                     raise DomainError('다른 작업이 공유하는 입력 파일은 초기화하지 않습니다.',409)
-                paths.extend([path, safe_directory(self.settings.data/'checkpoints',job['id'])])
+                paths.extend([owned, safe_directory(self.settings.data/'checkpoints',job['id'])])
             for render in renders:
                 if not re.fullmatch(r'[a-f0-9]{32}',render['id']):
                     raise DomainError('렌더 소유 식별자를 확인할 수 없습니다.',409)
@@ -162,6 +173,12 @@ class ResetJobs:
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('DELETE FROM batches WHERE id=?',(batch_id,))
                 db.execute("UPDATE reset_intents SET state='done',error=NULL WHERE batch_id=?",(batch_id,))
+            # Delete only the now-empty batch container, never any extra files.
+            # Old flat uploads have no container and need no migration.
+            try:
+                safe_directory(self.settings.uploads,batch_id).rmdir()
+            except (OSError,DomainError):
+                pass
             if self.downloads:
                 with self.downloads.lock:
                     for rid in [k for k,t in self.downloads.tasks.items() if t['batch_id']==batch_id]: del self.downloads.tasks[rid]

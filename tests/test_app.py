@@ -55,7 +55,7 @@ class AppTests(unittest.TestCase):
                 def generate():
                     owner.active += 1
                     owner.max_active = max(owner.max_active, owner.active)
-                    owner.calls.append(Path(path).stem)
+                    owner.calls.append(str(Path(path)))
                     try:
                         if not owner.gate.wait(5):
                             raise RuntimeError('test timeout')
@@ -107,7 +107,7 @@ class AppTests(unittest.TestCase):
         result=self.process(batch)
         self.assertEqual(result['completed'],3)
         self.assertEqual(self.max_active,1)
-        self.assertEqual(self.calls,[j['id'] for j in batch['jobs']])
+        self.assertEqual(self.calls,[self.client.app.state.store.job(j['id'])['path'] for j in batch['jobs']])
 
     def test_invalid_files_paths_and_limits(self):
         response=self.client.post('/api/uploads',headers=self.headers,

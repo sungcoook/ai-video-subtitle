@@ -30,6 +30,7 @@ from .batch_download import BatchDownloads
 from .korean_review import KoreanReview
 from .dictionary_learning import DictionaryLearning
 from .upload_guard import UploadGuard, UploadLimit, check_space, route_path
+from .upload_storage import UploadStorage
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -366,7 +367,8 @@ def create_app(settings=None, model_factory=None):
             raise DomainError('파일 경로와 업로드 파일 수가 일치하지 않습니다.')
         if len(files) > settings.max_files:
             raise DomainError(f'한 번에 최대 {settings.max_files}개까지 업로드할 수 있습니다.')
-        entries, rejected, owned = [], [], []
+        entries, rejected = [], []
+        storage = None
         committed=False
         try:
             with control:
@@ -376,19 +378,22 @@ def create_app(settings=None, model_factory=None):
                 if known_total>settings.upload_max_bytes:
                     raise DomainError('요청 전체 업로드 용량 제한을 초과했습니다.',413)
                 check_space(settings.uploads,settings.upload_reserve_bytes,known_total)
+                target_batch_id = batch_id or uuid.uuid4().hex
+                storage = UploadStorage(settings.uploads, target_batch_id, existing_batch=bool(batch_id))
                 total=0
                 for i, upload in enumerate(files):
                     path = None
                     display = upload.filename or '이름 없는 파일'
                     try:
                         relative = safe_relative(paths[i] if paths else display)
-                        name = PurePosixPath(relative).name
+                        name = display
+                        if PurePosixPath(relative).name != name:
+                            raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
                         extension = PurePosixPath(name).suffix.lower()
                         if extension not in EXTENSIONS:
                             raise DomainError('지원하지 않는 파일 확장자입니다.')
                         jid = uuid.uuid4().hex
-                        path = settings.uploads / (jid + extension)
-                        owned.append(path)
+                        path = storage.create(jid, name)
                         digest, size = hashlib.sha256(), 0
                         with path.open('xb') as output:
                             while chunk := upload.file.read(1024 * 1024):
@@ -408,22 +413,21 @@ def create_app(settings=None, model_factory=None):
                     except DomainError as exc:
                         rejected.append({'name': display, 'reason': str(exc)})
                         if path and path.is_file():
-                            path.unlink()
+                            storage.discard(path)
                     finally:
                         upload.file.close()
                 if not entries:
                     return {'batch': store.batch(batch_id) if batch_id else None, 'accepted': 0, 'rejected': rejected}
-                bid = store.register(entries, batch_id or None, settings.max_files)
+                bid = store.register(entries, batch_id or None, settings.max_files,
+                                     new_batch_id=target_batch_id if not batch_id else None)
                 committed=True
             return {'batch': store.batch(bid), 'accepted': len(entries), 'rejected': rejected}
         except Exception as exc:
-            if not committed:
-                for path in owned:
-                    try:path.unlink(missing_ok=True)
-                    except OSError:logging.error('Incomplete upload cleanup failed (%s)',type(exc).__name__)
             if isinstance(exc,UploadLimit):raise DomainError(str(exc),exc.status) from None
             raise
         finally:
+            if storage is not None:
+                storage.cleanup(keep_files=committed)
             for upload in files:upload.file.close()
 
     @app.post('/api/batches/{batch_id}/start')

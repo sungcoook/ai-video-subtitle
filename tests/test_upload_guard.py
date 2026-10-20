@@ -36,7 +36,9 @@ class UploadRouteTests(unittest.TestCase):
         self.assertEqual(self.post([('one.mp4',self.video)]).json()['accepted'],1)
         result=self.post([('two.mp4',self.video),('three.mp4',self.video),('bad.mp4',b'bad')]).json()
         self.assertEqual((result['accepted'],len(result['rejected'])),(2,1))
-        self.assertEqual(len(list(self.settings.uploads.iterdir())),3)
+        self.assertEqual(len(list(self.settings.uploads.iterdir())),2)
+        self.assertEqual(sorted(p.name for p in self.settings.uploads.rglob('*') if p.is_file()),
+                         ['one.mp4','three.mp4','two.mp4'])
 
     def test_per_file_limit_preserved(self):
         self.settings.max_file_bytes=10

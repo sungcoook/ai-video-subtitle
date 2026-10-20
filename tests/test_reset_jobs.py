@@ -13,6 +13,7 @@ from backend.app.main import create_app
 from backend.app.reset_jobs import ResetJobs
 from backend.app.store import Store, DomainError
 from backend.app.worker import Worker
+from backend.app.upload_storage import UploadStorage
 
 
 class ResetTests(unittest.TestCase):
@@ -39,6 +40,71 @@ class ResetTests(unittest.TestCase):
             path.parent.mkdir(exist_ok=True,parents=True); path.write_bytes(b'PROTECTED'); self.protected[path]=path.read_bytes()
 
     def plan(self): return self.reset.plan(self.bid)['plan_key']
+
+    def group_uploads(self, identifiers=('a0','a1')):
+        storage=UploadStorage(self.settings.uploads,self.bid)
+        paths=[]
+        for identifier in identifiers:
+            job=self.store.job(identifier)
+            path=storage.create(identifier,'수업.mp4')
+            Path(job['path']).replace(path)
+            with self.store.connection() as db:
+                db.execute('UPDATE jobs SET path=?,name=? WHERE id=?',(str(path),path.name,identifier))
+            paths.append(path)
+        storage.cleanup(keep_files=True)
+        return paths
+
+    def test_grouped_reset_removes_only_selected_batch_and_empty_container(self):
+        paths=self.group_uploads()
+        other=self.store.batch(self.other)
+        self.assertTrue(self.reset.reset(self.bid,self.plan())['reset_complete'])
+        self.assertTrue(all(not p.exists() for p in paths))
+        self.assertFalse((self.settings.uploads/self.bid).exists())
+        self.assertEqual(self.store.batch(self.other),other)
+        self.assertTrue((self.settings.uploads/'b0.mp4').is_file())
+
+    def test_mixed_legacy_and_grouped_batch_can_be_reset(self):
+        self.group_uploads(('a0',))
+        self.assertTrue((self.settings.uploads/'a1.mp4').is_file())
+        self.assertTrue(self.reset.reset(self.bid,self.plan())['reset_complete'])
+        self.assertFalse((self.settings.uploads/'a1.mp4').exists())
+        self.assertFalse((self.settings.uploads/self.bid).exists())
+        self.assertTrue((self.settings.uploads/'b0.mp4').is_file())
+
+    def test_grouped_reset_recovers_after_partial_directory_move(self):
+        paths=self.group_uploads(); key=self.plan(); original=Path.rename; count=0
+        def fail_second(path,target):
+            nonlocal count
+            if path.parent==self.settings.uploads/self.bid:
+                count+=1
+                if count==2:raise OSError('injected grouped move failure')
+            return original(path,target)
+        with patch.object(Path,'rename',new=fail_second),self.assertRaises(DomainError):
+            self.reset.reset(self.bid,key)
+        self.assertEqual(self.store.batch(self.bid)['state'],'reset_failed')
+        reopened=ResetJobs(Store(self.store.path),self.settings)
+        reopened.recover()
+        self.assertEqual(reopened.intent(self.bid)['state'],'done')
+        self.assertTrue(all(not p.exists() for p in paths))
+        self.assertFalse((self.settings.uploads/self.bid).exists())
+
+    def test_grouped_reset_refuses_unknown_video_folder_files_and_shared_paths(self):
+        paths=self.group_uploads()
+        unexpected=paths[0].parent/'unrelated.txt'; unexpected.write_bytes(b'protected')
+        with self.assertRaises(DomainError):self.plan()
+        self.assertEqual(unexpected.read_bytes(),b'protected')
+        unexpected.unlink()
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET path=? WHERE id='b0'",(str(paths[0]),))
+        with self.assertRaises(DomainError):self.plan()
+        self.assertTrue(all(p.is_file() for p in paths))
+
+    def test_grouped_reset_keeps_unknown_batch_folder_files(self):
+        self.group_uploads()
+        extra=self.settings.uploads/self.bid/'unrelated.txt';extra.write_bytes(b'protected')
+        self.assertTrue(self.reset.reset(self.bid,self.plan())['reset_complete'])
+        self.assertEqual(extra.read_bytes(),b'protected')
+        self.assertEqual(list(extra.parent.iterdir()),[extra])
 
     def test_scoped_reset_removes_result_and_uploads_and_is_idempotent(self):
         before=self.store.batch(self.other)
