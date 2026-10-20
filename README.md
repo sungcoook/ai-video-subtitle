@@ -383,6 +383,10 @@ Windows `subtitle-ai` 환경의 격리 검사에서 관련 파이프라인 단�
 
 Windows 11 / Python 3.12.15 AMD64에서 FFmpeg 플랫폼·정적 자산·업로드·4개 자막 형식 테스트 28개, `pip check`, 번들 FFmpeg의 libass 필터, 격리된 한글/공백/특수문자 SQLite 경로 쓰기를 확인했습니다. Rocky Linux 9/10, Linux 권한·잠금·코덱/글꼴, 오프라인 실제 모델 로딩, ARM64/x86_64 간 호환 및 Podman은 실행하지 않았으며 PASS가 아닙니다. 오프라인 Chrome 브라우저 실행은 GPU 프로세스 종료로 검사 불가였습니다. 상세한 미검증 목록과 Rocky 재현 명령은 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.
 
+### 2026-10-20 자막 출력 정합성
+
+저장 revision 기준 TXT/SRT/VTT/SMI·ZIP과 짧은 합성 MP4 snapshot/캐시 재생성, 10초 무자막 공백을 검증했습니다(기존 테스트 6개 및 한글·영문·특수문자 serializer probe 통과). 실제 Whisper 시각 정확도는 범위 밖입니다. 상세 결과는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.
+
 ### 2026-10-20 백엔드·SQLite 회귀
 
 지정 Conda Python에서 기존 핵심 백엔드 85개와 SQLite 무결성/레거시 호환성 추가 24개 테스트가 통과했습니다. 합성·격리 DB 기준이며 운영 DB 마이그레이션과 실제 Whisper 추론 검증을 의미하지 않습니다. 모듈별 결과와 한계는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.

@@ -1,5 +1,14 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 자막 출력물 정합성 최종 검증
+
+- 환경/대상: 지정 Conda Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`; 기존 합성 영상·격리 SQLite 테스트 fixture만 사용. 운영 DB/영상/원본 자막 변경 없음.
+- PASS 6개, 11.309초: SMI 한글·영문/특수문자 escape·여러 줄 및 공백 종료, 저장 revision의 네 형식 다운로드와 preview 동일성, 각 형식 ZIP 파일 바이트가 동일 저장본 serializer 결과와 일치, MP4의 captions.srt가 저장 SRT와 일치, 기존 MP4 캐시 재사용/새 revision 재생성, `0~2초` 및 `12~14초` 구간과 10초 공백의 TXT/SRT/VTT/SMI 타임라인 보존.
+- 기존 선택 fixture에 영문 문장이 없어, 변경 없이 일회성 합성 serializer probe도 실행했다. 한글+`English`+태그/앰퍼샌드+2줄 입력을 TXT/SRT/VTT/SMI에 각각 넣고 본문·escape·줄바꿈 보존 assertion 네 형식 모두 PASS.
+- 실제 렌더: 짧은 합성 영상 FFmpeg MP4 렌더·디코딩 테스트 통과. 렌더 실행 도중 다른 저장 revision이 생긴 경우 진행 중 렌더는 요청 snapshot을 유지하고 새 revision에서 다시 렌더되는 경로도 확인했다. 원본 영상 hash 보존 assertion 포함.
+- 테스트별: `SAMIFormatTests.test_unicode_multiline_escaping_and_gap_end_clear` PASS; `FourFormatAPITests.test_save_all_downloads_and_preview_content_match` PASS; `FourFormatAPITests.test_four_tab_edits_do_not_change_mp4_saved_srt_or_original` PASS; `BatchDownloadTests.test_four_formats_sorted_saved_revisions_download_and_cleanup` PASS; `BatchDownloadTests.test_mp4_snapshot_reuse_rerender_failure_and_download` PASS; `HelpersTests.test_exact_ten_second_gap_is_preserved_in_all_text_formats` PASS. FAIL/BLOCKED 없음. MP4 테스트의 `ERROR:root` 로그는 의도적 렌더/ZIP 실패 경로 주입이며 해당 assertion은 통과했다.
+- 한계: Whisper 인식 타임스탬프의 실제 정확도, 다른 플레이어에서의 렌더 결과, 장시간·대용량 다운로드는 이번에 검증하지 않았다. 제품 코드 변경 없음.
+
 ## 2026-10-20 백엔드·SQLite 최종 회귀
 
 - 환경/격리: `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15), Windows 11. 운영 DB·기존 작업을 사용하지 않고 기존 테스트의 임시 SQLite/합성 파일만 사용했다. 애플리케이션 코드 및 테스트 assertion 변경 없음.
