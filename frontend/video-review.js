@@ -192,7 +192,8 @@
   video.addEventListener('loadedmetadata', () => {
     if (currentMedia()) status('원본 영상 · 시간 버튼으로 해당 자막 구간을 확인하세요.');
   });
-  for (const event of ['timeupdate', 'seeked', 'pause', 'ended', 'loadedmetadata']) video.addEventListener(event, () => { if (currentMedia()) {highlight();updateJumpButtons();} });
+  video.addEventListener('timeupdate', () => { if (currentMedia()) highlight(); });
+  for (const event of ['seeked', 'pause', 'ended', 'loadedmetadata']) video.addEventListener(event, () => { if (currentMedia()) {highlight();updateJumpButtons();} });
   video.addEventListener('error', async () => {
     if (!currentMedia() || !video.error) return;
     const version = generation, url = sourceURL;

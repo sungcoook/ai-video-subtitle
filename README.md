@@ -327,6 +327,7 @@ Chrome 대체 경로 시험은 CMD에서 `set QA_NO_POPOVER=1` 후 static_assets
 | 체크포인트 개발 당시(과거 기록) | 전체 153개 실행: 146 통과·7 skip으로 기록됨. 사용한 Python 실행 파일 경로는 보존 기록에서 확인 불가하며, 모의 작업/체크포인트/초기화 포함 |
 | 브라우저 과거 기록 | Windows Chrome 155에서 일부 browser assertion 통과 기록. Chrome 94 실기 검증이 아니며, Python 실행 파일 경로는 확인 불가 |
 | 2026-10-20 테스트 신뢰성 재검증 | 지정 Conda Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에서 핵심 85개 테스트 통과; 기존 5.013초 fixture에 대한 실제 small CPU/int8 smoke 1회 성공. 범위·Mock 여부는 [테스트 검증](TEST_VALIDATION.md) |
+| 2026-10-20 프론트엔드 성능 검사 | Chrome 155, 합성 자막 300개에서 timeupdate 100회 묶음 p50/p95 9.6/11.2ms → 1.1/1.3ms. 이벤트별 seek 버튼 전체 재설정을 제거; 플레이어 stage 12 회귀 9개 통과. 장시간 메모리와 50,000행 DOM은 미측정 |
 | 이번 파일 정리 | 최종 결과는 [파일 감사의 검증 절](docs/FILE_AUDIT.md#검증-결과) 참조. 미실행 검사를 완료로 기록하지 않음 |
 
 과거 README/NEXTSTEP의 “현재 Python 환경에 의존성이 없어 BLOCKED”라는 표현은 당시 사용한 시스템 Python에 한정된 설명입니다. 프로젝트에 준비된 Conda `subtitle-ai` 환경 전체가 의존성 부족이었다는 뜻은 아니며, 이전 실행 기록에 인터프리터 경로가 없으면 환경을 소급 추정하지 않습니다. 과거 집계와 이번 재실행 결과의 차이는 [테스트 신뢰성 감사](TEST_VALIDATION.md)를 기준으로 해석하세요.

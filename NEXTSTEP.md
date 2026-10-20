@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 프론트엔드 성능 검사
+
+- 환경/범위: Windows Chrome **155.0.8059.85**, Python 테스트 실행 파일은 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`. 300개 합성 자막, 앱 격리 저장소, 기존 Chrome stage 12 플레이어 회귀를 사용했다. 실제 영상/Whisper 추론은 실행하지 않았다.
+- 재현 및 수정 1건: video `timeupdate`마다 현재 자막을 찾는 것 외에도 모든 `.cue-jump` 버튼의 `disabled` 값을 전부 다시 쓰던 중복 O(n) 작업을 확인했다. seek/정지/종료/loadedmetadata 때만 버튼 상태를 갱신하고, 빈번한 timeupdate에서는 강조만 처리하도록 분리했다. 동일 300행에서 100 이벤트씩 20회 묶은 JS elapsed 중앙값/p95가 **9.6/11.2ms → 1.1/1.3ms**였다(중앙값 약 88.5% 감소). 이는 합성 Chrome 이벤트 dispatch 처리시간이며 실제 재생 전체 FPS/RSS 수치가 아니다.
+- 분석/입력: `segment-editor.js`는 편집 분석을 350ms debounce 및 내용 key로 제한하고, 텍스트 input마다 전체 `renderResult()`를 호출하지 않는다. 저장 revision 캐시는 `quality-review.js` 모듈에 있으나 현재 브라우저 품질 UI 검사가 페이지와 불일치해 실사용 경로는 검증하지 못했다. 50,000개 합성 품질 분석은 약 **25.1ms → 24.1ms**로 사실상 동일하여 수정하지 않았다.
+- 회귀: `tests.video_review_browser --stage 12` (Conda Python) 9개 확인 통과: 재생·seek·4탭 시각/강조·CC/트랙·편집/취소/저장·빠른 전환/SSE 및 콘솔/원본 보존. 실제 Whisper inference 없음.
+- 테스트 한계: `tests.quality_browser`는 28개 분석 경계/대량 50,000건 계측을 실행했으나 기존 UI 검사 `type_counts`에서 중단됐다. 현재 페이지의 `#quality-filter` 옵션이 비어 있어 이 검사는 현재 UI와 불일치하며 해당 브라우저 UI assertions를 PASS로 세지 않았다. 200% 확대·50,000행 DOM 렌더·장시간 메모리/리스너 누수는 미측정이다. 임시 계측은 제거했고 테스트 코드 수정은 남기지 않았다.
+
 ## 2026-10-20 테스트 환경·결과 신뢰성 감사
 
 - 기본 셸 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe`이며 FastAPI 등 모듈이 없어 이전 일부 테스트 수집이 실패했다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 의존성이 준비되어 있었다. 과거 기록에 Python 경로가 없으면 소급 추정하지 않고 `환경 확인 불가`로 분류한다.
