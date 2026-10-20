@@ -629,9 +629,19 @@ class Store:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
             if db.execute("SELECT 1 FROM batches WHERE id=? AND state IN ('resetting','reset_failed')",(job['batch_id'],)).fetchone():
                 raise DomainError('작업 초기화 중에는 렌더링할 수 없습니다.',409)
-            existing = db.execute("SELECT * FROM renders WHERE job_id=? AND revision=? AND state IN ('queued','rendering','completed') ORDER BY created DESC LIMIT 1", (job_id, revision)).fetchone()
-            if existing:
-                return dict(existing), None
+            existing = db.execute("SELECT * FROM renders WHERE job_id=? AND revision=? AND state IN ('queued','rendering','completed') ORDER BY created DESC", (job_id, revision)).fetchall()
+            for row in existing:
+                if row['state'] in ('queued', 'rendering'):
+                    return dict(row), None
+                try:
+                    output = Path(row['path']) if row['path'] else None
+                    reusable = bool(output and output.is_file() and output.stat().st_size > 0)
+                except OSError:
+                    reusable = False
+                if reusable:
+                    return dict(row), None
+                db.execute("UPDATE renders SET state='failed',error=? WHERE id=?",
+                           ('완료된 MP4 파일을 찾을 수 없어 다시 생성해야 합니다.', row['id']))
             rid = uuid.uuid4().hex
             db.execute("INSERT INTO renders VALUES (?,?,?,'queued',NULL,NULL,?)", (rid, job_id, revision, time.time()))
             rows = current_segments(db, job_id)

@@ -194,7 +194,7 @@ def run(stage):
             cdp.evaluate('(async()=>{await openBatch('+json.dumps(bid)+');return true})()')
             wait_for("document.getElementById('review-video').readyState>=2&&!document.getElementById('cc-toggle').disabled")
             checks.append('stage9_dirty_warning_stale_cc_fast_switch_original_playback_missing_source_cleanup')
-        if stage>=10:
+        if stage in (10,11):
             # Rapid input keeps playback moving; only the newest caption wins.
             cdp.evaluate("document.getElementById('edit').click();document.getElementById('review-video').currentTime=.6")
             cdp.evaluate("(async()=>{await document.getElementById('review-video').play();return true})()")
@@ -218,7 +218,7 @@ def run(stage):
             cdp.evaluate("setTab('srt');document.getElementById('cc-toggle').click()")
             seek(.8)
             checks.append('stage10_rapid_edits_playback_preserved_six_viewports_four_tabs_collapsed_player')
-        if stage>=11:
+        if stage==11:
             # Reproduce the installed extension's actual shadow host and older class host.
             cdp.evaluate("(()=>{for(const tag of ['vsc-controller','div']){const host=document.createElement(tag);host.className='vsc-controller';host.style.cssText='position:fixed;top:0;left:0;z-index:999999';const shadow=host.attachShadow({mode:'open'});for(const label of ['1.00','←','−','+','→']){const b=document.createElement('button');b.textContent=label;shadow.append(b)}document.body.prepend(host);}})()")
             assert cdp.evaluate("[...document.querySelectorAll('vsc-controller,.vsc-controller')].every(e=>getComputedStyle(e).display==='none'&&e.getBoundingClientRect().width===0)")
@@ -290,6 +290,27 @@ def run(stage):
             checks.append('audit_file_folder_nested_natural_sort_drop_upload_custom_interval_no_autostart')
             cdp.evaluate('(async()=>{await openBatch('+json.dumps(bid)+');return true})()')
             wait_for("document.getElementById('review-video').readyState>=2&&!document.getElementById('cc-toggle').disabled")
+        if stage>=12:
+            # A save made by another client must refresh the read-only result,
+            # but it must never replace an unsaved local draft.
+            current=store.result('review-a')
+            first=current['segments'][0]
+            store.save('review-a',current['job']['revision'],[{'id':first['id'],'text':'외부 저장 최신본'}])
+            remote_revision=current['job']['revision']+1
+            wait_for(f"state.result?.job.revision==={remote_revision}&&state.result.segments[0].saved_text==='외부 저장 최신본'")
+            wait_for("document.getElementById('review-video').textTracks[0]?.cues?.[0]?.text==='외부 저장 최신본'")
+            cdp.evaluate("document.getElementById('edit').click();const input=document.querySelector('#subtitle-body textarea');input.value='저장하지 않은 로컬 초안';input.dispatchEvent(new Event('input'))")
+            current=store.result('review-a')
+            first=current['segments'][0]
+            store.save('review-a',current['job']['revision'],[{'id':first['id'],'text':'두 번째 외부 저장본'}])
+            next_revision=current['job']['revision']+1
+            wait_for(f"state.batch.jobs.find(j=>j.id==='review-a').revision==={next_revision}")
+            time.sleep(1.2)
+            assert cdp.evaluate("state.editing&&dirty()&&document.querySelector('#subtitle-body textarea').value==='저장하지 않은 로컬 초안'")
+            assert cdp.evaluate(f"state.result.job.revision==={remote_revision}")
+            cdp.evaluate("window.__confirm=window.confirm;window.confirm=()=>true;document.getElementById('cancel').click();window.confirm=window.__confirm")
+            wait_for(f"!state.editing&&state.result?.job.revision==={next_revision}&&state.result.segments[0].saved_text==='두 번째 외부 저장본'")
+            checks.append('stage12_sse_revision_refresh_and_local_draft_preserved')
         # Later acceptance checks are added only after the preceding gate passes.
         shot=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
         (root/'review-desktop.png').write_bytes(base64.b64decode(shot['data']))
@@ -309,5 +330,5 @@ def run(stage):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--stage',type=int,default=10,choices=range(3,12))
+    parser=argparse.ArgumentParser();parser.add_argument('--stage',type=int,default=10,choices=range(3,13))
     run(parser.parse_args().stage)

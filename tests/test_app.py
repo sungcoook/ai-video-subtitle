@@ -218,6 +218,21 @@ class AppTests(unittest.TestCase):
         self.assertGreater(int(pixels.max()),80,'subtitle pixels must be present on black frame')
         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),digest)
 
+    def test_missing_completed_render_is_not_reused(self):
+        batch=self.process(self.upload(['render-cache.mp4']).json()['batch'])
+        jid=batch['jobs'][0]['id']
+        store=self.client.app.state.store
+        stale_id='stale-render'
+        missing=Path(self.temp.name)/'outputs'/'missing.mp4'
+        with store.connection() as db:
+            db.execute("INSERT INTO renders VALUES (?,?,?,'completed',?,NULL,?)",
+                       (stale_id,jid,0,str(missing),time.time()))
+        render,srt=store.create_render(jid,0)
+        self.assertNotEqual(render['id'],stale_id)
+        self.assertEqual(render['state'],'queued')
+        self.assertIn('00:00:00,100 --> 00:00:00,900',srt.decode('utf-8'))
+        self.assertEqual(store.render(stale_id)['state'],'failed')
+
 
 class HelpersTests(unittest.TestCase):
     def test_time_rounding_and_natural_sort(self):
