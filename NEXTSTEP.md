@@ -1,5 +1,12 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 자막 편집·저장 UI 안정성
+
+- 기존 저장 안정성 근거 `test_runs/stability-20261019-153304/report.json`의 17 assertion은 지연 저장 중 추가 입력 보존, 중복 저장 차단, 실패/실 revision 충돌/취소, 합성 IME 조합, 조합 중 구조 초안 보존, 정상 저장·4형식, 사전 후보 클릭 및 원본 비교를 통과했다. 물리 IME는 시험하지 않았다. 해당 `tests.stability_browser`는 이번 재실행에서 `av` 미설치 import 오류로 BLOCKED였다.
+- 격리 임시 SQLite의 `tests.test_segment_edits` 핵심 5개 테스트를 개별 실행해 병합 저장·원본 보호·4형식, 구조 미리보기의 읽기 전용 동작, 분할/추가/이후 텍스트 저장, SRT/VTT/SMI gap 보존, 충돌·잘못된 시간/겹침 거부가 모두 통과했다. 운영 DB·사용자 데이터는 사용하지 않았다.
+- 이번에 고른 기존 누락 상황은 `<img src=x onerror=...>` 같은 실행 가능한 HTML 입력의 실제 브라우저 표시다. 프론트엔드 렌더 경로는 `textContent`/텍스트 노드 생성이며 `innerHTML` 등 HTML 주입 sink 검색은 발견되지 않았지만, 활성 payload의 브라우저 assertion은 `av` 부재로 실행할 수 없어 PASS로 기록하지 않는다.
+- 기존 미커밋 `frontend/segment-editor.js`의 조합 중 baseline 보존 수정 및 `tests/stability_browser.py`의 해당 회귀 확장은 수정·staging하지 않았다. 이번 작업에서 새 프론트엔드 결함은 재현되지 않았다. 물리 IME와 active XSS payload 브라우저 검증은 미완료이며 README 동작 변경은 없다.
+
 ## 2026-10-20 플레이어·CC·자막 탐색 UI (기존 격리 회귀 재사용)
 
 - 이번 작업에서 새 테스트 실행이나 제품 수정은 하지 않았다. 범위를 이미 덮는 격리 fixture 보고서를 확인해 중복 실행을 줄였다. 실제 Whisper 추론은 이 회귀에서 수행하지 않았다.
