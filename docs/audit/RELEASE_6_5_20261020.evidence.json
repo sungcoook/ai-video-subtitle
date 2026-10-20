@@ -1,0 +1,183 @@
+{
+  "date": "2026-10-20",
+  "start_head": "deff4d7",
+  "release": "NO-GO",
+  "target": "Rocky Linux / offline intranet / Chrome 94.0.4606.81",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "python": "C:\\ProgramData\\miniforge3\\envs\\subtitle-ai\\python.exe",
+  "csv": {
+    "source": "7e7f75c:backend/dictionaries/korean_terms.csv",
+    "deleted_in": "9614252",
+    "sha256": "4e2c9fc80ebd964aebfa18c6441c34f854856edc48284d5547ed5ed76af725a9",
+    "bytes": 109,
+    "entries": 5,
+    "byte_exact_restore": true,
+    "limit": "Changes after last committed version cannot be established."
+  },
+  "unit_runs": [
+    {
+      "modules": [
+        "tests.test_dictionary_deployment",
+        "tests.test_korean_review",
+        "tests.test_dictionary_learning"
+      ],
+      "passed": 20,
+      "seconds": 7.781
+    },
+    {
+      "modules": [
+        "tests.test_static_assets",
+        "tests.test_ffmpeg_platform"
+      ],
+      "passed": 9,
+      "seconds": 5.463
+    }
+  ],
+  "browser_runs": [
+    {
+      "path": "test_runs/dictionary-review-browser-20261020-104844/report.json",
+      "sha256": "6352ed0e402c5a1136aa88686942ca35de1c36e80dc27c39e42737779b4e2971",
+      "browser": "Chrome/155.0.8059.85",
+      "checks": [
+        "normal_and_former_kiwi_cases_no_highlight_dictionary_only",
+        "orange_style_and_no_csv_error_when_loaded",
+        "four_tabs_same_draft_and_two_registered_terms",
+        "pajama_click_changes_only_draft_other_candidate_kept",
+        "chrome_ctrl_z_restores_draft",
+        "hrd_enter_reverse_order_and_no_duplicate",
+        "cancel_restores_saved_and_hides_review",
+        "manual_change_stale_button_rejected",
+        "dictionary_hot_reload_same_text_without_restart",
+        "json_error_recovery_unicode_newline_composition_caret",
+        "save_original_timestamps_four_downloads",
+        "original_comparison_second_video",
+        "frontend_blocks_kiwi_payload_even_if_received"
+      ],
+      "js_errors": [],
+      "external_domains": null,
+      "capability_injection": false,
+      "passed": 13
+    },
+    {
+      "path": "test_runs/dictionary-learning-browser-20261020-104924/report.json",
+      "sha256": "347a7f7409d13685d10eba29b4b8560a79a2b739c088f75c66d58526cb1b0911",
+      "browser": "Chrome/155.0.8059.85",
+      "checks": [
+        "saved_edits_only_two_candidates_unchecked_no_write_existing_click_excluded",
+        "inline_panel_responsive_no_large_popup",
+        "skip_keeps_csv_unchanged",
+        "registration_failure_keeps_saved_subtitles_and_csv",
+        "selected_pair_only_added_utf8_bom_backup_preserved",
+        "four_saved_downloads_original_and_timestamps_unchanged_by_registration",
+        "new_term_next_review_without_restart_cancel_never_learns"
+      ],
+      "js_errors": [],
+      "external_domains": null,
+      "capability_injection": false,
+      "passed": 7
+    },
+    {
+      "path": "test_runs/static-assets-20261020-104951/report.json",
+      "sha256": "a488f314fb0fb2c54bc3c48d5409914695c020ce10b34208fc60d0b449a042da",
+      "browser": "Chrome/155.0.8059.85",
+      "checks": [
+        "root_base",
+        "root_font_loaded",
+        "root_no_csp_errors",
+        "root_symbols_hidden",
+        "root_video_cc",
+        "root_css15_loaded",
+        "root_fallback_workspace_height",
+        "root_txt_tool_initial_closed",
+        "root_txt_tool_visible",
+        "root_txt_tool_escape_close",
+        "root_txt_tool_x_close",
+        "root_txt_tool_outside_close",
+        "root_all_urls_scoped",
+        "root_svg_icon_renders",
+        "root_dictionary_click",
+        "root_four_downloads",
+        "root_width_1920",
+        "root_width_1366",
+        "root_width_1024",
+        "root_width_768",
+        "root_width_390",
+        "/subtitle_base",
+        "/subtitle_font_loaded",
+        "/subtitle_no_csp_errors",
+        "/subtitle_symbols_hidden",
+        "/subtitle_video_cc",
+        "/subtitle_css15_loaded",
+        "/subtitle_fallback_workspace_height",
+        "/subtitle_txt_tool_initial_closed",
+        "/subtitle_txt_tool_visible",
+        "/subtitle_txt_tool_escape_close",
+        "/subtitle_txt_tool_x_close",
+        "/subtitle_txt_tool_outside_close",
+        "/subtitle_all_urls_scoped",
+        "/subtitle_svg_icon_renders",
+        "/subtitle_dictionary_click",
+        "/subtitle_four_downloads",
+        "/subtitle_width_1920",
+        "/subtitle_width_1366",
+        "/subtitle_width_1024",
+        "/subtitle_width_768",
+        "/subtitle_width_390",
+        "root_prefix_identical_layout",
+        "invalid_checkpoint_retry_requires_confirmation",
+        "cancelled_checkpoint_retry_does_not_submit_again",
+        "prefixed_native_srt_download",
+        "all_asset_requests_200",
+        "no_external_page_requests",
+        "no_uncaught_js_errors"
+      ],
+      "js_errors": [],
+      "external_domains": [],
+      "capability_injection": true,
+      "passed": true
+    }
+  ],
+  "default_api_and_model_smoke": {
+    "platform": "Windows-11-10.0.26100-SP0",
+    "python": "C:\\ProgramData\\miniforge3\\envs\\subtitle-ai\\python.exe",
+    "default_csv": "C:\\Users\\40053511\\subtitle-ai-project\\backend\\dictionaries\\korean_terms.csv",
+    "default_csv_api_review": 200,
+    "default_csv_api_candidates": 200,
+    "default_csv_hash_unchanged": true,
+    "sqlite_integrity": [
+      "ok"
+    ],
+    "sqlite_foreign_key_violations": 0,
+    "model": "C:\\Users\\40053511\\subtitle-ai-project\\models\\small",
+    "model_load_seconds": 1.827018499996484,
+    "transcribe_seconds": 0.38877249999859487,
+    "synthesized_silence_seconds": 1,
+    "segments": 0,
+    "external_python_attempts": [],
+    "network_scope": "HF offline flags and Python audit hook; not OS firewall, native sockets, or Rocky validation."
+  },
+  "protection": {
+    "observed_files": 138,
+    "changed_existing_files": [],
+    "hash_scope": "readable data and dictionary files",
+    "metadata_scope": "uploads/outputs/models/backups",
+    "read_errors": [
+      {
+        "path": "data\\instance.lock",
+        "error": "PermissionError"
+      }
+    ],
+    "only_authorized_new_operational_asset": "backend/dictionaries/korean_terms.csv"
+  },
+  "blocked": [
+    "Actual Rocky version, architecture and runtime",
+    "Exact Chrome 94 rendering and behavior at requested sizes and 125/200 percent zoom",
+    "OS-level offline all assets/models/native networking",
+    "Shared deployment authentication/access boundary",
+    "Dependency SCA and long-running/native resource tests"
+  ],
+  "different_cwd_default_load": {
+    "path": "C:\\Users\\40053511\\subtitle-ai-project\\backend\\dictionaries\\korean_terms.csv",
+    "entries": 5
+  }
+}

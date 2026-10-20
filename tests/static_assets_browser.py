@@ -58,6 +58,10 @@ def run():
             '--remote-debugging-port=9292','--user-data-dir='+str(folder/'profile'),'about:blank'],stdout=chrome,stderr=chrome,creationflags=flags)
         tabs=wait_url('http://127.0.0.1:9292/json',seconds=8);cdp=CDP(next(t for t in tabs if t['type']=='page')['webSocketDebuggerUrl'])
         cdp.call('Page.enable');cdp.call('Runtime.enable');cdp.call('Network.enable');cdp.call('Log.enable')
+        result['browser']=cdp.call('Browser.getVersion')
+        result['python']=sys.executable
+        result['capability_injection']=os.environ.get('QA_NO_POPOVER')=='1'
+        result['chrome94_actual']=False
         cdp.call('Network.setCacheDisabled',{'cacheDisabled':True})
         if os.environ.get('QA_NO_POPOVER') == '1':
             cdp.call('Page.addScriptToEvaluateOnNewDocument', {'source':

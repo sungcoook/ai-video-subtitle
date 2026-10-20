@@ -1,8 +1,10 @@
 # 방울자막
 
+**2026-10-20 최종 릴리스 판정: NO-GO.** 사용자 사전은 Git 원본 5개 항목으로 로컬 복구했고 Windows 회귀는 통과했습니다. 실제 Rocky Linux·Chrome 94.0.4606.81·OS 수준 폐쇄망 검증은 BLOCKED입니다. 최신 판정과 과거 기록의 구분은 [6-5 최종 감사](docs/audit/RELEASE_6_5_20261020.md)를 우선합니다.
+
 교육영상의 한국어 음성을 로컬에서 인식하고, 사람이 영상과 대조하여 자막 내용·시간 구간을 검수하는 웹 프로그램입니다. FastAPI + HTML/CSS/JavaScript + faster-whisper 구조이며 프론트엔드 빌드 서버나 외부 AI API를 사용하지 않습니다.
 
-이 문서는 **2026-10-19 실제 소스와 검사 결과를 기준으로 한 현재 안내서**입니다. 상세 개발 이유·이전 실험·보고서 근거는 [기술 기록](docs/history/README_before_cleanup.md)과 [과거 문서 목록](docs/history/INDEX.md)에 보존했습니다. 과거 문서의 UI·모델·API 설명이 현재와 다르면 이 문서와 현재 코드를 우선합니다. 남은 작업은 [NEXTSTEP.md](NEXTSTEP.md), 파일별 보존 근거는 [파일 감사](docs/FILE_AUDIT.md)를 참조합니다.
+이 문서는 **2026-10-20 실제 소스와 검사 결과를 기준으로 한 현재 안내서**입니다. 상세 개발 이유·이전 실험·보고서 근거는 [기술 기록](docs/history/README_before_cleanup.md)과 [과거 문서 목록](docs/history/INDEX.md)에 보존했습니다. 과거 문서의 UI·모델·API 설명이 현재와 다르면 이 문서와 현재 코드를 우선합니다. 남은 작업은 [NEXTSTEP.md](NEXTSTEP.md), 파일별 보존 근거는 [파일 감사](docs/FILE_AUDIT.md)를 참조합니다.
 
 ## 목차
 
@@ -160,7 +162,17 @@ incorrect,correct
 
 한 오인식 표현당 한 행이며 실제 용어는 이 README에 복사하지 않습니다. Excel에서는 CSV UTF-8로 저장하고 잠금이 있으면 닫은 뒤 재검수합니다. `TermDictionary.load()`가 요청마다 파일을 읽고 해시가 바뀌면 재구성하므로 **다음 검수 요청**에 반영됩니다. 이미 표시된 버튼을 실시간 자동 갱신한다는 뜻은 아닙니다. 읽기 실패는 안내하고 편집·저장은 유지합니다.
 
-현재 CSV는 로컬에 있으나 **미추적 사용자 데이터**입니다. 이번 정리에서도 변경·삭제·커밋하지 않습니다. 새 clone에는 없으므로 승인된 사전을 별도로 배치하거나 `SUBTITLE_TERM_DICTIONARY`로 지정합니다. JSON은 과거 보존본이며 운영 CSV로 자동 대체하지 않습니다.
+2026-10-20 조사에서 `41853b5`에 4개 항목 추가, `7e7f75c`에 5개로 변경, `9614252`에 파일 삭제된 이력을 확인했습니다. **`7e7f75c`의 109바이트 원본을 그대로 복구했습니다(5개 항목).** 재생성이나 JSON 대체가 아닙니다. 이후 미커밋 추가 내용까지 복원됐다는 뜻은 아닙니다. 조직 용어일 수 있어 실제 CSV는 `.gitignore`로 보호하고 이번 커밋·push에 포함하지 않습니다. [복구 근거와 해시](docs/audit/RELEASE_6_5_20261020.md#csv-복구)는 별도로 기록했습니다.
+
+실제 기본 절대경로는 현재 PC의 `C:\Users\40053511\subtitle-ai-project\backend\dictionaries\korean_terms.csv`입니다. `Path(__file__).resolve()`에서 소스 위치를 찾으므로 실행 작업 디렉터리·운영 DB 루트와 무관합니다. Linux도 배포한 소스의 `backend/dictionaries/korean_terms.csv`를 사용합니다(소스 분석, Linux 실기 미검증). `SUBTITLE_TERM_DICTIONARY`를 설정하면 그 경로를 사용하므로 **override는 절대경로**로 지정하세요. 실행 중인 별도 프로세스의 환경변수까지 확인한 것은 아닙니다.
+
+새 clone에는 실제 사전이 없습니다. 승인된 사전을 별도로 반입하세요. 원본이 없는 신규 배포만 [빈 예제 CSV](backend/dictionaries/korean_terms.example.csv)를 복사해 준비할 수 있습니다. 기존 파일은 덮어쓰지 않습니다. 다음 명령은 프로젝트 루트에서 파일이 없을 때만 생성하며, 빈 예제는 기존 데이터 복원이 아닙니다.
+
+```sh
+python -c "from pathlib import Path; p=Path('backend/dictionaries'); f=(p/'korean_terms.csv').open('xb'); f.write((p/'korean_terms.example.csv').read_bytes()); f.close()"
+```
+
+일반 UTF-8/BOM UTF-8 및 LF/CRLF/CR을 읽고 완전히 빈 줄은 건너뜁니다. `,`처럼 비어 있는 셀의 행, 앞뒤 공백, 셀 내 줄바꿈, 중복 오인식(같은 교정어여도), 다른 항목의 정답과 충돌하는 오인식은 거부합니다. 헤더 순서·열 수는 엄격하며 1MiB/10,000행 제한입니다. 쉼표·따옴표는 CSV 인용 규칙을 사용합니다. 등록된 표현만 주황색으로 제시하고 클릭은 초안만 변경합니다. 명시 저장 후 유지되며, 저장한 짧은 교정의 후보도 사용자가 선택해야 CSV에 추가됩니다. 추가 시 `backups/` 원본 보존·전체 검증·원자 교체를 유지합니다. 이번 격리 검사에서 오류 후 정상 CSV를 다시 읽으면 오류 안내가 사라짐을 확인했습니다. CSV 읽기와 사전 폴더의 쓰기·백업 생성 권한은 별도로 필요합니다.
 
 ## 5. 자막 생성과 분할
 
@@ -288,6 +300,8 @@ SQLite는 `data/workspace.sqlite3`, 원본은 `uploads/`, 결과와 렌더는 `o
 
 ### Chrome 94 사전 호환성
 
+2026-10-20 실제 브라우저는 Windows Chrome **155.0.8059.85**였습니다. 사전 교정 13항목·선택 등록 7항목, Popover API 제거 및 `dvh` 선언 제외를 주입한 대체 경로 49항목이 통과했습니다. 루트/하위 경로·한글 로컬 글꼴·영상/CC·SVG·TXT 도구 열기/X/ESC/외부 클릭·저장·네 형식·실제 SRT 다운로드와 외부 페이지 요청 0건을 확인했습니다. **기능 결손 주입은 Chrome 94 실행이 아닙니다.** 요구한 1920×1080/1366×768/1280×720/768px 및 실제 브라우저 확대 125%/200%의 Chrome 94 검증은 모두 BLOCKED입니다. 새 CSS/JS 호환성 결함이 확인되지 않아 제품 코드는 추가 변경하지 않았습니다.
+
 방울자막의 실제 업무망 CSS 장애가 확인된 것은 아닙니다. 예방 검사에서 `dvh` 높이 단독 사용, 미지원 `:popover-open`/Popover API 호출을 확인해 `vh` 대체 선언과 기능 검사 기반 고정 오버레이를 추가했습니다. 영상 접힘은 클래스로, 업로드 설명 헤더는 기본 flex-wrap으로 처리합니다. 현재 없는 과거 직접 입력 UI의 `:has()` 안내 선택자는 비핵심 점진적 향상으로 남아 있습니다.
 
 Chrome 94는 Grid/Flexbox/변수/WOFF2/선택적 연결/Array.at을 지원합니다. Nesting/@layer/@container/color-mix는 코드에서 사용하지 않습니다. 지원 기준과 공식 링크, 변경 파일별 근거는 [이전 README의 Chrome 94 절](docs/history/README_before_cleanup.md#17-chrome-94-사전-호환성-점검--2026-10-19)에 보존했습니다. 최신 브라우저의 기능 결손 검사는 구형 엔진 에뮬레이션이 아닙니다. **실제 Chrome 94 실기 미검증**입니다.
@@ -295,6 +309,22 @@ Chrome 94는 Grid/Flexbox/변수/WOFF2/선택적 연결/Array.at을 지원합니
 `LocalStaticFiles`는 CSS/JS/폰트 MIME을 지정하고 no-cache/ETag 재검증, HTML은 no-store를 사용합니다. root_path·base와 API URL을 일관되게 처리하고 외부 CDN·Google Fonts가 필요하지 않습니다. 정적 리소스 전체를 함께 배포하고 파일명 대소문자·프록시 CSP/캐시/MIME을 확인합니다.
 
 ### Rocky Linux·Podman·폐쇄망
+
+대상 Rocky 버전·CPU 아키텍처는 **미확인**입니다. 이 PC에는 사용할 수 있는 WSL 배포판/Podman/Docker가 없었으며 임의 설치하지 않았습니다. Windows에서 Small 모델 로딩 1.827초 및 합성 1초 무음 VAD 처리 0.389초, 외부 Python 연결 시도 0건을 확인했습니다(HF 오프라인 플래그·Python audit hook). 네이티브 연결 전체나 OS 방화벽, 한국어 정확도, 다른 세 모델의 실행을 검증한 결과는 아닙니다.
+
+오프라인 반입에는 소스와 로컬 WOFF2/SVG/이미지, 승인된 CSV, 모델 전체 파일과 manifest, 대상 Python 런타임·전이 의존성을 포함한 wheelhouse, Linux FFmpeg/libass·시스템 라이브러리, 한글 렌더용 폰트와 라이선스가 필요합니다. 준비 PC도 대상과 같은 OS/아키텍처/Python ABI로 맞추고 아래 명령을 수행합니다. Windows wheel/가상환경·FFmpeg exe는 Linux로 이식하지 않습니다. `backend/environment-lock.txt`는 Windows 환경 기록입니다. 이번 감사에서는 다운로드·설치·배포를 수행하지 않았습니다.
+
+```sh
+# 승인된 준비 환경에서만 다운로드하고 사내 반입 검사·해시/라이선스 확인
+python -m pip download --only-binary=:all: --dest wheelhouse -r backend/requirements.txt
+# 대상에 미리 준비된 Python 환경에서만 설치
+python -m pip install --no-index --find-links wheelhouse -r backend/requirements.txt
+python -m pip check
+```
+
+대상에서 `cat /etc/rocky-release`, `uname -m`, Python 버전과 CPU 명령어를 먼저 기록하고 Linux FFmpeg의 `subtitles` 필터·한글 폰트·서비스 계정의 SQLite/임시/출력/CSV 백업 권한을 확인하세요. 기존 Windows DB의 절대 영상 경로는 파일 복사만으로 이식되지 않습니다. `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, 필요한 `SUBTITLE_MODEL_*`/`SUBTITLE_FFMPEG`/`SUBTITLE_TERM_DICTIONARY` 절대경로를 지정하고 단일 worker로 실행합니다. 서버의 외부 DNS/연결 차단 상태에서 로딩·짧은 추론·업로드·편집·다운로드·재시작 복구를 별도 격리 저장소로 확인해야 합니다. 사내 접근은 실제 Host allowlist·proxy prefix·방화벽·인증/권한 경계를 갖춘 뒤 확인하세요.
+
+Chrome 94 고정 정책은 유지하더라도 최신 보안 수준을 가정할 수 없습니다. [Chrome 95 보안 공지](https://chromereleases.googleblog.com/2021/10/stable-channel-update-for-desktop_28.html)는 V8 결함과 악용 사례를 기록합니다. 내부 앱 주소 allowlist, 외부 사이트·미승인 파일 접근 제한, 서비스 접근 통제·TLS·망 분리, 브라우저 sandbox/CSP 유지와 조직의 잔여 위험 승인이 필요합니다. 호환성 검증 중 보안 검사를 해제하지 않았습니다.
 
 **Rocky Linux 실기, Podman 이미지·Containerfile·compose·서비스 설치는 미구현/미검증**입니다. Windows에서 돌아간다는 사실만으로 Linux 배포 완료로 보지 않습니다.
 
@@ -397,4 +427,4 @@ Chrome 155의 격리 E2E에서 주요 재생·편집·IME·작업 제어·다운
 
 ### 2026-10-20 보안·운영 안정성 회귀
 
-지정 Conda 환경에서 기존 보안·업로드·렌더 한도·정적 리소스 테스트 32개와 CSV 원자 갱신 테스트 6개가 격리 fixture에서 통과했습니다. 단, 과거 감사에 복원 완료로 기록된 기본 `backend/dictionaries/korean_terms.csv`가 현재 트리에 없어 격리 API 재현에서 검수 및 사전 후보 요청이 HTTP 503을 반환했습니다. 사용자 사전의 출처를 확인하지 않고 임의 복구하지 않았으므로 P1 미해결입니다. 운영 접근 범위, OSV 조회, Rocky Linux/Podman, 실제 디스크 고갈 및 동일 계정 파일 교체도 미검증입니다. 상세 근거와 범위는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.
+지정 Conda 환경에서 기존 보안·업로드·렌더 한도·정적 리소스 테스트 32개와 CSV 원자 갱신 테스트 6개가 격리 fixture에서 통과했습니다. **당시** 기본 CSV 누락으로 검수/후보 503이 재현됐습니다. 6-5 작업에서는 삭제 전 Git 원본 5개 항목을 복구하고 기본 CSV를 읽는 격리 API 두 경로의 200을 확인했습니다. 사전 관련 20개, 정적/FFmpeg 플랫폼 9개와 위 Chrome 155 검사를 새로 통과했습니다. 운영 접근 범위, OSV 조회, Rocky Linux/Podman, Chrome 94, 실제 디스크 고갈 및 동일 계정 파일 교체는 여전히 미검증입니다. 상세 근거와 범위는 [최종 감사](docs/audit/RELEASE_6_5_20261020.md)를 확인하세요.
