@@ -387,6 +387,10 @@ Windows 11 / Python 3.12.15 AMD64에서 FFmpeg 플랫폼·정적 자산·업로�
 
 저장 revision 기준 TXT/SRT/VTT/SMI·ZIP과 짧은 합성 MP4 snapshot/캐시 재생성, 10초 무자막 공백을 검증했습니다(기존 테스트 6개 및 한글·영문·특수문자 serializer probe 통과). 실제 Whisper 시각 정확도는 범위 밖입니다. 상세 결과는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.
 
+### 2026-10-20 브라우저 E2E
+
+Chrome 155의 격리 E2E에서 주요 재생·편집·IME·작업 제어·다운로드 흐름을 재검증했습니다. 360px에서 자막 목록 높이가 부족한 문제를 최소 높이 120px로 보정했습니다. 일부 과거 브라우저 스크립트는 현재 UI에 없는 custom interval/quality/split 컨트롤을 기대해 중단되며 PASS로 집계하지 않았습니다. Chrome 94 실기와 물리 IME는 미검증입니다. 상세 결과는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.
+
 ### 2026-10-20 백엔드·SQLite 회귀
 
 지정 Conda Python에서 기존 핵심 백엔드 85개와 SQLite 무결성/레거시 호환성 추가 24개 테스트가 통과했습니다. 합성·격리 DB 기준이며 운영 DB 마이그레이션과 실제 Whisper 추론 검증을 의미하지 않습니다. 모듈별 결과와 한계는 [NEXTSTEP.md](NEXTSTEP.md)를 확인하세요.

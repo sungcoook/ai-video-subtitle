@@ -111,7 +111,7 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
   .file-title strong { font-size: 14px; }
   .tabs button { min-width: 54px; padding: 0 12px; }
   .result-meta { width: 100%; gap: 8px; }
-  .subtitle-body { padding: 8px 12px; }
+  .subtitle-body { min-height: 120px; padding: 8px 12px; }
   .segment { grid-template-columns: 26px minmax(0,1fr); gap: 8px; }
   .result-bottom { padding: 10px 12px; }
   .actions button { padding: 0 10px; }

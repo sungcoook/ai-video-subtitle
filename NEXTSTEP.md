@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 실제 브라우저 E2E 회귀
+
+- 환경/격리: Windows 11, Chrome **155.0.8059.85**, `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15). 기존 Chrome/CDP 스크립트는 격리된 `test_runs` DB·작은 합성 미디어·합성 CSV만 사용했다. 실제 Whisper 추론과 운영 자료 접근 없음.
+- 재현·수정 1건: `video_review_browser --stage 11`의 360×768 화면에서 자막 목록 높이가 108px이었다(가로 overflow 없음). 480px 이하 CSS에 목록 `min-height:120px`만 적용했다. 이후 `video_review_browser --stage 10` 9개, `--stage 12` 9개 전부 PASS; 수정 후 360×768 영역 120px 및 360×640 짧은 화면 검사도 통과했다.
+- PASS: `generation_control_browser` 18개(시작·정지·복구·오류·주요 폭·예외 없음); `batch_download_browser --formats txt srt vtt smi mp4` 23개(개별/ZIP·작업 전환·이력·취소·5개 출력·1800/1440/1280/900/480/360 폭·콘솔); `stability_browser` 17개(저장 중 추가 입력·중복 저장·실패·합성 IME·실 revision 충돌); `segment_editor_browser` 50개(구간 병합/분할/추가/시간·Undo·CSV 교정·원본 비교·공백·짧은 MP4·반응형). 구간 편집 첫 시도는 영상 currentTime assertion에서 실패했으나 메타데이터 준비 race였고, 제품/test 코드를 바꾸지 않은 재실행에서 currentTime 입력 포함 50개 모두 통과했다.
+- 부분 실패/미검증: stage 11의 두 번째 실행에서는 반응형 assertion까지 통과했지만 이후 오래된 테스트가 현재 UI에 없는 `#interval-custom` 입력을 참조해 중단됐다. 현재 모델/구간 UI는 auto/adaptive/5초/10초이며 테스트가 과거 custom 입력을 가정하므로 해당 테스트 결과를 PASS로 세지 않았다. `review_tools_browser`도 현재 DOM에 없는 `data-review-tool=quality`/`split` 버튼을 클릭하려다 중단했다. 현행 마크업에는 TXT 원문 도구만 있어 해당 오래된 quality/split 팝오버 검증은 미실행으로 남긴다. assertions는 수정·완화하지 않았다.
+- 미검증: Chrome 94 실기, OS 수준 물리 IME, 위 stale test가 기대하는 quality/split 팝오버와 stage11 후속 assertion, 전체 경로의 WCAG 포커스 감사. 통과한 브라우저의 console/runtime exception 확인은 각 보고서 범위에 한한다. 제품 변경은 모바일 자막 목록 최소 높이 CSS 한 건이며 README/NEXTSTEP에 기록한다.
+
 ## 2026-10-20 자막 출력물 정합성 최종 검증
 
 - 환경/대상: 지정 Conda Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`; 기존 합성 영상·격리 SQLite 테스트 fixture만 사용. 운영 DB/영상/원본 자막 변경 없음.
