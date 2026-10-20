@@ -1,5 +1,15 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 Whisper·작업 큐 자원 검사
+
+- 범위/환경: Windows 11 10.0.26100, Python 3.12.10, 논리 CPU 6개. 운영 DB/서버/모델을 건드리지 않았고 Whisper 추론·모델 다운로드·장시간 작업은 실행하지 않았다. 현재 `av`, FastAPI, Uvicorn, NumPy, faster-whisper가 없어 앱·실제 모델 테스트는 실행 불가했다.
+- 모델 로딩/재사용: `Worker.load_model()`은 최초 작업에서 lazy-load하며 `model_key=(이름, repo, 경로, model.bin 크기/mtime)`가 같으면 같은 객체를 재사용하고, 달라지면 단일 `self.model` 참조를 비우고 GC 후 바꾼다. CPU/int8, `local_files_only=True`, 설정된 `cpu_threads`는 코드에서 확인했다. fake constructor로 10회 요청·같은 키 재호출을 검사해 모델 mock 생성 5회, CPU/int8 옵션, 키 전환 시 이전 객체 교체를 확인했다. 실제 모델 로딩/재사용 시간 및 실제 CTranslate2 compute type은 측정하지 않았다. 이전 `test_runs/stage3-small-smoke-20261020/report.json`의 5.013초 입력/elapsed 7.843초는 로딩과 추론 구분이 없어 비교 기준으로 쓰지 않는다.
+- 큐/격리: Worker는 전용 스레드 1개와 FIFO `queue.Queue`를 사용한다. 합성 mock 작업 5개에서 처리 순서 FIFO, 최대 동시 실행 1을 확인했다. 각 job은 자신의 모델/옵션/세그먼트 목록을 사용하고 체크포인트 identity도 job·입력 해시·모델 파일·옵션에 묶인다. 다른 job 결과와 섞이는 징후는 없었다. 모의 검증이며 다중 프로세스 운영은 범위 밖이다.
+- 재현 및 수정 1건: 작업별 `Worker.activity`에 완료된 job의 phase/progress가 계속 남는 누적을 mock job 500개에서 재현했다. 수정 전 500개 항목, 얕은 자료 크기 합 249,500B, `tracemalloc` current allocation 증가 175,148B였다. 완료 상태는 Store에서 산출되므로 batch queue item 종료 시 activity를 비우도록 최소 수정했다. 같은 500 mock job 후 항목 0, 얕은 크기 0B, Python current allocation 증가 39,537B였다. 이 차이는 mock Python allocation이지 RSS/native 모델 메모리 절감 주장이 아니다.
+- 회귀: `tests.test_worker_recovery.WorkerRecoveryTests` 6개 통과(기존 5개 복구/후속 작업 + 완료 telemetry 해제 및 Store terminal status assertion). 전체 `tests.test_worker_recovery`는 진행 조회 사례가 `av` import에서 막혔다. `tests.test_korean_turbo`는 FastAPI 미설치, checkpoint/batch-control 전체 회귀는 NumPy/FastAPI 의존성 부재로 이번 실행 BLOCKED. 기존 `test_runs/generation-control-20261019-112610/report.json` 14개 합성 decoder UI 항목 및 과거 139개 통합 회귀 기록은 과거 결과로 구분하며 이번 재실행 PASS로 취급하지 않는다.
+- 취소·실패: 코드상 `finally`에서 generator `close()`를 시도하고 현재 세그먼트 list를 clear하며 로컬 참조를 해제한다. 실패 복구 후 queue worker가 다음 항목을 받는 현재 mock 회귀가 통과했다. 체크포인트 캐시는 재시도를 위해 실패 시 유지될 수 있고 완료 후 정리되는 정책이므로 즉시 삭제하지 않았다. stop 중 generator close·서버 재시작 복구의 전체 회귀는 이번 런타임에서 재실행하지 못했다.
+- 판단: 성능·정확도에 영향 있는 모델 로딩/CPU 사용/실제 반복 메모리는 측정 불가이며 그 개선을 주장하지 않는다. 재현된 비정상 작업별 telemetry 누적 1건만 수정했다. 대형 모델 반복 로딩, GPU/신규 queue/패키지, 병렬 처리, 모델 교체는 하지 않았다. README는 모델/큐 설명과 과거 FFmpeg 상태 문구를 현행화했다.
+
 ## 2026-10-20 성능 기준선 측정 (격리 합성 저장 경로만 측정)
 
 - 환경: Windows 11 10.0.26100, Python 3.12.10, 논리 CPU 6개. 격리된 임시 SQLite, 합성 작업 1개·짧은 한글 자막 20개, Whisper 미실행. `perf_counter_ns`로 지연, `process_time_ns`로 테스트 프로세스 CPU, Windows `GetProcessMemoryInfo`로 메모리, 임시 폴더 파일 크기 합으로 디스크 footprint를 측정했다.

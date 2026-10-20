@@ -158,6 +158,11 @@ class Worker:
                 if item:
                     self._recover_safely(item, exc)
             finally:
+                if item and item[0] == 'batch':
+                    # Terminal progress is derived from the Store snapshot; do
+                    # not retain one activity entry for every historical job.
+                    with self.activity_lock:
+                        self.activity.clear()
                 self.queue.task_done()
 
     def batch(self, batch_id):

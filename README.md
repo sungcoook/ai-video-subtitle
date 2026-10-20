@@ -148,7 +148,7 @@ $env:TRANSFORMERS_OFFLINE = '1'
 
 ### FFmpeg와 글꼴
 
-`Settings.ffmpeg()`는 `SUBTITLE_FFMPEG` 명시 경로 또는 번들/시스템 PATH를 확인합니다. Windows 번들은 `tools/ffmpeg/bin/ffmpeg.exe`이며 Git 제외입니다. **현재 작업 트리의 OS 분기 수정은 별도 미커밋 작업**이므로 Linux 배포 시 이 수정의 반영 여부를 반드시 확인하고 대상 Linux FFmpeg 경로를 명시합니다. FFmpeg의 `subtitles` 필터·libass·한글 글꼴이 MP4 렌더에 필요합니다. 프론트엔드 Pretendard WOFF2와 라이선스는 Git에 있지만 FFmpeg가 같은 글꼴을 자동 사용하는 것은 아닙니다.
+`Settings.ffmpeg()`는 `SUBTITLE_FFMPEG` 명시 경로를 우선하고, 없으면 Windows에서만 `tools/ffmpeg/bin/ffmpeg.exe` 번들을 선택한 뒤 시스템 PATH를 확인합니다. Linux에서 Windows 실행 파일을 자동 선택하지 않습니다. 해당 OS 분기는 모의 테스트로 검증했으며 실제 Linux/Podman 실행은 별도 미검증입니다. FFmpeg의 `subtitles` 필터·libass·한글 글꼴이 MP4 렌더에 필요합니다. 프론트엔드 Pretendard WOFF2와 라이선스는 Git에 있지만 FFmpeg가 같은 글꼴을 자동 사용하는 것은 아닙니다.
 
 ### 사용자 사전
 
@@ -164,7 +164,9 @@ incorrect,correct
 
 ## 5. 자막 생성과 분할
 
-`main.uploads()`가 용량/형식/컨테이너를 검증하고 파일과 Batch/Job을 등록합니다. `Store.start()`에 모델·분할 설정을 고정한 뒤 `Worker.submit_batch()`가 큐에 넣습니다. `Worker.load_model()`은 CPU/int8 모델 하나를 재사용하며 변경 시 이전 참조를 정리합니다.
+`main.uploads()`가 용량/형식/컨테이너를 검증하고 파일과 Batch/Job을 등록합니다. `Store.start()`에 모델·분할 설정을 고정한 뒤 `Worker.submit_batch()`가 큐에 넣습니다. `Worker.load_model()`은 CPU/int8 모델 하나를 재사용하며 모델 ID·저장소·경로·파일 크기/수정 시각이 바뀌면 이전 참조를 정리하고 다시 로딩합니다. 단일 전용 Worker 스레드가 추론과 렌더 작업을 순차 처리합니다.
+
+2026-10-20 자원 점검에서는 Worker 진행 단계 딕셔너리가 완료된 작업에도 남아 작업 수에 따라 누적되는 것을 500개 mock 작업에서 재현했습니다. 완료 작업의 단계는 저장소 상태에서 표시되므로 배치 종료 후 메모리 telemetry 항목을 비우도록 했습니다. mock 기준 항목 500개(얕은 크기 약 249.5KB)에서 0개로 줄었으며, 이는 실제 Whisper/native 메모리나 시스템 RSS 개선 측정이 아닙니다. 실제 모델의 cold-load 시간·반복 추론 RAM은 이번 환경에서 측정하지 않았습니다. 자세한 환경·전후 계측 및 회귀 범위는 [NEXTSTEP](NEXTSTEP.md)을 참조하세요.
 
 실제 추론 옵션은 한국어 `language='ko'`, `task='transcribe'`, `beam_size=5`입니다. 실제 체크포인트 경로에서는 faster-whisper 기본 VAD 도구로 음성을 먼저 준비하고, VAD를 중복 적용하지 않도록 내부 transcribe의 VAD는 끈 뒤 저장한 원본 시간 매핑을 복원합니다. 자동 원구간은 추가 단어 정렬을 요청하지 않고 적응형·시간·과거 sentence 모드는 `word_timestamps=True`를 요청합니다.
 
