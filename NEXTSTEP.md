@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 다운로드·작업 이력 및 화면 품질 (현재 브라우저 검증 BLOCKED)
+
+- 현재 실행 시도: `python -B -m tests.batch_download_browser --formats txt`가 격리 서버의 `/api/config` 준비를 기다리다 실패했다. 원인은 `backend.app.main` import 시 `ModuleNotFoundError: No module named 'av'`이며, 이번 세션에서 Chrome UI를 실행·검증하지 못했다. 제품 수정은 하지 않았다.
+- 참고 가능한 기존 격리 Chrome 보고서 `test_runs/batch-download-browser-20261014-145030-7592/report.json`: TXT/SRT/VTT/SMI/MP4 ZIP 실다운로드 및 정렬·저장본·제외 항목·확인 단계, 개별 SRT 다운로드, 편집 취소 후 보존, Escape 닫기, 1800×900부터 360×768까지 일부 버튼/메뉴 배치를 통과했다. 과거 실행이며 작업 이력 복구·삭제 확인 UI를 검증한 증거는 아니다.
+- `test_runs/four-formats-20261013-142715/report.json`은 네 형식 개별 다운로드 내용·시각과 MP4 렌더 파일을 확인했다. `test_runs/quality-20261015-163350/report.json`은 1920/1366/768/375 문서 폭 등 일부 반응형 품질 UI를 기록했다. `test_runs/design-final-20261013-105956/report.json`은 1440/1280/1024/900/480/360폭을 검사했다. 이 보고서들은 과거 fixture 결과이며 이번 요구 폭/화면 조합의 현재 실행 결과가 아니다.
+- 미검증/후속: 이번 실행에서 작업 이력·복구·삭제 확인, 로딩/실패/취소/중복 클릭 및 버튼 문구 일치, 200% 확대, 요청한 1920×1080·1366×768·1280×720·768px·375px 조합, 키보드 포커스 이동·화면낭독기 이름·오류 안내, `prefers-reduced-motion`, 긴 파일명/자막 및 WCAG 2.2 AA 적합성은 확인하지 못했다. WCAG 적합 판정은 하지 않는다.
+- 기존 미커밋 변경은 보존했고 이번에 재현된 제품 결함은 없다. README 동작 변경은 없으며 이 기록만 반영한다. 의존성이 준비된 기존 앱 환경에서 다운로드/이력 브라우저 검사와 지정 뷰포트·200% 확대·키보드 검사를 재실행한다.
+
 ## 2026-10-20 자막 편집·저장 UI 안정성
 
 - 기존 저장 안정성 근거 `test_runs/stability-20261019-153304/report.json`의 17 assertion은 지연 저장 중 추가 입력 보존, 중복 저장 차단, 실패/실 revision 충돌/취소, 합성 IME 조합, 조합 중 구조 초안 보존, 정상 저장·4형식, 사전 후보 클릭 및 원본 비교를 통과했다. 물리 IME는 시험하지 않았다. 해당 `tests.stability_browser`는 이번 재실행에서 `av` 미설치 import 오류로 BLOCKED였다.
