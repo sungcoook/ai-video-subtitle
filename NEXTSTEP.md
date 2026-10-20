@@ -1,5 +1,14 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 성능 기준선 측정 (격리 합성 저장 경로만 측정)
+
+- 환경: Windows 11 10.0.26100, Python 3.12.10, 논리 CPU 6개. 격리된 임시 SQLite, 합성 작업 1개·짧은 한글 자막 20개, Whisper 미실행. `perf_counter_ns`로 지연, `process_time_ns`로 테스트 프로세스 CPU, Windows `GetProcessMemoryInfo`로 메모리, 임시 폴더 파일 크기 합으로 디스크 footprint를 측정했다.
+- 20회 `Store.save` 중앙값 **15.0037ms**, p95 **16.6017ms**. DB 저장 함수만 측정했으며 HTTP/API 응답시간은 아니다. TXT/SRT 직렬화는 각 50회: TXT 중앙값 **0.0034ms**/p95 0.0051ms/출력 616B, SRT **0.0557ms**/p95 0.0733ms/출력 1,284B.
+- 이 시험 프로세스 총 측정 구간 wall **648.733ms**, CPU **328.125ms**. 계측 구간 전후 working set **24,682,496B → 29,515,776B**, 프로세스 lifetime peak **30,261,248B**. 격리 DB 관련 파일은 측정 전 73,728B, 반복 저장 중 샘플 최대·종료 시 **167,936B**. 시스템 전체 디스크 I/O나 RAM 사용량으로 일반화하지 않는다.
+- 서버 시작·첫 화면·대표 API 응답·브라우저 자막 DOM 렌더링은 미측정. 현재 Python 환경에 `av`, FastAPI, Uvicorn이 없어 앱 서버를 시작할 수 없고 Chrome 통합 계측도 불가했다. 수치를 추정하지 않았다.
+- 비교 가능한 기존 기록은 없음. README 보관본의 50,000개 합성 자막 품질 분석 23.2/26.3ms는 다른 함수·입력 규모의 단일 실행이므로 이번 측정과 비교하지 않는다. 현재 측정에서만 보면 SQLite 저장 경로가 TXT/SRT 직렬화보다 큰 시간 후보지만, 20개 자막·한 PC에서의 함수 경계 측정이므로 실제 사용자 병목으로 단정하지 않는다. 추가 병목은 측정 공백 때문에 선정하지 않았다.
+- 제품 코드·최적화·사용자 데이터·운영 프로세스 변경 없음. README 변경 없음. 다음 단계에서는 필요한 의존성이 이미 있는 격리 환경에서 앱 시작·HTTP·DOM 계측을 반복 측정하고, 같은 fixture와 방법으로 비교한다.
+
 ## 2026-10-20 다운로드·작업 이력 및 화면 품질 (현재 브라우저 검증 BLOCKED)
 
 - 현재 실행 시도: `python -B -m tests.batch_download_browser --formats txt`가 격리 서버의 `/api/config` 준비를 기다리다 실패했다. 원인은 `backend.app.main` import 시 `ModuleNotFoundError: No module named 'av'`이며, 이번 세션에서 Chrome UI를 실행·검증하지 못했다. 제품 수정은 하지 않았다.
