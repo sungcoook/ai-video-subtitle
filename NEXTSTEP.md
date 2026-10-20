@@ -1,5 +1,13 @@
 # 방울자막 — 다음 작업
 
+## 2026-10-20 플레이어·CC·자막 탐색 UI (기존 격리 회귀 재사용)
+
+- 이번 작업에서 새 테스트 실행이나 제품 수정은 하지 않았다. 범위를 이미 덮는 격리 fixture 보고서를 확인해 중복 실행을 줄였다. 실제 Whisper 추론은 이 회귀에서 수행하지 않았다.
+- `test_runs/segment-editor-20261019-153252/report.json`: 합성 구간 0–2초/12–14초, seek 시 2.05·6·11.9초 공백, 2초 cue의 끝 경계 제외, 정지 중 공백, 2배속 재생 중 다음 cue 진입 및 CC 켜기/끄기 assertion을 통과했다. 따라서 2–12초 공백에 다음 자막이 표시되지 않는 UI 회귀 근거가 있다.
+- `test_runs/video-review-stage12-20261020-091240/report.json`: 재생/정지/seek, 네 형식 탭에서 현재 시각과 강조 행 일치, cue 클릭 후 seek·재생, follow-caption 스크롤, CC 문구와 native VTT track 동기화, 탭/편집 중 playhead 보존, 빠른 영상 전환 후 CC 및 리소스 동기화, runtime 오류 없음 assertion을 통과했다. `whisper_inference_run`은 false다.
+- `test_runs/review-tools-20261015-165446/report.json`: 품질 검수·TXT·분할 도구 팝오버 열기/닫기, X·바깥 클릭·ESC, 키보드 열기와 포커스 복귀, 도구 내부 스크롤, 품질 항목 선택 후 영상 이동 assertion을 통과했다. 자막 목록 스크롤/follow-caption 동작도 stage12 회귀에서 검사했다.
+- 실제 신고 영상에서 발생한 조기 자막 표시가 Whisper 원본 시각에서 시작됐는지는 여전히 미검증이다. 위 증거는 합성 시간축의 UI 회귀로 한정한다. 이번 작업에서 재현된 UI 결함은 없다.
+
 ## 2026-10-20 모델·분할 옵션·추론 상태 UI (BLOCKED)
 
 - 코드 확인: `/api/config`의 모델 목록으로 선택 UI를 구성하며 현재 설정은 `small`, `medium`, `large-v3`, `turbo`다. 각 모델의 로컬 준비 여부가 선택 및 시작 조건에 반영된다. 분할 UI는 기본 `auto`, `adaptive`, 5초, 10초이며, 기존 `sentence` 모드는 해당 작업을 열 때만 호환 옵션으로 표시한다. 기존 작업 선택 시 모델·분할 설정을 복원한다.
