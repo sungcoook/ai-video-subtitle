@@ -1,0 +1,76 @@
+/* Stage 1: shared semantic roles. Component layout changes follow separately. */
+@font-face {
+  font-family: 'Pretendard Variable';
+  font-style: normal;
+  font-weight: 45 920;
+  font-display: swap;
+  src: url('fonts/pretendard/PretendardVariable.woff2') format('woff2');
+}
+
+:root {
+  --font-ui: 'Pretendard Variable', 'Malgun Gothic', 'Segoe UI', sans-serif;
+  --font-code: Consolas, 'Pretendard Variable', monospace;
+  --color-primary: #1268b3;
+  --color-primary-hover: #0f5899;
+  --color-primary-active: #0b477d;
+  --color-selected: #eaf3fb;
+  --color-accent: #0e8cb5;
+  --color-canvas: #f4f7fa;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-ink: #1f2937;
+  --color-label: #334155;
+  --color-muted: #64748b;
+  --color-border: #d8e1ea;
+  --color-divider: #e9eef3;
+  --color-success: #157347;
+  --color-warning: #946200;
+  --color-danger: #b42318;
+  --color-disabled-bg: #eef2f6;
+  --color-disabled-text: #64748b;
+  --color-diff-delete-bg: #fee4e2;
+  --color-diff-delete-text: #a22e28;
+  --color-diff-insert-bg: #dcfae6;
+  --color-diff-insert-text: #11663e;
+  --shadow-menu: 0 4px 16px rgb(31 41 55 / 8%);
+  --shadow-toast: 0 3px 14px rgb(31 41 55 / 12%);
+  --overlay-dialog: rgb(31 41 55 / 40%);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --control-height: 36px;
+  --primary-height: 40px;
+  --text-title: 20px;
+  --text-section: 16px;
+  --text-file: 15px;
+  --text-body: 14px;
+  --text-label: 13px;
+  --text-caption: 12px;
+  --text-subtitle: 15px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-body: 1.5;
+  --leading-caption: 1.5;
+  --leading-subtitle: 1.8;
+
+  /* Existing selectors use these aliases; a single palette governs both CSS files. */
+  --bg: var(--color-canvas);
+  --paper: var(--color-surface);
+  --text: var(--color-ink);
+  --muted: var(--color-muted);
+  --border: var(--color-border);
+  --blue: var(--color-primary);
+  --blue-light: var(--color-selected);
+  --sky: var(--color-accent);
+  --success: var(--color-success);
+  --warning: var(--color-warning);
+  --danger: var(--color-danger);
+  --radius: var(--radius-control);
+}

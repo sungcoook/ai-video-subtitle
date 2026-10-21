@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <base href="/">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>방울자막</title>
+  <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261015-egg-motion">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261019-controls-2">
+  <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
+  <link rel="stylesheet" href="assets/video-review.css">
+  <link rel="stylesheet" href="assets/progress-status.css">
+  <link rel="stylesheet" href="assets/quality-review.css">
+  <script src="assets/quality-analysis.js" defer></script>
+  <script src="assets/segment-editor.js" defer></script>
+  <link rel="stylesheet" href="assets/segment-editor.css">
+  <link rel="stylesheet" href="assets/review-tools.css">
+  <script src="assets/review-tools.js" defer></script>
+  <link rel="stylesheet" href="assets/batch-download.css">
+  <link rel="stylesheet" href="assets/korean-review.css?v=20261015-wrap">
+  <script src="assets/progress-status.js?v=20261019-controls-2" defer></script>
+  <script src="assets/video-review.js" defer></script>
+  <script src="assets/app.js?v=20261019-checkpoint-controls-2" defer></script>
+  <script src="assets/batch-download.js" defer></script>
+  <script src="assets/korean-review.js?v=20261015-learning" defer></script>
+  <link rel="stylesheet" href="assets/dictionary-learning.css">
+  <script src="assets/dictionary-learning.js" defer></script>
+  <script src="assets/brand-easter-egg.js?v=20261015-10s" defer></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true"><symbol id="i-edit-merge" viewBox="0 0 24 24"><path d="M3 4h5l4 8 4-8h5 M12 12v9 M8 17l4 4 4-4"/></symbol><symbol id="i-edit-split" viewBox="0 0 24 24"><path d="M5 4l14 16 M19 4L5 20 M3 4a2 2 0 104 0a2 2 0 10-4 0 M3 20a2 2 0 104 0a2 2 0 10-4 0"/></symbol><symbol id="i-edit-add" viewBox="0 0 24 24"><path d="M12 3v18 M3 12h18"/></symbol><symbol id="i-edit-time" viewBox="0 0 24 24"><path d="M12 8v5l4 2 M12 2a10 10 0 100 20a10 10 0 100-20"/></symbol><symbol id="i-edit-undo" viewBox="0 0 24 24"><path d="M8 4L3 9l5 5 M3 9h11a7 7 0 010 14"/></symbol><symbol id="i-edit-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol></svg>
+<svg class="symbols" aria-hidden="true"><defs>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7zM14 2v6h5M8 12h8M8 16h8"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 3 6 6-12 12H3v-6zM12 6l6 6"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 4h7v16H3zM14 4h7v16h-7zM6 8h1M17 8h1M6 12h1M17 12h1"/></symbol>
+  <symbol id="i-desktop" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM9 21h6M12 17v4"/></symbol>
+</defs></svg>
+<header class="app-header">
+ <div class="header-inner">
+  <div class="brand">
+   <img class="brand-character" src="assets/images/bangwooli_logo.png" alt="방울이" width="64" height="62">
+   <div class="brand-copy"><h1 title="방울자막">방울자막</h1><span class="subtitle">AI 기반 자동 자막 생성 프로그램</span></div>
+  </div>
+  <div class="connection">
+   <span class="connection-status" role="status" aria-live="polite" aria-atomic="true"><span id="connection-dot" class="dot" aria-hidden="true"></span><span id="connection-text">연결 중</span></span>
+   <span class="local-tag" title="현재 PC에서 실행하는 로컬 워크스페이스"><svg aria-hidden="true"><use href="#i-desktop"/></svg><span>로컬 실행</span></span>
+  </div>
+ </div>
+</header>
+<main class="workspace">
+ <aside class="panel setup" aria-label="작업 설정과 대기열">
+  <section class="settings-section"><div class="settings-body"><div class="section-heading"><h2>작업 설정</h2><details class="upload-guide"><summary>등록 안내</summary><p id="limits" class="help">MP4 · MOV · MKV · AVI · WEBM</p><p class="help">동일한 파일도 별도 항목으로 등록합니다. 등록만으로 추론을 시작하지 않습니다. CPU · 오프라인 추론</p></details><button id="new-batch">새 작업</button></div>
+   <div class="batch-row"><label class="field-label" for="batch-select">작업 기록</label><select id="batch-select"><option value="">새 작업</option></select></div>
+   <div class="upload-picker">
+    <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="영상/폴더 선택 또는 드래그 앤 드롭" aria-haspopup="menu" aria-expanded="false" aria-controls="upload-choice-menu"><svg aria-hidden="true"><use href="#i-upload"/></svg><div class="upload-copy"><strong>영상/폴더 선택</strong></div><span class="upload-chevron" aria-hidden="true">▾</span></div>
+    <div id="upload-choice-menu" class="upload-choice-menu" role="menu" aria-label="등록 방식" hidden><button id="pick-video" type="button" role="menuitem">영상 파일 선택</button><button id="pick-folder" type="button" role="menuitem">폴더 선택</button></div>
+   </div>
+   <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
+   <div id="upload-status" class="notice" hidden><span></span><progress max="100" value="0"></progress></div>
+   <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
+   <fieldset class="model-field"><legend>인식 모델</legend><div id="models" class="model-grid" aria-describedby="model-help" role="radiogroup" aria-label="인식 모델"></div></fieldset>
+   <p id="model-help" class="sr-only">선택한 모델은 작업 시작 시 고정됩니다.</p>
+   <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (Whisper 기준)</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">Whisper가 인식한 구간을 그대로 사용합니다.</p></fieldset>
+   </div><div class="settings-action"><div class="generation-controls"><button id="start" class="primary start" disabled><svg aria-hidden="true"><use href="#i-play"/></svg><span id="start-label">자막 생성 시작</span></button><button id="generation-control" class="start" disabled><svg aria-hidden="true"><use id="generation-control-icon" href="#i-edit-time"/></svg><span id="generation-control-label">일시중지</span></button></div><p id="start-reason" class="help">동영상을 먼저 등록해주세요.</p></div>
+  </section>
+  <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>
+   <div id="processing-stage" class="processing-stage" hidden><span class="activity-pulse" aria-hidden="true"></span><span id="processing-stage-text"></span></div>
+   <div class="progress-label"><span>전체 진행</span><strong id="overall-count">0 / 0개 완료</strong></div><progress id="overall-progress" max="1" value="0"></progress>
+   <div class="progress-label"><span id="current-name">현재 영상</span><strong id="current-percent">—</strong></div><progress id="current-progress" max="1" value="0"></progress>
+   <div class="progress-foot"><span id="elapsed">작업 시작 전</span><span id="failed-count">실패 0개</span></div><p id="progress-health" class="progress-health" hidden></p><p class="sr-only">진행률은 처리된 영상 시간 기준의 추정치입니다. 확인된 진행률까지 1퍼센트씩 화면을 갱신하며 임의의 진행률을 만들지 않습니다.</p>
+  </section>
+  <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
+ </aside>
+ <section class="panel results" aria-label="자막 검수">
+  <div id="review-player" class="review-player" hidden>
+   <div class="review-heading"><h2>영상 검수</h2><button id="player-toggle" type="button" aria-expanded="true" aria-controls="player-content">영상 접기</button></div>
+   <div id="player-content" class="player-content">
+    <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
+    <div class="player-tools">
+     <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
+     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="false" disabled>자막 켜기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
+     <p id="cc-version" class="help">자막은 생성 완료 후 연결됩니다.</p>
+     <p class="help">자막의 시간 버튼을 누르면 해당 구간을 재생합니다. 편집을 시작하면 자동 따라가기를 끕니다.</p>
+    </div>
+   </div>
+  </div>
+  <div class="result-top"><div class="section-heading"><h2>자막 검수</h2></div>
+   <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
+   <div class="result-toolbar"><div class="tabs" role="tablist" aria-label="자막 표시 형식"><button id="tab-txt" role="tab" aria-selected="true">TXT</button><button id="tab-srt" role="tab" aria-selected="false" tabindex="-1">SRT</button><button id="tab-vtt" role="tab" aria-selected="false" tabindex="-1">VTT</button><button id="tab-smi" role="tab" aria-selected="false" tabindex="-1">SMI</button></div><div class="review-tools" role="group" aria-label="검수 보조 도구"><button type="button" data-review-tool="text" aria-expanded="false" aria-controls="review-tool-popover" disabled>TXT 원문</button></div></div><div class="result-meta"><span id="result-model">—</span><span id="edit-state">읽기 전용</span></div>
+  </div>
+  <div id="subtitle-body" class="subtitle-body" role="tabpanel" aria-label="자막 본문" tabindex="0"><div class="empty-state"><svg><use href="#i-file"/></svg><h3>검수할 자막을 기다리고 있습니다</h3><p>왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요.<br>완료된 영상은 처리 중에도 검수할 수 있습니다.</p></div></div>
+  <div class="result-bottom"><div class="result-info"><span id="segment-count">0개 구간</span><span id="render-state"></span></div><div id="batch-download-job" hidden><p id="batch-download-status" role="status" aria-live="polite"></p><progress id="batch-download-progress" max="1" value="0" aria-label="ZIP progress"></progress><div class="batch-download-actions"><button id="batch-download-cancel" type="button">준비 취소</button><button id="batch-download-file" type="button" hidden>ZIP 받기</button></div></div><div class="actions"><button id="edit" disabled><svg><use href="#i-edit"/></svg>수정</button><button id="compare" disabled><svg><use href="#i-compare"/></svg>원본 비교</button><button id="save" class="primary" hidden>변경 저장</button><button id="cancel" hidden>취소</button><div class="download-wrap"><button id="download-toggle" aria-expanded="false" disabled><svg><use href="#i-download"/></svg>다운로드 <span>▾</span></button><div id="download-menu" class="download-menu" hidden><button id="download-txt">TXT 다운로드</button><button id="download-srt">SRT 다운로드</button><button id="download-vtt">VTT 다운로드 · CC 자막</button><button id="download-smi">SMI 다운로드</button><label class="smi-encoding-label" for="smi-encoding">SMI 인코딩<select id="smi-encoding"><option value="utf-8">UTF-8 (기본)</option><option value="cp949">CP949 (구형 플레이어)</option></select></label><p id="download-version">모든 파일은 마지막 저장본 기준입니다.</p><button id="download-mp4">자막 삽입 MP4 다운로드</button><p id="ffmpeg-help"></p></div></div>
+<div id="batch-download-wrap" class="download-wrap batch-download-wrap" hidden>
+ <button id="batch-download-start" type="button" aria-expanded="false" aria-controls="batch-download-menu" disabled><svg aria-hidden="true"><use href="#i-download"/></svg>일괄 다운로드 <span>▾</span></button>
+ <div id="batch-download-menu" class="download-menu batch-download-menu" aria-label="현재 작업 ZIP 다운로드 형식" hidden>
+  <button type="button" data-batch-format="txt">TXT 일괄 다운로드</button>
+  <button type="button" data-batch-format="srt">SRT 일괄 다운로드</button>
+  <button type="button" data-batch-format="vtt">VTT 일괄 다운로드 · CC 자막</button>
+  <button type="button" data-batch-format="smi">SMI 일괄 다운로드</button>
+  <label class="smi-encoding-label" for="batch-download-encoding">SMI 인코딩<select id="batch-download-encoding"><option value="utf-8">UTF-8 (기본)</option><option value="cp949">CP949 (구형 플레이어)</option></select></label>
+  <button type="button" data-batch-format="mp4">MP4 일괄 다운로드 · 자막 삽입</button>
+  <p id="batch-download-summary">현재 작업의 완료된 결과 · 마지막 저장본 ZIP</p>
+ </div>
+</div>
+</div></div>
+ </section>
+</main>
+<div id="review-tool-popover" popover="manual" role="dialog" aria-labelledby="review-tool-title"><div class="review-tool-heading"><h3 id="review-tool-title"></h3><button id="review-tool-close" type="button" aria-label="검수 도구 닫기">×</button></div><div id="review-tool-content"><div class="review-tool-pane" data-tool-pane="quality" hidden><section id="quality-check" hidden><p id="quality-summary"></p><div class="quality-content"><div class="quality-controls"><label class="sr-only" for="quality-filter">검토 유형</label><select id="quality-filter" aria-label="검토 유형"></select></div><p id="quality-basis"></p><div id="quality-list" role="region" aria-label="품질 검토 후보"></div><button id="quality-more" type="button" hidden>더 보기</button></div></section></div><div class="review-tool-pane" data-tool-pane="text" hidden><p id="file-preview-status"></p><pre id="file-preview-content" tabindex="0"></pre></div><div id="tool-split-content" class="review-tool-pane" data-tool-pane="split" hidden></div></div></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="batch-download-dialog" aria-labelledby="batch-confirm-title"><div class="dialog-header"><div><h2 id="batch-confirm-title">일괄 다운로드 대상 확인</h2><p id="batch-confirm-summary"></p></div><button id="batch-confirm-close" type="button">닫기</button></div><div class="batch-confirm-body"><p id="batch-confirm-dirty" class="batch-dirty-warning" hidden>저장되지 않은 편집 내용은 제외됩니다. 먼저 저장하려면 닫기를 누르고 변경 저장을 진행하세요.</p><p id="batch-confirm-version">현재 확인한 각 영상의 마지막 저장본으로 생성합니다.</p><p id="batch-confirm-mp4" hidden>현재 저장 버전의 MP4는 재사용하고, 필요한 영상만 순차 렌더링합니다. 추론 중이면 큐에서 기다립니다.</p><div id="batch-confirm-files"></div><details id="batch-confirm-excluded" hidden open><summary>다운로드 제외 영상과 사유</summary><ul></ul></details></div><div class="batch-confirm-actions"><button id="batch-confirm-submit" class="primary" type="button">저장본으로 ZIP 준비</button></div></dialog>
+<dialog id="compare-dialog"><div class="dialog-header"><div><h2>원본 비교</h2><p id="diff-basis">AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시</p></div><button id="close-compare" aria-label="비교 닫기">닫기</button></div><div class="diff-toolbar"><span id="diff-count"></span><div><button id="view-recognition">Whisper 원본 보기</button><button id="diff-prev">이전 변경</button><button id="diff-next">다음 변경</button></div></div><div class="diff-column-head"><strong>원본 <span>삭제·교체 −</span></strong><strong>저장본 <span>추가·수정 ＋</span></strong></div><div id="diff-body" class="diff-body"></div></dialog>
+<dialog id="recognition-dialog"><div class="dialog-header"><div><h2>Whisper 원본 인식 결과</h2><p>구간 재구성과 편집 전의 인식 문구·시간을 그대로 보존한 결과입니다.</p></div><button id="close-recognition">닫기</button></div><div id="recognition-body" class="subtitle-body"></div></dialog>
+</body></html>

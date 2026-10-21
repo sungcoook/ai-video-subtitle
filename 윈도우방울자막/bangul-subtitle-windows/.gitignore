@@ -1,0 +1,17 @@
+# Keep local model weights and downloaded model caches out of Git.
+/models/**/*.bin
+/models/**/*.safetensors
+/models/**/*.pt
+/models/**/*.pth
+/models/**/*.ckpt
+/models/**/*.onnx
+/models/**/.cache/
+/models/download-cache/
+
+# Keep local user data and runtime state out of Git.
+/workspace/
+/.state/
+/**/__pycache__/
+
+# User-maintained vocabulary data stays local.
+/backend/dictionaries/korean_terms.csv

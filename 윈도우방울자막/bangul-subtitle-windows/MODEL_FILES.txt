@@ -1,0 +1,16 @@
+# Whisper models staged in the Windows project (not included in this ZIP)
+# Keep the complete directory, including hidden .cache metadata files.
+# Linux destination: <package>/models/<directory>
+#
+# ID       Repository                                      Revision                                  Windows folder                 Approx bytes
+# small    Systran/faster-whisper-small                    536b0662742c02347bc0e980a01041f333bce120 models/small                   486,215,976
+# medium   Systran/faster-whisper-medium                   08e178d48790749d25932bbc082711ddcfdfbc4f models/medium                1,530,571,861
+# large-v3 Systran/faster-whisper-large-v3                 edaa852ec7e145841d8ffdb056a99866b5f0a478 models/large-v3              3,090,835,827
+# turbo    mobiuslabsgmbh/faster-whisper-large-v3-turbo    0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf models/turbo                 1,621,666,109
+# Legacy Korean Turbo model (not exposed by current model selector):
+#          ghost613/faster-whisper-large-v3-turbo-korean   revision not recorded in app manifest  models/whisper-large-v3-turbo-korean-ct2 3,239,809,529
+#
+# Current UI models total: 6,729,289,773 bytes (~6.27 GiB (~6.73 GB decimal)).
+# All five folders above are excluded from the application ZIP.
+# The model.bin/JSON/tokenizer/vocabulary files are CTranslate2 data, not Windows executables.
+# Linux load must be verified on the target CPU and libraries before production use.
