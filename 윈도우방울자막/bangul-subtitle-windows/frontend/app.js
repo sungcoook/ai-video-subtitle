@@ -69,7 +69,45 @@ function processingTimeLabel(job){
  const seconds=Math.floor(job.finished-job.started);
  return `${String(Math.floor(seconds/60)).padStart(2,'0')}분 ${String(seconds%60).padStart(2,'0')}초`;
 }
-function renderQueue(){const root=$('queue');const scrollTop=root.scrollTop;root.replaceChildren();const jobs=state.batch?.jobs||[];$('queue-count').textContent=jobs.length;if(!jobs.length){root.append(node('p','queue-empty','등록한 영상이 이곳에 표시됩니다.'));return;}for(const job of jobs){const row=node('div',`queue-row${job.id===state.selected?' selected':''}`);row.append(node('span','queue-number',String(job.position+1)));const button=node('button','queue-name');button.title=job.relative_path;if(job.id===state.selected)button.setAttribute('aria-current','true');button.append(node('span','',job.name));if(job.relative_path!==job.name)button.append(node('small','',job.relative_path));button.onclick=()=>selectJob(job.id);button.disabled=state.busy;row.append(button);const timeLabel=processingTimeLabel(job);const statusText=job.state==='completed'?(timeLabel==='—'?'처리완료':`처리완료(${timeLabel})`):statusLabels[job.state];const label=node('span',`status ${job.state}`,statusText);label.title=job.error||(job.state==='completed'&&timeLabel!=='—'?'처리 시작부터 결과 저장 완료까지의 소요 시간':'');row.append(label);if(job.state==='failed'){const retry=node('button','retry','재시도');retry.disabled=state.batch.state==='running'||state.busy;retry.onclick=()=>retryJob(job.id);row.append(retry);}root.append(row);}root.scrollTop=scrollTop;}
+const queueRows = new Map();
+function renderQueue(){
+ const root=$('queue'), jobs=state.batch?.jobs||[], ids=new Set(jobs.map(job=>job.id));
+ $('queue-count').textContent=jobs.length;
+ for(const [id,row] of queueRows)if(!ids.has(id)){row.remove();queueRows.delete(id);}
+ window.FileWaveforms?.sync(jobs);
+ if(!jobs.length){if(!root.querySelector('.queue-empty'))root.append(node('p','queue-empty','등록한 영상이 이곳에 표시됩니다.'));return;}
+ root.querySelector('.queue-empty')?.remove();
+ for(const [index,job] of jobs.entries()){
+  let row=queueRows.get(job.id);
+  if(!row){
+   row=node('div','queue-row');row.dataset.job=job.id;
+   row.append(node('span','queue-number'));
+   const button=node('button','queue-name');button.append(node('span'),node('small'));button.onclick=()=>selectJob(job.id);row.append(button);
+   row.append(node('span','status'));
+   const area=node('div','queue-file-progress'),track=node('div','queue-wave-track'),wave=node('div','queue-waveform');
+   const fallback=node('progress');fallback.max=1;fallback.setAttribute('aria-label','자막 생성 진행률');
+   track.append(wave,fallback);area.append(track,node('span','queue-percent'));row.append(area);
+   const retry=node('button','retry','재시도');retry.onclick=()=>retryJob(job.id);row.append(retry);
+   queueRows.set(job.id,row);
+  }
+  if(root.children[index]!==row)root.insertBefore(row,root.children[index]||null);
+  row.classList.toggle('selected',job.id===state.selected);
+  row.querySelector('.queue-number').textContent=String(job.position+1);
+  const button=row.querySelector('.queue-name');button.title=job.relative_path;button.disabled=state.busy;
+  if(job.id===state.selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
+  button.querySelector('span').textContent=job.name;
+  button.querySelector('small').textContent=job.relative_path!==job.name?job.relative_path:'';
+  button.querySelector('small').hidden=job.relative_path===job.name;
+  const timeLabel=processingTimeLabel(job),label=row.querySelector('.status');
+  label.className=`status ${job.state}`;
+  label.textContent=job.state==='completed'?(timeLabel==='—'?'처리완료':`처리완료(${timeLabel})`):statusLabels[job.state];
+  label.title=job.error||(job.state==='completed'&&timeLabel!=='—'?'처리 시작부터 결과 저장 완료까지의 소요 시간':'');
+  const retry=row.querySelector('.retry');retry.hidden=job.state!=='failed';retry.disabled=state.batch.state==='running'||state.busy;
+  const fallback=row.querySelector('progress'),percent=row.querySelector('.queue-percent');
+  if(window.FileWaveforms)FileWaveforms.attach(row.querySelector('.queue-waveform'),fallback,percent,job);
+  else {const value=job.state==='completed'?100:Math.min(99,Math.floor((job.progress||0)*100));fallback.value=value/100;percent.textContent=`${value}%`;}
+ }
+}
 function renderProgress(){ProgressStatus.render(state.batch);}
 async function selectJob(id){if(state.busy||id===state.selected)return;if(!discard())return;state.selected=id;state.result=null;state.remoteRevision=null;renderQueue();renderResult();await loadResult(id);}
 async function loadResult(id){const version=++state.version;state.loading=true;updateControls();try{const result=await api(`/api/videos/${id}/subtitles`);if(version!==state.version||id!==state.selected)return;state.result=result;state.remoteRevision=null;state.draft=new Map(result.segments.map(s=>[s.id,s.saved_text]));state.editing=false;renderResult();}catch(error){if(version===state.version)toast(error.message,true);}finally{if(version===state.version){state.loading=false;updateControls();}}}

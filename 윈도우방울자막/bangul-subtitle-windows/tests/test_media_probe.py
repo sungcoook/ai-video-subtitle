@@ -1,5 +1,6 @@
 """Real container fixtures for missing-audio uploads and historical retries."""
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,16 @@ class MediaProbeTests(unittest.TestCase):
         result = self.upload([('audio.mp4', self.audio_only)])
         self.assertEqual(result['accepted'], 0)
         self.assertEqual(result['rejected'][0]['reason'], '영상 스트림이 없는 파일입니다.')
+
+    def test_folder_upload_preserves_independent_relative_paths(self):
+        response = self.client.post('/api/uploads', headers=self.headers,
+            files=[('files', (name, self.with_audio, 'video/mp4')) for name in ('a.mp4', 'b.mp4')],
+            data={'relative_paths': json.dumps(['교육/첫째/a.mp4', '교육/둘째/b.mp4'])})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result['accepted'], 2)
+        self.assertEqual({j['relative_path'] for j in result['batch']['jobs']}, {'교육/첫째/a.mp4', '교육/둘째/b.mp4'})
+        self.assertEqual(len({j['id'] for j in result['batch']['jobs']}), 2)
 
     def test_corrupt_container_retains_actionable_error(self):
         result = self.upload([('broken.mp4', b'not a container')])

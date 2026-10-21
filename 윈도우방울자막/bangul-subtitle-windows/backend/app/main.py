@@ -180,6 +180,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
             store.recover()
             worker = Worker(store, settings, model_factory)
             app.state.store, app.state.worker = store, worker
+            from .waveforms import Waveforms
+            app.state.waveforms = Waveforms()
             from .analysis import Analyses
             analyses = Analyses(store, settings, worker, analysis_factory,
                                 auto_enabled=model_factory is None or analysis_factory is not None)
@@ -193,6 +195,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
             app.state.resetter=resetter
             yield
         finally:
+            if hasattr(app.state, 'waveforms'):
+                app.state.waveforms.close()
             if downloads:
                 await asyncio.to_thread(downloads.close)
             if worker:
@@ -213,6 +217,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
 
     @app.middleware('http')
     async def guard(request, call_next):
+        request.state.style_nonce = secrets.token_urlsafe(24)
         root = request.scope.get('root_path', '').rstrip('/')
         incoming = request.scope['path']
         # A prefix-stripping proxy may supply /assets/... while root_path is
@@ -237,7 +242,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        response.headers['Content-Security-Policy'] = f"default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{request.state.style_nonce}'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         if path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
         return response
@@ -491,6 +496,11 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
             app.state.worker.submit_batch(job['batch_id'])
         return app.state.store.batch(job['batch_id'])
 
+    @app.get('/api/videos/{job_id}/waveform')
+    async def video_waveform(job_id: str, request: Request):
+        job = app.state.store.job(job_id)
+        return await app.state.waveforms.response(job, request)
+
     @app.api_route('/api/videos/{job_id}/source', methods=['GET', 'HEAD'])
     def video_source(job_id: str):
         job = app.state.store.job(job_id)
@@ -593,6 +603,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None):
         root = request.scope.get('root_path', '').rstrip('/')
         base = html.escape(quote(root, safe='/') + '/', quote=True)
         document = (Path(__file__).resolve().parents[2] / 'frontend/index.html').read_text(encoding='utf-8')
+        document = document.replace('__WAVE_STYLE_NONCE__', request.state.style_nonce)
         return HTMLResponse(document.replace('<base href="/">', f'<base href="{base}">'),
                             headers={'Cache-Control': 'no-store'})
 

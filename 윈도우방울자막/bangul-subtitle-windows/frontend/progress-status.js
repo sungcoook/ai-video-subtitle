@@ -52,11 +52,12 @@
     el('current-name').textContent = current?.name || '현재 영상';
     el('current-name').title = current?.relative_path || '';
     const target = current ? (current.state === 'completed' ? 100 : Math.min(99, percentage(current.progress))) : 0;
-    animate('current', current ? `${current.id}:${current.started || 0}` : 'empty', target, value => {
+    if (window.FileWaveforms) FileWaveforms.current(current);
+    else animate('current', current ? `${current.id}:${current.started || 0}` : 'empty', target, value => {
       el('current-percent').textContent = current ? `${value}%` : '—';
       el('current-progress').value = value / 100;
     });
-    el('current-percent').title = current ? `서버에서 확인된 진행률 ${target}% · 그 범위까지 1%씩 화면 갱신` : '';
+    el('current-percent').title = current ? `서버에서 확인된 진행률 ${target}% · 그 범위 안에서 파형·숫자 동시 갱신` : '';
     el('current-progress').setAttribute('aria-label', `현재 영상 확인된 진행률 ${target}%`);
     const elapsed = processing?.started ? clock((Date.now() / 1000) - processing.started) : null;
     el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state==='stopped'?'일시중지됨':batch?.state==='stop_requested'?'일시중지 처리 중':running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';

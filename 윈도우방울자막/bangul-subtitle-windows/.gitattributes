@@ -2,6 +2,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 models/** -text
+frontend/vendor/** -text
 *.png binary
 *.jpg binary
 *.woff binary
