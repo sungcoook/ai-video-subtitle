@@ -3,7 +3,6 @@ import hashlib
 import html
 import json
 import logging
-import math
 import os
 import secrets
 import subprocess
@@ -14,7 +13,6 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, quote
 from typing import Literal
 
-import av
 import re
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -31,6 +29,7 @@ from .korean_review import KoreanReview
 from .dictionary_learning import DictionaryLearning
 from .upload_guard import UploadGuard, UploadLimit, check_space, route_path
 from .upload_storage import UploadStorage
+from .media_probe import probe
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
 
@@ -122,31 +121,6 @@ class BatchDownloadBody(BaseModel):
     encoding: str = 'utf-8'
     plan_key: str = Field(min_length=64, max_length=64)
     allow_partial: bool = False
-
-
-def probe(path):
-    try:
-        demuxer = {'.mp4':'mov', '.mov':'mov', '.mkv':'matroska', '.webm':'matroska', '.avi':'avi'}.get(Path(path).suffix.lower())
-        if not demuxer:
-            raise DomainError('지원하지 않는 영상 확장자입니다.')
-        with av.open(str(path), format=demuxer, options={'protocol_whitelist':'file'}) as container:
-            families = {'.mp4': {'mov','mp4','m4a','3gp','3g2','mj2'}, '.mov': {'mov','mp4','m4a','3gp','3g2','mj2'},
-                        '.mkv': {'matroska','webm'}, '.webm': {'matroska','webm'}, '.avi': {'avi'}}
-            if not set(container.format.name.split(',')) & families.get(Path(path).suffix.lower(), set()):
-                raise DomainError('확장자와 실제 영상 컨테이너가 일치하지 않습니다.')
-            if not container.streams.video:
-                raise DomainError('영상 스트림이 없는 파일입니다.')
-            duration = container.duration / av.time_base if container.duration else 0
-            if duration <= 0:
-                video = container.streams.video[0]
-                duration = float(video.duration * video.time_base) if video.duration else 0
-            if not math.isfinite(duration) or duration <= 0:
-                raise DomainError('영상 길이를 확인할 수 없습니다.')
-            return duration
-    except DomainError:
-        raise
-    except Exception:
-        raise DomainError('지원하지 않는 컨테이너이거나 손상된 영상입니다.') from None
 
 
 def ffmpeg_status(settings):

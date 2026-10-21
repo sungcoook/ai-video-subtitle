@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from .store import DomainError, JobStopped
+from .media_probe import require_audio_track
 
 
 class Worker:
@@ -220,6 +221,7 @@ class Worker:
                     raise InterruptedError()
             try:
                 checkpoint()
+                require_audio_track(job['path'])
                 from .checkpoints import checkpoint_manager
                 checkpoints = checkpoint_manager(self.store, self.settings, job)
                 checkpoints.open(job, options, create=True)

@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 import zipfile
 from types import SimpleNamespace
 
@@ -251,7 +252,10 @@ class AnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             settings=Settings(root=Path(folder))
             with TestClient(create_app(settings,model_factory=lambda _:ASR(),analysis_factory=Text)) as client:
-                store=client.app.state.store;source=Path(folder)/'fixture.mp4';source.write_bytes(b'fixture')
+                store=client.app.state.store;source=Path(folder)/'fixture.wav'
+                with wave.open(str(source),'wb') as wav:
+                    wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(16000)
+                    wav.writeframes(b'\0\0'*16000)
                 bid=store.register([dict(id=j,name=j+'.mp4',relative_path=j+'.mp4',path=source,digest=j*64,duration=60) for j in ('a','b')])
                 headers={'X-Workspace-Token':client.get('/api/config').json()['token']}
                 response=client.post(f'/api/batches/{bid}/start',headers=headers,json={})
