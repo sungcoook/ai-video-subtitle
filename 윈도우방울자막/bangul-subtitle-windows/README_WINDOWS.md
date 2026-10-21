@@ -20,4 +20,4 @@ Python이 없다면 Python 3.12 x64를 설치하세요. Chrome을 찾지 못한 
 
 현재 배포 폴더에는 FFmpeg 실행 파일이 없습니다. 자막 편집과 자막 파일 다운로드는 사용할 수 있지만, 자막을 영상에 입혀 MP4로 내보내는 기능은 `subtitles/libass` 필터가 포함된 Windows FFmpeg가 준비되기 전까지 사용할 수 없습니다. 기존 Windows용 FFmpeg가 PATH에 있으면 앱이 이를 확인합니다.
 
-사용자 작업 파일과 SQLite DB는 이 폴더의 `workspace`에 저장됩니다. 앱을 업데이트하거나 다시 압축을 풀 때 이 폴더를 보존하세요.
+사용자 작업 파일과 SQLite DB는 이 폴더의 `workspace`에 저장됩니다. 첫 실행 때 `workspace/dictionaries/korean_terms.csv`가 없으면 기존 로컬 사전이나 기본 CSV 템플릿에서 초기화하며, 이미 있는 사전은 덮어쓰지 않습니다. 앱을 업데이트하거나 다시 압축을 풀 때 이 폴더를 보존하세요.

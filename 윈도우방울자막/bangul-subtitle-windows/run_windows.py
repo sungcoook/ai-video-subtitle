@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import signal
@@ -35,13 +37,58 @@ def write_log(message: str) -> None:
         log.write(line + "\n")
 
 
+def _valid_dictionary_seed(raw: bytes) -> bool:
+    if not raw or len(raw) > 1024 * 1024:
+        return False
+    try:
+        reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        if next(reader, None) != ["incorrect", "correct"]:
+            return False
+        return all(not row or len(row) == 2 for row in reader)
+    except (csv.Error, UnicodeError):
+        return False
+
+
+def prepare_term_dictionary() -> Path:
+    """Seed the ignored per-install dictionary without replacing user data."""
+    dictionary = WORKSPACE / "dictionaries" / "korean_terms.csv"
+    dictionary.parent.mkdir(parents=True, exist_ok=True)
+    if dictionary.exists():
+        return dictionary
+
+    candidates = (
+        ROOT / "backend" / "dictionaries" / "korean_terms.csv",
+        ROOT / "backend" / "dictionaries" / "korean_terms.example.csv",
+    )
+    seed = None
+    for candidate in candidates:
+        try:
+            raw = candidate.read_bytes()
+        except OSError:
+            continue
+        if _valid_dictionary_seed(raw):
+            seed = raw
+            break
+    if seed is None:
+        seed = b"incorrect,correct\r\n"
+
+    try:
+        with dictionary.open("xb") as destination:
+            destination.write(seed)
+    except FileExistsError:
+        pass
+    except OSError as exc:
+        write_log(f"용어 사전 초기화에 실패했습니다 ({exc}): {dictionary}")
+        raise RuntimeError(f"용어 사전을 준비할 수 없습니다: {dictionary}") from exc
+    write_log(f"용어 사전을 준비했습니다: {dictionary}")
+    return dictionary
+
+
 def configure_environment() -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     WORKSPACE.mkdir(parents=True, exist_ok=True)
     os.environ["SUBTITLE_WORKSPACE_ROOT"] = str(WORKSPACE)
-    os.environ["SUBTITLE_TERM_DICTIONARY"] = str(
-        WORKSPACE / "dictionaries" / "korean_terms.csv"
-    )
+    os.environ["SUBTITLE_TERM_DICTIONARY"] = str(prepare_term_dictionary())
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
