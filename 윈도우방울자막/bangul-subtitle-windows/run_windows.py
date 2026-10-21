@@ -93,7 +93,7 @@ def configure_environment() -> None:
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     os.environ["SUBTITLE_ALLOWED_HOSTS"] = "localhost,127.0.0.1,[::1]"
-    for model in ("small", "medium", "large-v3", "turbo"):
+    for model in ("komix-medium", "turbo", "qwen3-asr", "qwen3-aligner"):
         env_name = "SUBTITLE_MODEL_" + model.upper().replace("-", "_")
         os.environ[env_name] = str(ROOT / "models" / model)
     os.environ.setdefault(

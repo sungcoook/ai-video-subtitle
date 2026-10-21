@@ -34,7 +34,7 @@ exit /b 0
 
 :use_ready_python
 if not exist "%~1" exit /b 0
-"%~1" -c "import sys,importlib.metadata as m; required={'fastapi':'0.143.0','uvicorn':'0.54.0','faster-whisper':'1.2.1','av':'18.1.0','python-multipart':'0.0.32','kiwipiepy':'0.24.0'}; raise SystemExit(0 if sys.version_info >= (3,10) and sys.maxsize > 2**32 and all(m.version(k)==v for k,v in required.items()) else 1)" >nul 2>nul
+"%~1" -c "import sys,importlib.metadata as m; required={'fastapi':'0.143.0','uvicorn':'0.54.0','faster-whisper':'1.2.1','av':'18.1.0','python-multipart':'0.0.32','kiwipiepy':'0.24.0','torch':'2.8.0','transformers':'5.20.2','soynlp':'0.0.493','librosa':'0.11.0','ctranslate2':'4.8.3','huggingface-hub':'2.2.0'}; raise SystemExit(0 if sys.version_info >= (3,10) and sys.maxsize > 2**32 and all(m.version(k)==v for k,v in required.items()) else 1)" >nul 2>nul
 if errorlevel 1 exit /b 0
 set "BANGUL_PYTHON=%~1"
 exit /b 0

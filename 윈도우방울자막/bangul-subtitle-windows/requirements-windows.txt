@@ -1,6 +1,12 @@
 faster-whisper==1.2.1
+ctranslate2==4.8.3
+huggingface-hub==2.2.0
 av==18.1.0
 fastapi==0.143.0
 uvicorn==0.54.0
 python-multipart==0.0.32
 kiwipiepy==0.24.0
+torch==2.8.0
+transformers==5.20.2
+soynlp==0.0.493
+librosa==0.11.0

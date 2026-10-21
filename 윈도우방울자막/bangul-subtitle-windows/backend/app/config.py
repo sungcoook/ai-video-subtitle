@@ -3,21 +3,27 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 import shutil
+import json
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_REPOS = {
-    'small': 'Systran/faster-whisper-small',
-    'medium': 'Systran/faster-whisper-medium',
-    'large-v3': 'Systran/faster-whisper-large-v3',
+    'komix-medium': 'seastar105/whisper-medium-komixv2',
     'turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
+    'qwen3-asr': 'Qwen/Qwen3-ASR-0.6B-hf',
 }
-LEGACY_MODEL_REPOS = {**MODEL_REPOS, 'turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo'}
+DEFAULT_MODEL = 'turbo'
+MODEL_LABELS = {'komix-medium': 'Komix v2', 'turbo': 'Large-v3 Turbo', 'qwen3-asr': 'Qwen3-ASR 0.6B'}
+ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B-hf'
+# Keep repository identities only so historical results remain readable.
+LEGACY_MODEL_REPOS = {'small': 'Systran/faster-whisper-small',
+    'medium': 'Systran/faster-whisper-medium', 'large-v3': 'Systran/faster-whisper-large-v3',
+    'turbo': MODEL_REPOS['turbo']}
 KOREAN_TURBO_REPO = 'ghost613/faster-whisper-large-v3-turbo-korean'
-KNOWN_MODEL_REPOS = {name: (repo,) for name, repo in MODEL_REPOS.items()}
+KNOWN_MODEL_REPOS = {name: (repo,) for name, repo in {**LEGACY_MODEL_REPOS, **MODEL_REPOS}.items()}
 KNOWN_MODEL_REPOS['turbo'] = (MODEL_REPOS['turbo'], KOREAN_TURBO_REPO)
 TURBO_DIRECTORY = 'whisper-large-v3-turbo-korean-ct2'
-MODEL_DESCRIPTIONS = {'small': 'Whisper Small', 'medium': 'Whisper Medium',
-    'large-v3': '일반 Whisper Large-v3', 'turbo': '일반 Whisper Large-v3 Turbo · 기존 모델'}
+MODEL_DESCRIPTIONS = {'komix-medium': 'seastar105 Whisper Medium Komix v2 · 한국어 특화',
+    'turbo': 'Whisper Large-v3 Turbo · 기본 모델', 'qwen3-asr': 'Qwen3-ASR-0.6B · 한국어 인식 및 단어 시각 정렬'}
 
 @dataclass
 class Settings:
@@ -52,6 +58,8 @@ class Settings:
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id not in KNOWN_MODEL_REPOS[name]:
             return None
+        if name == 'qwen3-asr':
+            return self._qwen_path('qwen3-asr') if self.aligner_path() else None
         korean = name == 'turbo' and repo_id == KOREAN_TURBO_REPO
         variable = 'SUBTITLE_MODEL_' + name.upper().replace('-', '_')
         if korean:
@@ -85,18 +93,40 @@ class Settings:
             return path.resolve()
         return None
 
+    def _qwen_path(self, directory):
+        override = os.getenv('SUBTITLE_MODEL_' + directory.upper().replace('-', '_'))
+        candidates = [Path(override)] if override else [self.root / 'models' / directory, ROOT / 'models' / directory]
+        required = ('model.safetensors', 'config.json', 'tokenizer.json', 'tokenizer_config.json',
+                    'processor_config.json', 'chat_template.jinja')
+        for path in candidates:
+            if not path.is_absolute(): path = ROOT / path
+            if all((path / n).is_file() and (path / n).stat().st_size for n in required):
+                return path.resolve()
+        return None
+
+    def aligner_path(self):
+        return self._qwen_path('qwen3-aligner')
+
     def model_identity(self, name):
         path = self.model_path(name)
         revision = None
         if path:
             metadata = path / '.cache/huggingface/download/model.bin.metadata'
-            if metadata.is_file():
+            if (path / 'source.json').is_file():
+                revision = json.loads((path / 'source.json').read_text(encoding='utf-8'))['revision']
+            elif metadata.is_file():
                 lines = metadata.read_text(encoding='utf-8').splitlines()
                 revision = lines[0] if lines else None
             elif path.parent.name == 'snapshots':
                 revision = path.name
-        return {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
-                'language': 'ko', 'task': 'transcribe', 'device': 'cpu', 'compute_type': 'int8'}
+        result = {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
+                  'language': 'ko', 'task': 'transcribe', 'device': 'cpu',
+                  'compute_type': 'dynamic-int8' if name == 'qwen3-asr' else 'int8'}
+        if name == 'qwen3-asr':
+            metadata = self.aligner_path() / 'source.json' if self.aligner_path() else None
+            result.update(aligner_repo=ALIGNER_REPO, aligner_revision=(
+                json.loads(metadata.read_text(encoding='utf-8'))['revision'] if metadata and metadata.is_file() else None))
+        return result
 
     def ffmpeg(self):
         configured = os.getenv('SUBTITLE_FFMPEG')

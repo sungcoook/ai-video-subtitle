@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.background import BackgroundTask
 
-from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, TURBO_DIRECTORY
+from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL
 from .store import DomainError, Store, export_text, safe_relative, preview_labels
 from .worker import Worker
 from .batch_download import BatchDownloads
@@ -275,7 +275,7 @@ def create_app(settings=None, model_factory=None):
         app.state.ffmpeg = ffmpeg_status(settings)
         return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1}, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
-                    for m, label in zip(MODEL_REPOS, ('Small', 'Medium', 'Large', 'Turbo'))],
+                    for m, label in MODEL_LABELS.items()], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
                 'upload_max_bytes':settings.upload_max_bytes, 'upload_reserve_bytes':settings.upload_reserve_bytes,
@@ -435,12 +435,12 @@ def create_app(settings=None, model_factory=None):
         if body.model not in MODEL_REPOS:
             raise DomainError('모델 선택이 유효하지 않습니다.')
         if not model_factory and not settings.model_path(body.model):
-            location = f'models/{TURBO_DIRECTORY} 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
+            location = 'models/turbo 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
             raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
             app.state.worker.ensure_available()
             # Old clients explicitly send interval_seconds (including null).
-            # Unspecified settings use the unchanged Whisper automatic baseline.
+            # Unspecified settings preserve the selected engine's native cues.
             mode = body.segmentation_mode or (
                 ('auto' if body.interval_seconds is None else 'time')
                 if 'interval_seconds' in body.model_fields_set else 'auto')
@@ -472,16 +472,15 @@ def create_app(settings=None, model_factory=None):
                     if public['state'] == 'stopped':
                         job = app.state.store.job(public['id'])
                         if not settings.model_path(job['model'], job['model_repo']):
-                            raise DomainError('재시작할 로컬 Whisper 모델이 없습니다. 기존 모델 파일을 확인해주세요.', 409)
+                            raise DomainError('재시작할 로컬 인식 모델이 없습니다. 기존 모델 파일을 확인해주세요.', 409)
             discard = []
             if batch['state'] == 'stopped':
-                from .checkpoints import Checkpoints
-                checkpoints = Checkpoints(app.state.store, settings)
+                from .checkpoints import checkpoint_manager
                 for public in batch['jobs']:
                     if public['state'] != 'stopped' or public['started'] is None: continue
                     job = app.state.store.job(public['id'])
                     try:
-                        checkpoints.open(job, Worker.inference_options(job))
+                        checkpoint_manager(app.state.store, settings, job).open(job, Worker.inference_options(job))
                     except DomainError:
                         if not body or not body.allow_from_beginning: raise
                         discard.append(job['id'])
@@ -496,13 +495,13 @@ def create_app(settings=None, model_factory=None):
             job = app.state.store.job(job_id)
             if not model_factory and not settings.model_path(job['model'], job['model_repo']):
                 raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
-            from .checkpoints import Checkpoints
+            from .checkpoints import checkpoint_manager
             discard = False
             with app.state.store.connection() as db:
                 checkpoint = db.execute('SELECT 1 FROM inference_checkpoints WHERE job_id=?', (job_id,)).fetchone()
             if checkpoint:
                 try:
-                    Checkpoints(app.state.store, settings).open(job, Worker.inference_options(job))
+                    checkpoint_manager(app.state.store, settings, job).open(job, Worker.inference_options(job))
                 except DomainError:
                     if not body or not body.allow_from_beginning:
                         raise DomainError('체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.', 409) from None

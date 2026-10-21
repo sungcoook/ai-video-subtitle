@@ -1,16 +1,20 @@
-# Whisper models staged in the Windows project (not included in this ZIP)
-# Keep the complete directory, including hidden .cache metadata files.
-# Linux destination: <package>/models/<directory>
-#
-# ID       Repository                                      Revision                                  Windows folder                 Approx bytes
-# small    Systran/faster-whisper-small                    536b0662742c02347bc0e980a01041f333bce120 models/small                   486,215,976
-# medium   Systran/faster-whisper-medium                   08e178d48790749d25932bbc082711ddcfdfbc4f models/medium                1,530,571,861
-# large-v3 Systran/faster-whisper-large-v3                 edaa852ec7e145841d8ffdb056a99866b5f0a478 models/large-v3              3,090,835,827
-# turbo    mobiuslabsgmbh/faster-whisper-large-v3-turbo    0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf models/turbo                 1,621,666,109
-# Legacy Korean Turbo model (not exposed by current model selector):
-#          ghost613/faster-whisper-large-v3-turbo-korean   revision not recorded in app manifest  models/whisper-large-v3-turbo-korean-ct2 3,239,809,529
-#
-# Current UI models total: 6,729,289,773 bytes (~6.27 GiB (~6.73 GB decimal)).
-# All five folders above are excluded from the application ZIP.
-# The model.bin/JSON/tokenizer/vocabulary files are CTranslate2 data, not Windows executables.
-# Linux load must be verified on the target CPU and libraries before production use.
+Offline Windows models (weights excluded from GitHub)
+
+UI order / default:
+1. Komix v2: seastar105/whisper-medium-komixv2
+   revision 752b1b5bfa0c8219bca737ea180a4ad7eed1e621
+   converted locally to CTranslate2 int8: models/komix-medium/model.bin
+2. Large-v3 Turbo [DEFAULT]: mobiuslabsgmbh/faster-whisper-large-v3-turbo
+   revision 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
+   models/turbo/model.bin
+3. Qwen3-ASR-0.6B (official Transformers checkpoint): Qwen/Qwen3-ASR-0.6B-hf
+   revision 7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c
+   models/qwen3-asr/model.safetensors
+   Required supporting timestamp model: Qwen/Qwen3-ForcedAligner-0.6B-hf
+   revision c07281df297b9905d24a508279258cccf987a064
+   models/qwen3-aligner/model.safetensors
+
+Run setup_windows.bat and download_models.bat once on a new PC.
+Subsequent launches are offline. Downloaded weights are checked against SHA256.
+See models/MODEL_MANIFEST.json and per-model source.json for exact file hashes.
+User videos, results, SQLite and dictionaries remain in workspace/ and are not uploaded.

@@ -27,6 +27,8 @@
 .setup .model-field { margin-top: 6px; }
 .setup .model-field legend, .setup .interval-field legend { margin-bottom: 4px; }
 .setup .model-grid button { height: 32px; }
+.setup .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.setup .model-grid button { height: auto; min-height: 36px; padding: 4px; white-space: normal; font-size: 11px; line-height: 1.3; }
 .setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-primary); color: var(--color-primary); }
 .setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-selected); color: var(--color-primary-active); }
 .setup .help { margin-top: 4px; }

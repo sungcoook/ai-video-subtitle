@@ -67,9 +67,10 @@
     document.querySelector('.setup').dataset.uploadLocked = String(Boolean(batch && batch.state !== 'draft'));
     let label = '작업 대기', description = '';
     const phases = {
-      model_loading: ['모델 로딩 · 오프라인 CPU/int8', '선택한 로컬 CTranslate2 모델을 준비합니다. 준비된 모델은 메모리에서 재사용할 수 있습니다.'],
+      model_loading: ['모델 로딩 · 오프라인 CPU/int8', '선택한 로컬 인식 모델을 준비합니다. 준비된 모델은 메모리에서 재사용할 수 있습니다.'],
       audio_analysis: ['음성 분석 · 디코딩 / VAD', '음성을 디코딩하고 무음 구간과 인식용 특징을 분석합니다.'],
-      transcription: ['한국어 자막 인식', 'Whisper가 자막 구간을 반환할 때 실제 진행률을 갱신합니다.'],
+      alignment: ['단어 시각 정렬', 'Qwen 공식 정렬 모델로 단어의 실제 음성 시각을 확인합니다.'],
+      transcription: ['한국어 자막 인식', '선택한 모델의 확정된 인식 구간에 따라 실제 진행률을 갱신합니다.'],
       saving: ['자막 구간 정리 · 결과 저장', '원본 인식 결과를 보존하고 선택한 단위로 자막을 정리·저장합니다.'],
     };
     if (processing && phases[processing.processing_phase]) {

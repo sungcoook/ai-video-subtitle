@@ -300,7 +300,9 @@ class Store:
         stored = item.get('model')
         if not stored:
             return item
-        if stored in LEGACY_MODEL_REPOS:
+        if stored in MODEL_REPOS:
+            alias, repo = stored, MODEL_REPOS[stored]
+        elif stored in LEGACY_MODEL_REPOS:
             alias, repo = stored, LEGACY_MODEL_REPOS[stored]
         else:
             alias = next((name for name in KNOWN_MODEL_REPOS if stored in KNOWN_MODEL_REPOS[name]), None)

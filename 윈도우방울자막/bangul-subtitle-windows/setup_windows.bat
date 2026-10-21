@@ -35,11 +35,11 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo 방울자막에 필요한 패키지를 확인하고 설치합니다...
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements-windows.txt >".state\setup.log" 2>&1
+".venv\Scripts\python.exe" -m pip install --no-cache-dir --disable-pip-version-check -r requirements-windows.txt >".state\setup.log" 2>&1
 if errorlevel 1 goto :failed
 ".venv\Scripts\python.exe" -m pip check >>".state\setup.log" 2>&1
 if errorlevel 1 goto :failed
-".venv\Scripts\python.exe" -c "import importlib.metadata as m; required={'fastapi':'0.143.0','uvicorn':'0.54.0','faster-whisper':'1.2.1','av':'18.1.0','python-multipart':'0.0.32','kiwipiepy':'0.24.0'}; assert all(m.version(k)==v for k,v in required.items())" >>".state\setup.log" 2>&1
+".venv\Scripts\python.exe" -c "import importlib.metadata as m; required={'fastapi':'0.143.0','uvicorn':'0.54.0','faster-whisper':'1.2.1','av':'18.1.0','python-multipart':'0.0.32','kiwipiepy':'0.24.0','torch':'2.8.0','transformers':'5.20.2','soynlp':'0.0.493','librosa':'0.11.0','ctranslate2':'4.8.3','huggingface-hub':'2.2.0'}; assert all(m.version(k)==v for k,v in required.items())" >>".state\setup.log" 2>&1
 if errorlevel 1 goto :failed
 type ".state\setup.log"
 echo.

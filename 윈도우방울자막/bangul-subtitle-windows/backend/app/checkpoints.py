@@ -16,6 +16,13 @@ from pathlib import Path
 from .store import DomainError, JobStopped
 
 
+def checkpoint_manager(store, settings, job):
+    if job['model'] == 'qwen3-asr':
+        from .qwen_asr import QwenCheckpoints
+        return QwenCheckpoints(store, settings)
+    return Checkpoints(store, settings)
+
+
 def packed(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
 

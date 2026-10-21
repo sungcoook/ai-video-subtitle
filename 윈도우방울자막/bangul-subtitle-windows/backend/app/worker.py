@@ -120,7 +120,11 @@ class Worker:
         from .config import MODEL_REPOS
         repo_id = repo_id or MODEL_REPOS[name]
         path = self.settings.model_path(name, repo_id)
-        signature = ((path / 'model.bin').stat().st_size, (path / 'model.bin').stat().st_mtime_ns) if path else None
+        weights = 'model.safetensors' if name == 'qwen3-asr' else 'model.bin'
+        signature = ((path / weights).stat().st_size, (path / weights).stat().st_mtime_ns) if path else None
+        if name == 'qwen3-asr' and self.settings.aligner_path():
+            aligner = self.settings.aligner_path() / 'model.safetensors'
+            signature = (signature, aligner.stat().st_size, aligner.stat().st_mtime_ns)
         key = (name, repo_id, str(path), signature)
         if self.model_key != key or self.model is None:
             self.model = None
@@ -130,11 +134,15 @@ class Worker:
             if self.model_factory:
                 self.model = self.model_factory(name)
             else:
-                from faster_whisper import WhisperModel
                 if not path:
                     raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
-                self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
-                                         local_files_only=True, cpu_threads=self.settings.cpu_threads)
+                if name == 'qwen3-asr':
+                    from .qwen_asr import QwenASR
+                    self.model = QwenASR(path, self.settings.aligner_path(), self.settings.cpu_threads)
+                else:
+                    from faster_whisper import WhisperModel
+                    self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
+                                             local_files_only=True, cpu_threads=self.settings.cpu_threads)
             self.model_name = name
             self.model_key = key
         return self.model
@@ -189,14 +197,14 @@ class Worker:
                     raise InterruptedError()
             try:
                 checkpoint()
-                from .checkpoints import Checkpoints
-                checkpoints = Checkpoints(self.store, self.settings)
+                from .checkpoints import checkpoint_manager
+                checkpoints = checkpoint_manager(self.store, self.settings, job)
                 checkpoints.open(job, options, create=True)
                 self.set_phase(job['id'], 'model_loading')
                 model = self.load_model(job['model'], job.get('model_repo'))
                 checkpoint()
                 self.set_phase(job['id'], 'audio_analysis')
-                if hasattr(model, 'feature_extractor'):
+                if job['model'] == 'qwen3-asr' or hasattr(model, 'feature_extractor'):
                     segments = checkpoints.transcribe(model, job, options, checkpoint,
                         lambda phase, progress=False: self.set_phase(job['id'], phase, progress))
                     checkpoint()
@@ -236,7 +244,7 @@ class Worker:
                 stopped = True
             except Exception as exc:
                 self.set_phase(job['id'], 'failed')
-                error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·CPU/int8 지원·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
+                error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·실행 환경·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
                          if self.model_name != job['model'] else
                          '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
                 if isinstance(exc, InterruptedError):
@@ -261,6 +269,9 @@ class Worker:
 
     @staticmethod
     def inference_options(job):
+        if job['model'] == 'qwen3-asr':
+            return {'language': 'Korean', 'chunk_seconds': 20, 'max_new_tokens': 512,
+                    'engine': 'transformers-qwen3-asr-v1', 'compute_type': 'dynamic-int8'}
         options = {'language':'ko', 'task':'transcribe', 'beam_size':5, 'vad_filter':True}
         if job['interval_seconds'] is not None or job.get('segmentation_mode') in ('sentence','adaptive'):
             options['word_timestamps'] = True

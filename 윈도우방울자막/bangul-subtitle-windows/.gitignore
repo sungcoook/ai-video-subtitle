@@ -7,6 +7,9 @@
 /models/**/*.onnx
 /models/**/.cache/
 /models/download-cache/
+/models/**/*.part
+/models/*.partial/
+/.venv/
 
 # Keep local user data and runtime state out of Git.
 /workspace/
