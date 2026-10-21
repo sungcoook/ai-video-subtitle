@@ -84,9 +84,6 @@ function renderQueue(){
    row.append(node('span','queue-number'));
    const button=node('button','queue-name');button.append(node('span'),node('small'));button.onclick=()=>selectJob(job.id);row.append(button);
    row.append(node('span','status'));
-   const area=node('div','queue-file-progress'),track=node('div','queue-wave-track'),wave=node('div','queue-waveform');
-   const fallback=node('progress');fallback.max=1;fallback.setAttribute('aria-label','자막 생성 진행률');
-   track.append(wave,fallback);area.append(track,node('span','queue-percent'));row.append(area);
    const retry=node('button','retry','재시도');retry.onclick=()=>retryJob(job.id);row.append(retry);
    queueRows.set(job.id,row);
   }
@@ -103,9 +100,6 @@ function renderQueue(){
   label.textContent=job.state==='completed'?(timeLabel==='—'?'처리완료':`처리완료(${timeLabel})`):statusLabels[job.state];
   label.title=job.error||(job.state==='completed'&&timeLabel!=='—'?'처리 시작부터 결과 저장 완료까지의 소요 시간':'');
   const retry=row.querySelector('.retry');retry.hidden=job.state!=='failed';retry.disabled=state.batch.state==='running'||state.busy;
-  const fallback=row.querySelector('progress'),percent=row.querySelector('.queue-percent');
-  if(window.FileWaveforms)FileWaveforms.attach(row.querySelector('.queue-waveform'),fallback,percent,job);
-  else {const value=job.state==='completed'?100:Math.min(99,Math.floor((job.progress||0)*100));fallback.value=value/100;percent.textContent=`${value}%`;}
  }
 }
 function renderProgress(){ProgressStatus.render(state.batch);}

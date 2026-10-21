@@ -2,7 +2,7 @@
 
 ## Windows 파일별 파형 UI — 2026-10-21
 
-- 적용 범위: `윈도우방울자막/bangul-subtitle-windows/`. 실제 원본 피크·로컬 WaveSurfer 7.12.12·확인된 STT 진행률의 650ms 보간을 사용한다. 전체 진행률 집계·막대와 Whisper 추론 경로는 유지한다. 구현 근거·검증 결과는 [ENGINEERING 3.4절 및 S-05](docs/ENGINEERING.md)를 따른다.
+- 적용 범위: `윈도우방울자막/bangul-subtitle-windows/`. 처리현황의 현재 영상에만 파형을 표시하고 영상 목록은 파일명·상태·재시도 버튼을 제공한다. 실제 원본 피크·로컬 WaveSurfer 7.12.12·확인된 STT 진행률의 650ms 보간을 사용한다. 전체 진행률 집계·막대와 Whisper 추론 경로는 유지한다. 구현 근거·검증 결과는 [ENGINEERING 3.4절 및 S-05](docs/ENGINEERING.md)를 따른다.
 - 대용량: 전체 파일을 브라우저에 디코딩하지 않는다. 서버 8kHz 스트리밍·8,192개 min/max 버킷·단일 추출·25초 예산·3시간 상한이며 초과/실패 시 기본 진행률로 대체한다. 200개 최대 작업·실제 수 GB 파일·장시간 STT와 파형 추출의 CPU 경합은 추가 실측 대상이다. 제한 분기의 합성 검사를 대용량 실기 측정으로 간주하지 않는다.
 - 후속 검증: 회사 클라우드PC·Chrome 94·실제 업무 영상의 파형 코덱 범위와 부하. 이 Windows UI 결과가 아래 Rocky Linux 폐쇄망 운영 판정을 대체하지 않는다. 이번 UI 작업에서 Linux 소스 트리를 수정하지 않는다.
 - 현재 PC에는 앱이 사용할 FFmpeg 실행 파일이 없어 자막 삽입 MP4의 실행 회귀 검사는 미실행이다. 기존 Worker 렌더 코드·MP4 API 계약은 유지하며, FFmpeg/libass가 준비된 환경에서는 `test_waveforms.py`의 관련 검사를 실행한다. 파형 추출 자체는 PyAV를 사용하므로 외부 FFmpeg 실행 파일이 필요하지 않다.
