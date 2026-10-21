@@ -6,7 +6,7 @@
   <title>방울자막</title>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261015-egg-motion">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261021-processing-time">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261021-status-time">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
   <link rel="stylesheet" href="assets/video-review.css">
   <link rel="stylesheet" href="assets/progress-status.css">
@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="assets/korean-review.css?v=20261015-wrap">
   <script src="assets/progress-status.js?v=20261019-controls-2" defer></script>
   <script src="assets/video-review.js" defer></script>
-  <script src="assets/app.js?v=20261021-processing-time" defer></script>
+  <script src="assets/app.js?v=20261021-status-time" defer></script>
   <script src="assets/batch-download.js" defer></script>
   <script src="assets/korean-review.js?v=20261015-learning" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css">
@@ -74,7 +74,7 @@
    <div class="progress-label"><span id="current-name">현재 영상</span><strong id="current-percent">—</strong></div><progress id="current-progress" max="1" value="0"></progress>
    <div class="progress-foot"><span id="elapsed">작업 시작 전</span><span id="failed-count">실패 0개</span></div><p id="progress-health" class="progress-health" hidden></p><p class="sr-only">진행률은 처리된 영상 시간 기준의 추정치입니다. 확인된 진행률까지 1퍼센트씩 화면을 갱신하며 임의의 진행률을 만들지 않습니다.</p>
   </section>
-  <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 시간</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
+  <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
  </aside>
  <section class="panel results" aria-label="자막 검수">
   <div id="review-player" class="review-player" hidden>
