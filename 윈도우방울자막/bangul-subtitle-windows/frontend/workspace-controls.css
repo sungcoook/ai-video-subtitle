@@ -63,6 +63,13 @@
 .queue-row .status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .queue-row .status.processing, .queue-row .status.queued { background: var(--color-selected); }
 .queue-row .retry { height: 30px; font-size: 12px; padding: 0 7px; }
+.queue-section .queue-header, .queue-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 84px 96px; align-items: center; gap: 8px; }
+.queue-section .queue-header { padding: 4px 12px; border-left: 3px solid transparent; overflow-y: auto; scrollbar-gutter: stable; }
+.queue-header > span:first-child { grid-column: 1 / span 2; }
+.queue-header > span:not(:first-child), .queue-row .status { justify-self: end; }
+.queue-row .status { max-width: 100%; white-space: normal; text-align: center; }
+.queue-time { text-align: right; white-space: nowrap; font-size: 11px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.queue-row .retry { grid-column: 4; justify-self: end; }
 .queue-empty { padding: 20px 16px; }
 @media (max-width: 760px) {
   .settings-section { max-height: none; overflow: visible; }
