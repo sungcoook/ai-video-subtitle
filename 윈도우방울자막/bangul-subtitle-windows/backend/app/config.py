@@ -20,7 +20,7 @@ LEGACY_MODEL_REPOS = {'small': 'Systran/faster-whisper-small',
     'turbo': MODEL_REPOS['turbo']}
 KOREAN_TURBO_REPO = 'ghost613/faster-whisper-large-v3-turbo-korean'
 KNOWN_MODEL_REPOS = {name: (repo,) for name, repo in {**LEGACY_MODEL_REPOS, **MODEL_REPOS}.items()}
-KNOWN_MODEL_REPOS['turbo'] = (MODEL_REPOS['turbo'], KOREAN_TURBO_REPO)
+KNOWN_MODEL_REPOS['turbo'] = (MODEL_REPOS['turbo'],)
 TURBO_DIRECTORY = 'whisper-large-v3-turbo-korean-ct2'
 MODEL_DESCRIPTIONS = {'komix-medium': 'seastar105 Whisper Medium Komix v2 · 한국어 특화',
     'turbo': 'Whisper Large-v3 Turbo · 기본 모델', 'qwen3-asr': 'Qwen3-ASR-0.6B · 한국어 인식 및 단어 시각 정렬'}
@@ -53,7 +53,7 @@ class Settings:
         return self.root / 'outputs'
 
     def model_path(self, name, repo_id=None):
-        if name not in MODEL_REPOS:
+        if name != DEFAULT_MODEL:
             return None
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id not in KNOWN_MODEL_REPOS[name]:

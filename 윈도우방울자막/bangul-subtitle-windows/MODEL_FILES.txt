@@ -1,20 +1,8 @@
-Offline Windows models (weights excluded from GitHub)
+Only model: Faster Whisper Large-v3 Turbo
+Repository: mobiuslabsgmbh/faster-whisper-large-v3-turbo
+Revision: 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
+Weights: models/turbo/model.bin
 
-UI order / default:
-1. Komix v2: seastar105/whisper-medium-komixv2
-   revision 752b1b5bfa0c8219bca737ea180a4ad7eed1e621
-   converted locally to CTranslate2 int8: models/komix-medium/model.bin
-2. Large-v3 Turbo [DEFAULT]: mobiuslabsgmbh/faster-whisper-large-v3-turbo
-   revision 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
-   models/turbo/model.bin
-3. Qwen3-ASR-0.6B (official Transformers checkpoint): Qwen/Qwen3-ASR-0.6B-hf
-   revision 7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c
-   models/qwen3-asr/model.safetensors
-   Required supporting timestamp model: Qwen/Qwen3-ForcedAligner-0.6B-hf
-   revision c07281df297b9905d24a508279258cccf987a064
-   models/qwen3-aligner/model.safetensors
-
-Run setup_windows.bat and download_models.bat once on a new PC.
-Subsequent launches are offline. Downloaded weights are checked against SHA256.
-See models/MODEL_MANIFEST.json and per-model source.json for exact file hashes.
-User videos, results, SQLite and dictionaries remain in workspace/ and are not uploaded.
+Model selection is removed. All new inference jobs use Turbo.
+Run download_models.bat to prepare only Turbo on a new PC.
+Videos, results and dictionaries remain in workspace/.

@@ -1,4 +1,4 @@
-"""Prepare pinned Komix, Turbo and Qwen checkpoints for offline inference."""
+"""Prepare the pinned Large-v3 Turbo checkpoint for offline inference."""
 import hashlib
 import json
 import time
@@ -8,10 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = {
-    'download-cache/komix-source': ('seastar105/whisper-medium-komixv2', '752b1b5bfa0c8219bca737ea180a4ad7eed1e621'),
     'turbo': ('mobiuslabsgmbh/faster-whisper-large-v3-turbo', '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'),
-    'qwen3-asr': ('Qwen/Qwen3-ASR-0.6B-hf', '7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c'),
-    'qwen3-aligner': ('Qwen/Qwen3-ForcedAligner-0.6B-hf', 'c07281df297b9905d24a508279258cccf987a064'),
 }
 
 
@@ -149,5 +146,5 @@ def convert_komix(source, repo, revision):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', choices=('all', 'komix', 'qwen'), default='all')
+    parser.add_argument('--only', choices=('all', 'turbo'), default='all')
     download(parser.parse_args().only)

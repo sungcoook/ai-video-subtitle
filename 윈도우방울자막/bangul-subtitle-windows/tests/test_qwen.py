@@ -5,6 +5,7 @@ import unittest
 import wave
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -89,29 +90,32 @@ class QwenTests(unittest.TestCase):
 
     def test_default_models_pipeline_exports_and_legacy_history(self):
         class Model:
-            def recognize(self, audio, offset, check, phase):
-                return [dict(start=.1, end=.8, text='테스트 자막입니다.',
-                    words=[dict(start=.1, end=.4, word='테스트 '), dict(start=.4, end=.8, word='자막입니다.')])]
+            feature_extractor = SimpleNamespace(time_per_frame=.01)
+            max_length = 448
+            def transcribe(self, audio, **options):
+                segment = SimpleNamespace(seek=0, start=.1, end=.8, text='테스트 자막입니다.',
+                    words=None, tokens=[10], temperature=0)
+                return iter([segment]), SimpleNamespace(duration=1.0)
         with TestClient(create_app(self.settings, model_factory=lambda _: Model())) as client:
             config = client.get('/api/config').json()
-            self.assertEqual([m['id'] for m in config['models']], ['komix-medium', 'turbo', 'qwen3-asr'])
+            self.assertEqual([m['id'] for m in config['models']], ['turbo'])
             self.assertEqual(config['default_model'], 'turbo')
-            self.assertEqual(config['models'][2]['repo_id'], MODEL_REPOS['qwen3-asr'])
+            self.assertEqual(config['models'][0]['repo_id'], MODEL_REPOS['turbo'])
             self.assertIsNone(self.settings.model_path('small'))
             self.assertIsNone(self.settings.model_path('medium'))
             self.assertIsNone(self.settings.model_path('large-v3'))
             store = client.app.state.store; bid = self.register(store)
             headers = {'X-Workspace-Token': config['token']}
             removed = client.post(f'/api/batches/{bid}/start', headers=headers, json={'model': 'small'})
-            self.assertEqual(removed.status_code, 400)
+            self.assertEqual(removed.status_code, 422)
             with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
                 response = client.post(f'/api/batches/{bid}/start', headers=headers,
-                    json={'model': 'qwen3-asr', 'segmentation_mode': 'auto'})
+                    json={'model': 'turbo', 'segmentation_mode': 'auto'})
                 self.assertEqual(response.status_code, 200, response.text)
                 client.app.state.worker.queue.join()
             job = store.batch(bid)['jobs'][0]
             self.assertEqual(job['state'], 'completed', job.get('error'))
-            self.assertEqual(job['model_repo'], MODEL_REPOS['qwen3-asr'])
+            self.assertEqual(job['model_repo'], MODEL_REPOS['turbo'])
             result = client.get(f"/api/videos/{job['id']}/subtitles").json()
             self.assertEqual(result['recognition_original'][0]['text'], '테스트 자막입니다.')
             for fmt in ('txt', 'srt', 'vtt', 'smi'):

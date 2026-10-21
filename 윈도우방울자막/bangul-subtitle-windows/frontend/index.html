@@ -6,7 +6,7 @@
   <title>방울자막</title>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261015-egg-motion">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261021-qwen-models">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261021-upload-menu">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
   <link rel="stylesheet" href="assets/video-review.css">
   <link rel="stylesheet" href="assets/progress-status.css">
@@ -18,9 +18,9 @@
   <script src="assets/review-tools.js" defer></script>
   <link rel="stylesheet" href="assets/batch-download.css">
   <link rel="stylesheet" href="assets/korean-review.css?v=20261015-wrap">
-  <script src="assets/progress-status.js?v=20261021-qwen-models" defer></script>
+  <script src="assets/progress-status.js?v=20261021-upload-menu" defer></script>
   <script src="assets/video-review.js" defer></script>
-  <script src="assets/app.js?v=20261021-qwen-models" defer></script>
+  <script src="assets/app.js?v=20261021-upload-menu" defer></script>
   <script src="assets/batch-download.js" defer></script>
   <script src="assets/korean-review.js?v=20261015-learning" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css">
@@ -58,14 +58,12 @@
    <div class="batch-row"><label class="field-label" for="batch-select">작업 기록</label><select id="batch-select"><option value="">새 작업</option></select></div>
    <div class="upload-picker">
     <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="영상/폴더 선택 또는 드래그 앤 드롭" aria-haspopup="menu" aria-expanded="false" aria-controls="upload-choice-menu"><svg aria-hidden="true"><use href="#i-upload"/></svg><div class="upload-copy"><strong>영상/폴더 선택</strong></div><span class="upload-chevron" aria-hidden="true">▾</span></div>
-    <div id="upload-choice-menu" class="upload-choice-menu" role="menu" aria-label="등록 방식" hidden><button id="pick-video" type="button" role="menuitem">영상 파일 선택</button><button id="pick-folder" type="button" role="menuitem">폴더 선택</button></div>
+    <div id="upload-choice-menu" class="upload-choice-menu" role="menu" aria-label="등록 방식" hidden><button id="pick-video" type="button" role="menuitem">영상 선택</button><button id="pick-folder" type="button" role="menuitem">폴더 선택</button></div>
    </div>
    <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
    <div id="upload-status" class="notice" hidden><span></span><progress max="100" value="0"></progress></div>
    <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
-   <fieldset class="model-field"><legend>인식 모델</legend><div id="models" class="model-grid" aria-describedby="model-help" role="radiogroup" aria-label="인식 모델"></div></fieldset>
-   <p id="model-help" class="sr-only">선택한 모델은 작업 시작 시 고정됩니다.</p>
-   <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (모델 인식 기준)</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">선택한 모델의 인식 구간과 정렬 시각을 사용합니다.</p></fieldset>
+   <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (모델 인식 기준)</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">Turbo 모델의 인식 구간과 정렬 시각을 사용합니다.</p></fieldset>
    </div><div class="settings-action"><div class="generation-controls"><button id="start" class="primary start" disabled><svg aria-hidden="true"><use href="#i-play"/></svg><span id="start-label">자막 생성 시작</span></button><button id="generation-control" class="start" disabled><svg aria-hidden="true"><use id="generation-control-icon" href="#i-edit-time"/></svg><span id="generation-control-label">일시중지</span></button></div><p id="start-reason" class="help">동영상을 먼저 등록해주세요.</p></div>
   </section>
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>

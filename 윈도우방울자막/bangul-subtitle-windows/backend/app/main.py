@@ -49,7 +49,7 @@ class LocalStaticFiles(StaticFiles):
 
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    model: str
+    model: Literal['turbo'] = 'turbo'
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
 
@@ -275,7 +275,7 @@ def create_app(settings=None, model_factory=None):
         app.state.ffmpeg = ffmpeg_status(settings)
         return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1}, 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
-                    for m, label in MODEL_LABELS.items()], 'default_model': DEFAULT_MODEL,
+                    for m, label in [(DEFAULT_MODEL, MODEL_LABELS[DEFAULT_MODEL])]], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
                 'upload_max_bytes':settings.upload_max_bytes, 'upload_reserve_bytes':settings.upload_reserve_bytes,

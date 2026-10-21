@@ -2,35 +2,6 @@
   "version": 2,
   "default_model": "turbo",
   "models": {
-    "komix-medium": {
-      "repo_id": "seastar105/whisper-medium-komixv2",
-      "revision": "752b1b5bfa0c8219bca737ea180a4ad7eed1e621",
-      "format": "CTranslate2",
-      "quantization": "int8",
-      "files": {
-        "config.json": {
-          "bytes": 2480,
-          "sha256": "8c2bab8a9c4491a048e03899fb01efcca85bef1a971eaacc3921b3a0348b10c3"
-        },
-        "model.bin": {
-          "bytes": 774731149,
-          "sha256": "606b9a71e52add9562e8964f877d06853dac61e650daeefb524b5ce52235c9f8"
-        },
-        "preprocessor_config.json": {
-          "bytes": 339,
-          "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
-        },
-        "tokenizer.json": {
-          "bytes": 3930494,
-          "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
-        },
-        "vocabulary.json": {
-          "bytes": 1119969,
-          "sha256": "aa4e6188766a36f6a7f3e44db3f74823c6fee0bf33a9559247e18fedb3bc8d55"
-        }
-      },
-      "directory": "komix-medium"
-    },
     "turbo": {
       "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
       "revision": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
@@ -57,41 +28,6 @@
           "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
         }
       }
-    },
-    "qwen3-asr": {
-      "repo_id": "Qwen/Qwen3-ASR-0.6B-hf",
-      "revision": "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c",
-      "files": {
-        "chat_template.jinja": {
-          "bytes": 1434,
-          "sha256": "f50e6b694fbf4a683206e37869990d68333fe95d285730f084c838a34b0d98c2"
-        },
-        "config.json": {
-          "bytes": 2398,
-          "sha256": "9eecf6f1b383e343889c2e6010e632590fa57d4bc678e151c7d6a160a0dfb04a"
-        },
-        "generation_config.json": {
-          "bytes": 165,
-          "sha256": "9939fc9388b79bd70757f938b87381e817173d6a6158f5af6506c0b73e775c3c"
-        },
-        "model.safetensors": {
-          "bytes": 1564928088,
-          "sha256": "d3f212dd20abecd315d830bc54ae3865e56ebfc3276484e57b771288ba27fd35"
-        },
-        "processor_config.json": {
-          "bytes": 487,
-          "sha256": "bc0b230081b44e629dd5b9045b78495615c1831b4b9f4cffe97bd37e82a6156a"
-        },
-        "tokenizer.json": {
-          "bytes": 11429653,
-          "sha256": "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05"
-        },
-        "tokenizer_config.json": {
-          "bytes": 998,
-          "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11"
-        }
-      },
-      "directory": "qwen3-asr"
     }
   },
   "supporting_models": {
