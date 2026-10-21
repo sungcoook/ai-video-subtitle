@@ -18,7 +18,7 @@ Python이 없다면 Python 3.12 x64를 설치하세요. Chrome을 찾지 못한 
 
 인식 모델은 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`) 하나로 고정합니다. 모델 선택 UI는 없으며, CPU/CTranslate2 int8로 실행합니다.
 
-Komix·Qwen 모델과 관련 파일은 제거했습니다. 과거 자막의 조회·편집·다운로드는 유지하며, 새 추론은 Turbo만 사용합니다.
+저장된 자막은 조회·편집·다운로드할 수 있습니다. 새 추론은 Turbo로 실행합니다.
 
 GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 `setup_windows.bat`과 `download_models.bat`으로 환경과 Turbo 모델만 한 번 준비하세요. 다운로드 도구는 고정한 revision과 SHA256을 검증합니다. 실행 중에는 모델을 내려받지 않습니다.
 
