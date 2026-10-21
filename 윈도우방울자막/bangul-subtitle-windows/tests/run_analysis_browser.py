@@ -1,0 +1,141 @@
+"""Explicit isolated Chrome QA: chapter navigation and analysis UI."""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT.parents[1]));sys.path.insert(0,str(ROOT))
+
+
+def serve(folder,port):
+    import av
+    import numpy as np
+    import uvicorn
+    from backend.app.main import create_app
+    from backend.app.config import Settings
+    from test_analysis import Model
+    class BrowserModel(Model):
+        def generate(self,prompt,schema,check):
+            if 'chapters' not in schema['properties']:return {'summary':'작업 전 점검하고 작업 후 정리합니다.'}
+            rows=json.loads(prompt.split('자료:\n',1)[1])
+            return {'chapters':[dict(end_index=i,title='작업 준비' if i==1 else '작업 후 정리',
+                summary=row['text'],source_indices=[i]) for i,row in enumerate(rows,1)]}
+    folder=Path(folder);source=folder/'fixture.mp4'
+    with av.open(str(source),'w') as output:
+        stream=output.add_stream('libx264',rate=1);stream.width=160;stream.height=90;stream.pix_fmt='yuv420p'
+        for i in range(60):
+            frame=av.VideoFrame.from_ndarray(np.zeros((90,160,3),dtype=np.uint8),format='rgb24')
+            for packet in stream.encode(frame):output.mux(packet)
+        for packet in stream.encode():output.mux(packet)
+    app=create_app(Settings(root=folder),model_factory=lambda _:None,analysis_factory=BrowserModel)
+    original=app.router.lifespan_context
+    @asynccontextmanager
+    async def bootstrap(application):
+        async with original(application):
+            store=application.state.store
+            bid=store.register([dict(id='browser-'+suffix,name='합성 영상.mp4',relative_path='합성 영상.mp4',
+                path=source,digest=suffix*64,duration=60) for suffix in ('a','b')])
+            store.start(bid,'turbo')
+            for suffix in ('a','b'):
+                jid='browser-'+suffix
+                store.complete(jid,[dict(start=2,end=20,text='작업 전 장비를 점검합니다.'),dict(start=25,end=50,text='작업 후 도구를 정리합니다.')])
+            store.finish_batch(bid)
+            for suffix in ('a','b'):application.state.analyses.request('browser-'+suffix)
+            await asyncio.to_thread(application.state.worker.queue.join)
+            yield
+    app.router.lifespan_context=bootstrap
+    runner=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=int(port),log_level='warning',access_log=False,timeout_graceful_shutdown=3))
+    @app.post('/api/qa/shutdown')
+    def shutdown():
+        runner.should_exit=True
+        return {'stopping':True}
+    runner.run()
+
+
+def run():
+    from scripts.cdp import CDP
+    checks=[]
+    with tempfile.TemporaryDirectory(prefix='bangul-analysis-browser-') as folder:
+        folder=Path(folder)
+        with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+        log=(folder/'server.log').open('wb')
+        server=subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'--serve',str(folder),str(port)],
+             cwd=ROOT,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        browser=cdp=None
+        try:
+            for _ in range(150):
+                try:urllib.request.urlopen(f'http://127.0.0.1:{port}/api/config',timeout=1);break
+                except OSError:time.sleep(.1)
+            else:raise RuntimeError(log.name+' server startup failed')
+            profile=folder/'profile'
+            browser=subprocess.Popen([r'C:\Program Files\Google\Chrome\Application\chrome.exe','--headless=new',
+                '--disable-gpu','--no-first-run','--autoplay-policy=no-user-gesture-required',
+                '--remote-debugging-port=0','--user-data-dir='+str(profile),'about:blank'],
+                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            portfile=profile/'DevToolsActivePort'
+            for _ in range(100):
+                if portfile.exists():break
+                time.sleep(.1)
+            debug=int(portfile.read_text().splitlines()[0])
+            tabs=json.load(urllib.request.urlopen(f'http://127.0.0.1:{debug}/json'))
+            cdp=CDP(next(t for t in tabs if t['type']=='page')['webSocketDebuggerUrl'])
+            cdp.call('Page.enable');cdp.call('Runtime.enable')
+            def wait(expression):
+                for _ in range(150):
+                    if cdp.evaluate(expression):return
+                    time.sleep(.1)
+                raise AssertionError(expression)
+            def check(name,expression):
+                assert cdp.evaluate(expression),name
+                checks.append(name)
+            for width,height in ((1366,768),(1024,600),(390,844)):
+                cdp.call('Emulation.setDeviceMetricsOverride',{'width':width,'height':height,'deviceScaleFactor':1,'mobile':False})
+                cdp.call('Page.navigate',{'url':f'http://127.0.0.1:{port}/'})
+                wait("Boolean(window.AnalysisUI&&state.result?.job.state==='completed'&&document.querySelectorAll('#chapter-list button').length===2&&document.getElementById('review-video').readyState>=1)")
+                cdp.evaluate("document.getElementById('chapters-toggle').click()")
+                check(f'{width}: panel visible',"!document.getElementById('analysis-panel').hidden")
+                check(f'{width}: no page horizontal overflow',"document.documentElement.scrollWidth<=innerWidth+1")
+                check(f'{width}: panel bounded',"document.getElementById('analysis-panel').getBoundingClientRect().height<=innerHeight*.4")
+                cdp.evaluate("document.getElementById('review-video').pause();document.querySelectorAll('#chapter-list button')[1].click()")
+                wait("!document.getElementById('review-video').seeking&&Math.abs(document.getElementById('review-video').currentTime-25)<.2")
+                check(f'{width}: pause preserved',"document.getElementById('review-video').paused")
+                check(f'{width}: active chapter',"document.querySelectorAll('#chapter-list button')[1].getAttribute('aria-current')==='true'")
+                cdp.evaluate("(async()=>{await document.getElementById('review-video').play();document.querySelector('#chapter-list button').click()})()")
+                wait("!document.getElementById('review-video').seeking&&document.getElementById('review-video').currentTime<5")
+                check(f'{width}: playback preserved',"!document.getElementById('review-video').paused")
+                cdp.evaluate("document.getElementById('review-video').pause();document.getElementById('download-toggle').click()")
+                check(f'{width}: analysis downloads ready',"!document.getElementById('download-analysis-txt').disabled&&!document.getElementById('download-analysis-zip').disabled")
+                check(f'{width}: batch analysis action',"Boolean(document.querySelector('[data-batch-format=analysis]'))")
+            cdp.evaluate("selectJob('browser-b')")
+            wait("state.result?.job.id==='browser-b'&&document.querySelectorAll('#chapter-list button').length===2")
+            check('video switch retains independent analysis',"document.getElementById('analysis-version').textContent.includes('분석 r1')")
+            cdp.evaluate("(async()=>{let r=state.result;await api('/api/videos/browser-b/subtitles',{method:'PUT',body:JSON.stringify({revision:r.job.revision,changes:[{id:r.segments[0].id,text:'수정된 점검 내용입니다.'}]})});await loadResult('browser-b');await AnalysisUI.refresh()})()")
+            check('saved edit invalidates downloads',"document.getElementById('download-analysis-txt').disabled&&document.querySelectorAll('#chapter-list button').length===0")
+            exceptions=[e for e in cdp.events if e.get('method')=='Runtime.exceptionThrown']
+            assert not exceptions,exceptions
+            output=ROOT/'.state/analysis-browser.json';output.parent.mkdir(exist_ok=True)
+            output.write_text(json.dumps({'checks':checks,'javascript_exceptions':len(exceptions)},ensure_ascii=False,indent=2),encoding='utf-8')
+            print(f'PASS: {len(checks)} browser checks; no JavaScript exceptions',flush=True)
+        finally:
+            if cdp:cdp.close()
+            if browser and browser.poll() is None:browser.terminate();browser.wait(timeout=10)
+            if server.poll() is None:
+                try:
+                    config=json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/api/config',timeout=2))
+                    request=urllib.request.Request(f'http://127.0.0.1:{port}/api/qa/shutdown',data=b'',headers={'X-Workspace-Token':config['token']})
+                    urllib.request.urlopen(request,timeout=2).close()
+                    server.wait(timeout=10)
+                except (OSError,subprocess.TimeoutExpired):server.terminate();server.wait(timeout=5)
+            log.close()
+
+
+if __name__=='__main__':
+    if '--serve' in sys.argv:serve(sys.argv[2],sys.argv[3])
+    else:run()

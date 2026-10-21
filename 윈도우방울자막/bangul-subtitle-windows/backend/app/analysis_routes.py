@@ -1,0 +1,37 @@
+"""Analysis endpoints share the application's existing token and origin guard."""
+from urllib.parse import quote
+from fastapi.responses import Response
+
+from .analysis import current
+from .analysis_exports import export_files, safe_stem, single_zip
+from .store import DomainError
+
+
+def register_analysis_routes(app):
+    @app.get('/api/videos/{job_id}/analysis')
+    def status(job_id: str):
+        return app.state.analyses.status(job_id)
+
+    @app.post('/api/videos/{job_id}/analysis')
+    def generate(job_id: str):
+        return app.state.analyses.request(job_id)
+
+    @app.post('/api/videos/{job_id}/analysis/cancel')
+    def cancel(job_id: str):
+        return app.state.analyses.cancel(job_id)
+
+    @app.get('/api/videos/{job_id}/analysis/download')
+    def download(job_id: str, format: str = 'txt'):
+        if format not in ('txt', 'zip', 'json', 'vtt'):
+            raise DomainError('요약 다운로드 형식이 유효하지 않습니다.')
+        with app.state.store.connection() as db:
+            db.execute('BEGIN')
+            result = current(db, job_id, required=True, identity=app.state.analyses.model.identity)['result']
+        files = export_files(result)
+        if format == 'zip':
+            filename, content, mime = safe_stem(result['media']['filename']) + '.요약목차.zip', single_zip(result), 'application/zip'
+        else:
+            filename, content = next((n, v) for n, v in files.items() if n.endswith('.' + format))
+            mime = {'txt': 'text/plain; charset=utf-8', 'json': 'application/json', 'vtt': 'text/vtt; charset=utf-8'}[format]
+        return Response(content, media_type=mime,
+                        headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})

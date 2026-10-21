@@ -1,4 +1,4 @@
-Only model: Faster Whisper Large-v3 Turbo
+Speech recognition: Faster Whisper Large-v3 Turbo
 Repository: mobiuslabsgmbh/faster-whisper-large-v3-turbo
 Revision: 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
 Weights: models/turbo/model.bin
@@ -6,3 +6,12 @@ Weights: models/turbo/model.bin
 Model selection is removed. All new inference jobs use Turbo.
 Run download_models.bat to prepare only Turbo on a new PC.
 Videos, results and dictionaries remain in workspace/.
+
+Text postprocessing: Qwen3.5-4B Q4_K_M (CPU llama.cpp)
+Quantization repository: unsloth/Qwen3.5-4B-GGUF
+Revision: e87f176479d0855a907a41277aca2f8ee7a09523
+Weights: models/text-analysis/Qwen3.5-4B-Q4_K_M.gguf
+SHA256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+Runtime: official llama.cpp b11789 Windows CPU x64
+Preparation: prepare_analysis.bat (also called by download_models.bat)
+Inference and navigation remain local. Each video has independent saved results.

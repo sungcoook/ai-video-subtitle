@@ -16,6 +16,7 @@ class Worker:
         self.store, self.settings = store, settings
         self.model_factory = model_factory
         self.queue = queue.Queue()
+        self.analyses = None
         self.stop_event = threading.Event()
         self.thread = None
         self.model = None
@@ -41,7 +42,9 @@ class Worker:
             raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.', 503)
 
     def _recover_operation(self, item):
-        if item[0] == 'batch':
+        if item[0] == 'analysis':
+            self.analyses._update(item[1], state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
+        elif item[0] == 'batch':
             for job in self.store.batch(item[1])['jobs']:
                 if job['state'] in ('processing', 'queued'):
                     self.store.fail_job(job['id'], '작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.')
@@ -101,6 +104,8 @@ class Worker:
 
     def close(self):
         self.stop_event.set()
+        if self.analyses:
+            self.analyses.close()
         if self.process and self.process.poll() is None:
             self.process.terminate()
         self.queue.put(None)
@@ -111,6 +116,10 @@ class Worker:
     def submit_batch(self, batch_id):
         self.ensure_available()
         self.queue.put(('batch', batch_id))
+
+    def submit_analysis(self, run_id):
+        self.ensure_available()
+        self.queue.put(('analysis', run_id))
 
     def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
         self.ensure_available()
@@ -158,9 +167,21 @@ class Worker:
                 if self.fault:
                     # No more model/file writes after unrecoverable state loss.
                     continue
-                if item[0] == 'batch':
+                if item[0] == 'analysis':
+                    self.model = self.model_name = self.model_key = None
+                    gc.collect()
+                    self.analyses.execute(item[1])
+                    if self.queue.empty():
+                        self.analyses.model.close()
+                elif item[0] == 'batch':
+                    if self.analyses:
+                        self.analyses.model.close()
                     self.batch(item[1])
+                    if self.analyses and not self.stop_event.is_set():
+                        self.analyses.automatic(item[1])
                 else:
+                    if self.analyses:
+                        self.analyses.model.close()
                     self.render(*item[1:])
             except Exception as exc:
                 # No media paths or subtitle content in logs.

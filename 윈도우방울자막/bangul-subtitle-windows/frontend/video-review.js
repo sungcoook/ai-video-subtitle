@@ -135,17 +135,26 @@
     if (!segment) return;
     return seek(segment.start);
   }
-  async function seek(time) {
-    if (!Number.isFinite(time) || !currentMedia() || video.readyState < 1 || video.error) {
+  async function seek(time, options = {}) {
+    if (!Number.isFinite(time) || !currentMedia() || video.readyState < 1 || video.error || (options.expectedJob && options.expectedJob !== jobId)) {
       status('영상을 불러올 수 없어 시간 이동을 하지 못했습니다. 자막은 계속 확인할 수 있습니다.', true);
       return false;
     }
     const version = generation;
+    if(options.strict && (time<0 || !Number.isFinite(video.duration) || time>=video.duration)){
+      status('목차 시간이 영상 범위와 맞지 않습니다. 목차를 다시 생성해주세요.',true);return false;
+    }
+    const resume = options.autoplay !== false || !video.paused;
     if (el('player-content').hidden) setExpanded(true);
+    const arrived = options.strict && Math.abs(video.currentTime-time)>.05 ? new Promise(resolve=>{
+      let timer;
+      const finish=()=>{clearTimeout(timer);video.removeEventListener('seeked',finish);video.removeEventListener('error',finish);const ok=version===generation&&!video.error&&Math.abs(video.currentTime-time)<.5;if(!ok&&version===generation)status('목차 시점으로 이동하지 못했습니다. 영상 상태를 확인해주세요.',true);resolve(ok);};
+      video.addEventListener('seeked',finish,{once:true});video.addEventListener('error',finish,{once:true});timer=setTimeout(finish,8000);
+    }) : Promise.resolve(true);
     video.currentTime = Math.max(0, Math.min(time, Number.isFinite(video.duration)?video.duration:time));
-    try { await video.play(); }
+    try { if(resume)await video.play(); }
     catch { if (version === generation) status('해당 시점으로 이동했습니다. 영상의 재생 버튼을 눌러주세요.'); }
-    return true;
+    return arrived;
   }
   el('subtitle-body').addEventListener('click', event => {
     const button = event.target.closest('.cue-jump');

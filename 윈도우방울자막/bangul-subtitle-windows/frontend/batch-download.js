@@ -11,7 +11,7 @@
   }
   function update() {
     const jobs = state.batch?.jobs || [];
-    const started = ['running','completed','partial','failed','interrupted'].includes(state.batch?.state);
+    const started = ['running','completed','partial','failed','interrupted','stopped','stop_requested'].includes(state.batch?.state);
     const eligible = jobs.length >= 2 && started;
     const completed = jobs.filter(j => j.state === 'completed').length;
     el('batch-download-wrap').hidden = !eligible;
@@ -51,7 +51,7 @@
       for (const file of result.files) {
         const row = node('div','batch-confirm-file');
         const name = node('span','',file.filename); name.title=file.relative_path;
-        row.append(name,node('small','',`저장본 r${file.revision}`)); files.append(row);
+        row.append(name,node('small','',`자막 r${file.revision}${file.analysis_revision?` · 분석 r${file.analysis_revision}`:''}`)); files.append(row);
       }
       el('batch-confirm-excluded').hidden = !result.excluded_count;
       el('batch-confirm-excluded').querySelector('ul').replaceChildren(...result.excluded.map(file=>node('li','',`${file.relative_path}: ${file.reason}`)));

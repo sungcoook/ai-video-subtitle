@@ -14,7 +14,7 @@ from pathlib import Path
 from .store import DomainError, export_text
 from .download_names import download_filename
 
-FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4')
+FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'analysis')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')
 REASONS = {'waiting': '추론 시작 전', 'queued': '추론 대기 중',
            'processing': '추론 처리 중', 'failed': '추론 실패'}
@@ -77,15 +77,26 @@ class BatchDownloads:
             from .segment_edits import current_segments
             job['segment_count'] = len(current_segments(db, job['id']))
             if job['state'] == 'completed' and job['segment_count']:
+                if fmt == 'analysis':
+                    from .analysis import current
+                    analysis = current(db, job['id'], identity=self.worker.analyses.model.identity)
+                    if not analysis['available']:
+                        excluded.append({'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
+                                         'reason': '요약·목차 갱신 필요' if analysis['status'] == 'stale' else '요약·목차 준비 안 됨'})
+                        continue
+                    job['analysis_id'] = analysis['result']['analysis_id']
+                    job['analysis_revision'] = analysis['result']['analysis_revision']
                 available.append(job)
             else:
                 excluded.append({'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
                     'reason': REASONS.get(job['state'], '인식된 자막 결과 없음')})
         key = hashlib.sha256(json.dumps([batch_id, fmt, encoding, jobs],
                                        ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-        names = archive_names(available, fmt)
+        names = archive_names(available, 'zip' if fmt == 'analysis' else fmt)
         files = [{'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
-                  'revision': job['revision'], 'filename': name} for job, name in zip(available, names)]
+                  'revision': job['revision'], 'filename': name,
+                  **({'analysis_id': job['analysis_id'], 'analysis_revision': job['analysis_revision']}
+                     if fmt == 'analysis' else {})} for job, name in zip(available, names)]
         archive_job={**(available[0] if available else jobs[0] if jobs else {}), 'name':f'일괄결과-{fmt.upper()}.zip'}
         return {'batch_id': batch_id, 'format': fmt, 'encoding': encoding, 'plan_key': key,
                 'archive_filename': download_filename(archive_job,'zip'),
@@ -172,8 +183,15 @@ class BatchDownloads:
                 self._update(task, current_name=file['name'])
                 self._check(task)
                 from .segment_edits import current_segments
-                rows = current_segments(db, file['id'])
-                content = export_text(rows, 'srt' if task['format'] == 'mp4' else task['format'], task['encoding'])
+                if task['format'] == 'analysis':
+                    from .analysis import current
+                    result = current(db, file['id'], required=True, identity=self.worker.analyses.model.identity)['result']
+                    if result['analysis_id'] != file['analysis_id']:
+                        raise DomainError('요약 저장본이 변경되었습니다. 다운로드 대상을 다시 확인해주세요.', 409)
+                    content = json.dumps(result, ensure_ascii=False).encode('utf-8')
+                else:
+                    rows = current_segments(db, file['id'])
+                    content = export_text(rows, 'srt' if task['format'] == 'mp4' else task['format'], task['encoding'])
                 total += len(content)
                 self._check(task, total)
                 (folder / (file['id'] + '.caption')).write_bytes(content)
@@ -239,17 +257,31 @@ class BatchDownloads:
         partial = task['_folder'] / 'partial.zip'
         compression = zipfile.ZIP_STORED if task['format'] == 'mp4' else zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(partial, 'x', compression=compression, allowZip64=True) as archive:
-            for file, path in zip(task['files'], paths):
+            manifest = {'schema_version': 1, 'videos': [], 'excluded': task['excluded']}
+            for index, (file, path) in enumerate(zip(task['files'], paths), 1):
                 self._update(task, current_name=file['name'])
-                with path.open('rb') as source, archive.open(file['filename'], 'w', force_zip64=True) as target:
-                    while chunk := source.read(1024 * 1024):
+                if task['format'] == 'analysis':
+                    from .analysis_exports import export_files, safe_stem, file_manifest
+                    result = json.loads(path.read_text(encoding='utf-8'))
+                    prefix = f'{index:03}_' + safe_stem(result['media']['filename'])
+                    contents = {prefix + '/' + n: data for n, data in export_files(result).items()}
+                    self._check(task, sum(len(data) for data in contents.values()))
+                    for name, data in contents.items():
                         self._check(task)
-                        target.write(chunk)
-                        size = partial.stat().st_size
-                        if size > self.settings.batch_max_bytes:
-                            raise DomainError('ZIP 파일 용량 제한을 초과했습니다.')
-                        self._update(task, bytes=size)
+                        archive.writestr(name, data)
+                    manifest['videos'].append(file_manifest(result, contents))
+                else:
+                    with path.open('rb') as source, archive.open(file['filename'], 'w', force_zip64=True) as target:
+                        while chunk := source.read(1024 * 1024):
+                            self._check(task)
+                            target.write(chunk)
+                            size = partial.stat().st_size
+                            if size > self.settings.batch_max_bytes:
+                                raise DomainError('ZIP 파일 용량 제한을 초과했습니다.')
+                            self._update(task, bytes=size)
                 self._update(task, completed=task['completed'] + 1)
+            if task['format'] == 'analysis':
+                archive.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2).encode('utf-8'))
         self._check(task)
         if partial.stat().st_size > self.settings.batch_max_bytes:
             raise DomainError('ZIP 파일 용량 제한을 초과했습니다.')

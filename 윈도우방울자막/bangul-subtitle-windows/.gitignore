@@ -5,6 +5,9 @@
 /models/**/*.pth
 /models/**/*.ckpt
 /models/**/*.onnx
+/models/**/*.gguf
+/tools/llama/
+/tools/llama-*.zip
 /models/**/.cache/
 /models/download-cache/
 /models/**/*.part

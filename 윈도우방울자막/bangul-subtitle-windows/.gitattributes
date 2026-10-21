@@ -1,0 +1,8 @@
+# Keep source checksums reproducible across Windows checkouts.
+* text=auto eol=lf
+*.bat text eol=crlf
+models/** -text
+*.png binary
+*.jpg binary
+*.woff binary
+*.woff2 binary

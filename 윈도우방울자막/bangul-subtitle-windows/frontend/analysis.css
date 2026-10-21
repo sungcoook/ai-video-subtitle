@@ -1,0 +1,17 @@
+.review-heading-actions {display:flex;gap:6px;align-items:center}
+.analysis-panel {margin-top:10px;padding:10px 12px;border:1px solid var(--color-border);border-radius:6px;background:var(--color-surface);max-height:30vh;max-height:30dvh;overflow:auto;overscroll-behavior:contain}
+.analysis-panel[hidden] {display:none}
+.analysis-actions {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.analysis-actions button {height:30px;font-size:12px;padding:0 10px}
+#analysis-status,#analysis-resource,#analysis-version {font-size:12px;line-height:1.6}
+#analysis-status.error {color:var(--color-danger)}
+#analysis-summary {white-space:pre-wrap;font-size:13px;line-height:1.8;margin:8px 0}
+#chapter-list {list-style:none;margin:8px 0 0;padding:0}
+.chapter-item {border-top:1px solid var(--color-divider);padding:6px 0}
+.chapter-jump {display:flex;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;text-align:left;border:0;padding:6px}
+.chapter-time {flex-shrink:0;font-variant-numeric:tabular-nums;font-size:11px;color:var(--color-primary)}
+.chapter-jump.active {background:var(--color-selected);color:var(--color-primary)}
+.chapter-summary {margin:2px 6px 4px;font-size:12px;line-height:1.6;color:var(--color-label)}
+.download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:480px){.analysis-panel{max-height:230px}.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}}
+@media(max-height:700px) and (min-width:901px){.analysis-panel{max-height:140px}}

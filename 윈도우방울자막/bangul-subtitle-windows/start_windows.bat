@@ -28,6 +28,10 @@ if not defined BANGUL_PYTHON (
   set "BANGUL_PYTHON=%CD%\.venv\Scripts\python.exe"
 )
 
+set "BANGUL_PREPARE_ANALYSIS="
+if not exist "models\text-analysis\Qwen3.5-4B-Q4_K_M.gguf" set "BANGUL_PREPARE_ANALYSIS=1"
+if not exist "tools\llama\llama-server.exe" set "BANGUL_PREPARE_ANALYSIS=1"
+if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
 "%BANGUL_PYTHON%" -B run_windows.py
 if errorlevel 1 goto :failed
 exit /b 0

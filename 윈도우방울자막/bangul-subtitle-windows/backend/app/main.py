@@ -164,7 +164,7 @@ def ffmpeg_status(settings):
         return {'available': False, 'reason': 'FFmpeg 실행에 실패했습니다. 설정 경로를 확인해주세요.'}
 
 
-def create_app(settings=None, model_factory=None):
+def create_app(settings=None, model_factory=None, analysis_factory=None):
     settings = settings or Settings()
     if settings.root_path and (not re.fullmatch(r'(?:/[A-Za-z0-9._~-]+)+', settings.root_path)
                                or any(p in ('.', '..') for p in settings.root_path.split('/'))):
@@ -206,8 +206,13 @@ def create_app(settings=None, model_factory=None):
             store.recover()
             worker = Worker(store, settings, model_factory)
             app.state.store, app.state.worker = store, worker
+            from .analysis import Analyses
+            analyses = Analyses(store, settings, worker, analysis_factory,
+                                auto_enabled=model_factory is None or analysis_factory is not None)
+            app.state.analyses = worker.analyses = analyses
             app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
             worker.start()
+            analyses.recover()
             downloads = BatchDownloads(store, settings, worker)
             app.state.batch_downloads = downloads
             resetter.downloads=downloads
@@ -227,6 +232,8 @@ def create_app(settings=None, model_factory=None):
 
     app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, root_path=settings.root_path,
                   docs_url=None, redoc_url=None, openapi_url=None)
+    from .analysis_routes import register_analysis_routes
+    register_analysis_routes(app)
     app.add_middleware(UploadGuard, settings=settings)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
 
