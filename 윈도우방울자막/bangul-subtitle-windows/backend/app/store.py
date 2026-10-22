@@ -337,6 +337,18 @@ class Store:
         with self.connection() as db:
             return current_segments(db, job_id)
 
+    def analysis_source(self, job_id, revision=None):
+        """Read an immutable source contract without changing subtitle state."""
+        from .analysis_schema import capture_source, SourceContractError
+        try:
+            with self.connection() as db:
+                db.execute('BEGIN')
+                return capture_source(db, job_id, revision)
+        except SourceContractError as exc:
+            error = DomainError(str(exc), exc.status)
+            error.code = exc.code
+            raise error from None
+
     def download_name(self, job_id, extension):
         from .download_names import download_filename
         with self.connection() as db:
