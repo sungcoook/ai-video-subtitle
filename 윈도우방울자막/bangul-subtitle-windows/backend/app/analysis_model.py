@@ -74,7 +74,9 @@ class LlamaTextModel:
         if self.deadline is not None:
             remaining = self.deadline - time.monotonic()
             if remaining <= 0:
-                raise DomainError('평가에 지정한 실행 시간을 초과했습니다.', 409)
+                error = DomainError('평가에 지정한 실행 시간을 초과했습니다.', 409)
+                error.code = 'INFERENCE_TIMEOUT'
+                raise error
             timeout = min(timeout, remaining)
         data = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
         request = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', data=data,
@@ -105,6 +107,7 @@ class LlamaTextModel:
         command = [str(self.binary), '-m', str(self.model), '--host', '127.0.0.1', '--port', str(self.port),
                    '-ngl', '0', '-c', str(self.spec.context_tokens), '-t', str(threads), '-tb', str(threads),
                    '--parallel', '1', '--api-key', self.key, '--no-webui', '--no-warmup',
+                   '--reasoning', 'off', '--reasoning-budget', '0',
                    '--jinja', '--chat-template-kwargs', '{"enable_thinking":false}', '--log-disable']
         try:
             self.process = subprocess.Popen(command, cwd=self.binary.parent,
@@ -168,12 +171,18 @@ class LlamaTextModel:
             response = self.request('/v1/chat/completions', body, timeout=900)
         except (OSError, ValueError, urllib.error.URLError):
             check()
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                error = DomainError('평가에 지정한 실행 시간을 초과했습니다.', 409)
+                error.code = 'INFERENCE_TIMEOUT'
+                raise error from None
             raise DomainError('CPU 요약 생성에 실패했습니다. 메모리·실행기 상태를 확인하고 다시 시도해주세요.', 503) from None
         check()
         try:
             choice = response['choices'][0]
             content = choice['message']['content']
             if not isinstance(content, str):
+                raise ValueError()
+            if choice['message'].get('reasoning_content') not in (None, ''):
                 raise ValueError()
         except (KeyError, IndexError, TypeError, ValueError):
             raise DomainError('모델의 생성 응답을 확인하지 못했습니다.', 503) from None
@@ -187,7 +196,9 @@ class LlamaTextModel:
         self.metrics['generation_seconds'] += time.perf_counter() - began
         self._record_memory()
         if choice.get('finish_reason') == 'length':
-            raise DomainError('요약 출력이 길이 제한에 도달했습니다. 다시 생성해주세요.', 409)
+            error = DomainError('요약 출력이 길이 제한에 도달했습니다. 다시 생성해주세요.', 409)
+            error.code = 'OUTPUT_TRUNCATED'
+            raise error
         try:
             def reject_constant(value):
                 raise ValueError('nonfinite JSON number')

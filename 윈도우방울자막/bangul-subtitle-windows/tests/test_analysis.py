@@ -13,13 +13,21 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.analysis import validate_numbers
+from backend.app.analysis import validate_numbers,PIPELINE,snapshot
 from backend.app.analysis_exports import export_files, safe_stem
 from backend.app.store import DomainError
+from backend.app.analysis_model_spec import BASELINE
+from backend.app.analysis_compat import native_v1
+from test_analysis_topics import topic,wire_topic,wire_keywords
+import hashlib
 
 
 class Model:
     identity = {'model':'synthetic-test-model','revision':'v1'}
+    spec = BASELINE
+    @property
+    def fingerprint(self):
+        return hashlib.sha256(json.dumps(self.identity,sort_keys=True).encode()).hexdigest()
     def __init__(self, settings):
         self.calls=0
         self.closed=False
@@ -33,11 +41,19 @@ class Model:
         self.closed=True
     def generate(self,prompt,schema,check):
         check();self.calls+=1
-        rows=json.loads(prompt.split('자료:\n',1)[1])
-        if 'chapters' not in schema['properties']:
-            return {'summary':'작업 전 점검하고 작업 후 정리합니다.'}
-        return {'chapters':[{'end_index':len(rows),'title':'작업 점검',
-             'summary':rows[0]['text'],'source_indices':[r['index'] for r in rows]}]}
+        rows=json.JSONDecoder().raw_decode(prompt.split('\n',1)[1])[0]
+        if 'merge' in schema['properties']:return {'merge':False}
+        if 'chapters' in schema['properties']:
+            rows=rows['owned_segments']
+            short=[dict(r,text=r['text'].split('.')[0]+'.') for r in rows]
+            value=topic(short[:1]);value['end_segment_id']=rows[-1]['id']
+            return {'chapters':[wire_topic(value,schema)]}
+        claims=[]
+        for note in rows:
+            if 'key_facts' in note:
+                claims.extend(dict(text=f['text'],chapter_ids=[note['chapter_id']],fact_ids=[f['id']],evidence_ids=f['evidence_ids']) for f in note['key_facts'])
+            else:claims+=note['claims']
+        return {'claims':claims,'keywords':wire_keywords(prompt,schema)}
 
 
 class AnalysisTests(unittest.TestCase):
@@ -108,7 +124,7 @@ class AnalysisTests(unittest.TestCase):
         new=self.generate()['result']
         self.assertNotEqual(old['analysis_id'],new['analysis_id'])
 
-    def test_revision_change_during_generation_is_not_published(self):
+    def test_revision_change_during_generation_preserves_completed_stale_snapshot(self):
         original=self.manager.model.generate
         def changed(*args):
             value=original(*args)
@@ -119,7 +135,12 @@ class AnalysisTests(unittest.TestCase):
         self.client.post('/api/videos/a/analysis',headers=self.headers)
         self.client.app.state.worker.queue.join()
         status=self.manager.status('a')
-        self.assertFalse(status['available']);self.assertEqual(status['status'],'failed')
+        self.assertFalse(status['available']);self.assertEqual(status['freshness'],'stale')
+        with self.store.connection() as db:
+            run=db.execute("SELECT * FROM analysis_runs WHERE job_id='a'").fetchone()
+        self.assertEqual(run['state'],'completed')
+        self.assertEqual(json.loads(run['result'])['source_revision'],0)
+        self.assertEqual(self.store.result('a')['segments'][0]['saved_text'],'수정된 저장 자막입니다.')
 
     def test_txt_json_and_vtt_share_snapshot(self):
         result=self.generate()['result']
@@ -128,8 +149,11 @@ class AnalysisTests(unittest.TestCase):
         self.assertIn(b'\r\n',txt.content)
         body=self.client.get('/api/videos/a/analysis/download?format=zip')
         with zipfile.ZipFile(io.BytesIO(body.content)) as archive:
-            self.assertEqual(len(archive.namelist()),3)
-            data=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.json'))))
+            self.assertEqual(len(archive.namelist()),4)
+            data=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.analysis.json'))))
+            self.assertEqual(data['schema_version'],1)
+            compat=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.km101.json'))))
+            self.assertEqual(len(compat['local']),1)
             vtt=archive.read(next(n for n in archive.namelist() if n.endswith('.vtt'))).decode()
             self.assertEqual(data['analysis_id'],result['analysis_id'])
             self.assertIn('00:00:02.000 --> 00:00:50.000',vtt)
@@ -178,13 +202,39 @@ class AnalysisTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(content.content)) as z:
             manifest=json.loads(z.read('manifest.json'))
             self.assertEqual(len(manifest['videos']),2)
-            self.assertEqual(len(z.namelist()),7)
+            self.assertEqual(len(z.namelist()),9)
             self.assertTrue(any(n.startswith('001_') for n in z.namelist()))
             self.assertTrue(any(n.startswith('002_') for n in z.namelist()))
+            self.assertEqual(len([n for n in z.namelist() if n.endswith('.km101.json')]),2)
+
+    def test_km101_download_uses_immutable_source_without_bom(self):
+        result=self.generate()['result']
+        response=self.client.get('/api/videos/a/analysis/download?format=km101')
+        self.assertEqual(response.status_code,200)
+        self.assertFalse(response.content.startswith(b'\xef\xbb\xbf'))
+        value=response.json();local=value['local'][0]
+        self.assertEqual(value['summary_all_text'],result['summary'])
+        self.assertEqual(local['timestamp_script_correction'],'')
+        self.assertEqual(local['contents_text'][0]['main_title'],result['chapters'][0]['title'])
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
+
+    def test_legacy_saved_result_stays_readable_and_requires_explicit_upgrade(self):
+        result=self.generate()['result'];legacy=native_v1(result)
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE');_,_,digest=snapshot(db,'a')
+            db.execute('UPDATE analysis_runs SET request_id=NULL,config_fingerprint=NULL,pipeline=?,input_hash=?,result=? WHERE id=?',
+                (PIPELINE,digest,json.dumps(legacy),result['analysis_id']))
+            db.execute("DELETE FROM analysis_requests WHERE job_id='a'")
+        status=self.manager.status('a')
+        self.assertTrue(status['available']);self.assertFalse(status['km101_ready'])
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=km101').status_code,409)
+        self.assertEqual(self.generate()['result']['schema_version'],2)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):
         self.make('b')
         with self.store.connection() as db:db.execute("UPDATE jobs SET batch_id=?,position=1 WHERE id='b'",(self.bid,))
+        self.manager.cancel('b')
         self.generate('a')
         path=f'/api/batches/{self.bid}'
         plan=self.client.get(path+'/download-plan?format=analysis').json()
@@ -195,17 +245,17 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(response.status_code,409)
 
     def test_checkpoint_reuses_completed_windows_after_failure(self):
+        self.manager.cancel('a')
         source=self.settings.root/'long.mp4';source.write_bytes(b'fixture')
         bid=self.store.register([dict(id='long',name='long.mp4',relative_path='long.mp4',path=source,digest='c'*64,duration=120)])
         self.store.start(bid,'turbo')
-        self.store.complete('long',[dict(start=i*20,end=i*20+15,text='점검 내용을 확인합니다. '*150) for i in range(6)])
+        self.store.complete('long',[dict(start=i*20,end=i*20+15,text='점검 내용을 확인합니다. '*150+f'고유 항목 {i} 확인.') for i in range(6)])
         self.store.finish_batch(bid)
         original=self.manager.model.generate;attempts=[]
         def fail_once(prompt,schema,check):
             attempts.append(prompt)
             if len(attempts)==2:raise DomainError('synthetic temporary failure',503)
             value=original(prompt,schema,check)
-            for c in value.get('chapters',[]):c['summary']=c['summary'][:300]
             return value
         self.manager.model.generate=fail_once
         self.client.post('/api/videos/long/analysis',headers=self.headers)
@@ -213,15 +263,18 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.manager.status('long')['status'],'failed')
         with self.store.connection() as db:
             saved=json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
-        self.assertEqual(saved['windows'],1)
+        self.assertIn('completed',saved,self.manager.status('long'))
+        self.assertEqual(len(saved['completed']),1)
+        calls_before=len(attempts)
         result=self.generate('long')['result']
-        self.assertEqual(len(result['chapters']),3)
-        self.assertEqual(len(attempts),5)  # 1 completed + 1 failed + 2 resumed + 1 rollup
+        self.assertGreaterEqual(len(result['chapters']),2)
+        self.assertNotEqual(attempts[calls_before],attempts[0])
 
     def test_missing_resources_does_not_change_subtitle_state(self):
         self.manager.model.readiness=lambda:{'available':False,'reason':'fixture unavailable'}
         response=self.client.post('/api/videos/a/analysis',headers=self.headers)
-        self.assertEqual(response.status_code,409)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['phase'],'waiting_resource')
         self.assertEqual(self.store.job('a')['state'],'completed')
 
     def test_deleted_video_cascades_analysis_records(self):

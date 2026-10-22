@@ -1,5 +1,6 @@
 """Explicit CPU model smoke on a synthetic Korean transcript; never user data."""
 import json
+import argparse
 from pathlib import Path
 import sys
 import tempfile
@@ -10,13 +11,40 @@ sys.path.insert(0, str(ROOT))
 from backend.app.config import Settings
 from backend.app.main import create_app
 from fastapi.testclient import TestClient
+from backend.app.analysis_model import LlamaTextModel
+from backend.app.analysis_model_spec import BASELINE,MODEL_SPECS
 
 
-def run():
+def run(profile=BASELINE.spec_id,seconds=600,output=None):
     with tempfile.TemporaryDirectory() as folder:
         settings = Settings(root=Path(folder))
         started = time.perf_counter()
-        with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
+        with TestClient(create_app(settings, model_factory=lambda _: None,
+                analysis_factory=lambda settings:LlamaTextModel(settings,spec=MODEL_SPECS[profile]))) as client:
+            model=client.app.state.analyses.model
+            model.deadline=time.monotonic()+seconds
+            trace=ROOT/f'.state/analysis-smoke-{profile}-calls.jsonl'
+            trace.parent.mkdir(exist_ok=True);trace.write_text('',encoding='utf-8')
+            original_generate=model.generate
+            call_number=0
+            def generate(prompt,schema,check):
+                nonlocal call_number
+                call_number+=1;number=call_number;began=time.monotonic()
+                kind=next(iter(schema.get('properties',{})),'unknown')
+                print(f'native call {number}: {kind}',flush=True)
+                record=dict(call=number,kind=kind)
+                try:
+                    value=original_generate(prompt,schema,check)
+                    record.update(status='generated',output=value)
+                    return value
+                except Exception as exc:
+                    record.update(status='failed',code=getattr(exc,'code',type(exc).__name__))
+                    raise
+                finally:
+                    record['seconds']=round(time.monotonic()-began,3)
+                    with trace.open('a',encoding='utf-8') as log:log.write(json.dumps(record,ensure_ascii=False)+'\n')
+                    print(f'native call {number}: {record["status"]} ({record["seconds"]}s)',flush=True)
+            model.generate=generate
             store = client.app.state.store
             source = Path(folder) / 'synthetic.mp4'
             source.write_bytes(b'synthetic transcript fixture, not actual media')
@@ -33,22 +61,33 @@ def run():
             headers = {'X-Workspace-Token': client.get('/api/config').json()['token']}
             response = client.post('/api/videos/analysis-fixture/analysis', headers=headers)
             response.raise_for_status()
-            deadline = time.monotonic()+900
+            deadline = time.monotonic()+seconds+30
             while time.monotonic() < deadline:
                 status = client.get('/api/videos/analysis-fixture/analysis').json()
                 if status['status'] not in ('queued','running'):
                     break
                 time.sleep(1)
-            report = {'fixture': 'synthetic-korean-safety-v1', 'elapsed_seconds': round(time.perf_counter()-started,3),
+            report = {'fixture': 'synthetic-korean-safety-v1', 'profile':profile,
+                      'scope':'native-structural-smoke','semantic_quality_assessed':False,
+                      'elapsed_seconds': round(time.perf_counter()-started,3),
+                      'execution':dict(client.app.state.analyses.model.metrics),
                       'status': status['status'], 'error': status['error'], 'result': status['result']}
-            output = ROOT / '.state/analysis-smoke.json'
+            output = output or ROOT / ('.state/analysis-smoke.json' if profile==BASELINE.spec_id else f'.state/analysis-smoke-{profile}.json')
             output.parent.mkdir(exist_ok=True)
             output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
             print(json.dumps({'status':status['status'],'seconds':report['elapsed_seconds'],
                               'chapters':len((status['result'] or {}).get('chapters',[])), 'error':status['error']},ensure_ascii=True),flush=True)
             assert status['available'], status
             assert client.get('/api/videos/analysis-fixture/analysis/download?format=zip').status_code == 200
+            assert client.get('/api/videos/analysis-fixture/analysis/download?format=json').json()['schema_version']==1
+            compat=client.get('/api/videos/analysis-fixture/analysis/download?format=km101').json()
+            assert len(compat['local'])==1 and len(compat['local'][0])==10
 
 
 if __name__ == '__main__':
-    run()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile',choices=tuple(MODEL_SPECS),default=BASELINE.spec_id)
+    parser.add_argument('--seconds',type=int,default=600)
+    args=parser.parse_args()
+    if not 1<=args.seconds<=900:parser.error('--seconds must be between 1 and 900')
+    run(args.profile,args.seconds)

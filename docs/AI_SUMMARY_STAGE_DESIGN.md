@@ -1,14 +1,14 @@
 # 방울자막 — AI 요약·목차·타임라인 단계별 상세 설계
 
 작성일: 2026-10-22 (Asia/Seoul)
-상태: **L항 권장안 승인·S1·S2 계약 구현 및 격리 검사 31개 통과. S3~S10과 실제 모델 비교는 미실행이다.**
+상태: **Windows S1~S9 핵심 통합·126 PASS/1 SKIP·Chrome 38 PASS·기존 4B 실제 생성/내보내기 확인. 의미 품질·S10 등 미완료 게이트는 남아 있다.**
 
 상위 계획: [AI_SUMMARY_IMPLEMENTATION_PLAN.md](../AI_SUMMARY_IMPLEMENTATION_PLAN.md)
 현재 구현과 기존 검증: [ENGINEERING.md](ENGINEERING.md)
 
 ## 0. 적용 범위와 문서 사용법
 
-사용자는 L항의 권장안으로 진행하도록 승인했다. 영상별 독립 결과, STT 직후 입력 고정, 수정 후 수동 갱신, 미교정 빈 문자열, 쉼표 밀리초, 기존 native 출력 보존, 0.6B 우선 평가 방향은 다시 승인받을 항목이 아니다. 이후 개발 시작 지시에 따라 S1·S2 계약을 구현·검증했다. 운영 데이터·모델·서버는 변경하지 않았다. S3~S10과 실제 후보 비교는 아직 실행하지 않았다. 아래 명세와 7절의 실제 구현 결과를 구분한다.
+사용자는 L항의 권장안으로 진행하도록 승인했다. 영상별 독립 결과, STT 직후 입력 고정, 수정 후 수동 갱신, 미교정 빈 문자열, 쉼표 밀리초, 기존 native 출력 보존, 0.6B 우선 평가 방향은 다시 승인받을 항목이 아니다. 이후 개발 시작 지시에 따라 S1·S2 계약을 구현·검증했다. 사용자 원본/수정본/사전을 보존했고 대기 중 운영 앱은 SQLite 백업 후 정상 재시작해 적용했다. S3~S9 핵심을 연결했으나 실제 후보 비교·의미 품질 종료 조건·S10은 미실행이다. 아래 명세와 7절의 실제 구현 결과를 구분한다.
 
 이 문서에서 W는 저장소의 Windows 배포 소스 폴더를 뜻한다.
 
@@ -256,7 +256,7 @@ mock 계약 통과와 실모델 확인을 구분한다. S3 개발은 mock으로 
 
 각 기준 segment는 불변 ID와 integer ms를 갖는다. 원문은 시간순으로 읽는다. 문맥 창은 토큰 예산에 따라 기존 구간 경계에서 구성한다. 이웃 문맥은 읽기 전용 context_segments로 전달하고 해당 창의 owned_segments에 포함하지 않는다.
 
-긴 cue를 내부 문자 범위로 나눌 때 atom_id와 parent_segment_id, char_start/char_end를 보관한다. atom에는 가짜 시작·종료 시각을 부여하지 않는다. 최종 목차 경계는 기준 segment 사이에서만 허용한다. 한 cue 안의 주제 전환은 이번 버전의 정밀도 한계로 기록한다.
+**후속 미구현:** 긴 cue atom 처리는 아직 도입하지 않았다. 현재는 SOURCE_CUE_TOO_LONG으로 거부하며 사용자 구조 편집 후 갱신을 안내한다. 추후 내부 문자 범위로 나눌 때 atom_id와 parent_segment_id, char_start/char_end를 보관한다. atom에는 가짜 시작·종료 시각을 부여하지 않는다. 최종 목차 경계는 기준 segment 사이에서만 허용한다. 한 cue 안의 주제 전환은 이번 버전의 정밀도 한계로 기록한다.
 
 창 ID와 토큰 수·소유 범위를 생성 전에 결정하고 checkpoint에 fingerprint와 함께 보관한다. 재시작 시 다른 모델 tokenizer의 창 번호를 재사용하지 않는다.
 
@@ -298,36 +298,19 @@ mock 계약 통과와 실모델 확인을 구분한다. S3 개발은 mock으로 
 - 선행: S3의 소유 범위와 S2의 구조화 생성.
 - 위험: 인덱스만 맞는 부정확한 요약, 세부 주제 과다 생성, ASR 오류의 추측 교정.
 
-### S4.2 창별 출력 계약
+### S4.2 창별 model-only 출력 계약
+
+현재는 analysis_wire.py의 WireBatch를 사용한다. canonical v2와 외부 km101은 6절 구조를 유지한다. 입력의 immutable ID를 호출 내 s1/s2 alias로 바꾸고, context는 c1 같은 읽기 전용 alias로 구분한다. 허용 enum에 소유 ID만 넣으며 최종 저장 전 원본 ID로 복원한다.
 
 ~~~json
-{
-  "chapters": [
-    {
-      "end_segment_id": "segment-b",
-      "title": "작업 전 장비 점검",
-      "title_evidence_ids": ["segment-a"],
-      "subtopics": [
-        {"text": "안전 장비 확인", "evidence_ids": ["segment-a"]},
-        {"text": "이상 발견 시 작업 중단", "evidence_ids": ["segment-b"]}
-      ],
-      "summary_claims": [
-        {"id": "claim-1", "text": "작업 전 장비를 확인하고 이상이 있으면 작업을 중단한다.", "evidence_ids": ["segment-a", "segment-b"]}
-      ],
-      "key_facts": [
-        {"id": "fact-1", "text": "이상이 있으면 작업을 중단한다.", "evidence_ids": ["segment-b"], "priority": "critical"}
-      ],
-      "keyword_candidates": [
-        {"text": "안전 장비", "evidence_ids": ["segment-a"]}
-      ]
-    }
-  ]
-}
+{"chapters":[{"end_segment_id":"s2","title":"작업 전 장비 점검","title_evidence_ids":["s1"],"subtopics":[{"text":"이상 발견 시 작업 중단","evidence_ids":["s2"]}],"claims":[{"text":"이상이 있으면 작업을 중단한다.","evidence_ids":["s2"],"priority":"critical"}]}]}
 ~~~
 
-앞 목차의 다음 segment가 시작점이며 마지막 end_segment_id는 창의 마지막 owned segment여야 한다. 실제 chapter ID·번호·시간은 Python이 부여한다. evidence는 각 목차 소유 범위 안에서만 유효하다. 예시는 합성 원문을 사용한다.
+claims는 한 번 생성해 canonical summary_claims와 key_facts에 같은 문구/근거로 확장한다. 사실 ID·chapter ID·summary 문자열·실제 시간은 Python이 부여한다. 소주제는 1~3개 짧은 문구, claims는 호출별 1~10개이며 목차는 호출별 최대 12개다. 영상 전체 개수에 적용하는 고정값은 아니다. 중복 rich 문장을 반복 생성하는 실측 비용 때문에 이 wire를 선택했다.
 
-엄격 타입을 사용하여 bool을 integer ID로 수락하지 않는다. 모든 근거 배열은 비어 있지 않아야 한다. 소주제는 짧은 영상에서 한 개도 가능하고, 2개 이상을 만들기 위해 내용을 발명하지 않는다. 모델 출력량 상한은 호출별 자원 제약이며 영상 전체 목차 개수의 고정값이 아니다.
+키워드 후보는 목차 소유 원문의 단어/연속 부분 문자열에서 계산한다. 문장 부호·문장 경계를 가로지르지 않고 각 후보의 실제 등장 ID를 연결한다. 최종 선택은 S5에서 전체 요약과 공동 생성한다. 모델이 키워드 근거 ID를 임의로 배치하여 범위를 벗어나는 경로를 제거한다. 이 추출 휴리스틱은 대표성/명사구 품질을 보증하지 않으므로 사람 평가 대상이다.
+
+앞 목차 다음 segment가 시작점이고 마지막 end_segment_id는 마지막 owned ID여야 한다. 목차 내부의 제목·소주제·문장은 같은 소유 범위의 근거만 허용한다. 짧은 원문에서 수를 맞추기 위해 내용을 발명하지 않는다.
 
 ### S4.3 생성·검증 순서
 
@@ -571,7 +554,7 @@ queued/running 중인 다른 source revision을 새로 요청하면 기존 작�
 
 ### S7.5 checkpoint·오류 계약
 
-checkpoint는 단계, 창 계획 hash, 완료 창 결과, 경계 재검토 결과, 중간 종합 ledger, 실제 완료 수를 포함한다. fingerprint가 다르면 이전 checkpoint를 재사용하지 않고 새 실행으로 처리한다. 완료 결과·사용자 자막·checkpoint를 같은 파일로 덮어쓰지 않는다.
+현재 checkpoint는 fingerprint·snapshot hash·원문 ID 창 계획·완료 창 결과를 보존한다. 단계는 run.phase에 기록한다. 경계 재검토/중간 종합 ledger의 별도 재개 저장은 후속 미구현이다. fingerprint가 다르면 이전 checkpoint를 재사용하지 않고 새 실행으로 처리한다. 완료 결과·사용자 자막·checkpoint를 같은 파일로 덮어쓰지 않는다.
 
 오류 코드는 최소 다음을 구분한다.
 
@@ -915,20 +898,11 @@ ENGINEERING의 해당 현재 사양·계획·검증 상태를 함께 갱신한�
 
 SQL 검사는 설계 예시의 구문 확인이며 실제 저장소·운영 DB 마이그레이션 검증이 아니다. 문서 검사를 제품 통합·요약 품질·배포 합격으로 확대하지 않는다. 계획·상세 설계·ENGINEERING만 산출물로 유지하고 작업용 초안은 제거한다. 기존 미커밋 제품 변경·사용자 데이터·Git 인덱스는 보존한다.
 
-## 7. S1 실제 구현·검증
+## 7. 현재 구현과 남은 게이트
 
-상태: S1 완료, S2 착수 조건 충족. 이후 단계는 아직 구현하지 않았다.
+Windows의 S1~S9 핵심을 연결했고 기존 4B로 합성 생성·저장·native v1/km101/ZIP을 확인했다. 전체 127개 중 126 PASS/1 SKIP, Chrome 38개 PASS다. 운영 대기 확인·SQLite 백업 후 정상 재시작해 적용했다. 0.6B Q8_0는 반입/검증했으나 이전 compact v4 검사에서 범위 밖 근거 인용으로 미채택이다.
 
-- 구현: W/backend/app/analysis_schema.py의 strict/frozen Pydantic 계약과 tuple 기반 불변 입력, 버전 지정 capture_source, source/snapshot SHA256, 원본·수정본 SRT/full 생성, km101 타입과 교차 필드 검사.
-- 연결: Store.analysis_source(job_id, revision=None)는 하나의 읽기 transaction에서 현재 또는 과거 저장 revision을 읽는다. 원본이 없는 과거 작업은 명시 오류이며 검수 자막으로 원본을 꾸미지 않는다.
-- SQL: analysis_requests 생성 helper는 additive/idempotent이고 caller transaction을 commit하지 않는다. startup·STT 저장·Worker 큐 활성화와 analysis_runs 확장은 S7에 남겨 둔다.
-- 호환: 기존 analysis.snapshot의 v1 float 해시·현재 모델·UI·내보내기 API는 변경하지 않았다.
-- 형식 정정: 실제 km101의 local은 전체 13필드, 번역 3개 제외 후 10필드다. 필드 누락이 아니라 문서의 개수 표기를 바로잡았다.
-- 검사: W/.venv Python 3.12.10·Pydantic 2.14.1, python -B -m unittest discover -s tests -p "test_analysis_compat.py" -v, 최종 19개 PASS·실패/스킵 0·0.575초.
-- 범위: 임시 SQLite·합성 자막. r0/r1/r2·구조 편집·동시 저장·원본/교정·SRT/full·Unicode·hash·잘못된 값·요청 스키마 중복·FK·rollback·caller transaction 보존.
-- 최초 실행: 샌드박스 임시 폴더 권한으로 DB 검사에 실패했고 잘못된 11필드 기대값 1건도 발견했다. 10필드 집합으로 수정한 뒤 Windows 권한 환경에서 동일 fixture와 보강 검사를 완료했다.
-- 미실행: API/브라우저 회귀(httpx 미설치), 실모델·실제 영상 품질·Rocky. 운영 DB migration·새 UI·자동 분석 완료를 주장하지 않는다.
-
-### S2 실제 구현 상태
-
-모델 spec·정확한 템플릿 토큰 보호·응답 검증·평가 manifest/실행기를 구현했다. S1 19개 + S2 12개 검사 PASS. 실제 후보 추론·의미 품질·시간/메모리 채택 판정은 미실행이다. 상세 근거와 명령은 ENGINEERING 10절을 따른다.
+- 실제 model-only 응답은 analysis_wire.py의 WireBatch/WireSummary다. 주장 하나를 구간 요약과 사실 ledger로 함께 사용해 텍스트 중복 생성을 줄였다. canonical v2와 외부 계약은 유지한다. 키워드 후보와 그 근거는 Python이 원문 부분 문자열/소유 범위에서 계산하고 최종 선택은 전체 요약과 공동 생성한다. 상세 설계 예시의 rich 응답을 모델이 그대로 모두 쓰는 방식에서 실측 length·잘못된 키워드 인용을 근거로 조정했다.
+- model은 짧은 호출별 ID alias와 허용 enum을 사용하고 Python이 실제 ID와 ms를 복원한다. 원문 미등장 한자·숫자/단위·근거/범위는 거부한다. length는 실제 cue 경계에서 최대 깊이 3으로 축소하고 원문을 자르지 않는다.
+- 긴 cue atom·접점/중간 종합 checkpoint·모든 native 오류 세분화·실제 장시간 영상·사람 주석 품질·Linux/Rocky 및 루트 이식(S10)은 미완료다. 구조 검증을 의미 합격으로 바꾸지 않는다. 사람 평가의 중대 오류 0·필수 사실 95%·제목 대표성 90%를 충족했다고 선언하지 않는다.
+- 현재 파일·동작·실제 재현 명령·시간/RSS·오류와 적용 범위는 ENGINEERING 9~11절을 따른다. 초기 설계 예시와 다른 현재 구현은 본 절과 ENGINEERING 11절이 기준이다.

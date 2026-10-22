@@ -42,7 +42,8 @@ class AnalysisModelSpec:
     def fingerprint(self, threads):
         data = {**asdict(self), 'runtime': RUNTIME_TAG, 'runtime_archive_sha256': RUNTIME_SHA,
                 'threads': threads, 'batch_threads': threads, 'thinking': False,
-                'template_policy': 'runtime-jinja-enable-thinking-false-v1'}
+                'reasoning': 'off', 'reasoning_budget': 0,
+                'template_policy': 'runtime-jinja-enable-thinking-false-v2'}
         return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 

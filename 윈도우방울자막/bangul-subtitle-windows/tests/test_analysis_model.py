@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -97,6 +98,7 @@ class ModelContractTests(unittest.TestCase):
                  {'choices': [{'message': {'content': '{"summary":"a","summary":"b"}'}}]},
                  {'choices': [{'message': {'content': '{"summary":NaN}'}}]},
                  {'choices': [{'message': {'content': '{"summary":"a"}'}}], 'usage': None},
+                 {'choices': [{'message': {'content': '{"summary":"a"}', 'reasoning_content':'unexpected reasoning'}}]},
                  {'choices': [{'message': {'content': '{broken'}}]}]
         for response in cases:
             model.response = response
@@ -125,8 +127,11 @@ class ModelContractTests(unittest.TestCase):
             def cancel():
                 calls.append(1)
                 if len(calls)>1:raise InterruptedError()
-            with patch('backend.app.analysis_model.subprocess.Popen',return_value=process), patch('backend.app.analysis_model.socket.socket'):
+            with patch('backend.app.analysis_model.subprocess.Popen',return_value=process) as spawn, patch('backend.app.analysis_model.socket.socket'):
                 with self.assertRaises(InterruptedError):model.start(cancel)
+                command=spawn.call_args.args[0]
+                self.assertEqual(command[command.index('--reasoning')+1],'off')
+                self.assertEqual(command[command.index('--reasoning-budget')+1],'0')
             process.terminate.assert_called_once();process.kill.assert_called_once()
             self.assertIsNone(model.process)
 
@@ -141,6 +146,11 @@ class ModelContractTests(unittest.TestCase):
             candidate=json.loads((model_dir/('resource-'+QWEN06.spec_id+'.json')).read_text())
             self.assertEqual(candidate['model_sha256'],QWEN06.sha256)
             self.assertIn(QWEN06.revision,fetch.call_args_list[-1].args[0])
+
+    def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
+        model=LlamaTextModel(self.settings());model.deadline=time.monotonic()-1
+        with self.assertRaises(DomainError) as error:model.request('/health')
+        self.assertEqual(error.exception.code,'INFERENCE_TIMEOUT')
 
 
 class EvaluationContractTests(unittest.TestCase):
@@ -203,6 +213,18 @@ class EvaluationContractTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     with own_workspace(folder):self.fail('second lock acquired')
             with own_workspace(folder):pass
+
+    def test_topics_pipeline_is_evaluated_with_the_same_source_and_no_quality_claim(self):
+        from test_analysis_topics import Model
+        value=self.manifest();value['pipeline']='topics_v2'
+        manifest=EvaluationManifest.model_validate_json(json.dumps(value))
+        def factory(settings,spec):
+            model=Model();model.metrics={};model.readiness=lambda:dict(available=True);model.close=lambda:None
+            return model
+        report=evaluate(manifest,{'fixture':self.source()},model_factory=factory)
+        self.assertEqual(report['scope'],'topics_v2')
+        self.assertEqual(report['runs'][0]['output']['chapters'][0]['owned_segment_ids'],['s1'])
+        self.assertFalse(report['semantic_quality_assessed'])
 
 
 if __name__=='__main__':unittest.main()

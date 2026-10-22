@@ -4,6 +4,8 @@ from fastapi.responses import Response
 
 from .analysis import current
 from .analysis_exports import export_files, safe_stem, single_zip
+from .analysis_compat import saved_km101
+from .analysis_topics import fingerprint
 from .store import DomainError
 
 
@@ -22,16 +24,19 @@ def register_analysis_routes(app):
 
     @app.get('/api/videos/{job_id}/analysis/download')
     def download(job_id: str, format: str = 'txt'):
-        if format not in ('txt', 'zip', 'json', 'vtt'):
+        if format not in ('txt', 'zip', 'json', 'vtt', 'km101'):
             raise DomainError('요약 다운로드 형식이 유효하지 않습니다.')
         with app.state.store.connection() as db:
             db.execute('BEGIN')
-            result = current(db, job_id, required=True, identity=app.state.analyses.model.identity)['result']
-        files = export_files(result)
+            result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
+                config_fingerprint=fingerprint(app.state.analyses.model))['result']
+            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version')==2) else None
+        files = export_files(result,compat)
         if format == 'zip':
-            filename, content, mime = safe_stem(result['media']['filename']) + '.요약목차.zip', single_zip(result), 'application/zip'
+            filename, content, mime = safe_stem(result['media']['filename']) + '.요약목차.zip', single_zip(result,compat), 'application/zip'
         else:
-            filename, content = next((n, v) for n, v in files.items() if n.endswith('.' + format))
-            mime = {'txt': 'text/plain; charset=utf-8', 'json': 'application/json', 'vtt': 'text/vtt; charset=utf-8'}[format]
+            suffix='.km101.json' if format=='km101' else '.analysis.json' if format=='json' else '.'+format
+            filename, content = next((n, v) for n, v in files.items() if n.endswith(suffix))
+            mime = {'txt': 'text/plain; charset=utf-8', 'json': 'application/json', 'km101':'application/json','vtt': 'text/vtt; charset=utf-8'}[format]
         return Response(content, media_type=mime,
                         headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})

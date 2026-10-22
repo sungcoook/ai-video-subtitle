@@ -1,5 +1,6 @@
 """Explicit isolated Chrome QA: chapter navigation and analysis UI."""
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
@@ -21,12 +22,13 @@ def serve(folder,port):
     from backend.app.main import create_app
     from backend.app.config import Settings
     from test_analysis import Model
+    from test_analysis_topics import topic,wire_topic
     class BrowserModel(Model):
         def generate(self,prompt,schema,check):
-            if 'chapters' not in schema['properties']:return {'summary':'작업 전 점검하고 작업 후 정리합니다.'}
-            rows=json.loads(prompt.split('자료:\n',1)[1])
-            return {'chapters':[dict(end_index=i,title='작업 준비' if i==1 else '작업 후 정리',
-                summary=row['text'],source_indices=[i]) for i,row in enumerate(rows,1)]}
+            if 'chapters' not in schema['properties']:return super().generate(prompt,schema,check)
+            check()
+            rows=json.JSONDecoder().raw_decode(prompt.split('\n',1)[1])[0]['owned_segments']
+            return {'chapters':[wire_topic(dict(topic([row]),title='작업 준비' if i==1 else '작업 후 정리'),schema) for i,row in enumerate(rows,1)]}
     folder=Path(folder);source=folder/'fixture.mp4'
     with av.open(str(source),'w') as output:
         stream=output.add_stream('libx264',rate=1);stream.width=160;stream.height=90;stream.pix_fmt='yuv420p'
@@ -102,7 +104,7 @@ def run():
                 cdp.evaluate("document.getElementById('chapters-toggle').click()")
                 check(f'{width}: panel visible',"!document.getElementById('analysis-panel').hidden")
                 check(f'{width}: no page horizontal overflow',"document.documentElement.scrollWidth<=innerWidth+1")
-                check(f'{width}: panel bounded',"document.getElementById('analysis-panel').getBoundingClientRect().height<=innerHeight*.4")
+                check(f'{width}: panel bounded',"document.getElementById('analysis-panel').getBoundingClientRect().bottom<=document.querySelector('.results').getBoundingClientRect().bottom+1")
                 cdp.evaluate("document.getElementById('review-video').pause();document.querySelectorAll('#chapter-list button')[1].click()")
                 wait("!document.getElementById('review-video').seeking&&Math.abs(document.getElementById('review-video').currentTime-25)<.2")
                 check(f'{width}: pause preserved',"document.getElementById('review-video').paused")
@@ -113,6 +115,20 @@ def run():
                 cdp.evaluate("document.getElementById('review-video').pause();document.getElementById('download-toggle').click()")
                 check(f'{width}: analysis downloads ready',"!document.getElementById('download-analysis-txt').disabled&&!document.getElementById('download-analysis-zip').disabled")
                 check(f'{width}: batch analysis action',"Boolean(document.querySelector('[data-batch-format=analysis]'))")
+                check(f'{width}: keywords and subtopics',"document.querySelectorAll('.analysis-keyword').length>0&&document.querySelectorAll('.chapter-subtopics li').length===2")
+                check(f'{width}: km101 ready',"!document.getElementById('download-analysis-km101').disabled")
+                check(f'{width}: analysis heading',"document.querySelector('.result-top h2').textContent==='AI 분석'")
+                cdp.evaluate("setDownloadMenu(false);document.querySelector('.results').scrollIntoView({block:'start'})")
+                if width<480:
+                    cdp.evaluate("document.getElementById('player-toggle').click()")
+                    check('mobile player collapses without unloading media',"document.getElementById('player-content').hidden&&document.getElementById('review-video').readyState>=1")
+                image=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
+                (ROOT/f'.state/analysis-ui-{width}.png').write_bytes(base64.b64decode(image['data']))
+            cdp.evaluate("document.getElementById('view-review').click();document.getElementById('edit').click();window.qaTextarea=document.querySelector('#subtitle-body textarea');window.qaOriginal=qaTextarea.value;qaTextarea.value='초안 유지 검사';qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('view-analysis').click()")
+            check('draft stays connected while analysis tab is open',"qaTextarea.isConnected&&qaTextarea.value==='초안 유지 검사'&&dirty()&&document.getElementById('subtitle-body').hidden")
+            cdp.evaluate("document.getElementById('view-review').click()")
+            check('same draft node on review return',"document.querySelector('#subtitle-body textarea')===qaTextarea&&qaTextarea.value==='초안 유지 검사'")
+            cdp.evaluate("qaTextarea.value=qaOriginal;qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('cancel').click();document.getElementById('view-analysis').click()")
             cdp.evaluate("selectJob('browser-b')")
             wait("state.result?.job.id==='browser-b'&&document.querySelectorAll('#chapter-list button').length===2")
             check('video switch retains independent analysis',"document.getElementById('analysis-version').textContent.includes('분석 r1')")

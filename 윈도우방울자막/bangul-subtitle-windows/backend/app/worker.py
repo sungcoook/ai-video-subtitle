@@ -161,7 +161,15 @@ class Worker:
 
     def run(self):
         while not self.stop_event.is_set():
-            item = self.queue.get()
+            try:
+                item = self.queue.get(timeout=5)
+            except queue.Empty:
+                if self.analyses and not self.stop_event.is_set():
+                    try:
+                        self.analyses.recover()
+                    except Exception as exc:
+                        logging.error('Analysis request scan failed (%s)', type(exc).__name__)
+                continue
             try:
                 if item is None:
                     return

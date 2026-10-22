@@ -150,6 +150,7 @@ def preview_labels(segments, fmt):
 
 class Store:
     def __init__(self, path):
+        self.analysis_registration = None
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -572,6 +573,9 @@ class Store:
                            (uuid.uuid4().hex, job_id, i, s['start'], s['end'], s['text'], s['text']))
             db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,segmentation_timing=?,segmentation_note=? WHERE id=?",
                        (time.time(), timing, note, job_id))
+            if self.analysis_registration:
+                from .analysis_requests import register_source
+                register_source(db, job_id, self.analysis_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
 
     def finish_batch(self, batch_id):

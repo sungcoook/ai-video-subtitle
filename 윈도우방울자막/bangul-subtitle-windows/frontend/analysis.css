@@ -13,5 +13,16 @@
 .chapter-jump.active {background:var(--color-selected);color:var(--color-primary)}
 .chapter-summary {margin:2px 6px 4px;font-size:12px;line-height:1.6;color:var(--color-label)}
 .download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
+.analysis-view-tabs {display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--color-divider)}
+.analysis-view-tabs button {height:30px;padding:0 14px}
+.analysis-view-tabs [aria-selected="true"] {background:var(--color-selected);color:var(--color-primary)}
+.results[data-view="analysis"] .result-toolbar,.results[data-view="analysis"] .result-meta,
+.results[data-view="analysis"] #edit,.results[data-view="analysis"] #compare,
+.results[data-view="analysis"] #save,.results[data-view="analysis"] #cancel {display:none}
+.results[data-view="analysis"] .analysis-panel {flex:1;min-height:100px;max-height:none;margin:0 12px 8px}
+.subtitle-body[hidden] {display:none}
+#analysis-keywords {display:flex;flex-wrap:wrap;gap:5px}
+.analysis-keyword {border:1px solid var(--color-border);border-radius:10px;padding:2px 8px;font-size:12px}
+.chapter-subtopics {margin:2px 6px 4px 24px;padding-left:12px;font-size:12px;line-height:1.6}
 @media(max-width:480px){.analysis-panel{max-height:230px}.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}}
 @media(max-height:700px) and (min-width:901px){.analysis-panel{max-height:140px}}

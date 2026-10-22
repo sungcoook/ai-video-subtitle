@@ -56,6 +56,10 @@ class ResetJobs:
         with self.store.connection() as db:
             db.execute('BEGIN')
             renders=[dict(r) for r in db.execute('SELECT r.* FROM renders r JOIN jobs j ON r.job_id=j.id WHERE j.batch_id=?',(batch_id,))]
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs'").fetchone():
+                active=db.execute("SELECT 1 FROM analysis_runs a JOIN jobs j ON j.id=a.job_id WHERE j.batch_id=? AND a.state IN ('queued','running')",(batch_id,)).fetchone()
+                if active:
+                    raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
             if any(r['state'] in ('queued','rendering') for r in renders):
                 raise DomainError('렌더링이 끝난 뒤 초기화해주세요.',409)
             for job in jobs:
@@ -133,6 +137,10 @@ class ResetJobs:
                 db.execute('BEGIN IMMEDIATE')
                 if db.execute('SELECT state FROM batches WHERE id=?',(batch_id,)).fetchone()['state']!='stopped':
                     raise DomainError('작업 상태가 바뀌어 초기화를 취소했습니다.',409)
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs'").fetchone():
+                    active=db.execute("SELECT 1 FROM analysis_runs a JOIN jobs j ON j.id=a.job_id WHERE j.batch_id=? AND a.state IN ('queued','running')",(batch_id,)).fetchone()
+                    if active:
+                        raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
                 db.execute("INSERT INTO reset_intents VALUES (?,'moving',?,NULL)",(batch_id,packed(data)))
                 db.execute("UPDATE batches SET state='resetting' WHERE id=?",(batch_id,))
         else:

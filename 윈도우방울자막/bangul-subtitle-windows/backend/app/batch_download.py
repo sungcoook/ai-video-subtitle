@@ -79,7 +79,9 @@ class BatchDownloads:
             if job['state'] == 'completed' and job['segment_count']:
                 if fmt == 'analysis':
                     from .analysis import current
-                    analysis = current(db, job['id'], identity=self.worker.analyses.model.identity)
+                    from .analysis_topics import fingerprint
+                    analysis = current(db, job['id'], identity=self.worker.analyses.model.identity,
+                                       config_fingerprint=fingerprint(self.worker.analyses.model))
                     if not analysis['available']:
                         excluded.append({'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
                                          'reason': '요약·목차 갱신 필요' if analysis['status'] == 'stale' else '요약·목차 준비 안 됨'})
@@ -188,7 +190,9 @@ class BatchDownloads:
                     result = current(db, file['id'], required=True, identity=self.worker.analyses.model.identity)['result']
                     if result['analysis_id'] != file['analysis_id']:
                         raise DomainError('요약 저장본이 변경되었습니다. 다운로드 대상을 다시 확인해주세요.', 409)
-                    content = json.dumps(result, ensure_ascii=False).encode('utf-8')
+                    from .analysis_compat import saved_km101
+                    compat=saved_km101(db,result) if result.get('schema_version')==2 else None
+                    content = json.dumps(dict(result=result,compat=compat), ensure_ascii=False).encode('utf-8')
                 else:
                     rows = current_segments(db, file['id'])
                     content = export_text(rows, 'srt' if task['format'] == 'mp4' else task['format'], task['encoding'])
@@ -262,9 +266,10 @@ class BatchDownloads:
                 self._update(task, current_name=file['name'])
                 if task['format'] == 'analysis':
                     from .analysis_exports import export_files, safe_stem, file_manifest
-                    result = json.loads(path.read_text(encoding='utf-8'))
+                    saved = json.loads(path.read_text(encoding='utf-8'))
+                    result = saved['result']
                     prefix = f'{index:03}_' + safe_stem(result['media']['filename'])
-                    contents = {prefix + '/' + n: data for n, data in export_files(result).items()}
+                    contents = {prefix + '/' + n: data for n, data in export_files(result,saved['compat']).items()}
                     self._check(task, sum(len(data) for data in contents.values()))
                     for name, data in contents.items():
                         self._check(task)
