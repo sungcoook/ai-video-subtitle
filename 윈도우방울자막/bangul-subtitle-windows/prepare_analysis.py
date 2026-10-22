@@ -5,17 +5,11 @@ import hashlib
 import json
 import zipfile
 from download_models import transfer
+from backend.app.analysis_model_spec import BASELINE, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
 
 ROOT = Path(__file__).resolve().parent
-MODEL_REPO = 'unsloth/Qwen3.5-4B-GGUF'
-MODEL_REVISION = 'e87f176479d0855a907a41277aca2f8ee7a09523'
-MODEL_FILE = 'Qwen3.5-4B-Q4_K_M.gguf'
-MODEL_BYTES = 2740937888
-MODEL_SHA = '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4'
-RUNTIME_TAG = 'b11789'
-RUNTIME_FILE = f'llama-{RUNTIME_TAG}-bin-win-cpu-x64.zip'
-RUNTIME_BYTES = 24015741
-RUNTIME_SHA = 'b99906dca1bbbb8cb2a6ea328583e135a85335794d8f82b5cc43839417bed8f0'
+MODEL_REPO, MODEL_REVISION = BASELINE.artifact_repo, BASELINE.revision
+MODEL_FILE, MODEL_BYTES, MODEL_SHA = BASELINE.filename, BASELINE.expected_bytes, BASELINE.sha256
 
 
 def digest(path):
@@ -43,7 +37,8 @@ def fetch(url, target, size, sha):
     partial.replace(target)
 
 
-def prepare():
+def prepare(profile=BASELINE.spec_id):
+    spec = MODEL_SPECS[profile]
     runtime = ROOT / 'tools/llama'
     archive = ROOT / 'tools' / RUNTIME_FILE
     fetch(f'https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_TAG}/{RUNTIME_FILE}',
@@ -56,16 +51,18 @@ def prepare():
                 raise RuntimeError('Invalid runtime archive entry.')
         z.extractall(runtime)
     folder = ROOT / 'models/text-analysis'
-    fetch(f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{MODEL_FILE}?download=true',
-          folder / MODEL_FILE, MODEL_BYTES, MODEL_SHA)
-    metadata = dict(model_repo=MODEL_REPO, model_revision=MODEL_REVISION,
-                    model_file=MODEL_FILE, model_bytes=MODEL_BYTES, model_sha256=MODEL_SHA,
-                    quantization='Q4_K_M', runtime_tag=RUNTIME_TAG, runtime_sha256=RUNTIME_SHA,
-                    base_model='Qwen/Qwen3.5-4B', license='Apache-2.0')
-    (folder / 'resource.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
+    fetch(f'https://huggingface.co/{spec.artifact_repo}/resolve/{spec.revision}/{spec.filename}?download=true',
+          folder / spec.filename, spec.expected_bytes, spec.sha256)
+    metadata = dict(model_repo=spec.artifact_repo, model_revision=spec.revision,
+                    model_file=spec.filename, model_bytes=spec.expected_bytes, model_sha256=spec.sha256,
+                    quantization=spec.quantization, runtime_tag=RUNTIME_TAG, runtime_sha256=RUNTIME_SHA,
+                    base_model=spec.base_model, license=spec.license)
+    metadata_name = 'resource.json' if spec == BASELINE else 'resource-' + spec.spec_id + '.json'
+    (folder / metadata_name).write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     print('CPU text-analysis model and runtime verified.', flush=True)
 
 
 if __name__ == '__main__':
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=tuple(MODEL_SPECS), default=BASELINE.spec_id)
+    prepare(parser.parse_args().profile)

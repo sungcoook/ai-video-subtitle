@@ -12,7 +12,7 @@
 | 저장소 루트의 `backend/`, `frontend/` | 별도 소스 트리 | Windows 변경이 자동 반영되었다고 간주하지 않음 |
 | 텍스트 요약·주제 목차·목차 제목 | Windows 초기 구현·통합 검사 완료 | 영상별 저장·재생 탐색·내보내기. 실제 영상 품질 평가는 진행 전 |
 | 텍스트 후처리 모델 | 초기 배포: Qwen3.5-4B Q4_K_M | 실제 다운로드·SHA256 검증·CPU 생성 확인. 후보 간 정식 품질 비교는 미실행 |
-| km101 호환 분석 확장 | S1 데이터 계약·snapshot 구현, 격리 검사 19개 통과. S2~S10 미실행 | [구현 계획](../AI_SUMMARY_IMPLEMENTATION_PLAN.md) · [상세 설계](AI_SUMMARY_STAGE_DESIGN.md) |
+| km101 호환 분석 확장 | S1·S2 계약 구현, 격리 검사 31개 통과. S3~S10·실모델 비교 미실행 | [구현 계획](../AI_SUMMARY_IMPLEMENTATION_PLAN.md) · [상세 설계](AI_SUMMARY_STAGE_DESIGN.md) |
 
 상태 표기: **확정**은 사용자 요구사항, **구현**은 코드에 반영된 동작, **제안**은 미확정 설계, **예정**은 미실행 실험, **관측**은 실제 확인한 결과를 의미한다.
 
@@ -467,4 +467,17 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 - 최초 샌드박스 실행은 임시 폴더 권한으로 DB 검사에 실패했고 필드 수 기대값 1건도 실패했다. 권한 환경에서 재실행하고 정확한 10필드 집합·추가 보존 검사를 확인했다.
 - 범위: 원본/분할 차이·r0/r1/r2·구조 편집·동시 저장 중 읽기 snapshot·Unicode·SRT/full·해시·안전한 입력 오류·요청 중복·FK·rollback·caller transaction 보존.
 - 한계: 기존 API/브라우저 회귀는 httpx가 없어 실행하지 않았다. 실제 LLM·영상 품질·Rocky·새 UI·자동 큐는 미실행이다. 서버 재시작·운영 DB·영상·사전·모델 변경은 없다.
-- 다음 S2: 4B 기준선과 0.6B 후보의 명세·실행기·token 예산·평가 도구. S1 입력 계약을 사용하고 품질 합격 전 모델을 바꾸지 않는다.
+- 후속 진행은 10절과 상세 설계의 실제 구현 상태를 따른다.
+
+## 10. km101 확장 개발 — S2 모델·실행기 계약
+
+**구현 / 2026-10-22:** analysis_model_spec.py에서 기존 4B 기준선과 0.6B 후보를 분리했다. 운영 기본값과 v1 identity는 기존 4B를 유지한다. 후보는 명시적인 spec 주입 또는 준비 도구 --profile로만 선택하며 다른 모델로 자동 대체하지 않는다.
+
+- 후보 metadata: 공식 [Qwen/Qwen3-0.6B-GGUF API](https://huggingface.co/api/models/Qwen/Qwen3-0.6B-GGUF?blobs=true), revision 23749fefcc72300e3a2ad315e1317431b06b590a, Qwen3-0.6B-Q8_0.gguf, 639446688 bytes, SHA256 9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031. metadata만 조회했으며 가중치 반입·해시 실측·품질 합격은 아니다. 후보 Q8은 0.6B 품질 손실을 줄이는 평가 출발점이며 실제 메모리·시간 우위는 검증 대상이다.
+- 고정 llama.cpp b11789의 [server 문서](https://github.com/ggml-org/llama.cpp/blob/b11789/tools/server/README.md)에서 apply-template/tokenize 계약을 확인했다. 실행기는 system/user와 실제 Jinja 템플릿을 렌더링하고 입력 토큰 + 출력 예약 1500 + 안전 여유 256을 context 8192와 비교한다. endpoint 미지원·잘린 출력·중복 키·비정상 JSON·응답 구조는 명시적으로 거부한다.
+- readiness는 stat, start는 선택 spec 크기·SHA 검사다. 경로 override도 같은 spec 검증을 따른다. 시작 중 취소/실패 시 소유 자식을 회수하고 fingerprint에 파일·런타임·스레드·생성 설정을 포함한다. CPU 스레드 설정은 기존 작업 폴더의 사용자 변경을 보존했다.
+- prepare_analysis.py --profile qwen3-06b-q8는 별도 후보 metadata를 사용하여 기준선 resource.json을 덮어쓰지 않는다. 이번 작업에서는 실행하지 않았다.
+- tests/run_analysis_quality.py는 snapshot hash·분리된 tuning/evaluation 구분·필수 사실·반복·시간/메모리 예산을 요구한다. 기본 동작은 manifest 검증뿐이다. --run --workspace <앱 workspace> --output <새 보고서>를 명시해야 생성하며 같은 앱의 instance.lock으로 STT와 겹치지 않게 한다. 이 도구는 제한된 전체 요약 prompt 평가이며 이후 주제 pipeline 평가를 대체하지 않는다.
+- 생성 성공은 semantic_quality_assessed=false, human_review_required=true로 기록한다. RSS를 측정하지 못하면 null·미평가이며 0 byte나 성능 합격으로 간주하지 않는다. 메모리 초과는 해당 profile 반복을 중단한다.
+- 검증: Windows Python 3.12.10에서 python -B -m unittest discover -s tests -p "test_analysis_*.py" -v, 총 31개 PASS·실패/스킵 0·0.738초. S1 19개, S2 12개이며 임시 파일·합성 snapshot·주입 실행기만 사용했다. 파일 hash 거부·template 예산·JSON/length·취소/kill·후보 metadata 보존·manifest hash·배타 잠금을 검사했다.
+- 한계: 실제 llama endpoint/생성·비사고 동작·후보 비교·Linux/Rocky·API/브라우저는 이번에 실행하지 않았다. httpx 부재는 유지된다. 앱 재시작·운영 DB·사용자 영상·사전·가중치 변경과 패키지 설치는 없다.
