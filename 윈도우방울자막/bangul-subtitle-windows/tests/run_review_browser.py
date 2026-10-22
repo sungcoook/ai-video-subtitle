@@ -115,9 +115,11 @@ def run(measure_only=False):
                 measurements.append(cdp.evaluate("""(()=>{let body=document.getElementById('subtitle-body'),r=body.getBoundingClientRect();return {width:innerWidth,height:innerHeight,body_height:r.height,fully_visible:[...body.querySelectorAll('.segment')].filter(el=>{let b=el.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom}).length,player_collapsed:document.getElementById('player-content').hidden}})()"""))
                 shot(f'{label}-{width}.png')
                 if measure_only: continue
-                minimum = {1366: 6, 1024: 2, 390: 5}[width]
+                minimum = {1366: 7, 1024: 3, 390: 6}[width]
                 assert measurements[-1]['fully_visible'] >= minimum, measurements[-1]
                 checks.append(f'{width}: at least {minimum} full cues visible')
+                check(f'{width}: format and text tool controls removed', "!document.querySelector('#tab-txt,#tab-srt,#tab-vtt,#tab-smi,[data-review-tool],#review-tool-popover')")
+                check(f'{width}: entire toolbar and metadata rows removed', "!document.querySelector('.result-toolbar,.result-meta,#result-model,#edit-state')&&document.querySelector('.result-top').children.length===2")
                 check(f'{width}: default collapsed and accessible', "document.getElementById('player-content').hidden&&getComputedStyle(document.getElementById('player-content')).display==='none'&&document.getElementById('player-toggle').getAttribute('aria-expanded')==='false'&&document.getElementById('player-toggle').textContent==='영상 펼치기'")
                 check(f'{width}: time left, text right', aligned)
                 check(f'{width}: no horizontal overflow', no_overflow)
@@ -136,10 +138,21 @@ def run(measure_only=False):
                 cdp.evaluate("document.getElementById('player-toggle').click();renderResult()")
                 check(f'{width}: explicit expand survives refresh', "!document.getElementById('player-content').hidden")
                 cdp.evaluate("document.getElementById('player-toggle').click()")
-                for fmt in ('srt', 'vtt', 'smi', 'txt'):
-                    cdp.evaluate(f"setTab('{fmt}')")
-                    wait("!document.querySelector('#subtitle-body .segment-time')||!document.querySelector('#subtitle-body .segment-time').textContent.includes('불러오는')")
-                    check(f'{width}: {fmt} aligned and collapsed', aligned + "&&document.getElementById('player-content').hidden")
+                for fmt, encoding in (('txt', 'utf-8'), ('srt', 'utf-8'), ('vtt', 'utf-8'), ('smi', 'utf-8'), ('smi', 'cp949')):
+                    downloads = folder / f'downloads-{width}-{fmt}-{encoding}'; downloads.mkdir()
+                    cdp.call('Browser.setDownloadBehavior', {'behavior': 'allow', 'downloadPath': str(downloads)})
+                    cdp.evaluate(f"document.getElementById('smi-encoding').value='{encoding}';document.getElementById('download-toggle').click();document.getElementById('download-{fmt}').click()")
+                    for _ in range(100):
+                        files = list(downloads.glob('*.' + fmt))
+                        if files: break
+                        time.sleep(.1)
+                    else: raise AssertionError(f'{width}: {fmt} download missing')
+                    text = files[0].read_text(encoding=encoding)
+                    assert '작업 전에는 장비 상태를 먼저 확인합니다.' in text, fmt
+                    if fmt == 'srt': assert '00:00:00,000 --> 00:00:02,500' in text
+                    if fmt == 'vtt': assert text.startswith('WEBVTT')
+                    if fmt == 'smi': assert '<sami>' in text.lower()
+                    checks.append(f'{width}: {fmt} {encoding} actual download')
                 cdp.evaluate("document.getElementById('edit').click();window.qaInput=document.querySelector('#subtitle-body textarea');window.qaOriginal=qaInput.value;qaInput.value='편집 중인 한글 초안';qaInput.dispatchEvent(new Event('input',{bubbles:true}));qaInput.focus();qaInput.setSelectionRange(3,6);qaInput.dispatchEvent(new CompositionEvent('compositionstart',{data:'한'}))")
                 check(f'{width}: edit text starts beside time', aligned)
                 cdp.evaluate("document.getElementById('player-toggle').click();document.getElementById('player-toggle').click()")
@@ -152,6 +165,10 @@ def run(measure_only=False):
                 wait("state.result?.job.id===state.selected&&document.getElementById('review-video').readyState>=1")
                 check(f'{width}: video switch resets collapse', "document.getElementById('player-content').hidden&&document.getElementById('review-video').paused")
             if not measure_only:
+                cdp.evaluate("document.getElementById('edit').click();let input=document.querySelector('#subtitle-body textarea');input.value='저장 동작 회귀 검사입니다.';input.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('save').click()")
+                wait("!state.editing&&state.result?.segments[0].saved_text==='저장 동작 회귀 검사입니다.'")
+                check('edit and save work without metadata row', "!dirty()&&document.querySelector('#subtitle-body .segment-text').textContent==='저장 동작 회귀 검사입니다.'")
+                check('saved text is used by downloads', "(async()=>{let response=await fetch(appURL('/api/videos/'+state.selected+'/download?format=txt'));return (await response.text()).includes('저장 동작 회귀 검사입니다.')})()")
                 # Exercise the actual upload handler with a real audio+video file in the isolated workspace.
                 cdp.evaluate("(async()=>{let source=await fetch(appURL('/api/videos/review-a/source'));let file=new File([await source.blob()],'새로 등록한 영상.mp4',{type:'video/mp4'});await openBatch('');await uploadFiles([{file,path:file.name}]);})()")
                 wait("state.batch?.jobs.length===1&&state.result?.job.name==='새로 등록한 영상.mp4'&&document.getElementById('review-video').readyState>=1")

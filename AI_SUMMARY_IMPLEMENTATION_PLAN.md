@@ -37,7 +37,7 @@ Python/FastAPI·SQLite·일반 HTML/CSS/JavaScript 구성이다. React·Vite·�
 | `W/backend/app/batch_download.py` | 파일별 snapshot ZIP·대상 확인·취소·만료 |
 | `W/frontend/analysis.js`, `analysis.css` | 기존 요약·목차 패널과 상태 |
 | `W/frontend/video-review.js` | 영상·자막·목차의 공통 seek |
-| `W/frontend/app.js`, `index.html` | 검수 화면·초안·저장·형식 탭 |
+| `W/frontend/app.js`, `index.html` | 검수 화면·초안·저장·다운로드 메뉴 |
 | `W/tests/test_analysis.py` | 분석·revision·취소·저장·내보내기·자동 실행 회귀 |
 
 ### A.3 모델과 기능의 현재 상태

@@ -600,7 +600,7 @@ queued/running 중인 다른 source revision을 새로 요청하면 기존 작�
 - 변경: W/frontend/index.html, app.js, analysis.js, analysis.css.
 - 신규: 기존 tests/run_analysis_browser.py에 새 탭 검사 추가.
 - 선행: S6·S7. 상태 응답의 버전·가용성 계약을 먼저 고정한다.
-- 위험: DOM 재생성으로 초안 소실, 다른 영상의 늦은 응답 적용, 탭·형식 탭 이름 충돌.
+- 위험: DOM 재생성으로 초안 소실, 다른 영상의 늦은 응답 적용, 검수/AI 탭 전환 중 재생·스크롤 상태 변경.
 
 ### S8.2 화면 구조
 
