@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261015-egg-motion">
   <link rel="stylesheet" href="assets/workspace-controls.css?v=20261021-analysis">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
-  <link rel="stylesheet" href="assets/video-review.css">
+  <link rel="stylesheet" href="assets/video-review.css?v=20261022-review">
   <link rel="stylesheet" href="assets/progress-status.css">
   <link rel="stylesheet" href="assets/quality-review.css">
   <script src="assets/quality-analysis.js" defer></script>
@@ -23,8 +23,8 @@
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261021-waveform" defer></script>
   <script src="assets/progress-status.js?v=20261021-analysis" defer></script>
-  <script src="assets/video-review.js" defer></script>
-  <script src="assets/app.js?v=20261021-analysis" defer></script>
+  <script src="assets/video-review.js?v=20261022-review" defer></script>
+  <script src="assets/app.js?v=20261022-review" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261021-analysis">
   <script src="assets/analysis.js?v=20261021-analysis" defer></script>
   <script src="assets/batch-download.js" defer></script>
@@ -82,9 +82,9 @@
  </aside>
  <section class="panel results" aria-label="자막 검수">
   <div class="analysis-view-tabs" role="tablist" aria-label="작업 화면"><button id="view-review" role="tab" aria-selected="true" aria-controls="subtitle-body">자막 검수</button><button id="view-analysis" role="tab" aria-selected="false" aria-controls="analysis-panel" tabindex="-1">AI 분석</button></div>
-  <div id="review-player" class="review-player" hidden>
-   <div class="review-heading"><h2>영상 재생</h2><div class="review-heading-actions"><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="analysis-panel">목차</button><button id="player-toggle" type="button" aria-expanded="true" aria-controls="player-content">영상 접기</button></div></div>
-   <div id="player-content" class="player-content">
+  <div id="review-player" class="review-player player-collapsed" hidden>
+   <div class="review-heading"><h2>영상 재생</h2><div class="review-heading-actions"><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="analysis-panel">목차</button><button id="player-toggle" type="button" aria-expanded="false" aria-controls="player-content">영상 펼치기</button></div></div>
+   <div id="player-content" class="player-content" hidden>
     <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
     <div class="player-tools">
      <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>

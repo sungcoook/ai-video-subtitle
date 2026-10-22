@@ -185,6 +185,7 @@
     const job = state.batch?.jobs.find(j => j.id === state.selected);
     el('review-player').hidden = !job;
     if ((job?.id || null) === jobId) return;
+    setExpanded(false);
     generation++;
     clearCaptions();
     activeIds = new Set();

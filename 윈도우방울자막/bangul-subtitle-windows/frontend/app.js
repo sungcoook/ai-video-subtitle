@@ -158,15 +158,17 @@ function renderResult(){
   if(state.editing)window.SegmentEditor?.toolbar(fragment);
   for(const [index,s] of segments.entries()){
    const row=node('div','segment');row.dataset.segment=s.id;row.append(node('span','segment-number',String(s.sequence).padStart(3,'0')));
-   const content=node('div');
-   content.append(ReviewPlayer.jumpButton(s));
-   if(state.editing)content.append(node('div','edit-segment-time',`${timecode(s.start).replace(',','.')} ~ ${timecode(s.end).replace(',','.')}`));
-   else if(state.tab!=='txt')content.append(node('div','segment-time','시각 정보 불러오는 중…'));
+   row.append(ReviewPlayer.jumpButton(s));
+   const content=node('div','segment-content');
    if(state.editing){
     const input=node('textarea');input.value=state.draft.get(s.id)??s.saved_text;input.maxLength=10000;input.setAttribute('aria-label',`${s.sequence}번 자막 문구`);
     input.oninput=()=>{state.draft.set(s.id,input.value);window.KoreanReview?.changed(s.id);window.SegmentEditor?.changed();updateControls();schedulePreview();ReviewPlayer.draftChanged();};content.append(window.KoreanReview?KoreanReview.attach(input,s):input);
+    content.append(node('div','edit-segment-time',`${timecode(s.start).replace(',','.')} ~ ${timecode(s.end).replace(',','.')}`));
     window.SegmentEditor?.attach(content,s,index);
-   }else content.append(node('div','segment-text',s.saved_text));
+   }else{
+    content.append(node('div','segment-text',s.saved_text));
+    if(state.tab!=='txt')content.append(node('div','segment-time','시각 정보 불러오는 중…'));
+   }
    row.append(content);fragment.append(row);
   }
   body.append(fragment);
