@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+  PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="SaveResult">
+
+    <select id="findSaveCourseList" parameterType="int" resultType="anls">
+      <![CDATA[
+	    SELECT
+	    	VIDO_ANALS_SEQ
+	        , SBJECT_ID
+	        , SBJECT_NM
+            , CNTNTS_ID
+            , CNTNTS_NM
+            , MEDIA_ID
+	        , FRST_RGSTR_ID
+	        , LAST_UPDUSR_ID
+	    FROM (
+	        SELECT
+	        	VIDO_ANALS_SEQ
+	        	, SBJECT_ID
+	        	, SBJECT_NM
+	            , CNTNTS_ID
+	            , CNTNTS_NM
+	            , MEDIA_ID
+	        	, FRST_RGSTR_ID
+		        , LAST_UPDUSR_ID
+	        	, ROWNUM AS rn
+	        FROM (
+	            SELECT
+	            	VIDO_ANALS_SEQ
+	                , SBJECT_ID
+	                , SBJECT_NM
+	                , CNTNTS_ID
+            		, CNTNTS_NM
+            		, MEDIA_ID
+			        , FRST_RGSTR_ID
+			        , LAST_UPDUSR_ID
+	            FROM
+	                TM_EU24111
+	            WHERE
+	                VIDO_ANALS_STAT_CD = '30'
+	            ORDER BY
+	                SBJECT_ID
+	        )
+	        WHERE ROWNUM <= #{countPerOnce}
+        )
+	  ]]>
+    </select>
+
+    <select id="findSaveVideo" parameterType="anls" resultType="anls">
+        SELECT /* SaveResult.findSaveVideo */
+            VIDO_ANALS_SEQ
+        	, SBJECT_ID
+        	, SBJECT_NM
+            , CNTNTS_ID
+            , CNTNTS_NM
+            , MEDIA_ID
+            , SCRINNG_TIME_VU
+            , VIDO_FLPTH
+            , VIDO_FILE_NM
+            , VIDO_ANALS_STAT_CD
+            , VIDO_ANALS_NUMTM
+            , FRST_RGSTR_ID
+	        , LAST_UPDUSR_ID
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_STAT_CD = '40'
+            AND SBJECT_ID = #{sbjectId}
+            AND CNTNTS_ID = #{cntntsId}
+    </select>
+
+    <select id="findSaveVideoList" parameterType="anls" resultType="anls">
+        SELECT /* SaveResult.findSaveVideoList */
+            VIDO_ANALS_SEQ
+			, SBJECT_ID
+	        , SBJECT_NM
+            , CNTNTS_ID
+            , CNTNTS_NM
+            , MEDIA_ID
+            , SCRINNG_TIME_VU
+            , VIDO_FLPTH
+            , VIDO_FILE_NM
+            , VIDO_ANALS_STAT_CD
+            , VIDO_ANALS_NUMTM
+            , FRST_RGSTR_ID
+	        , LAST_UPDUSR_ID
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_STAT_CD = '40'
+            AND SBJECT_ID = #{sbjectId}
+            AND CNTNTS_ID = #{cntntsId}
+        ORDER BY
+            CNTNTS_ID
+    </select>
+
+    <delete id="deleteCourseContent" parameterType="anls">
+        DELETE /* SaveResult.deleteCourseContent */
+        FROM
+            TM_EU24101
+        WHERE
+            SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <delete id="deleteCourseHashTag" parameterType="anls">
+        DELETE /* SaveResult.deleteCourseHashTag */
+        FROM
+            TD_EU24102
+        WHERE
+            SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <delete id="deleteVideoContent" parameterType="anls">
+        DELETE /* SaveResult.deleteVideoContent */
+        FROM
+            TM_EU24103
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <delete id="deleteVideoHashTag" parameterType="anls">
+        DELETE /* SaveResult.deleteVideoHashTag */
+        FROM
+            TD_EU24104
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <delete id="deleteVideoTmln" parameterType="anls">
+        DELETE /* SaveResult.deleteVideoTmln */
+        FROM
+            TD_EU24105
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <delete id="deleteVideoTmlnImg" parameterType="anls">
+        DELETE /* SaveResult.deleteVideoTmlnImg */
+        FROM
+            TD_EU24106
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+    </delete>
+
+    <insert id="insertCourseContent" parameterType="courseCon">
+        INSERT /* SaveResult.insertCourseContent */
+        INTO TM_EU24101
+        (
+            SBJECT_ID
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+            , SBJECT_SMY_CTNT
+        )
+        VALUES
+        (
+            #{sbjectId}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+            , #{sbjectSmyCtnt}
+        )
+    </insert>
+
+    <select id="countCourseTag" parameterType="courseTag" resultType="int">
+        SELECT /* SaveResult.countCourseTag */
+            COUNT(*)
+        FROM
+            TD_EU24102
+        WHERE
+            SBJECT_ID = #{sbjectId}
+            AND KWRD_TAG_NM = #{kwrdTagNm}
+    </select>
+
+    <insert id="insertCourseTag" parameterType="courseTag">
+        INSERT /* SaveResult.insertCourseTag */
+        INTO TD_EU24102
+        (
+            SBJECT_ID
+            , KWRD_TAG_NM
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+        )
+        VALUES
+        (
+            #{sbjectId}
+            , #{kwrdTagNm}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+        )
+    </insert>
+
+    <insert id="insertVideoContent" parameterType="videoCon">
+        INSERT /* SaveResult.insertVideoContent */
+        INTO TM_EU24103
+        (
+            CNTNTS_ID
+            , SBJECT_ID
+            , LRN_GOAL_KOREAN_NM
+            , LRN_GOAL_KOREAN_CTNT
+            , LRN_GOAL_ENGL_NM
+            , LRN_GOAL_ENGL_CTNT
+            , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+            , CNTNTS_KOREAN_SCRIPT_CTNT
+            , CNTNTS_KOREAN_SCRIPT_CRRC_CTNT
+            , CNTNTS_KOREAN_SMY_CTNT
+            , CNTNTS_KOREAN_CAPT_CTNT
+            , CNTNTS_KOREAN_CAPT_CRRC_CTNT
+            , CNTNTS_ENGL_SCRIPT_CTNT
+            , CNTNTS_ENGL_SMY_CTNT
+            , CNTNTS_ENGL_CAPT_CTNT
+        )
+        VALUES
+        (
+            #{cntntsId}
+            , #{sbjectId}
+            , #{lrnGoalKoreanNm}
+            , #{lrnGoalKoreanCtnt}
+            , #{lrnGoalEnglNm}
+            , #{lrnGoalEnglCtnt}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+            , #{cntntsKoreanScriptCtnt}
+            , #{cntntsKoreanScriptCrrcCtnt}
+            , #{cntntsKoreanSmyCtnt}
+            , #{cntntsKoreanCaptCtnt}
+            , #{cntntsKoreanCaptCrrcCtnt}
+            , #{cntntsEnglScriptCtnt}
+            , #{cntntsEnglSmyCtnt}
+            , #{cntntsEnglCaptCtnt}
+        )
+    </insert>
+
+    <update id="updateVideoPreview" parameterType="videoCon">
+        UPDATE /* SaveResult.updateVideoPreview */
+            TM_EU24103
+        SET
+            PREVEW_VIDO_FLPTH = #{prvwVidoFlpth}
+            , PREVEW_VIDO_FILE_NM = #{prvwVidoFileNm}
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+    </update>
+
+    <select id="countVideoTag" parameterType="videoTag" resultType="int">
+        SELECT /* SaveResult.countVideoTag */
+            COUNT(*)
+        FROM
+            TD_EU24104
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+            AND KWRD_TAG_NM = #{kwrdTagNm}
+    </select>
+
+    <insert id="insertVideoTag" parameterType="videoTag">
+        INSERT /* SaveResult.insertVideoTag */
+        INTO TD_EU24104
+        (
+            CNTNTS_ID
+            , SBJECT_ID
+            , KWRD_TAG_NM
+            , KWRD_ENGL_TAG_NM
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+        )
+        VALUES
+        (
+            #{cntntsId}
+            , #{sbjectId}
+            , #{kwrdTagNm}
+            , #{kwrdEnglTagNm}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+        )
+    </insert>
+
+    <select id="findSaveTimelineList" parameterType="anls" resultType="videoTimeline">
+        SELECT /* SaveResult.findSaveTimelineList */
+            CNTNTS_ID
+            , SBJECT_ID
+            , TIME_LINE_SEQ
+            , TIME_LINE_TIT
+            , TIME_LINE_STRT_VU
+            , TIME_LINE_END_VU
+        FROM
+            TD_EU24105
+        WHERE
+            CNTNTS_ID = #{cntntsId}
+            AND SBJECT_ID = #{sbjectId}
+        ORDER BY
+            TIME_LINE_SEQ
+    </select>
+
+    <insert id="insertVideoTimeline" parameterType="videoTimeline">
+        INSERT /* SaveResult.insertVideoTimeline */
+        INTO TD_EU24105
+        (
+            CNTNTS_ID
+            , SBJECT_ID
+            , TIME_LINE_SEQ
+            , TIME_LINE_TIT
+            , TIME_LINE_SB_TIT
+            , TIME_LINE_SMY_CTNT
+            , TIME_LINE_ENGL_TIT
+            , TIME_LINE_ENGL_SB_TIT
+            , TIME_LINE_ENGL_SMY_CTNT
+            , TIME_LINE_STRT_VU
+            , TIME_LINE_END_VU
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+            , TIME_LINE_SCRIPT
+            , TIME_LINE_ENGL_SCRIPT
+        )
+        VALUES
+        (
+            #{cntntsId}
+            , #{sbjectId}
+            , #{timeLineSeq}
+            , #{timeLineTit}
+            , #{timeLineSbTit}
+            , #{timeLineSmyCtnt}
+            , #{timeLineEnglTit}
+            , #{timeLineEnglSbTit}
+            , #{timeLineEnglSmyCtnt}
+            , #{timeLineStrtVu}
+            , #{timeLineEndVu}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+            , #{timeLineScript}
+            , #{timeLineEnglScript}
+        )
+    </insert>
+
+    <insert id="insertVideoTimelineImg" parameterType="videoTimelineImg">
+        INSERT /* SaveResult.insertVideoTimelineImg */
+        INTO TD_EU24106
+        (
+            CNTNTS_ID
+            , SBJECT_ID
+            , TIME_LINE_SEQ
+            , IMG_SEQ
+            , IMG_FLPTH
+            , IMGFL_NM
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+        )
+        VALUES
+        (
+            #{cntntsId}
+            , #{sbjectId}
+            , #{timeLineSeq}
+            , #{imgSeq}
+            , #{imgFlpth}
+            , #{imgflNm}
+		    , #{frstRgstrId}
+		    , SYSDATE
+		    , #{lastUpdusrId}
+		    , SYSDATE
+        )
+    </insert>
+
+</mapper>

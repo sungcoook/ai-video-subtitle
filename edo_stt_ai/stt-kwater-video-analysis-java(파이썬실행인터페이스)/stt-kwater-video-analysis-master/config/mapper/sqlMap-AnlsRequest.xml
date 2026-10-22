@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+  PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="AnlsRequest">
+
+    <select id="findAnlsCourseList" parameterType="int" resultType="anls">
+      <![CDATA[
+		SELECT /* AnlsRequest.findAnlsCourseList */
+		    VIDO_ANALS_SEQ
+		    , SBJECT_ID
+		    , CNTNTS_ID
+		    , MEDIA_ID
+		    , SBJECT_NM
+		    , VIDO_ANALS_KND_CD
+            , FRST_RGSTR_ID
+            , LAST_UPDUSR_ID
+		FROM (
+		    SELECT
+		    	VIDO_ANALS_SEQ
+		        , SBJECT_ID
+		        , CNTNTS_ID
+		        , MEDIA_ID
+		        , SBJECT_NM
+		        , VIDO_ANALS_KND_CD
+	            , FRST_RGSTR_ID
+	            , LAST_UPDUSR_ID
+		        , ROWNUM AS rn
+		    FROM (
+		        SELECT
+		        	VIDO_ANALS_SEQ
+		            , SBJECT_ID
+		            , CNTNTS_ID
+		            , MEDIA_ID
+		            , SBJECT_NM
+		            , VIDO_ANALS_KND_CD
+		            , FRST_RGSTR_ID
+		            , LAST_UPDUSR_ID
+		        FROM
+		            TM_EU24111
+		        WHERE
+		            VIDO_ANALS_STAT_CD IN ('10', '95')
+		        ORDER BY
+		            SBJECT_ID DESC
+		    )
+		    WHERE ROWNUM <= #{countPerOnce}
+		)
+	  ]]>
+    </select>
+
+    <select id="findCourseRuntime" parameterType="anls" resultType="int">
+        SELECT /* AnlsRequest.findCourseRuntime */
+            SUM(SCRINNG_TIME_VU) AS SCRINNG_TIME_VU
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_STAT_CD IN ('10', '95')
+            AND SBJECT_ID = #{sbjectId}
+    </select>
+
+    <select id="findCourseNmtm" parameterType="anls" resultType="int">
+        SELECT /* AnlsRequest.findCourseNmtm */
+            VIDO_ANALS_NUMTM
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_SEQ = #{vidoAnalsSeq}
+    </select>
+
+    <select id="findAnlsVideoList" parameterType="anls" resultType="anls">
+        SELECT /* AnlsRequest.findAnlsVideoList */
+            VIDO_ANALS_SEQ
+            , SBJECT_ID
+            , SBJECT_NM
+            , CNTNTS_ID
+            , CNTNTS_NM
+            , SCRINNG_TIME_VU
+            , VIDO_FLPTH
+            , VIDO_FILE_NM
+            , VIDO_ANALS_STAT_CD
+            , VIDO_ANALS_NUMTM
+	        , FRST_RGSTR_ID
+	        , FRST_REGIST_DT
+	        , LAST_UPDUSR_ID
+	        , LAST_UPDT_DT
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_STAT_CD = '20'
+            AND VIDO_ANALS_SEQ = #{vidoAnalsSeq}
+        ORDER BY
+            CNTNTS_ID
+    </select>
+
+    <update id="updateCourseAnlsStts" parameterType="anls">
+        UPDATE /* AnlsRequest.updateCourseAnlsStts */
+            TM_EU24111
+        SET
+            VIDO_ANALS_STAT_CD = #{vidoAnalsStatCd}
+            , LAST_UPDT_DT = SYSDATE
+        <choose>
+            <when test='vidoAnalsStatCd eq "20"'>
+            , VIDO_ANALS_STRT_DT = SYSDATE
+            , VIDO_ANALS_END_DT = null
+            , VIDO_ANALS_ERR_CTNT = null
+            </when>
+            <when test='vidoAnalsStatCd eq "30"'>
+            , VIDO_ANALS_END_DT = SYSDATE
+            , CNTNTS_JSON_CTNT = #{cntntsJsonCtnt}
+            </when>
+            <when test='vidoAnalsStatCd eq "95"'>
+            , VIDO_ANALS_END_DT = SYSDATE
+            , VIDO_ANALS_NUMTM = (VIDO_ANALS_NUMTM + 1)
+            </when>
+            <when test='vidoAnalsStatCd eq "90" or vidoAnalsStatCd eq "91"'>
+            , VIDO_ANALS_END_DT = SYSDATE
+            , VIDO_ANALS_ERR_CTNT = #{vidoAnalsErrCtnt}
+            </when>
+            <otherwise>
+            , VIDO_ANALS_END_DT = SYSDATE
+            </otherwise>
+        </choose>
+        WHERE
+            VIDO_ANALS_SEQ = #{vidoAnalsSeq}
+    </update>
+
+    <insert id="insertVideoAnlsLog" parameterType="anlsLog">
+        INSERT /* AnlsRequest.insertVideoAnlsLog */
+        INTO TH_EU24111
+        (
+        	LOG_SEQ
+        	, VIDO_ANALS_SEQ
+            , VIDO_ANALS_LOG_ID
+            , LOG_CTNT
+            , FRST_RGSTR_ID
+    		, FRST_REGIST_DT
+    		, LAST_UPDUSR_ID
+    		, LAST_UPDT_DT
+        )
+        VALUES
+        (
+            SQ_TH_EU24111.nextval
+            , #{vidoAnalsSeq}
+            , #{vidoAnalsLogId}
+            , #{logCtnt}
+    		, #{frstRgstrId}
+    		, SYSDATE
+    		, #{lastUpdusrId}
+    		, SYSDATE
+        )
+    </insert>
+
+    <select id="findLastSuccessAnls" parameterType="anls" resultType="anls">
+      <![CDATA[
+		SELECT /* AnlsRequest.findLastSuccessAnls */
+			CNTNTS_JSON_CTNT
+		FROM (
+		  SELECT
+		  	CNTNTS_JSON_CTNT
+		  FROM
+		  	TM_EU24111
+		  WHERE
+		  	SBJECT_ID = #{sbjectId}
+		    AND CNTNTS_ID = #{cntntsId}
+		    AND VIDO_ANALS_STAT_CD IN ('50', '60') -- 썸네일 생성 상태 또는 변환결과저장 상태
+		    AND VIDO_ANALS_SEQ <> #{vidoAnalsSeq}  -- 자기 자신 제외
+		  ORDER BY ABS(VIDO_ANALS_SEQ - #{vidoAnalsSeq})
+		)
+		WHERE ROWNUM = 1
+	  ]]>
+    </select>
+
+    <select id="findVdoAnlsTreeKoSbttl" parameterType="anls" resultType="string">
+        SELECT /* AnlsRequest.findVdoAnlsTreeKoSbttl */
+            CNTNTS_KOREAN_CAPT_CTNT
+        FROM
+            TM_EU24111
+        WHERE
+            VIDO_ANALS_SEQ = #{vidoAnalsSeq}
+    </select>
+
+</mapper>

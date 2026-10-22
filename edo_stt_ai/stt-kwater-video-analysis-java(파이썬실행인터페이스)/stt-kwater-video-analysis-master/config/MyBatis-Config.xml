@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE configuration
+    PUBLIC "-//mybatis.org//DTD Config 3.0//EN"
+    "http://mybatis.org/dtd/mybatis-3-config.dtd">
+
+<configuration>
+    <properties resource="db.properties" />
+
+    <settings>
+        <!-- 자동으로 카멜케이스 규칙으로 변환 -->
+        <setting name="mapUnderscoreToCamelCase" value="true" />
+        <setting name="jdbcTypeForNull" value="NULL" />
+    </settings>
+
+    <typeAliases>
+        <typeAlias type="daemon.monitor.domain.ProcessMonitorVo" alias="processMonitor" />
+
+        <typeAlias type="daemon.request.domain.AnlsVo" alias="anls" />
+        <typeAlias type="daemon.request.domain.AnlsLogVo" alias="anlsLog" />
+
+        <typeAlias type="daemon.result.domain.CourseConVo" alias="courseCon" />
+        <typeAlias type="daemon.result.domain.CourseTagVo" alias="courseTag" />
+        <typeAlias type="daemon.result.domain.VideoConVo" alias="videoCon" />
+        <typeAlias type="daemon.result.domain.VideoTagVo" alias="videoTag" />
+        <typeAlias type="daemon.result.domain.VideoTimelineVo" alias="videoTimeline" />
+        <typeAlias type="daemon.result.domain.VideoTimelineImgVo" alias="videoTimelineImg" />
+    </typeAliases>
+
+    <environments default="primary">
+        <environment id="primary">
+            <transactionManager type="JDBC" />
+            <dataSource type="POOLED">
+                <property name="driver" value="${primary.driver}" />
+                <property name="url" value="${primary.url}" />
+                <property name="username" value="${primary.username}" />
+                <property name="password" value="${primary.password}" />
+                <property name="poolPingQuery" value="select 1 from dual"/>
+                <property name="poolPingEnabled" value="true"/>
+                <property name="poolPingConnectionsNotUsedFor" value="0"/>
+                <property name="poolMaximumActiveConnections" value="10"/>
+                <property name="poolMaximumIdleConnections" value="5"/>
+                <property name="poolMaximumCheckoutTime" value="20000"/>
+                <property name="poolTimeToWait" value="20000"/>
+            </dataSource>
+        </environment>
+    </environments>
+
+    <mappers>
+        <mapper resource="mapper/sqlMap-ProcessMonitor.xml" />
+        <mapper resource="mapper/sqlMap-AnlsRequest.xml" />
+        <mapper resource="mapper/sqlMap-SaveResult.xml" />
+    </mappers>
+
+</configuration>

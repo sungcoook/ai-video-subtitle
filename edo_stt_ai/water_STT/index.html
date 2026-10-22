@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>water_STT</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <aside id="sidebar">
+    <div id="sb-head">
+      <div>
+        <h1>water_STT</h1>
+        <div class="sub">STT + 구간 분석 + 요약</div>
+      </div>
+      <button id="settings-btn" title="설정" onclick="settingsModal.open()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="sb-tabs">
+      <button class="sb-tab active" onclick="sbPanel.show(0)">실행</button>
+      <button class="sb-tab"       onclick="sbPanel.show(1)">STT 서버</button>
+      <button class="sb-tab"       onclick="sbPanel.show(2)">vLLM</button>
+    </div>
+
+    <div id="sb-body">
+
+      <!-- 실행 탭 -->
+      <div class="sb-panel active" id="panel-run">
+        <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <div class="di">🎵</div>
+          <div class="dl">클릭하거나 파일을 드래그하세요<br><span style="font-size:10px;color:var(--txm)">mp4 · mp3 · wav</span></div>
+          <div id="drop-file-name" class="df" style="display:none"></div>
+        </div>
+        <input id="file-input" type="file" accept=".mp4,.mp3,.wav" style="display:none" onchange="runPanel.onFileSelect(this.files[0])">
+        <div class="igroup"><label>콘텐츠 Key</label><input id="run-input-key" class="ifield" type="text" placeholder="선택사항"></div>
+        <div class="igroup"><label>콘텐츠 이름</label><input id="run-input-name" class="ifield" type="text" placeholder="선택사항"></div>
+        <hr class="div">
+        <div class="row2">
+          <div class="igroup"><label>STT 모드</label>
+            <select id="run-mode" class="ifield">
+              <option value="auto" selected>Auto (서버→로컬)</option>
+              <option value="local">로컬</option>
+              <option value="server">서버</option>
+              <option value="api">OpenAI API</option>
+            </select></div>
+          <div class="igroup"><label>장치</label>
+            <select id="run-device" class="ifield">
+              <option value="auto" selected>Auto</option>
+              <option value="cuda">CUDA</option>
+              <option value="cpu">CPU</option>
+            </select></div>
+        </div>
+        <div class="row2">
+          <div class="igroup"><label>연산 정밀도</label>
+            <select id="run-compute" class="ifield">
+              <option value="float16" selected>float16</option>
+              <option value="int8">int8</option>
+              <option value="float32">float32</option>
+            </select></div>
+          <div class="igroup"><label>Max Workers</label>
+            <input id="run-max-workers" class="ifield" type="number" min="1" max="16" placeholder="기본값"></div>
+        </div>
+        <div class="row2">
+          <div class="igroup"><label>구간 수</label>
+            <input id="run-segments" class="ifield" type="number" min="1" max="50" placeholder="자동"></div>
+          <div style="flex:1;"></div>
+        </div>
+        <label class="check-row"><input id="run-skip-llm" type="checkbox"> LLM 스킵</label>
+        <label class="check-row"><input id="run-force"    type="checkbox"> 강제 재실행</label>
+        <div style="height:10px;"></div>
+        <div class="row2">
+          <button id="run-btn-start"  class="btn btn-p btn-full" onclick="runPanel.start()">&#9654; 실행</button>
+          <button id="run-btn-cancel" class="btn btn-d btn-sm"   onclick="runPanel.cancel()" disabled>중단</button>
+        </div>
+        <div id="run-error" class="err-box"></div>
+      </div>
+
+      <!-- STT 서버 탭 -->
+      <div class="sb-panel" id="panel-stt">
+        <div class="igroup"><label>포트</label><input id="stt-port" class="ifield" type="number" min="1024" max="65535" value="9002"></div>
+        <div class="igroup"><label>모델 경로</label><input id="stt-model-path" class="ifield" type="text" value="./models/faster-whisper/large-v2"></div>
+        <div class="row2">
+          <div class="igroup"><label>장치</label>
+            <select id="stt-device" class="ifield">
+              <option value="auto" selected>Auto</option>
+              <option value="cuda">CUDA</option>
+              <option value="cpu">CPU</option>
+            </select></div>
+          <div class="igroup"><label>연산 정밀도</label>
+            <select id="stt-compute" class="ifield">
+              <option value="float16" selected>float16</option>
+              <option value="int8">int8</option>
+              <option value="float32">float32</option>
+            </select></div>
+        </div>
+        <div class="row2">
+          <div class="igroup"><label>언어</label>
+            <select id="stt-language" class="ifield">
+              <option value="ko">한국어 (ko)</option>
+              <option value="en">영어 (en)</option>
+              <option value="">자동 감지</option>
+            </select></div>
+          <div class="igroup"><label>Max Workers</label>
+            <input id="stt-max-workers" class="ifield" type="number" min="1" max="16" value="2"></div>
+        </div>
+        <hr class="div">
+        <div class="row2">
+          <button id="stt-btn-start" class="btn btn-p btn-full" onclick="sttPanel.start()">서버 시작</button>
+          <button id="stt-btn-stop"  class="btn btn-d btn-sm"   onclick="sttPanel.stop()" disabled>중지</button>
+        </div>
+        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+          <span id="stt-badge" class="badge badge-idle">대기</span>
+          <span id="stt-pid" style="font-size:10px;color:var(--txm);font-family:var(--mono);"></span>
+        </div>
+        <div id="stt-error" class="err-box"></div>
+        <hr class="div">
+        <div style="font-size:10px;color:var(--txm);line-height:1.6;">
+          OpenAI Whisper API 사용 시 STT 모드를 <b style="color:var(--tx2)">OpenAI API</b>로 선택하세요. API 키는 설정(⚙)에서 확인합니다.
+        </div>
+      </div>
+
+      <!-- vLLM 탭 -->
+      <div class="sb-panel" id="panel-vllm">
+        <p style="font-size:11px;color:var(--txm);margin-bottom:12px;">⚙ 설정에서 저장하면 파이프라인 실행 시 자동 적용됩니다.</p>
+        <div class="igroup"><label>서버 URL</label><input id="vllm-url" class="ifield" type="text" placeholder="http://localhost:8000/v1"></div>
+        <div class="igroup"><label>모델명</label><input id="vllm-model" class="ifield" type="text" placeholder="gpt-oss-120b"></div>
+        <div class="row2">
+          <div class="igroup"><label>Temperature</label><input id="vllm-temp" class="ifield" type="number" step="0.1" min="0" max="2" placeholder="0.3"></div>
+          <div class="igroup"><label>Max Tokens</label><input id="vllm-tokens" class="ifield" type="number" placeholder="2048"></div>
+        </div>
+        <div class="row2">
+          <div class="igroup"><label>Timeout (s)</label><input id="vllm-timeout" class="ifield" type="number" placeholder="120"></div>
+          <div class="igroup"><label>Max Concurrent</label><input id="vllm-concur" class="ifield" type="number" placeholder="8"></div>
+        </div>
+        <hr class="div">
+        <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--txm);margin-bottom:8px;">구간 분석 단계별 Max Tokens</div>
+        <div class="row2">
+          <div class="igroup"><label>PLAN</label><input id="vllm-plan-tokens" class="ifield" type="number" placeholder="8000"></div>
+          <div class="igroup"><label>LABEL</label><input id="vllm-label-tokens" class="ifield" type="number" placeholder="8000"></div>
+        </div>
+        <div class="row2">
+          <div class="igroup"><label>REFINE</label><input id="vllm-refine-tokens" class="ifield" type="number" placeholder="2000"></div>
+          <div style="flex:1;"></div>
+        </div>
+        <hr class="div">
+        <div class="row2">
+          <button class="btn btn-p btn-full" onclick="vllmPanel.testConn()">연결 테스트</button>
+          <button class="btn btn-g"          onclick="vllmPanel.save()">저장</button>
+        </div>
+        <div id="vllm-msg" style="margin-top:8px;font-size:11px;display:none;"></div>
+        <hr class="div">
+        <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--txm);margin-bottom:8px;">프롬프트 관리</div>
+        <div id="prompt-list"></div>
+      </div>
+
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="main-head">
+      <span class="title" id="result-filename">결과</span>
+      <div class="status-grp">
+        <span class="lbl">STT</span>
+        <span id="stt-badge-top" class="badge badge-idle">대기</span>
+        <span class="sep">|</span>
+        <span class="lbl">실행</span>
+        <span id="run-badge" class="badge badge-idle">대기</span>
+        <span id="run-elapsed"></span>
+      </div>
+    </div>
+
+    <div class="tab-nav">
+      <button class="tab-btn active" onclick="resultPanel.switchTab('log')">실행 로그</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('toc')">목차</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('summary')">요약</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('srt')">SRT</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('tags')">태그</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('en')">영문</button>
+      <button class="tab-btn"        onclick="resultPanel.switchTab('guide')">호출 방식</button>
+    </div>
+
+    <div id="main-body">
+      <div id="tab-log" class="tab-pane active">
+        <pre id="log-output"><span style="color:var(--txm)">파이프라인 실행 로그가 여기 표시됩니다.</span></pre>
+      </div>
+      <div id="tab-toc" class="tab-pane">
+        <div id="toc-list"><div class="empty-st"><div class="ei">📋</div><div class="el">파이프라인 실행 후 목차가 표시됩니다.</div></div></div>
+      </div>
+      <div id="tab-summary" class="tab-pane">
+        <div id="summary-text"><div class="empty-st"><div class="ei">📝</div><div class="el">파이프라인 실행 후 요약이 표시됩니다.</div></div></div>
+      </div>
+      <div id="tab-srt" class="tab-pane">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:7px;flex-shrink:0;">
+          <button class="btn btn-g btn-sm" onclick="resultPanel.copySrt()">복사</button>
+        </div>
+        <pre id="srt-code"><span style="color:var(--txm)">파이프라인 실행 후 SRT가 표시됩니다.</span></pre>
+      </div>
+      <div id="tab-tags" class="tab-pane">
+        <div id="tags-content"><div class="empty-st"><div class="ei">🏷️</div><div class="el">파이프라인 실행 후 태그가 표시됩니다.</div></div></div>
+      </div>
+      <div id="tab-en" class="tab-pane">
+        <div id="en-content"><div class="empty-st"><div class="ei">🌐</div><div class="el">파이프라인 실행 후 영문 결과가 표시됩니다.</div></div></div>
+      </div>
+
+      <!-- 호출 방식 가이드 탭 -->
+      <div id="tab-guide" class="tab-pane">
+        <div class="guide-wrap">
+
+          <div class="guide-intro">
+            STT 전사 캐시(<code style="font-family:var(--mono);color:var(--ac)">cache/chunks/{파일명}/*.json+.srt</code>)가 있으면
+            <b>모든 호출 방식에서 Whisper/API 로드를 생략</b>하고 바로 GPT 요약으로 진행합니다.
+          </div>
+
+          <!-- 방식 1: CLI -->
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">1</span>
+              <span class="guide-title">CLI &mdash; python main.py 직접 실행</span>
+              <span class="guide-tag">서버 불필요</span>
+            </div>
+            <div class="guide-desc">가장 단순한 방식. 배치 처리, 테스트에 적합. manager 서버 없이 독립 실행.</div>
+            <div class="guide-meta">
+              <span class="guide-chip chip-ok">Whisper: 프로세스 내 직접</span>
+              <span class="guide-chip chip-ok">GPT: 프로세스 내 직접</span>
+              <span class="guide-chip chip-ok">배치 가능</span>
+              <span class="guide-chip chip-warn">동기 (블로킹)</span>
+            </div>
+            <div class="guide-sub">실행 명령 (전체 파라미터)</div>
+            <pre class="guide-code">python main.py \
+  -i video.mp4 \              # 입력 파일 경로 (필수)
+  -o ./results \              # 출력 디렉토리 (기본: settings.json output_dir)
+  --mode auto \               # STT 모드: auto / local / server / api
+  --device cuda \             # 장치: cuda / cpu / auto
+  --compute-type float16 \    # 정밀도: float16 / int8 / int8_float16 / float32
+  --api-key sk-... \          # OpenAI API 키 (--mode api 시)
+  --input-key ABC001 \        # 콘텐츠 식별 키 (결과 JSON에 포함)
+  --input-name "강의제목" \   # 콘텐츠 이름 (결과 JSON에 포함)
+  --target-segments 5 \       # 구간 수 직접 지정 (기본: GPT 자동 결정)
+  --output-stem my_output \   # 출력 파일명 (기본: 입력 파일명)
+  --max-workers 2 \           # STT 병렬 처리 수
+  --skip-llm \                # GPT 요약 스킵 (SRT만 생성)
+  --force                     # 캐시 무시, 강제 재전사</pre>
+            <div class="guide-sub">출력 파일</div>
+            <pre class="guide-code">results/
+  {stem}.json       # 전체 결과 (SRT + 요약 + 목차 + 태그 등)
+  {stem}.srt        # 타임스탬프 자막 (교정 전)
+  {stem}_eng.srt    # 영문 자막</pre>
+            <div class="guide-sub">출력 JSON 구조</div>
+            <pre class="guide-code">{
+  "tag_all_text": "태그1, 태그2, ...",
+  "summary_all_text": "전체 요약 텍스트",
+  "error_message": "",
+  "local": [{
+    "input_key": "ABC001",
+    "input_name": "강의제목",
+    "tag_text": "태그1, 태그2, ...",
+    "timestamp_script": "1\n00:00:01,000 --> 00:00:08,000\n자막 텍스트\n\n...",
+    "timestamp_script_correction": "교정된 SRT (5분 이상 영상)",
+    "full_script": "전체 전사 텍스트 공백 포함 평문",
+    "full_script_correction": "",
+    "summary": "전체 요약",
+    "learning_goal": "",
+    "learning_contents": "",
+    "ko2en_tag_text": "tag1, tag2, ...",
+    "ko2en_timestamp_script": "",
+    "ko2en_full_script": "",
+    "ko2en_summary": "Overall summary in English",
+    "timeline_text": [
+      {
+        "timeline_start": "00:00:00,000",
+        "timeline_end":   "00:02:30,000",
+        "timeline_title": "구간 제목",
+        "timeline_subtitle": ["소제목1", "소제목2", "소제목3"],
+        "timeline_summary": "구간 내용 요약",
+        "timeline_script": "구간 SRT 텍스트",
+        "ko2en_timeline_title": "Section Title",
+        "ko2en_timeline_subtitle": ["Subtitle 1", "Subtitle 2"],
+        "ko2en_timeline_summary": "Section summary in English",
+        "ko2en_timeline_script": ""
+      }
+    ],
+    "contents_text": [
+      { "main_title": "구간 제목", "subtitle": ["소제목1", "소제목2"] }
+    ]
+  }]
+}</pre>
+            <div class="guide-sub">stdout 출력 (완료 시)</div>
+            <pre class="guide-code">=======================================================
+완료: video.mp4
+  길이: 00:47:23 / 구간: 5개
+  태그: 예산관리, ERP, WBS, 재무, 과제관리
+
+[전체 요약]
+예산 실적 조회 방법과 과제 내용 관리 절차를 설명한다...
+
+[목차]
+  1. [00:00:00] 예산 조회 기초
+  2. [00:12:30] 예산 실적 분석
+  3. [00:24:10] 과제 내용 관리
+  ...
+=======================================================</pre>
+            <div class="guide-sub">배치 처리 예시 (쉘 스크립트)</div>
+            <pre class="guide-code">for f in ./videos/*.mp4; do
+  stem=$(basename "$f" .mp4)
+  python main.py \
+    -i "$f" \
+    -o ./results \
+    --mode local \
+    --device cuda \
+    --compute-type float16 \
+    --input-key "$stem" \
+    --input-name "$stem" \
+    --output-stem "$stem" \
+    --max-workers 2
+done</pre>
+          </div>
+
+          <!-- 방식 2: Manager UI -->
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">2</span>
+              <span class="guide-title">Manager UI &mdash; HTML 대시보드</span>
+              <span class="guide-tag">manager 필요 :8080</span>
+            </div>
+            <div class="guide-desc">이 화면. 파일 드래그 후 실행 버튼. 로그 실시간 확인, 결과 탭 조회.</div>
+            <div class="guide-meta">
+              <span class="guide-chip chip-ok">Whisper: subprocess 내</span>
+              <span class="guide-chip chip-ok">GPT: subprocess 내</span>
+              <span class="guide-chip chip-warn">1개씩 처리</span>
+              <span class="guide-chip chip-ok">비동기 (폴링)</span>
+            </div>
+            <div class="guide-sub">manager 서버 시작</div>
+            <pre class="guide-code">python manager.py --port 8080 --host 127.0.0.1</pre>
+            <div class="guide-sub">내부 실행 명령 (UI 조작 시 자동 구성)</div>
+            <pre class="guide-code">python main.py \
+  -i cache/uploads/{파일명}.mp4 \
+  -o results/ \
+  --mode {선택한 STT 모드} \
+  --device {선택한 장치} \
+  --compute-type {선택한 정밀도} \
+  --api-key {settings.json openai_api_key, mode=api 시만 포함} \
+  --max-workers {입력한 값, 빈값=생략} \
+  --input-key {입력한 Key, 빈값=생략} \
+  --input-name {입력한 이름, 빈값=생략} \
+  --target-segments {입력한 구간 수, 빈값=생략} \
+  --output-stem {입력한 파일명, 빈값=생략} \
+  [--skip-llm]   # LLM 스킵 체크 시
+  [--force]      # 강제 재실행 체크 시</pre>
+            <div class="guide-sub">화면 출력 (각 탭)</div>
+            <pre class="guide-code">실행 로그 탭  → main.py stdout 실시간 스트리밍 (1초 폴링)
+목차 탭       → local[0].timeline_text[] 구간 목록
+요약 탭       → local[0].summary (한국어 전체 요약)
+SRT 탭        → local[0].timestamp_script_correction (교정본 우선, 없으면 원본)
+태그 탭       → local[0].tag_text (한국어) + local[0].ko2en_tag_text (영문)
+영문 탭       → local[0].ko2en_summary + ko2en_timeline_text[]</pre>
+            <div class="guide-sub">결과 파일 위치</div>
+            <pre class="guide-code">results/{입력파일명}.json
+results/{입력파일명}.srt
+results/{입력파일명}_eng.srt</pre>
+          </div>
+
+          <!-- 방식 3: REST API -->
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">3</span>
+              <span class="guide-title">REST API &mdash; curl / HTTP 클라이언트</span>
+              <span class="guide-tag">manager 필요 :8080</span>
+            </div>
+            <div class="guide-desc">외부 시스템에서 HTTP로 호출. 파일 업로드 후 상태 폴링으로 결과 수신.</div>
+            <div class="guide-meta">
+              <span class="guide-chip chip-ok">Whisper: subprocess 내</span>
+              <span class="guide-chip chip-ok">GPT: subprocess 내</span>
+              <span class="guide-chip chip-warn">1개씩 처리</span>
+              <span class="guide-chip chip-ok">비동기 (폴링)</span>
+            </div>
+            <div class="guide-sub">① 파일 업로드 + 실행 시작 (전체 파라미터)</div>
+            <pre class="guide-code">curl -X POST http://localhost:8080/api/run \
+  -F "file=@video.mp4" \
+  -F "mode=local" \
+  -F "device=cuda" \
+  -F "compute_type=float16" \
+  -F "max_workers=2" \
+  -F "input_key=ABC001" \
+  -F "input_name=강의제목" \
+  -F "target_segments=" \
+  -F "output_stem=" \
+  -F "skip_llm=false" \
+  -F "force=false"
+
+# 응답
+{ "status": "started", "pid": 12345 }
+# 이미 실행 중이면
+{ "status": "already_running", "pid": 12345 }   # HTTP 400</pre>
+            <div class="guide-sub">② 실행 상태 폴링 (running=false까지 반복)</div>
+            <pre class="guide-code">curl "http://localhost:8080/api/run/status?offset=0"
+
+# 응답 (실행 중)
+{
+  "running": true,
+  "pid": 12345,
+  "returncode": null,
+  "elapsed_sec": 23.4,
+  "new_lines": ["[INFO] STT 완료...", "..."],
+  "total_lines": 42,
+  "log_tail": ["...최근 50줄..."]
+}
+
+# 응답 (완료)
+{
+  "running": false,
+  "returncode": 0,          # 0=성공, 1=실패
+  "elapsed_sec": 87.2,
+  "total_lines": 156
+}</pre>
+            <div class="guide-sub">③ 최신 결과 조회</div>
+            <pre class="guide-code">curl http://localhost:8080/api/result/latest
+
+# 응답: 방식 1 JSON 구조 + _filename 필드 추가
+{ "tag_all_text": "...", "local": [{ ... }], "_filename": "video.json" }</pre>
+            <div class="guide-sub">④ 실행 취소</div>
+            <pre class="guide-code">curl -X POST http://localhost:8080/api/run/cancel
+# 응답: { "status": "cancelled", "pid": 12345 }</pre>
+            <div class="guide-sub">⑤ 설정 조회 / 변경</div>
+            <pre class="guide-code"># 조회 (openai_api_key는 has_openai_key true/false로만 노출)
+curl http://localhost:8080/api/settings
+
+# 변경
+curl -X POST http://localhost:8080/api/settings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "vllm_server_url":    "http://192.168.1.10:8000/v1",
+    "vllm_model":         "gpt-oss-120b",
+    "vllm_temperature":   0.3,
+    "vllm_max_tokens":    8000,
+    "vllm_timeout":       120,
+    "vllm_max_concurrent": 8
+  }'
+# 응답: { "status": "ok" }</pre>
+            <div class="guide-sub">⑥ STT 서버 제어</div>
+            <pre class="guide-code"># 시작
+curl -X POST http://localhost:8080/api/stt/start \
+  -H "Content-Type: application/json" \
+  -d '{"port":9002,"model_path":"./models/faster-whisper/large-v2","device":"cuda","compute_type":"float16","language":"ko","beam_size":5,"max_workers":2}'
+
+# 상태
+curl http://localhost:8080/api/stt/status
+# { "proc_alive": true, "pid": 9999, "port": 9002, "stt_health": {"loaded": true} }
+
+# 로그
+curl "http://localhost:8080/api/stt/log?offset=0"
+
+# 중지
+curl -X POST http://localhost:8080/api/stt/stop</pre>
+            <div class="guide-sub">Python requests 예시 (폴링 루프)</div>
+            <pre class="guide-code">import requests, time
+
+BASE = "http://localhost:8080"
+
+with open("video.mp4", "rb") as f:
+    r = requests.post(f"{BASE}/api/run", files={"file": f}, data={
+        "mode": "local", "device": "cuda", "compute_type": "float16",
+        "max_workers": "2", "input_key": "ABC001", "input_name": "강의제목",
+        "target_segments": "", "output_stem": "", "skip_llm": "false", "force": "false",
+    })
+assert r.json()["status"] == "started"
+
+offset = 0
+while True:
+    s = requests.get(f"{BASE}/api/run/status", params={"offset": offset}).json()
+    for line in s.get("new_lines", []):
+        print(line)
+    offset = s.get("total_lines", offset)
+    if not s["running"]:
+        print(f"완료: returncode={s['returncode']}")
+        break
+    time.sleep(1)
+
+result = requests.get(f"{BASE}/api/result/latest").json()
+print("요약:", result["summary_all_text"])
+print("태그:", result["local"][0]["tag_text"])</pre>
+          </div>
+
+        </div><!-- .guide-wrap -->
+      </div><!-- #tab-guide -->
+
+    </div>
+  </main>
+
+</div>
+
+<!-- 설정 모달 -->
+<div id="modal-overlay" onclick="if(event.target===this)settingsModal.close()">
+  <div id="modal">
+    <div id="modal-head">
+      <h2>⚙ 설정</h2>
+      <button id="modal-close" onclick="settingsModal.close()">✕</button>
+    </div>
+    <div id="modal-body">
+      <div class="modal-section-title">OpenAI API 키</div>
+      <div style="background:var(--bg-p2);border:1px solid var(--bd);border-radius:var(--rs);padding:10px 12px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;">
+          <span style="color:var(--tx2);">키 상태:</span>
+          <span id="m-api-key-status" style="font-weight:600;"></span>
+        </div>
+        <div style="font-size:11px;color:var(--txm);line-height:1.6;">보안상 UI에서 입력할 수 없습니다. 아래 파일을 직접 편집하세요.</div>
+        <div style="margin-top:6px;background:var(--bg-in);border:1px solid var(--bd);border-radius:4px;padding:6px 9px;font-family:var(--mono);font-size:11px;color:var(--ac);">settings.json &rarr; "openai_api_key": "sk-..."</div>
+      </div>
+      <div class="modal-section-title">vLLM 서버</div>
+      <div class="igroup"><label>서버 URL</label><input id="m-vllm-url" class="ifield" type="text" placeholder="http://localhost:8000/v1"></div>
+      <div class="igroup"><label>모델명</label><input id="m-vllm-model" class="ifield" type="text" placeholder="gpt-oss-120b"></div>
+      <div class="row2">
+        <div class="igroup"><label>Temperature</label><input id="m-vllm-temp" class="ifield" type="number" step="0.05" min="0" max="2"></div>
+        <div class="igroup"><label>Max Tokens</label><input id="m-vllm-tokens" class="ifield" type="number"></div>
+      </div>
+      <div class="row2">
+        <div class="igroup"><label>Timeout (s)</label><input id="m-vllm-timeout" class="ifield" type="number"></div>
+        <div class="igroup"><label>Max Concurrent</label><input id="m-vllm-concur" class="ifield" type="number"></div>
+      </div>
+      <div class="modal-section-title">STT 서버 기본값</div>
+      <div class="row2">
+        <div class="igroup"><label>기본 장치</label>
+          <select id="m-stt-device" class="ifield"><option value="auto">Auto</option><option value="cuda">CUDA</option><option value="cpu">CPU</option></select></div>
+        <div class="igroup"><label>기본 연산 정밀도</label>
+          <select id="m-stt-compute" class="ifield"><option value="float16">float16</option><option value="int8">int8</option><option value="float32">float32</option></select></div>
+      </div>
+      <div class="igroup"><label>기본 모델 경로</label><input id="m-stt-model-path" class="ifield" type="text"></div>
+      <div class="modal-section-title">파이프라인 기본값</div>
+      <div class="row2">
+        <div class="igroup"><label>기본 STT 모드</label>
+          <select id="m-run-mode" class="ifield">
+            <option value="auto" selected>Auto (서버→로컬)</option>
+            <option value="local">로컬</option>
+            <option value="server">서버</option>
+            <option value="api">OpenAI API</option>
+          </select></div>
+        <div class="igroup"><label>기본 장치</label>
+          <select id="m-run-device" class="ifield"><option value="auto">Auto</option><option value="cuda">CUDA</option><option value="cpu">CPU</option></select></div>
+      </div>
+      <div class="igroup"><label>구간 분할 등급</label>
+        <select id="m-segment-tier" class="ifield">
+          <option value="auto" selected>Auto (영상 길이로 자동 결정)</option>
+          <option value="T1">T1 (단순, 10분 이하)</option>
+          <option value="T2">T2 (청크 분할, 10~30분)</option>
+          <option value="T3">T3 (청크 + 검증, 30분+)</option>
+        </select></div>
+      <div class="modal-section-title">임베딩</div>
+      <div class="row2">
+        <div class="igroup"><label>장치</label>
+          <select id="m-embed-device" class="ifield">
+            <option value="auto" selected>Auto</option>
+            <option value="cuda">CUDA</option>
+            <option value="cpu">CPU</option>
+          </select></div>
+        <div style="flex:1;"></div>
+      </div>
+    </div>
+    <div id="modal-foot">
+      <span id="modal-save-msg">저장됨 ✓</span>
+      <button class="btn btn-g" onclick="settingsModal.close()">닫기</button>
+      <button class="btn btn-p" onclick="settingsModal.save()">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 프롬프트 수정 모달 -->
+<div id="pm-overlay" onclick="if(event.target===this)promptModal.close()">
+  <div id="pm-box">
+    <div id="pm-head">
+      <div>
+        <div id="pm-title"></div>
+        <div id="pm-key"></div>
+      </div>
+      <button id="pm-close" onclick="promptModal.close()">✕</button>
+    </div>
+    <div id="pm-content">
+      <div id="pm-vars"></div>
+      <textarea id="pm-textarea"></textarea>
+    </div>
+    <div id="pm-foot">
+      <span id="pm-save-msg">저장됨 ✓</span>
+      <button class="btn btn-g" onclick="promptModal.close()">닫기</button>
+      <button class="btn btn-p" onclick="promptModal.save()">저장</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

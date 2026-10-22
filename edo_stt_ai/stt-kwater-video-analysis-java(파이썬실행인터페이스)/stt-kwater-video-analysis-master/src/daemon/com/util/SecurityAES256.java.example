@@ -1,0 +1,87 @@
+package daemon.com.util;
+
+import java.io.UnsupportedEncodingException;
+import java.security.Key;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+public class SecurityAES256 {
+    private String iv;
+    private Key keySpec;
+
+    final String key = "CHANGE_ME_LOCAL_AES_KEY_32_CHARS";
+
+    public SecurityAES256() {
+        try {
+            this.iv = key.substring(0, 16);
+            byte[] keyBytes = new byte[16];
+            byte[] b = key.getBytes("UTF-8");
+            int len = b.length;
+            if (len > keyBytes.length) {
+                len = keyBytes.length;
+            }
+            System.arraycopy(b, 0, keyBytes, 0, len);
+            SecretKeySpec keySpec = new SecretKeySpec(keyBytes, "AES");
+
+            this.keySpec = keySpec;
+        } catch (UnsupportedEncodingException e) {
+            e.printStackTrace();
+        }
+
+    }
+
+    public String decrypt(String str) {
+        String decryptedString = str;
+        Cipher c = null;
+        byte[] byteStr = null;
+        try {
+            if (isNotBlank(str)) {
+                c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                c.init(Cipher.DECRYPT_MODE, keySpec, new IvParameterSpec(iv.getBytes()));
+                byteStr = hexToByteArray(str);
+                decryptedString = new String(c.doFinal(byteStr), "UTF-8");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        if (isBlank(decryptedString)) {
+            return str;
+        }
+
+        return decryptedString;
+    }
+
+    private byte[] hexToByteArray(String hex) {
+        if (hex == null || hex.length() == 0) {
+            return new byte[0];
+        }
+        // 16진수 문자열을 byte로 변환
+        byte[] byteArray = new byte[hex.length() / 2];
+
+        for (int i = 0; i < byteArray.length; i++) {
+            byteArray[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        }
+        return byteArray;
+    }
+
+    public static boolean isNotBlank(final CharSequence cs) {
+        return !isBlank(cs);
+    }
+
+    public static boolean isBlank(final CharSequence cs) {
+        int strLen;
+        if (cs == null || (strLen = cs.length()) == 0) {
+            return true;
+        }
+        for (int i = 0; i < strLen; i++) {
+            if (!Character.isWhitespace(cs.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+}
