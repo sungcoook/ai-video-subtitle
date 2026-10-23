@@ -147,30 +147,10 @@ class Analyses(LegacyAnalyses):
         def check():
             if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set():raise InterruptedError()
         try:
-            if not request or request['state']!='materialized':raise InterruptedError()
-            source=validate_source(request['source_snapshot'],require_text=True)
-            if (snapshot_hash(source)!=request['snapshot_hash'] or run['config_fingerprint']!=fingerprint(self.model)
-                    or request['config_fingerprint']!=run['config_fingerprint']
-                    or run['input_hash']!=request['input_hash'] or run['pipeline']!=PIPELINE_V2):
-                raise DomainError('고정 입력 또는 분석 설정이 변경되었습니다. 다시 요청해주세요.',409)
-            before=dict(getattr(self.model,'metrics',{}))
+            source = self._validated_source(request, run)
+            result = self._generate_result(rid, run, source, check)
             check()
-            payload=analyze(source,self.model,check,checkpoint=json.loads(run['checkpoint']),
-                phase=lambda phase:self._update(rid,phase=phase),
-                save=lambda state,progress:self._update(rid,checkpoint=_json(state),progress=progress,phase='chapters'))
-            metrics=dict(getattr(self.model,'metrics',{}))
-            for key in ('calls','prompt_tokens','completion_tokens','generation_seconds'):
-                if key in metrics:metrics[key]-=before.get(key,0)
-            self._update(rid,phase='validating')
-            result=assemble(source,payload,run,self.model.identity,metrics)
-            check()
-            with self.store.connection() as db:
-                db.execute('BEGIN IMMEDIATE')
-                persisted=db.execute('SELECT * FROM analysis_requests WHERE id=?',(run['request_id'],)).fetchone()
-                if (not persisted or persisted['state']!='materialized'
-                        or persisted['source_snapshot']!=request['source_snapshot']
-                        or persisted['config_fingerprint']!=run['config_fingerprint']):raise InterruptedError()
-                db.execute("UPDATE analysis_runs SET state='completed',phase='completed',result=?,progress=1,error=NULL,error_code=NULL WHERE id=? AND state='running'",(_json(result),rid))
+            self._publish_result(rid, run, request, result)
         except InterruptedError:
             if self.stopping.is_set() or self.worker.stop_event.is_set():
                 self._update(rid,state='queued',phase='waiting_worker',error=None)
@@ -181,3 +161,34 @@ class Analyses(LegacyAnalyses):
         finally:
             with self.lock:
                 self.active=None;self.events.pop(rid,None);self.notified.discard(rid)
+
+    def _validated_source(self, request, run):
+        if not request or request['state']!='materialized':raise InterruptedError()
+        source=validate_source(request['source_snapshot'],require_text=True)
+        if (snapshot_hash(source)!=request['snapshot_hash'] or run['config_fingerprint']!=fingerprint(self.model)
+                or request['config_fingerprint']!=run['config_fingerprint']
+                or run['input_hash']!=request['input_hash'] or run['pipeline']!=PIPELINE_V2):
+            raise DomainError('고정 입력 또는 분석 설정이 변경되었습니다. 다시 요청해주세요.',409)
+        return source
+
+    def _generate_result(self, rid, run, source, check):
+        before=dict(getattr(self.model,'metrics',{}))
+        check()
+        payload=analyze(source,self.model,check,checkpoint=json.loads(run['checkpoint']),
+            phase=lambda phase:self._update(rid,phase=phase),
+            save=lambda state,progress:self._update(rid,checkpoint=_json(state),progress=progress,phase='chapters'))
+        metrics=dict(getattr(self.model,'metrics',{}))
+        for key in ('calls','prompt_tokens','completion_tokens','generation_seconds'):
+            if key in metrics:metrics[key]-=before.get(key,0)
+        self._update(rid,phase='validating')
+        result=assemble(source,payload,run,self.model.identity,metrics)
+        return result
+
+    def _publish_result(self, rid, run, request, result):
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            persisted=db.execute('SELECT * FROM analysis_requests WHERE id=?',(run['request_id'],)).fetchone()
+            if (not persisted or persisted['state']!='materialized'
+                    or persisted['source_snapshot']!=request['source_snapshot']
+                    or persisted['config_fingerprint']!=run['config_fingerprint']):raise InterruptedError()
+            db.execute("UPDATE analysis_runs SET state='completed',phase='completed',result=?,progress=1,error=NULL,error_code=NULL WHERE id=? AND state='running'",(_json(result),rid))
