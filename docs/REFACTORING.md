@@ -61,3 +61,44 @@ UI 계산 모듈 분리 단계는 초기 Node 3개·브라우저 143개를 통�
 
 제한된 실행 권한의 최종 unittest 시도는 150초 시간 초과였다. 같은 추적 소스와 의존성을 사용한
 기존 검증 권한의 재실행에서는 158개 중 157 PASS/1 SKIP였다. 시간 초과 시도를 통과 수에 포함하지 않는다.
+
+## 최종 추적 소스 재검증
+
+제품 소스 검증 기준은 `b46a833`이다. Git 추적 파일만 새 폴더에 추출하고
+`.gitattributes`의 Windows BAT CRLF 규칙을 적용했다. 사전 `.state`나 과거 상위 소스가 없는 상태에서 실행했다.
+이후 전달 문서만 갱신하며 제품 소스와 테스트는 같다.
+
+| 검사 | 실제 결과 |
+|---|---|
+| Windows unittest | 158개: 157 PASS, 1 SKIP, 실패 0 |
+| Node UI 계산 특성화 | 3 PASS, 변경 전 19개 입력/결과 비교 |
+| Chrome 분석 / 검수 / 파형 | 38 / 69 / 36개 PASS, JavaScript 예외 0 |
+| Python / frontend JavaScript 구문 | 73 / 14개 PASS |
+| 소스 체크섬 | 134개 항목 일치, SHA256SUMS를 포함한 소스 135개 |
+| 화면 정적 파일 | 전체 frontend 파일이 시작 기준과 바이트 동일 |
+| 실제 실행본 | 소스 135개 해시 일치, 올바른 경로에서 backend import와 기존 예외 import 호환 확인 |
+| 실행 사용자 파일 | 소스 갱신 전후 2,483개 파일의 크기·수정 시각 동일, DB·CSV는 해시도 동일 |
+
+이 최종 통과 결과는 앞서 기록한 파형 실패 시도와 기존 시각 경계 취약점을 삭제하거나 해결했다는 뜻이 아니다.
+실제 MP4 렌더의 1 SKIP는 FFmpeg/libass 부재 때문이다. 렌더 본문은 시작 기준과 AST가 같다.
+실제 ASR·LLM 품질, 장시간 부하, 새 PC 전체 설치와 다운로드는 실행하지 않았다.
+운영 서버를 시작하거나 재시작하지 않았고, 실제 추론·DB migration은 수행하지 않았다.
+
+## 단계별 주요 변경 파일
+
+경로는 공식 앱 `bangul-subtitle-windows/` 기준이다. 공통 예외 import를 변경한 관련 모듈의 전체 목록은 각 커밋에서 확인한다.
+
+| 단계 | 주요 파일 | 결과 |
+|---|---|---|
+| 검증 기반 | `requirements-test.txt`, `tests/support/*`, `tests/run_*_browser.py`, `tests/test_behavior_baseline.py`, `tests/test_waveforms.py`, `tests/fixtures/behavior_baseline.json` | 독립 실행 도구와 바이트·스키마·과거 결과 특성화. FFmpeg 의존 렌더와 자막 편집/출력 검사를 분리 |
+| 공통 계층 | `backend/app/errors.py`, `subtitle_exports.py`, `store.py`, 관련 예외 import 모듈 | 오류 클래스·자막 직렬화 분리, 기존 store import·pickle 경로 보존 |
+| 모델 경로 | `backend/app/config.py`, `worker.py`, 루트 `docs/MODELS.md` | Turbo 가드 이후 도달 불가능한 새 Qwen 로딩 분기만 정리. Qwen 파일·체크포인트와 runtime 의존성 유지 |
+| API 조립 | `backend/app/batch_routes.py`, `batch_download_routes.py`, `main.py` | 조회·SSE·ZIP의 8개 등록 책임 분리. 처리 본문·경로·요청 DTO·등록 순서 보존 |
+| 자막 저장 준비 | `backend/app/subtitle_results.py`, `store.py`, `tests/test_completion_contract.py` | 검증/준비를 분리하되 원본·revision·분석 요청 트랜잭션과 ValueError 변환 범위 보존 |
+| 업로드 / ZIP 계획 | `backend/app/upload_transfer.py`, `batch_export_plan.py`, `main.py`, `batch_download.py`, `tests/test_file_contracts.py` | 요청 전체 바이트 계수·순수 확인 계획 분리. 공간 검사·실패 정리·파일 순서·계획 해시 보존 |
+| 분석 실행 | `backend/app/analysis_service.py`, `tests/test_analysis_execution.py` | 고정 입력 검사·생성/계측·게시 분리. 기존 v1/v2 처리·종료·재큐잉·입력 변경 시 취소 보존 |
+| UI 특성화 | `tests/test_frontend_values.cjs`, `tests/fixtures/frontend_values_baseline.json` | 제품 UI 분리는 보류. 원래 함수의 19개 계산 결과 검사만 유지 |
+| 추론 작업 | `backend/app/worker.py`, `tests/test_worker_pipeline_contract.py`, `tests/fixtures/worker_pipeline_baseline.json` | 선점한 작업 한 개의 실행 책임 분리. 큐·모델 인자·확정 체크포인트·stop·iterator 정리 순서 보존 |
+
+각 단계의 루트 `docs/ENGINEERING.md`·`docs/REFACTORING.md`·`NEXTSTEP.md`·`TEST_VALIDATION.md`와 소스 체크섬도 함께 갱신했다.
+과거 모델/검증 문서 원문은 `docs/history/`에 보존하며 현재 사양과 구분한다.
