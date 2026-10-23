@@ -6,6 +6,7 @@ import shutil
 import json
 
 ROOT = Path(__file__).resolve().parents[2]
+# Retain old aliases for persisted results; new inference only accepts DEFAULT_MODEL.
 MODEL_REPOS = {
     'komix-medium': 'seastar105/whisper-medium-komixv2',
     'turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
@@ -59,8 +60,6 @@ class Settings:
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id not in KNOWN_MODEL_REPOS[name]:
             return None
-        if name == 'qwen3-asr':
-            return self._qwen_path('qwen3-asr') if self.aligner_path() else None
         korean = name == 'turbo' and repo_id == KOREAN_TURBO_REPO
         variable = 'SUBTITLE_MODEL_' + name.upper().replace('-', '_')
         if korean:
@@ -94,6 +93,7 @@ class Settings:
             return path.resolve()
         return None
 
+    # Historical Qwen checkpoint identities still inspect these file signatures.
     def _qwen_path(self, directory):
         override = os.getenv('SUBTITLE_MODEL_' + directory.upper().replace('-', '_'))
         candidates = [Path(override)] if override else [self.root / 'models' / directory, ROOT / 'models' / directory]

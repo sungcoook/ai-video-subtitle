@@ -137,11 +137,8 @@ class Worker:
         from .config import MODEL_REPOS
         repo_id = repo_id or MODEL_REPOS[name]
         path = self.settings.model_path(name, repo_id)
-        weights = 'model.safetensors' if name == 'qwen3-asr' else 'model.bin'
+        weights = 'model.bin'
         signature = ((path / weights).stat().st_size, (path / weights).stat().st_mtime_ns) if path else None
-        if name == 'qwen3-asr' and self.settings.aligner_path():
-            aligner = self.settings.aligner_path() / 'model.safetensors'
-            signature = (signature, aligner.stat().st_size, aligner.stat().st_mtime_ns)
         key = (name, repo_id, str(path), signature, self.settings.cpu_threads)
         if self.model_key != key or self.model is None:
             self.model = None
@@ -153,13 +150,9 @@ class Worker:
             else:
                 if not path:
                     raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
-                if name == 'qwen3-asr':
-                    from .qwen_asr import QwenASR
-                    self.model = QwenASR(path, self.settings.aligner_path(), self.settings.cpu_threads)
-                else:
-                    from faster_whisper import WhisperModel
-                    self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
-                                             local_files_only=True, cpu_threads=self.settings.cpu_threads)
+                from faster_whisper import WhisperModel
+                self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
+                                         local_files_only=True, cpu_threads=self.settings.cpu_threads)
             self.model_name = name
             self.model_key = key
             self.model_cpu_threads = self.settings.cpu_threads
