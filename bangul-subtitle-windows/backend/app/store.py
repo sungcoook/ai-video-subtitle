@@ -362,8 +362,9 @@ class Store:
             db.execute("UPDATE jobs SET state='stop_requested' WHERE batch_id=? AND state='processing'", (batch_id,))
             pending = db.execute("SELECT 1 FROM jobs WHERE batch_id=? AND state='stop_requested'", (batch_id,)).fetchone()
             stopped = db.execute("SELECT 1 FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchone()
-            if pending or stopped:
-                state = 'stop_requested' if pending else 'stopped'
+            derived = self._derived_pending(db, batch_id)
+            if pending or stopped or derived:
+                state = 'stop_requested' if pending or 'running' in derived else 'stopped'
             else:
                 states = [r['state'] for r in db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,))]
                 failed = states.count('failed')
@@ -384,7 +385,7 @@ class Store:
             if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
                 raise DomainError('다른 자막 생성 작업이 끝난 후 재시작해주세요.', 409)
             jobs = db.execute("SELECT id,path FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchall()
-            if not jobs:
+            if not jobs and not self._derived_pending(db, batch_id):
                 raise DomainError('재시작할 중지 영상이 없습니다.', 409)
             for job in jobs:
                 if not Path(job['path']).is_file():
@@ -477,10 +478,23 @@ class Store:
             rows = db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,)).fetchall()
             failed = sum(r['state'] == 'failed' for r in rows)
             pending = any(r['state'] in ('queued', 'processing') for r in rows)
+            paused = db.execute('SELECT state FROM batches WHERE id=?',(batch_id,)).fetchone()['state'] in ('stopped','stop_requested')
             state = ('stop_requested' if any(r['state'] == 'stop_requested' for r in rows) else
                      'stopped' if any(r['state'] == 'stopped' for r in rows) else
+                     'stopped' if paused and self._derived_pending(db, batch_id) else
                      'interrupted' if pending else ('completed' if not failed else ('failed' if failed == len(rows) else 'partial')))
             db.execute("UPDATE batches SET state=? WHERE id=? AND state NOT IN ('resetting','reset_failed')", (state, batch_id))
+
+    @staticmethod
+    def _derived_pending(db, batch_id):
+        """Optional derived tables do not change the subtitle-only Store contract."""
+        tables = {r['name'] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        states = []
+        for table in ('analysis_requests','analysis_runs','summary_runs'):
+            if table in tables:
+                states.extend(r['state'] for r in db.execute(f"""SELECT r.state FROM {table} r
+                    JOIN jobs j ON j.id=r.job_id WHERE j.batch_id=? AND r.state IN ('pending','queued','running')""", (batch_id,)))
+        return states
 
     def save(self, job_id, revision, changes, segments=None):
         with self.connection() as db:

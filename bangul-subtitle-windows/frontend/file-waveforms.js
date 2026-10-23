@@ -41,7 +41,8 @@
     let moving = false;
     for (const item of entries.values()) {
       if (!item.moving) continue;
-      const fraction = document.hidden || reduced.matches ? 1 : Math.min(1, (now - item.since) / 650);
+      // A queued RAF timestamp may precede a mid-frame progress update.
+      const fraction = document.hidden || reduced.matches ? 1 : Math.max(0, Math.min(1, (now - item.since) / 650));
       const ease = 1 - Math.pow(1 - fraction, 3);
       item.value = fraction === 1 ? item.target : item.from + (item.target - item.from) * ease;
       item.moving = fraction < 1;

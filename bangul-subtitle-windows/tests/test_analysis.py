@@ -287,7 +287,7 @@ class AnalysisTests(unittest.TestCase):
         self.client.app.state.worker.queue.join()
         self.assertEqual(self.manager.status('a')['status'],'failed')
 
-    def test_automatic_analysis_runs_after_all_batch_asr_on_same_thread(self):
+    def test_automatic_analysis_runs_per_video_on_same_thread(self):
         events=[]
         class ASR:
             def transcribe(self,*args,**kwargs):
@@ -309,7 +309,7 @@ class AnalysisTests(unittest.TestCase):
                 response=client.post(f'/api/batches/{bid}/start',headers=headers,json={})
                 self.assertEqual(response.status_code,200,response.text)
                 client.app.state.worker.queue.join()
-                self.assertEqual([x[0] for x in events],['asr','asr','analysis','analysis'])
+                self.assertEqual([x[0] for x in events],['asr','analysis','asr','analysis'])
                 self.assertEqual(len({x[1] for x in events}),1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])
                 self.assertTrue(client.app.state.analyses.status('b')['available'])

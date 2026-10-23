@@ -77,7 +77,7 @@ class Analyses(LegacyAnalyses):
             error=DomainError(str(exc),exc.status);error.code=exc.code
             raise error from None
 
-    def recover(self):
+    def recover(self, job_id=None, *, enqueue=True):
         if self.stopping.is_set():return
         available=self.readiness()['available']
         token=fingerprint(self.model)
@@ -87,9 +87,10 @@ class Analyses(LegacyAnalyses):
                 r.config_fingerprint,r.parent_request_id,r.blocked_reason
                 FROM analysis_requests r JOIN jobs j ON j.id=r.job_id
                 JOIN batches b ON b.id=j.batch_id
-                WHERE r.state='pending' AND b.state NOT IN ('resetting','reset_failed') AND NOT EXISTS
+                WHERE r.state='pending' AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')
+                AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
                 (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id AND other.state IN ('queued','processing','stop_requested'))
-                ORDER BY r.created""").fetchall()
+                ) ORDER BY r.created""",(job_id,job_id,job_id)).fetchall()
             for request in pending:
                 reason='CONFIG_CHANGED' if request['config_fingerprint']!=token else 'MODEL_MISSING' if not available else None
                 if reason!=request['blocked_reason']:
@@ -105,14 +106,20 @@ class Analyses(LegacyAnalyses):
                     (uuid.uuid4().hex,request['job_id'],previous+1,request['source_revision'],request['input_hash'],
                      PIPELINE_V2,_json(self.model.identity),time.time(),request['id'],token,checkpoint))
                 db.execute("UPDATE analysis_requests SET state='materialized',blocked_reason=NULL WHERE id=?",(request['id'],))
-            ids=[r['id'] for r in db.execute("SELECT id FROM analysis_runs WHERE state='queued' ORDER BY created")]
+            ids=[r['id'] for r in db.execute("""SELECT r.id FROM analysis_runs r JOIN jobs j ON j.id=r.job_id
+                JOIN batches b ON b.id=j.batch_id WHERE r.state='queued'
+                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')
+                AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
+                (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id AND other.state IN ('queued','processing','stop_requested')))
+                ORDER BY r.created""",(job_id,job_id,job_id))]
             notify=[rid for rid in ids if rid not in self.notified]
             self.notified.update(notify)
-        for rid in notify:
+        for rid in notify if enqueue else []:
             try:self.worker.submit_analysis(rid)
             except Exception:
                 with self.lock:self.notified.discard(rid)
                 raise
+        return notify
 
     def automatic(self,batch_id):
         # Requests were committed with each STT result. Never backfill old jobs.

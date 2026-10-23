@@ -31,6 +31,7 @@ class Worker:
         self.activity = {}
         self.fault = None
         self.recovering = False
+        self.inline_operation = None
 
     def health(self):
         with self.activity_lock:
@@ -54,6 +55,9 @@ class Worker:
         elif item[0] == 'summary':
             self.summaries.storage_failed(item[1])
         elif item[0] == 'batch':
+            if self.inline_operation:
+                self._recover_operation(self.inline_operation)
+                self.inline_operation = None
             for job in self.store.batch(item[1])['jobs']:
                 if job['state'] in ('processing', 'queued'):
                     self.store.fail_job(job['id'], '작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.')
@@ -105,7 +109,15 @@ class Worker:
                 status['processing_phase'] = {'completed': 'completed', 'failed': 'failed',
                     'waiting': 'queued', 'queued': 'queued'}.get(job['state'], job['state'])
             jobs.append({**job, **status})
-        return {**batch, 'jobs': jobs, 'worker': self.health()}
+        from .workflow_status import snapshot
+        try:
+            if batch.get('storage_error'): raise OSError('Snapshot unavailable')
+            result = snapshot(self.store, {**batch, 'jobs': jobs}, self.analyses, self.summaries)
+        except Exception as exc:
+            logging.error('Workflow progress read failed (%s)', type(exc).__name__)
+            result = {**batch, 'jobs':[{**j,'workflow_state':'unavailable','workflow_phase':'workflow_unavailable'} for j in jobs],
+                      'workflow_completed':0, 'storage_error':batch.get('storage_error') or '목차·요약 진행 상태를 읽지 못했습니다. 디스크·DB 상태를 확인해주세요.'}
+        return {**result, 'worker': self.health()}
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name='subtitle-worker', daemon=True)
@@ -177,6 +189,14 @@ class Worker:
             except queue.Empty:
                 if self.analyses and not self.stop_event.is_set():
                     try:
+                        # A missing local model keeps this video's remaining
+                        # stages pending; resume it before any later video's STT.
+                        for batch in self.store.batches():
+                            if batch['state'] == 'running':
+                                try: self.batch(batch['id'])
+                                except Exception as exc: self._recover_safely(('batch', batch['id']), exc)
+                            if self.fault: break
+                        if self.fault: continue
                         self.analyses.recover()
                         if self.summaries: self.summaries.recover()
                     except Exception as exc:
@@ -198,9 +218,6 @@ class Worker:
                     if self.analyses:
                         self.analyses.model.close()
                     self.batch(item[1])
-                    if self.analyses and not self.stop_event.is_set():
-                        self.analyses.automatic(item[1])
-                        if self.summaries: self.summaries.recover()
                 else:
                     if self.analyses:
                         self.analyses.model.close()
@@ -230,11 +247,40 @@ class Worker:
         for public in batch['jobs']:
             if self.stop_event.is_set():
                 break
-            if public['state'] != 'queued' or not self.store.claim_job(public['id']):
-                continue
-            job = self.store.job(public['id'])
-            self._process_job(job)
+            if not self._batch_running(batch_id): break
+            if public['state'] == 'queued' and self.store.claim_job(public['id']):
+                if self.analyses: self.analyses.model.close()
+                self._process_job(self.store.job(public['id']))
+            if self.store.job(public['id'])['state'] == 'completed':
+                if not self._finish_video(public['id'], batch_id):
+                    if self.analyses: self.analyses.model.close()
+                    return  # Pending resource: keep the batch active, never skip ahead.
         self.store.finish_batch(batch_id)
+        if self.analyses: self.analyses.model.close()
+
+    def _batch_running(self, batch_id):
+        # Do not reload every video's metadata on every stage/idle retry.
+        with self.store.connection() as db:
+            row = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
+            return bool(row and row['state']=='running')
+
+    def _finish_video(self, job_id, batch_id):
+        """Run derived stages inline on this worker, never wait on its own queue."""
+        for service in (self.analyses, self.summaries):
+            if not service or self.stop_event.is_set(): continue
+            # Pausing waits for the current native stage to finish, then keeps
+            # unstarted stages and all later videos intact for restart.
+            if not self._batch_running(batch_id): return True
+            self.model = self.model_name = self.model_key = None
+            gc.collect()
+            for rid in service.recover(job_id, enqueue=False) or []:
+                self.inline_operation = ('analysis' if service is self.analyses else 'summary', rid)
+                service.execute(rid)
+                self.inline_operation = None
+            status = service.status(job_id)
+            if status['status'] in ('queued','running'):
+                return False
+        return True
 
 
     def _process_job(self, job):

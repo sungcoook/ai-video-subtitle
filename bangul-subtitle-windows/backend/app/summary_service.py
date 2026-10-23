@@ -86,16 +86,18 @@ class Summaries:
         self.recover()
         return self.status(job_id)
 
-    def recover(self):
+    def recover(self, job_id=None, *, enqueue=True):
         if self.stopping.is_set() or self.worker.stop_event.is_set(): return
         available, token = self.model.readiness()['available'], fingerprint(self.model)
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             rows = db.execute("""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.state IN ('pending','queued')
-                AND b.state NOT IN ('resetting','reset_failed') AND NOT EXISTS
+                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')
+                AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
                 (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
-                    AND other.state IN ('queued','processing','stop_requested')) ORDER BY s.created""").fetchall()
+                    AND other.state IN ('queued','processing','stop_requested'))) ORDER BY s.created""",
+                (job_id,job_id,job_id)).fetchall()
             notify = []
             for row in rows:
                 reason = 'CONFIG_CHANGED' if row['config_fingerprint'] != token else 'MODEL_MISSING' if not available else None
@@ -104,11 +106,12 @@ class Summaries:
                 if reason or row['id'] in self.notified: continue
                 db.execute("UPDATE summary_runs SET state='queued' WHERE id=?", (row['id'],))
                 self.notified.add(row['id']); notify.append(row['id'])
-        for rid in notify:
+        for rid in notify if enqueue else []:
             try: self.worker.submit_summary(rid)
             except Exception:
                 with self.lock: self.notified.discard(rid)
                 raise
+        return notify
 
     def update(self, rid, **values):
         with self.store.connection() as db:
