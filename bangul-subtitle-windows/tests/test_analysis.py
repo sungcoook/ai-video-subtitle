@@ -131,10 +131,10 @@ class AnalysisTests(unittest.TestCase):
         json_response=self.client.get('/api/videos/a/analysis/download?format=json')
         self.assertEqual(json_response.status_code,200)
         downloaded=json_response.json()
-        self.assertEqual(downloaded['schema_version'],3)
+        self.assertEqual(downloaded['schema_version'],4)
         self.assertEqual(downloaded['analysis_id'],result['analysis_id'])
-        self.assertEqual(downloaded['summary'],result['summary'])
-        self.assertEqual(downloaded['summary_evidence'],result['summary_evidence'])
+        self.assertNotIn('summary',downloaded)
+        self.assertNotIn('summary_evidence',downloaded)
         self.assertTrue(downloaded['chapters'])
         self.assertEqual(set(downloaded['chapters'][0]),
             {'id','title','start_ms','end_ms','owned_segment_ids','source_segment_ids'})
@@ -142,7 +142,7 @@ class AnalysisTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(body.content)) as archive:
             self.assertEqual(len(archive.namelist()),4)
             data=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.analysis.json'))))
-            self.assertEqual(data['schema_version'],3)
+            self.assertEqual(data['schema_version'],4)
             self.assertEqual(data,downloaded)
             compat=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.km101.json'))))
             self.assertEqual(len(compat['local']),1)
@@ -205,10 +205,11 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertFalse(response.content.startswith(b'\xef\xbb\xbf'))
         value=response.json();local=value['local'][0]
-        self.assertEqual(value['summary_all_text'],result['summary'])
+        self.assertNotIn('summary_all_text',value)
+        self.assertNotIn('summary',local)
         self.assertEqual(local['timestamp_script_correction'],'')
         self.assertEqual(local['contents_text'][0]['main_title'],result['chapters'][0]['title'])
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],3)
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],4)
 
     def test_legacy_saved_result_stays_readable_and_requires_explicit_upgrade(self):
         result=self.generate()['result'];legacy={**result,'schema_version':1,'chapters':[dict(c,summary='과거 목차 요약') for c in result['chapters']]}
@@ -221,7 +222,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertTrue(status['available']);self.assertFalse(status['km101_ready'])
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=km101').status_code,409)
-        self.assertEqual(self.generate()['result']['schema_version'],3)
+        self.assertEqual(self.generate()['result']['schema_version'],4)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):
         self.make('b')
@@ -236,7 +237,7 @@ class AnalysisTests(unittest.TestCase):
             'format':'analysis','encoding':'utf-8','plan_key':plan['plan_key'],'allow_partial':True})
         self.assertEqual(response.status_code,409)
 
-    def test_checkpoint_reuses_completed_windows_after_failure(self):
+    def test_checkpoint_reuses_boundaries_after_title_failure(self):
         self.manager.cancel('a')
         source=self.settings.root/'long.mp4';source.write_bytes(b'fixture')
         bid=self.store.register([dict(id='long',name='long.mp4',relative_path='long.mp4',path=source,digest='c'*64,duration=120)])
@@ -246,7 +247,7 @@ class AnalysisTests(unittest.TestCase):
         original=self.manager.model.generate;attempts=[]
         def fail_once(prompt,schema,check):
             attempts.append(prompt)
-            if len(attempts)==2:raise DomainError('synthetic temporary failure',503)
+            if len(attempts)==1:raise DomainError('synthetic temporary failure',503)
             value=original(prompt,schema,check)
             return value
         self.manager.model.generate=fail_once
@@ -255,12 +256,14 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.manager.status('long')['status'],'failed')
         with self.store.connection() as db:
             saved=json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
-        self.assertIn('chapters',saved,self.manager.status('long'))
+        self.assertNotIn('chapters',saved,self.manager.status('long'))
         self.assertIn('boundaries',saved)
         calls_before=len(attempts)
+        embeddings_before=self.manager.model.embedding.calls
         result=self.generate('long')['result']
         self.assertEqual([sid for c in result['chapters'] for sid in c['owned_segment_ids']],[r['id'] for r in self.store.result('long')['segments']])
-        self.assertNotEqual(attempts[calls_before],attempts[0])
+        self.assertEqual(attempts[calls_before],attempts[0])
+        self.assertEqual(self.manager.model.embedding.calls,embeddings_before)
 
     def test_missing_resources_does_not_change_subtitle_state(self):
         self.manager.model.readiness=lambda:{'available':False,'reason':'fixture unavailable'}
@@ -306,7 +309,7 @@ class AnalysisTests(unittest.TestCase):
                 response=client.post(f'/api/batches/{bid}/start',headers=headers,json={})
                 self.assertEqual(response.status_code,200,response.text)
                 client.app.state.worker.queue.join()
-                self.assertEqual([x[0] for x in events],['asr','asr','analysis','analysis','analysis','analysis'])
+                self.assertEqual([x[0] for x in events],['asr','asr','analysis','analysis'])
                 self.assertEqual(len({x[1] for x in events}),1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])
                 self.assertTrue(client.app.state.analyses.status('b')['available'])

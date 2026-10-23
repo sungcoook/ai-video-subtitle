@@ -1,10 +1,12 @@
 # 방울자막 — 다음 작업
 
-## 자막 분석 (2026-10-23)
+## 목차 전용 AI 분석 (2026-10-23)
 
-목차 경계는 **Harrier OSS v1 270M + Python**, 목차 제목과 영상 전체 요약은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 목차별 요약 생성·표시는 제거했습니다. 자막·원본 ID/시간·검수·영상별 다운로드·자동 분석 순서는 유지합니다.
-새 JSON은 schema v3이며 과거 v1/v2 읽기 호환을 유지합니다. 첫 시작에 모델을 자동 준비하고 분석 중에는 로컬 파일만 사용합니다.
-Windows Python 167개 중 166 PASS/FFmpeg 1 SKIP, Chrome 38 PASS/JS 예외 0, Node 3 PASS입니다. 설계·설정은 [상세 설계](docs/HARRIER_QWEN35_DESIGN.md), 실제 성능과 한계는 [검증 보고서](docs/audit/HARRIER_QWEN35_20261023.md)를 따릅니다. 사람 품질·Rocky 검증은 미완료입니다.
+목차 경계는 **Harrier OSS v1 270M + Python 전역 DP**, 각 목차 제목은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 현재는 목차 분할·제목·원문 시간 탐색만 제공합니다. 전체 요약·구간 요약·키워드는 생성·표시하지 않으며 전체 요약은 추후 별도 구현합니다.
+새 native JSON은 schema_version=4, analysis_kind=chapters_only입니다. summary·summary_evidence·keywords·fact_coverage를 생략하며 빈 요약으로 위장하지 않습니다. 기존 v1/v2/v3 저장 결과는 읽기 호환으로 보존하고, 이전 설정 결과는 명시적으로 갱신합니다.
+전체 Windows unittest 171개 중 170 PASS/FFmpeg 1 SKIP(50.964초), Chrome 38 PASS/JS 예외 0, Node 3 PASS를 확인했습니다. 이후 잘린 발화의 제목 발췌 제외를 포함한 목차 전용 회귀 5개를 별도로 통과했습니다. 다양한 영상의 제목·경계 품질과 Rocky 운영 검증은 미완료입니다.
+설계는 [상세 설계](docs/HARRIER_QWEN35_DESIGN.md), 이번 검증은 [목차 전용 보고서](docs/audit/CHAPTERS_ONLY_20261023.md)를 따릅니다.
+
 
 다음 검증: tuning/evaluation을 분리한 한국어 자막과 사람 경계, 관련 세부 주제의 과소 분할, 요약 금지/조건 의미 보존·제목 대표성, 긴 영상·대량 영상 재로딩/캐시 비용, Rocky Linux·OS 전체 폐쇄망이다. 합성 자료 1회의 시간 차이를 속도 우위로 일반화하지 않는다. 이전 0.6B/4B 결과·가중치·사용자 DB/사전은 보존한다.
 

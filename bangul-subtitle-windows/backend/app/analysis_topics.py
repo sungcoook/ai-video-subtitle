@@ -1,4 +1,4 @@
-"""Harrier owns boundaries; Qwen generates only titles and whole-video summary."""
+"""Harrier owns boundaries; Qwen generates chapter titles only."""
 import hashlib
 import json
 import re
@@ -7,10 +7,10 @@ import time
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import check_evidence, validate_coverage, fail
 from .analysis_boundaries import BoundarySettings, boundary_fingerprint, detect_boundaries
-from .analysis_generation import encoded, title_chapters, whole_summary, korean
+from .analysis_generation import encoded, title_chapters, korean
 from .analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_SHA
 
-PIPELINE_V2 = 'harrier270m-global-dp-qwen35-titles-whole-summary-v3-2'
+PIPELINE_V2 = 'harrier270m-global-dp-qwen35-chapter-titles-v4-1'
 
 
 def fingerprint(model):
@@ -100,7 +100,7 @@ def analyze(source, model, check, *, checkpoint=None, save=None, phase=None):
         validate_coverage(boundaries, source.segments)
     else:
         if phase: phase('embedding')
-        # Release only on a real embedding pass; title/summary calls share one LLM process.
+        # Release only on a real embedding pass, before loading the title model.
         model.close()
         began = time.perf_counter()
         embedding_before = dict(embedding.metrics)
@@ -113,9 +113,6 @@ def analyze(source, model, check, *, checkpoint=None, save=None, phase=None):
                                             for key, value in embedding.metrics.items()}
         state.update(boundaries=boundaries, boundary_diagnostics=diagnostics)
         persist(.25)
-    if phase: phase('loading')
-    model.start(check)
-    if phase: phase('chapters')
     title_began = time.perf_counter()
     if 'chapters' in state:
         chapters = state['chapters']
@@ -123,26 +120,17 @@ def analyze(source, model, check, *, checkpoint=None, save=None, phase=None):
         if [{k:v for k,v in c.items() if k in boundaries[0]} for c in chapters] != boundaries:
             fail('CHECKPOINT_INVALID', '저장된 제목이 확정 목차와 일치하지 않습니다.')
     else:
+        if phase: phase('loading')
+        model.start(check)
+        if phase: phase('chapters')
         chapters = title_chapters(boundaries, source, model, check)
         validate_new_chapters(chapters, source)
         state['chapters'] = chapters
-        persist(.6)
+        persist(.9)
     title_seconds = time.perf_counter()-title_began
-    if phase: phase('summary')
-    summary_began = time.perf_counter()
-    claims, levels = whole_summary(source, model, check, phase)
-    candidates = keyword_vocabulary([s for s in source.segments if s.text.strip()])
-    keywords = []
-    for text in candidates:
-        evidence = [s.id for s in source.segments if text in s.text]
-        if evidence:
-            keywords.append(dict(text=text, evidence_ids=evidence))
-        if len(keywords) == 15: break
     check()
-    return dict(summary=' '.join(c['text'] for c in claims), summary_evidence=claims,
-        chapters=chapters, keywords=keywords, diagnostics=[dict(code='semantic_boundaries', **diagnostics)],
+    return dict(analysis_kind='chapters_only',
+        chapters=chapters, diagnostics=[dict(code='semantic_boundaries', **diagnostics)],
         embedding_provenance=dict(model=HARRIER_REPO, revision=HARRIER_REVISION, sha256=HARRIER_SHA),
-        analysis_timings=dict(title_seconds=title_seconds, summary_seconds=time.perf_counter()-summary_began),
-        fact_coverage=dict(status='mechanical_mapping_only', method='source-summary',
-                           reduction_levels=levels, semantic_review_required=True),
+        analysis_timings=dict(title_seconds=title_seconds),
         pipeline_fingerprint=token, snapshot_hash=digest)

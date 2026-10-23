@@ -266,17 +266,15 @@ class TimelineEntry(FrozenContract):
         return self
 
 
-class VideoAnalysisEntry(FrozenContract):
+class ChapterVideoEntry(FrozenContract):
     contents_text: Annotated[tuple[ContentsEntry, ...], Field(min_length=1)]
     timeline_text: Annotated[tuple[TimelineEntry, ...], Field(min_length=1)]
     input_key: Nonempty
     input_name: Nonempty
-    tag_text: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
     timestamp_script: Nonempty
     timestamp_script_correction: str
     full_script: Nonempty
     full_script_correction: str
-    summary: Nonempty
 
     @model_validator(mode='after')
     def consistent_chapters(self):
@@ -292,6 +290,18 @@ class VideoAnalysisEntry(FrozenContract):
         if bool(self.timestamp_script_correction) != bool(self.full_script_correction):
             raise ValueError('correction scripts disagree')
         return self
+
+
+class VideoAnalysisEntry(ChapterVideoEntry):
+    tag_text: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
+    summary: Nonempty
+
+
+class ChapterOnlyProjection(FrozenContract):
+    schema_version: Literal[4]
+    analysis_kind: Literal['chapters_only']
+    error_message: Literal['']
+    local: Annotated[tuple[ChapterVideoEntry, ...], Field(min_length=1, max_length=1)]
 
 
 class KM101Result(FrozenContract):

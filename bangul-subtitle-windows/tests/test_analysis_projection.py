@@ -19,7 +19,7 @@ class ProjectionTests(unittest.TestCase):
     def test_one_video_exact_fields_shared_titles_and_original_scripts(self):
         s,result=self.fixture();value=km101(result,s)
         self.assertEqual(len(value['local']),1)
-        self.assertEqual(len(value['local'][0]),10)
+        self.assertEqual(len(value['local'][0]),8)
         local=value['local'][0]
         self.assertEqual(local['input_key'],'test')
         self.assertEqual(local['input_name'],'합성')
@@ -56,7 +56,10 @@ class ProjectionTests(unittest.TestCase):
 
     def test_new_schema_removes_summary_and_legacy_v1_stays_readable(self):
         s,result=self.fixture();native=native_v1(result)
-        self.assertEqual(native['schema_version'],3)
+        self.assertEqual(native['schema_version'],4)
+        self.assertNotIn('summary',native)
+        self.assertNotIn('keywords',native)
+        self.assertNotIn('summary_all_text',km101(result,s))
         self.assertNotIn('summary',native['chapters'][0])
         self.assertTrue(all('timeline_summary' not in t for t in km101(result,s)['local'][0]['timeline_text']))
         legacy=dict(schema_version=1,chapters=[dict(title='이전 제목',summary='이전 구간 요약')])

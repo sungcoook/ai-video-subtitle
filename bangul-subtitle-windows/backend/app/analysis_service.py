@@ -65,7 +65,7 @@ class Analyses(LegacyAnalyses):
 
     @staticmethod
     def conflict():
-        error=DomainError('기존 요약 생성을 취소한 뒤 최신 저장본으로 갱신해주세요.',409)
+        error=DomainError('기존 목차 생성을 취소한 뒤 최신 저장본으로 갱신해주세요.',409)
         error.code='ACTIVE_SOURCE_CONFLICT'
         raise error
 
@@ -163,7 +163,7 @@ class Analyses(LegacyAnalyses):
             else:self._update(rid,state='cancelled',phase='cancelled',error=None)
         except Exception as exc:
             safe=isinstance(exc,(DomainError,SourceContractError))
-            self._update(rid,state='failed',phase='failed',error=str(exc) if safe else '요약·목차 생성에 실패했습니다. 다시 시도해주세요.',error_code=getattr(exc,'code','ANALYSIS_FAILED'))
+            self._update(rid,state='failed',phase='failed',error=str(exc) if safe else '목차 생성에 실패했습니다. 다시 시도해주세요.',error_code=getattr(exc,'code','ANALYSIS_FAILED'))
         finally:
             with self.lock:
                 self.active=None;self.events.pop(rid,None);self.notified.discard(rid)

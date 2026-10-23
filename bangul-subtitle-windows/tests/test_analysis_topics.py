@@ -143,7 +143,8 @@ class TopicTests(unittest.TestCase):
         self.assertEqual([c['start_ms'] for c in result['chapters']],[0,10000])
         self.assertTrue(all('summary' not in c and 'key_facts' not in c for c in result['chapters']))
         self.assertTrue(all('end_segment_id' not in p for p in model.calls))
-        self.assertIn('정리한다',result['summary'])
+        self.assertNotIn('summary',result)
+        self.assertEqual(len(model.calls),1)
         self.assertTrue(model.embedding.closed)
 
     def test_single_topic_no_punctuation_short_and_blank_ownership(self):
@@ -182,7 +183,7 @@ class TopicTests(unittest.TestCase):
         first=analyze(s,model,lambda:None,save=lambda value,p:states.append(deepcopy(value)))
         resumed=Model();second=analyze(s,resumed,lambda:None,checkpoint=states[-1])
         self.assertEqual(resumed.embedding.calls,0)
-        self.assertEqual(len(resumed.calls),1)
+        self.assertEqual(len(resumed.calls),0)
         self.assertEqual(first['chapters'],second['chapters'])
         state=deepcopy(states[-1]);state['chapters'][0]['owned_segment_ids']=['invented']
         with self.assertRaises(DomainError):analyze(s,Model(),lambda:None,checkpoint=state)
@@ -208,15 +209,6 @@ class TopicTests(unittest.TestCase):
             else:
                 with self.subTest(kind=kind),self.assertRaises(DomainError):analyze(s,model,lambda:None)
 
-    def test_summary_must_reference_real_source_and_korean(self):
-        s=source(['안전 점검한다.']);model=Model();original=model.generate
-        for claim in (dict(text='점검한다.',evidence_ids=['invented']),dict(text='점검 99개',evidence_ids=['s1']),dict(text='Safety inspection.',evidence_ids=['s1'])):
-            def bad(prompt,schema,check):
-                if 'claims' in schema['properties']:return dict(claims=[claim])
-                return original(prompt,schema,check)
-            model.generate=bad
-            with self.subTest(claim=claim),self.assertRaises(DomainError):analyze(s,model,lambda:None)
-
     def test_embedding_failure_and_cancellation_do_not_start_qwen(self):
         s=source(['점검한다.','정리한다.']);model=Model()
         def cancel():raise InterruptedError()
@@ -235,10 +227,12 @@ class TopicTests(unittest.TestCase):
         self.assertEqual(second['diagnostics'][0]['embedding_metrics']['texts'],2)
         self.assertEqual(a.embedding.metrics['texts'],4)
 
-    def test_very_long_cue_is_summarized_without_fabricated_times(self):
+    def test_very_long_cue_has_only_title_and_original_times(self):
         s=source(['장비 점검한다. '*500]);result=analyze(s,Model(budget=400),lambda:None)
         self.assertEqual(result['chapters'][0]['owned_segment_ids'],['s0'])
         self.assertEqual((result['chapters'][0]['start_ms'],result['chapters'][0]['end_ms']),(0,9000))
-        self.assertTrue(all(c['evidence_ids']==['s0'] for c in result['summary_evidence']))
+        self.assertEqual(result['analysis_kind'],'chapters_only')
+        self.assertEqual(len(result['chapters']),1)
+        self.assertNotIn('summary_evidence',result)
 
 if __name__=='__main__':unittest.main()

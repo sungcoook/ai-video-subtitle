@@ -5,7 +5,6 @@
 .analysis-actions button {height:30px;font-size:12px;padding:0 10px}
 #analysis-status,#analysis-resource,#analysis-version {font-size:12px;line-height:1.6}
 #analysis-status.error {color:var(--color-danger)}
-#analysis-summary {white-space:pre-wrap;font-size:13px;line-height:1.8;margin:8px 0}
 #chapter-list {list-style:none;margin:8px 0 0;padding:0}
 .chapter-item {border-top:1px solid var(--color-divider);padding:6px 0}
 .chapter-jump {display:flex;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;text-align:left;border:0;padding:6px}
@@ -20,8 +19,5 @@
 .results[data-view="analysis"] #save,.results[data-view="analysis"] #cancel {display:none}
 .results[data-view="analysis"] .analysis-panel {flex:1;min-height:100px;max-height:none;margin:0 12px 8px}
 .subtitle-body[hidden] {display:none}
-#analysis-keywords {display:flex;flex-wrap:wrap;gap:5px}
-.analysis-keyword {border:1px solid var(--color-border);border-radius:10px;padding:2px 8px;font-size:12px}
-.chapter-subtopics {margin:2px 6px 4px 24px;padding-left:12px;font-size:12px;line-height:1.6}
 @media(max-width:480px){.analysis-panel{max-height:230px}.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}}
 @media(max-height:700px) and (min-width:901px){.analysis-panel{max-height:140px}}

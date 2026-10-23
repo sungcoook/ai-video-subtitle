@@ -37,7 +37,7 @@ def current(db, job_id, required=False, identity=None, config_fingerprint=None):
     result = json.loads(saved['result']) if saved else None
     ready = bool(saved and saved['source_revision'] == job['revision'] and saved['input_hash'] == input_hash
                  and saved['pipeline'] == PIPELINE and (identity is None or saved['identity'] == _json(identity)))
-    if result and result.get('schema_version') in (2, 3):
+    if result and result.get('schema_version') in (2, 3, 4):
         from .analysis_schema import capture_source, source_hash, snapshot_hash, SourceContractError
         from .analysis_topics import PIPELINE_V2
         try:
@@ -63,8 +63,8 @@ def current(db, job_id, required=False, identity=None, config_fingerprint=None):
               'completed_source_revision': saved['source_revision'] if saved else None}
     public.update(freshness='current' if ready else 'stale' if saved else 'none',
                   execution_status=latest['state'] if latest else 'none',
-                  km101_ready=bool(ready and result.get('schema_version') in (2, 3)),
-                  km101_reason=None if ready and result.get('schema_version') in (2, 3) else 'schema_upgrade_required' if ready else 'analysis_unavailable')
+                  km101_ready=bool(ready and result.get('schema_version') in (2, 3, 4)),
+                  km101_reason=None if ready and result.get('schema_version') in (2, 3, 4) else 'schema_upgrade_required' if ready else 'analysis_unavailable')
     columns={r['name'] for r in db.execute('PRAGMA table_info(analysis_runs)')}
     if 'phase' in columns:
         public['phase']=latest['phase'] if latest else None
@@ -75,7 +75,7 @@ def current(db, job_id, required=False, identity=None, config_fingerprint=None):
             public.update(status='queued',execution_status='pending',phase='waiting_resource' if pending['blocked_reason'] else 'waiting_worker',
                           blocked_reason=pending['blocked_reason'],request_id=pending['id'])
     if required and not ready:
-        raise DomainError('현재 저장 자막의 요약·목차가 준비되지 않았습니다. 생성 또는 갱신 후 내려받아주세요.', 409)
+        raise DomainError('현재 저장 자막의 목차가 준비되지 않았습니다. 생성 또는 갱신 후 내려받아주세요.', 409)
     return public
 
 
@@ -136,7 +136,7 @@ class LegacyAnalyses:
             db.execute('BEGIN IMMEDIATE')
             job, rows, h = snapshot(db, job_id)
             if job['state'] != 'completed' or not rows:
-                raise DomainError('자막 생성이 완료된 영상에서 요약·목차를 만들 수 있습니다.', 409)
+                raise DomainError('자막 생성이 완료된 영상에서 목차를 만들 수 있습니다.', 409)
             previous = db.execute('SELECT * FROM analysis_runs WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1',
                                   (job_id,)).fetchone()
             identity = _json(self.model.identity)

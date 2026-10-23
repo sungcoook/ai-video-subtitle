@@ -126,10 +126,13 @@ def evaluate(manifest, sources, *, model_factory=LlamaTextModel):
                         else:
                             output = model.generate('다음 자막의 핵심 사실·부정·조건을 보존해 한국어로 요약하라. 자료:\n' + text, schema, check)
                         check()
-                        if (not isinstance(output,dict) or not isinstance(output.get('summary'), str)
-                                or not output['summary'].strip()):
+                        if not isinstance(output,dict):
                             raise DomainError('평가 출력 형식이 유효하지 않습니다.', 409)
-                        if manifest.pipeline=='summary_prompt' and set(output)!={'summary'}:
+                        if manifest.pipeline=='topics_v3':
+                            if output.get('analysis_kind')!='chapters_only' or not output.get('chapters'):
+                                raise DomainError('목차 평가 출력 형식이 유효하지 않습니다.',409)
+                        elif (set(output)!={'summary'} or not isinstance(output['summary'],str)
+                                or not output['summary'].strip()):
                             raise DomainError('평가 출력 형식이 유효하지 않습니다.',409)
                         peak = model.metrics.get('peak_rss_bytes') or None
                         row.update(status='generated', output=output, peak_model_rss_bytes=peak,

@@ -86,7 +86,7 @@ class BatchDownloads:
                                        config_fingerprint=fingerprint(self.worker.analyses.model))
                     if not analysis['available']:
                         excluded.append({'id': job['id'], 'name': job['name'], 'relative_path': job['relative_path'],
-                                         'reason': '요약·목차 갱신 필요' if analysis['status'] == 'stale' else '요약·목차 준비 안 됨'})
+                                         'reason': '목차 갱신 필요' if analysis['status'] == 'stale' else '목차 준비 안 됨'})
                         continue
                     job['analysis_id'] = analysis['result']['analysis_id']
                     job['analysis_revision'] = analysis['result']['analysis_revision']
@@ -183,7 +183,7 @@ class BatchDownloads:
                     if result['analysis_id'] != file['analysis_id']:
                         raise DomainError('요약 저장본이 변경되었습니다. 다운로드 대상을 다시 확인해주세요.', 409)
                     from .analysis_compat import saved_km101
-                    compat=saved_km101(db,result) if result.get('schema_version') in (2,3) else None
+                    compat=saved_km101(db,result) if result.get('schema_version') in (2,3,4) else None
                     content = json.dumps(dict(result=result,compat=compat), ensure_ascii=False).encode('utf-8')
                 else:
                     rows = current_segments(db, file['id'])

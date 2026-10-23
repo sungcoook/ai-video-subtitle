@@ -25,15 +25,15 @@ def register_analysis_routes(app):
     @app.get('/api/videos/{job_id}/analysis/download')
     def download(job_id: str, format: str = 'txt'):
         if format not in ('txt', 'zip', 'json', 'vtt', 'km101'):
-            raise DomainError('요약 다운로드 형식이 유효하지 않습니다.')
+            raise DomainError('목차 다운로드 형식이 유효하지 않습니다.')
         with app.state.store.connection() as db:
             db.execute('BEGIN')
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
                 config_fingerprint=fingerprint(app.state.analyses.model))['result']
-            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version') in (2,3)) else None
+            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version') in (2,3,4)) else None
         files = export_files(result,compat)
         if format == 'zip':
-            filename, content, mime = safe_stem(result['media']['filename']) + '.요약목차.zip', single_zip(result,compat), 'application/zip'
+            filename, content, mime = safe_stem(result['media']['filename']) + ('.목차.zip' if result.get('schema_version')==4 else '.요약목차.zip'), single_zip(result,compat), 'application/zip'
         else:
             suffix='.km101.json' if format=='km101' else '.analysis.json' if format=='json' else '.'+format
             filename, content = next((n, v) for n, v in files.items() if n.endswith(suffix))

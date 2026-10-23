@@ -3,7 +3,7 @@ import json
 import time
 from pathlib import PurePath
 
-from .analysis_schema import (KM101Result, render_original_scripts, render_saved_scripts,
+from .analysis_schema import (KM101Result, ChapterOnlyProjection, render_original_scripts, render_saved_scripts,
                               snapshot_hash, source_hash, validate_source)
 from .analysis_validation import (Topic, closed, partition, validate_coverage, validate_summary,
                                   check_evidence, fail)
@@ -53,13 +53,18 @@ def validate_result(result, source):
     from .analysis_topics import validate_new_chapters
     from .analysis_generation import WholeSummary, korean, summary_conditions
     source=validate_source(source, require_text=True)
-    if (type(result.get('schema_version')) is not int or result['schema_version'] != 3
+    if (type(result.get('schema_version')) is not int or result['schema_version'] not in (3, 4)
             or result.get('snapshot_hash') != snapshot_hash(source)
             or result.get('input_hash') != source_hash(source.segments)
             or result.get('source_revision') != source.source_revision
             or result.get('media') != source.media.model_dump(mode='json',exclude={'job_id'})):
         fail('RESULT_SOURCE_MISMATCH','분석 결과와 고정 입력이 일치하지 않습니다.')
     validate_new_chapters(result.get('chapters'), source)
+    if result['schema_version'] == 4:
+        if (result.get('analysis_kind') != 'chapters_only'
+                or any(key in result for key in ('summary', 'summary_evidence', 'keywords', 'fact_coverage'))):
+            fail('RESULT_INVALID', '목차 전용 결과에 요약 또는 키워드를 포함할 수 없습니다.')
+        return source
     summary=closed(WholeSummary, dict(claims=result.get('summary_evidence')))
     rows={s.id:s for s in source.segments}
     for claim in summary.claims:
@@ -79,7 +84,8 @@ def validate_result(result, source):
 
 
 def assemble(source,payload,run,identity,metrics):
-    result=dict(payload,schema_version=3,analysis_id=run['id'],analysis_revision=run['analysis_revision'],
+    result=dict(payload,schema_version=4 if payload.get('analysis_kind') == 'chapters_only' else 3,
+        analysis_id=run['id'],analysis_revision=run['analysis_revision'],
         source_revision=source.source_revision,input_hash=source_hash(source.segments),
         request_id=run['request_id'],pipeline=run['pipeline'],provenance=identity,execution=metrics,
         media=source.media.model_dump(mode='json',exclude={'job_id'}),
@@ -90,7 +96,7 @@ def assemble(source,payload,run,identity,metrics):
 
 def native_v1(result):
     # A breaking field removal is explicitly versioned; never mislabel it v1.
-    if result.get('schema_version')==3:return result
+    if result.get('schema_version') in (3, 4):return result
     if result.get('schema_version')==1:return result
     if result.get('schema_version') not in (2,3):
         fail('SCHEMA_UPGRADE_REQUIRED','지원하지 않는 분석 결과 버전입니다.')
@@ -103,8 +109,8 @@ def native_v1(result):
 
 
 def km101(result, source):
-    if result.get('schema_version') not in (2,3):
-        fail('SCHEMA_UPGRADE_REQUIRED','km101 형식을 받으려면 요약·목차를 갱신해주세요.')
+    if result.get('schema_version') not in (2,3,4):
+        fail('SCHEMA_UPGRADE_REQUIRED','AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
     source=validate_result(result,source)
     original_srt,original_full=render_original_scripts(source)
     saved_srt,saved_full=render_saved_scripts(source)
@@ -119,6 +125,12 @@ def km101(result, source):
             timeline_start=clock(chapter['start_ms']),timeline_end=clock(chapter['end_ms']))
         if result['schema_version']==2:entry['timeline_summary']=chapter['summary']
         timeline.append(entry)
+    local=dict(contents_text=contents,timeline_text=timeline,input_key=source.media.job_id,
+        input_name=PurePath(source.media.filename).stem,timestamp_script=original_srt,
+        timestamp_script_correction=saved_srt,full_script=original_full,full_script_correction=saved_full)
+    if result['schema_version'] == 4:
+        value=dict(schema_version=4,analysis_kind='chapters_only',error_message='',local=[local])
+        return closed(ChapterOnlyProjection,value).model_dump(mode='json',exclude_none=True)
     tags=[item['text'] for item in result['keywords']]
     value=dict(tag_all_text=tags,summary_all_text=result['summary'],error_message='',local=[dict(
         contents_text=contents,timeline_text=timeline,input_key=source.media.job_id,
@@ -129,8 +141,8 @@ def km101(result, source):
 
 
 def saved_km101(db,result):
-    if result.get('schema_version') not in (2,3):
-        fail('SCHEMA_UPGRADE_REQUIRED','km101 형식을 받으려면 요약·목차를 갱신해주세요.')
+    if result.get('schema_version') not in (2,3,4):
+        fail('SCHEMA_UPGRADE_REQUIRED','AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
     row=db.execute('SELECT source_snapshot FROM analysis_requests WHERE id=?',(result['request_id'],)).fetchone()
     if row is None:fail('SNAPSHOT_INVALID','분석 기준 입력을 찾을 수 없습니다. 다시 생성해주세요.')
     return km101(result,validate_source(row['source_snapshot']))

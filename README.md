@@ -1,16 +1,18 @@
 # 방울자막 — Windows
 
-## 자막 분석 (2026-10-23)
+## 목차 전용 AI 분석 (2026-10-23)
 
-목차 경계는 **Harrier OSS v1 270M + Python**, 목차 제목과 영상 전체 요약은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 목차별 요약 생성·표시는 제거했습니다. 자막·원본 ID/시간·검수·영상별 다운로드·자동 분석 순서는 유지합니다.
-새 JSON은 schema v3이며 과거 v1/v2 읽기 호환을 유지합니다. 첫 시작에 모델을 자동 준비하고 분석 중에는 로컬 파일만 사용합니다.
-Windows Python 167개 중 166 PASS/FFmpeg 1 SKIP, Chrome 38 PASS/JS 예외 0, Node 3 PASS입니다. 설계·설정은 [상세 설계](docs/HARRIER_QWEN35_DESIGN.md), 실제 성능과 한계는 [검증 보고서](docs/audit/HARRIER_QWEN35_20261023.md)를 따릅니다. 사람 품질·Rocky 검증은 미완료입니다.
+목차 경계는 **Harrier OSS v1 270M + Python 전역 DP**, 각 목차 제목은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 현재는 목차 분할·제목·원문 시간 탐색만 제공합니다. 전체 요약·구간 요약·키워드는 생성·표시하지 않으며 전체 요약은 추후 별도 구현합니다.
+새 native JSON은 schema_version=4, analysis_kind=chapters_only입니다. summary·summary_evidence·keywords·fact_coverage를 생략하며 빈 요약으로 위장하지 않습니다. 기존 v1/v2/v3 저장 결과는 읽기 호환으로 보존하고, 이전 설정 결과는 명시적으로 갱신합니다.
+전체 Windows unittest 171개 중 170 PASS/FFmpeg 1 SKIP(50.964초), Chrome 38 PASS/JS 예외 0, Node 3 PASS를 확인했습니다. 이후 잘린 발화의 제목 발췌 제외를 포함한 목차 전용 회귀 5개를 별도로 통과했습니다. 다양한 영상의 제목·경계 품질과 Rocky 운영 검증은 미완료입니다.
+설계는 [상세 설계](docs/HARRIER_QWEN35_DESIGN.md), 이번 검증은 [목차 전용 보고서](docs/audit/CHAPTERS_ONLY_20261023.md)를 따릅니다.
+
 
 이 저장소의 공식 프로젝트는 [`bangul-subtitle-windows/`](bangul-subtitle-windows/)입니다. Windows용 최신 실행·개발 소스, 테스트, 설치 명세와 정적 리소스를 이 경로에 모았습니다.
 
 Windows에서 저장소 루트의 **`방울자막 실행.bat`**을 실행하면 필요한 Python 환경을 준비하고 방울자막을 엽니다. 설치·모델 준비와 기능 안내는 [Windows 실행 안내](bangul-subtitle-windows/README_WINDOWS.md)와 [배포 안내](bangul-subtitle-windows/README_DEPLOYMENT.md)를 확인하세요.
 
-방울자막은 Faster Whisper Large-v3 Turbo로 음성을 인식하고, 자막 검수·편집·다운로드와 영상별 요약·목차 생성을 제공합니다. 브라우저 UI는 정적 HTML/CSS/JavaScript이며 별도 프런트엔드 빌드가 없습니다.
+방울자막은 Faster Whisper Large-v3 Turbo로 음성을 인식하고, 자막 검수·편집·다운로드와 영상별 목차 분할·제목 생성을 제공합니다. 브라우저 UI는 정적 HTML/CSS/JavaScript이며 별도 프런트엔드 빌드가 없습니다.
 
 GitHub에는 모델 가중치, Python 가상환경, SQLite 실행 데이터베이스, 영상·음성 파일, 사전의 운영본을 포함하지 않습니다. 새 PC에서는 앱 안내에 따라 Python 환경과 모델을 별도로 준비해야 합니다.
 

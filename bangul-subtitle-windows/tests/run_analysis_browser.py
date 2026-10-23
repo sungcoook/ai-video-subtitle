@@ -118,7 +118,7 @@ def run():
                 cdp.evaluate("document.getElementById('review-video').pause();document.getElementById('download-toggle').click()")
                 check(f'{width}: analysis downloads ready',"!document.getElementById('download-analysis-txt').disabled&&!document.getElementById('download-analysis-zip').disabled")
                 check(f'{width}: batch analysis action',"Boolean(document.querySelector('[data-batch-format=analysis]'))")
-                check(f'{width}: titles without chapter summaries',"document.querySelectorAll('.analysis-keyword').length>0&&document.querySelectorAll('#chapter-list button').length===2&&document.querySelectorAll('.chapter-summary,.chapter-subtopics').length===0")
+                check(f'{width}: titles without chapter summaries',"!document.getElementById('analysis-summary')&&!document.getElementById('analysis-keywords')&&document.querySelectorAll('#chapter-list button').length===2&&document.querySelectorAll('.chapter-summary,.chapter-subtopics').length===0")
                 check(f'{width}: km101 ready',"!document.getElementById('download-analysis-km101').disabled")
                 check(f'{width}: analysis heading',"document.querySelector('.result-top h2').textContent==='AI 분석'")
                 cdp.evaluate("setDownloadMenu(false);document.querySelector('.results').scrollIntoView({block:'start'})")

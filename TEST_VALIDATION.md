@@ -1,12 +1,10 @@
 # Windows 공식 앱 검증
 
-## 자막 분석 기본 모델 (2026-10-23)
+## 현재 목차 전용 분석
 
-사용자 선택에 따라 요약·목차·제목 분석은 **Qwen3-0.6B Q8_0**을 기본으로 사용한다. Whisper Turbo 음성 인식은 그대로다.
-기존 4B 가중치·저장 결과는 보존하며, 이전 분석은 설정 변경으로 갱신이 필요하다.
-전체 unittest 162개 중 161 PASS/1 SKIP, 실제 합성 분석·native JSON·km101·ZIP 검사를 통과했다.
-정식 의미 품질·속도 우위 판정은 미검증이다. [현재 모델과 검증](docs/ENGINEERING.md#13-자막-분석-기본-모델-교체)을 따른다.
-
+목차 경계는 **Harrier OSS v1 270M + Python 전역 DP**, 각 목차 제목은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 현재는 목차 분할·제목·원문 시간 탐색만 제공합니다. 전체 요약·구간 요약·키워드는 생성·표시하지 않으며 전체 요약은 추후 별도 구현합니다.
+전체 Windows unittest 171개 중 170 PASS/FFmpeg 1 SKIP(50.964초), Chrome 38 PASS/JS 예외 0, Node 3 PASS를 확인했습니다. 이후 잘린 발화의 제목 발췌 제외를 포함한 목차 전용 회귀 5개를 별도로 통과했습니다. 다양한 영상의 제목·경계 품질과 Rocky 운영 검증은 미완료입니다.
+[현행 설계](docs/ENGINEERING.md), [이번 검증](docs/audit/CHAPTERS_ONLY_20261023.md)를 따릅니다.
 
 현재 기준은 `bangul-subtitle-windows/`다. 과거 루트 구현·Small 모델 검사 기록은 [원문 보존](docs/history/TEST_VALIDATION_before_refactoring.md)에서 확인한다. 해당 과거 수치를 현재 통과 수에 합산하지 않는다.
 

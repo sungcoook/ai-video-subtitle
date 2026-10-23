@@ -1,23 +1,8 @@
-# Harrier 목차 분할·Qwen3.5 생성 설계
+# Harrier 목차 분할·Qwen 제목 전용 설계
 
-2026-10-23 / 공식 앱 `bangul-subtitle-windows/`. 확정 요구사항과 구현을 설명한다. 의미 품질 합격이나 Rocky 운영 승인을 의미하지 않는다. 실측은 [검증 보고서](audit/HARRIER_QWEN35_20261023.md)를 따른다.
+2026-10-23 사용자 확정·현재 구현. 전체 요약은 추후 구현한다. 현재 분석은 목차 분할과 각 목차 제목까지다.
 
-## 책임과 변경 영향
-
-| 파일 | 변경 이유 |
-|---|---|
-| `backend/app/analysis_boundaries.py` (신규) | 문맥 단위·코사인 변화·local depth·짧은 구간 병합 및 Python 소유권 확정 |
-| `backend/app/analysis_embedding.py` (신규) | Harrier 고정 snapshot, CPU 배치·last-token pooling·L2, 오프라인 로더 |
-| `backend/app/analysis_generation.py` (신규) | 확정 목차 제목 배치 생성·실제 원문 전체 요약·한국어/근거 검증 |
-| `analysis_topics.py`, `analysis_service.py` | 신규 실행 순서·체크포인트·fingerprint·단계별 계측·모델 준비 상태 |
-| `analysis_model_spec.py`, `analysis_model.py` | Qwen3.5-0.8B Q8_0 기본값·기존 llama.cpp 재사용·로딩 계측 |
-| `analysis_schema.py`, `analysis_compat.py`, `analysis_legacy.py` | v3 저장/내보내기, v1/v2 읽기 호환, 구 생성 경로 폐기 |
-| `analysis_exports.py`, `analysis_routes.py`, `batch_download.py` | TXT/JSON/km101/ZIP에서 새 계약 적용 |
-| `frontend/analysis.js`, `analysis.css` | 목차별 요약 표시 제거·Harrier 단계 표시·기존 재생/검수 유지 |
-| `prepare_analysis.py/.bat`, `start_windows.bat` | 첫 실행 자동 준비·빠른 로컬 검사·고정 해시 설치 |
-| 분석 tests·smoke·browser·benchmark | 경계 오류 재현·소유권·스키마·기존 기능·실모델 검증 |
-
-Whisper Large-v3 Turbo → 고정 자막 snapshot → 문맥 복원 → Harrier → Python 경계 확정 → Qwen 제목 → 실제 원문 전체 요약 → 검증·저장·다운로드다. 한 영상이 결과 단위이며 폴더의 여러 영상을 합치지 않는다. 원문 ID·문자열·시간을 분석 때문에 수정하거나 새 시간/ID를 발명하지 않는다.
+Whisper Turbo의 고정 자막 → Harrier 문맥 임베딩 → Python 전역 DP 경계 확정 → Qwen3.5-0.8B Q8_0 제목 → 검증·저장·화면/다운로드다. 원문·ID·시간·사용자 수정은 분석 때문에 바꾸지 않는다. 폴더의 영상을 합치지 않는다.
 
 ## 의미 분할 알고리즘과 근거
 
@@ -42,31 +27,23 @@ Whisper Large-v3 Turbo → 고정 자막 snapshot → 문맥 복원 → Harrier 
 
 축약 환경변수 이름 앞에도 `SUBTITLE_BOUNDARY_`가 붙는다. 모든 설정은 모델·경계 fingerprint에 포함되어 이전 checkpoint와 섞이지 않는다. 값은 조정 가능한 출발점이며 만능 임계값이나 사람 경계 정확도 합격선이 아니다. `COMPLEXITY_PENALTY`를 지정하지 않으면 전체 분산과 단위 수로 계산한다.
 
-## 모델·프롬프트·메모리
+## 생성·모델·메모리
 
-- [Harrier 공식 모델 카드](https://huggingface.co/microsoft/harrier-oss-v1-270m): MIT, 270M, 640차원, 공식 최대 32,768 token. snapshot `31de22b673913c7d658c0f03f792d77c2dcf8ebd`, weight 536,221,640 bytes, SHA256 `90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a`. 공식 Transformers last-token pooling(좌/우 padding 지원)과 L2를 사용한다. CPU float32·eval/inference_mode, KV cache 없음. 모델과 토크나이저 파일을 고정 해시로 검사한다.
-- 좌우 입력은 모두 자막 문서이므로 검색 query instruction을 붙이지 않는 대칭 document 표현을 선택했다. 공식 카드는 retrieval query에는 instruction, document에는 무지시를 사용한다. 공식 STS/분류 instruction을 양쪽에 붙이는 대안도 합성 조정 자료에서 비교했다. 현재 무지시 문서 표현이 이질 주제 2개 경계를 보존했고, 다른 두 방식은 1개만 찾았다. 이는 작은 조정 자료의 관측이며 독립 품질 입증이 아니다.
-- [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B)와 [공식 GGUF](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF): Apache-2.0. `Qwen3.5-0.8B-Q8_0.gguf`, revision `807dfd9a6fadbf703207aac3bfb0b2b3040d077c`, 833,592,096 bytes, SHA256 `37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f`. 해당 공식 저장소의 Q8_0/BF16 계열 중 작은 모델의 양자화 손실을 줄이려 Q8_0을 선택했다. Q4/Q5 한국어 비교를 수행했다고 주장하지 않는다.
-- 기존 llama.cpp **b11789 / b531e4c74**에서 실제 로딩·구조화 JSON을 확인했으므로 실행기를 교체하지 않았다. GGUF에 내장된 Qwen3.5 공식 Jinja template을 사용하고 `enable_thinking=false`, `reasoning=off`, reasoning budget 0을 지정한다. `/think`·`/nothink`를 프롬프트에 넣지 않는다. 실제 template 결과를 토큰화하여 입력+출력 예약을 검사한다.
-- context 8,192, 원문 예산 2,800, 생성 최대 1,500, 여유 256, seed 42, temperature 1.0, top_p 1.0, top_k 20, presence penalty 1.5다. 공식 text 권장값의 penalty 2.0보다 낮게 시작하여 언어 혼합 위험을 줄였다. 이것이 최적값이라는 측정 결과는 아니다. 길이 제한·형식 오류·언어/근거 오류는 제한 재시도 후 안전하게 실패한다.
-- 제품 모델 선택 UI는 이미 제거되어 있었다. 기본 spec·첫 설치·smoke·상태를 한 명세에 연결한다. 과거 0.6B/4B profile은 명시적 개발 비교/복구와 과거 identity용으로 유지한다. 다른 모델로 조용히 대체하지 않는다.
-- 단일 Worker에서 묶음 STT를 먼저 완료하고 ASR 메모리 해제 후 영상별 분석을 실행한다. 새 임베딩 계산 때 기존 Qwen 프로세스를 닫고 Harrier 배치 계산 후 Harrier 참조를 해제한다. 제목/요약/재시도는 같은 Qwen 프로세스를 재사용하며, 동일 입력의 checkpoint는 임베딩과 완료된 제목을 재계산하지 않는다. 큐 idle·STT·render 전에는 기존 Worker 정책대로 분석 모델을 해제한다. 서로 다른 영상은 메모리 동시 상주를 피하는 대신 모델 재로딩 비용을 지불한다. Windows 조합 RSS 약 3.24GiB 관측만으로 전체 16GB PC의 여유를 단정하지 않아 기본 동시 캐시는 도입하지 않았다. 대량 영상 재로딩 비용/OS 캐시·발열을 추가 측정한 뒤 캐시 정책을 변경한다. ONNX·새 추론 엔진은 추가하지 않았다.
+- `analysis_generation.title_chapters`만 생성한다. 장의 앞 6개 cue와 본문에 분산된 cue를 제목별 최대700 token 안에 제공한다. 말줄임표로 끊긴 이전 발화는 발췌에서 제외한다. Qwen은 원문의 핵심 용어를 쓰는 짧은 한국어 제목을 확정 chapter_id마다 반환하며 ID·숫자·언어를 검증한다. 누락·중복·잘못된 구조·토큰 초과는 제한된 제목 재시도/요청 분할로 처리한다. 경계 권한은 없다.
+- 전체 요약의 생성·토큰 창 압축·재종합·금지/중단 조건 검증 호출과 키워드 생성은 새 경로에서 제거했다. `WholeSummary`와 `summary_conditions`는 저장된 v3 결과의 읽기 검증 전용이다. 새 v4에서 호출하지 않는다.
+- Harrier snapshot `31de22b673913c7d658c0f03f792d77c2dcf8ebd`, weight SHA256 `90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a`와 모델/토크나이저 고정 해시는 그대로다. CPU float32·공식 last-token pooling/L2를 사용한다. [공식 카드](https://huggingface.co/microsoft/harrier-oss-v1-270m)의 검색 점수를 목차 정확도로 해석하지 않는다.
+- Qwen은 [ggml-org 공식 Qwen3.5-0.8B Q8_0](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF), revision `807dfd9a6fadbf703207aac3bfb0b2b3040d077c`, 833,592,096 bytes, SHA256 `37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f`다. 기존 llama.cpp b11789, 공식 Jinja/non-thinking, context8192/source2800/output1500/seed42 설정을 유지한다. 모델 교체나 새 가중치 다운로드는 없다.
+- STT·Harrier·Qwen 순차 실행과 기존 전체 CPU 논리 수/명시 환경설정을 유지한다. 새 임베딩 전 Qwen을 해제하고 Harrier 계산 뒤 Harrier를 해제한다. 호환 경계 checkpoint는 임베딩을 재계산하지 않고, 완료된 제목까지 있으면 Qwen도 시작하지 않는다. 독립 TXT 실험의 영속 임베딩 캐시와 제품의 영상별 checkpoint는 다른 비용 범위다.
 
-## 생성·저장 계약
+## 저장·UI·내보내기
 
-- 제목 요청은 가능한 전체 목차를 한 번에 처리한다. 입력은 확정 ID와 해당 범위의 실제 자막 발췌다. 긴 범위의 앞·중간·끝을 토큰 예산 내에서 사용하므로 제목 대표성은 별도 품질 확인 대상이다. 유효한 ID를 enum으로 제한하되, 응답 순서와 무관하게 ID로 매핑한다. 누락·중복·초과·잘못된 구조 또는 문맥/출력 초과 시 이분하여 안전하게 요청한다. 어떤 출력도 경계를 수정할 수 없다.
-- 전체 요약은 제목과 독립적으로 **모든 비공백 실제 자막 내용**을 읽는다. 긴 영상은 token 창 단위의 임시 근거 문장으로 압축하고 다시 종합한다. 임시 텍스트는 목차 단위가 아니며 사용자 결과·JSON·UI·다운로드에 남기지 않는다. 각 최종 문장의 근거를 실제 원본 ID로 복원하고 숫자·언어·일부 한국어 금지/선행 확인 조건을 검사한다. 이는 의미적 entailment나 모든 핵심 사실 보존의 증명이 아니다. 줄지 않는 압축은 최대 8단계 이내 안전하게 중단한다.
-- 키워드 UI는 유지하되 LLM의 새 역할에 추가 생성 책임을 주지 않도록 Python이 원문 부분 문자열을 골라 근거와 함께 제공한다. 후보 순서로 최대 15개를 선택하며 기존 LLM 선정과 다른 순서가 될 수 있다.
-- 새 저장 및 `format=json`은 **schema_version=3**다. 새 목차에는 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`만 있고 `summary`, `summary_claims`, `key_facts`, 새 소주제는 생성하지 않는다. 최상위 `summary`와 `summary_evidence`는 영상 전체 요약이다. 필드 삭제를 v1로 위장하지 않는다.
-- 새 km101은 기존 영상별 10개 필드·원본/수정 대본·밀리초 표기·local 1개를 유지한다. `timeline_summary`를 생략하며 subtitle/timeline_subtitle은 같은 목차 제목을 단일 항목으로 투영한다. 기존 외부 소비자가 `timeline_summary`를 필수로 요구한다면 v3 계약에 맞춰야 한다.
-- 과거 v1/v2 결과와 JSON의 읽기·투영 함수는 유지한다. v2의 `timeline_summary` 타입은 **읽기 호환성 전용** optional이다. 기존 데이터/가중치/원본/수정본을 삭제·재작성하지 않는다. 설정이 바뀐 과거 결과는 stale로 남기며 명시 갱신한다. 과거 pending은 CONFIG_CHANGED, 구 v1 queued 실행은 새 방식으로 갱신하도록 실패시킨다. 폐기한 구간 요약 생성 프롬프트는 실행 코드에서 제거했다.
-- TXT는 전체 요약·키워드·목차 시간/제목, JSON은 v3, chapter VTT는 원래 시간/제목이다. ZIP과 일괄 ZIP은 같은 snapshot을 내보내고 영상별 폴더/manifest·제외/취소 정책을 유지한다. 자막 TXT/SRT/VTT/SMI·검수·MP4 경로는 변경하지 않는다.
-- 신규 요청/결과는 분석 DB에만 기록하며 완료된 자막이 분석 실패 때문에 손상되거나 실패 상태로 바뀌지 않는다. 원본 ID 중복·불량 시간은 생성 전에 snapshot 검사에서 거부한다.
+- pipeline `harrier270m-global-dp-qwen35-chapter-titles-v4-1`, native schema_version=4, analysis_kind=chapters_only다. top-level summary/summary_evidence/keywords/fact_coverage와 목차별 summary를 생략한다. 빈 요약 값을 넣지 않는다. 목차 필드 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`는 유지한다.
+- 새 AI 분석 화면에는 목차 시간과 제목만 있다. 요약/키워드 영역과 단계 안내는 없다. 검수 초안·영상 전환·재생 상태를 유지한 목차 시간 탐색·자막 네 형식/MP4 출력은 보존한다.
+- TXT는 `.목차.txt`, ZIP은 `.목차.zip`, native `.analysis.json`은 v4다. VTT/개별 ZIP/일괄 ZIP은 같은 결과를 사용한다. 기존 format=km101 경로의 v4 투영은 schema_version=4/analysis_kind=chapters_only/error_message/local로 구별하며, local은 기존 대본·목차·시간8필드다. summary_all_text/tag_all_text/local.summary/local.tag_text/timeline_summary는 없다. 구 v2/v3의 기존 요약/태그 투영 계약은 읽기 호환으로 유지한다.
+- 기존 v1/v2/v3 저장 행·모델·자막은 삭제하거나 재작성하지 않는다. 새 fingerprint가 구 요약 결과/체크포인트와 섞이지 않도록 이전 설정은 stale/CONFIG_CHANGED로 유지하고 명시 갱신한다. 신규 생성은 v4만 저장한다. 분석 실패가 완료된 자막을 실패로 바꾸지 않는다.
 
-## 검증·롤백·후속
+## 검증·한계·후속
 
-사전 기준은 소유 ID 일치, 가짜 시간 0, 새 결과의 구간 요약 필드 0, 올바른 제목 매핑, 원문 근거/한국어 생성, 기존 검수·큐·내보내기 회귀 통과다. `test_analysis_topics.py`에서 구 LLM 역순 끝 ID의 정확한 오류 문구를 재현하고, 새 경로에서는 제목 응답 역순·누락·새 ID·중복에 관계없이 경계가 변경되지 않음을 검사한다. 공식 pooling·무잘림·취소·모델 실패·과거 v1/v2·긴 원문·조건 약화 회귀도 포함한다. 실측과 미측정 항목은 별도 검증 보고서에 기록한다.
+사전 기준은 새 생성 요청이 제목 schema만 사용하는 것, summary/reducing 단계0·요약/키워드 출력0, 원문 소유/시간 일치, 정상 UI·개별/일괄 다운로드·과거 읽기·취소/복구 보존이다. [이번 검증 보고서](audit/CHAPTERS_ONLY_20261023.md)에 결과를 기록한다.
 
-롤백은 이 변경 커밋을 revert하고 남겨 둔 이전 모델로 재생성한다. 이전 DB/가중치를 삭제하거나 hard reset·force push하지 않는다. v3 결과 행도 보존하며 구 코드의 새 형식 지원을 가정하지 않는다. 이전 checkpoint를 새 fingerprint에서 재사용하지 않는다.
-
-남은 검증은 사람이 주석한 한국어 tuning/evaluation 분리 자료의 경계 F1/Pk/WindowDiff·필수 사실/부정 보존·제목 대표성, 긴 실제 영상·다수 영상 캐시 비용·최적 CPU threads/batch, Rocky Linux/libc/권한/FFmpeg/Chrome94와 OS 전체 폐쇄망이다. 모델 검색 점수나 구조 테스트 통과를 이 판정으로 대체하지 않는다.
+목차와 제목은 자동 초안이며 원문과 대조해야 한다. 장 시작·분산 발췌는 전체를 다시 요약하는 입력이 아니므로 제목 대표성에 한계가 있다. 사람 주석 한국어 자료의 경계 F1/Pk/WindowDiff·제목 대표성, 긴/다량 영상·열/메모리·Rocky 운영 평가는 미완료다. 전체 요약은 조건 보존과 근거 범위를 별도 설계·평가한 뒤 구현한다. 롤백은 이 변경 커밋을 revert하되 기존 데이터·가중치를 삭제하지 않는다.
