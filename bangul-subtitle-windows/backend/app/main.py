@@ -33,6 +33,7 @@ from .korean_review import KoreanReview
 from .dictionary_learning import DictionaryLearning
 from .upload_guard import UploadGuard, UploadLimit, check_space, route_path
 from .upload_storage import UploadStorage
+from .upload_transfer import UploadBudget
 from .media_probe import probe
 
 EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
@@ -323,7 +324,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 check_space(settings.uploads,settings.upload_reserve_bytes,known_total)
                 target_batch_id = batch_id or uuid.uuid4().hex
                 storage = UploadStorage(settings.uploads, target_batch_id, existing_batch=bool(batch_id))
-                total=0
+                budget=UploadBudget(settings, check_space)
                 for i, upload in enumerate(files):
                     path = None
                     display = upload.filename or '이름 없는 파일'
@@ -337,19 +338,9 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                             raise DomainError('지원하지 않는 파일 확장자입니다.')
                         jid = uuid.uuid4().hex
                         path = storage.create(jid, name)
-                        digest, size = hashlib.sha256(), 0
+                        digest = hashlib.sha256()
                         with path.open('xb') as output:
-                            while chunk := upload.file.read(1024 * 1024):
-                                size += len(chunk)
-                                total += len(chunk)
-                                if total>settings.upload_max_bytes:
-                                    raise UploadLimit('요청 전체 업로드 용량 제한을 초과했습니다.',413)
-                                if size > settings.max_file_bytes:
-                                    raise DomainError('파일별 업로드 용량 제한을 초과했습니다.')
-                                check_space(settings.uploads,settings.upload_reserve_bytes,len(chunk))
-                                check_space(settings.data,settings.upload_reserve_bytes)
-                                digest.update(chunk)
-                                output.write(chunk)
+                            budget.copy(upload.file, output, digest)
                         duration = probe(path)
                         entries.append({'id': jid, 'name': name, 'relative_path': relative, 'path': path,
                                         'duration': duration, 'digest': digest.hexdigest()})

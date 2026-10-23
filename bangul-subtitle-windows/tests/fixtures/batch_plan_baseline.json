@@ -1,0 +1,70 @@
+[
+  {
+    "batch_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "format": "txt",
+    "encoding": "utf-8",
+    "plan_key": "cfd97cfe245ccf6248c4706a9f77ca464ceeb7ca0ee0d80b35a044f5509c5f4b",
+    "archive_filename": "일괄결과-TXT_Turbo_자동_19700101-090000.zip",
+    "total": 3,
+    "available": 2,
+    "excluded_count": 1,
+    "files": [
+      {
+        "id": "first",
+        "name": "영상2.mp4",
+        "relative_path": "a/영상2.mp4",
+        "revision": 0,
+        "filename": "영상2_Turbo_자동_19700101-090000.txt"
+      },
+      {
+        "id": "second",
+        "name": "영상2.mp4",
+        "relative_path": "b/영상2.mp4",
+        "revision": 0,
+        "filename": "영상2_2_Turbo_자동_19700101-090000.txt"
+      }
+    ],
+    "excluded": [
+      {
+        "id": "waiting",
+        "name": "영상10.mp4",
+        "relative_path": "영상10.mp4",
+        "reason": "추론 대기 중"
+      }
+    ]
+  },
+  {
+    "batch_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "format": "txt",
+    "encoding": "utf-8",
+    "plan_key": "8ae5dfd6e686c61c7cb9b131c27dc1d10b555dccea86538e53417abd84ab654e",
+    "archive_filename": "일괄결과-TXT_Turbo_자동_19700101-090000.zip",
+    "total": 3,
+    "available": 2,
+    "excluded_count": 1,
+    "files": [
+      {
+        "id": "first",
+        "name": "영상2.mp4",
+        "relative_path": "a/영상2.mp4",
+        "revision": 1,
+        "filename": "영상2_Turbo_자동_19700101-090000.txt"
+      },
+      {
+        "id": "second",
+        "name": "영상2.mp4",
+        "relative_path": "b/영상2.mp4",
+        "revision": 0,
+        "filename": "영상2_2_Turbo_자동_19700101-090000.txt"
+      }
+    ],
+    "excluded": [
+      {
+        "id": "waiting",
+        "name": "영상10.mp4",
+        "relative_path": "영상10.mp4",
+        "reason": "추론 대기 중"
+      }
+    ]
+  }
+]
