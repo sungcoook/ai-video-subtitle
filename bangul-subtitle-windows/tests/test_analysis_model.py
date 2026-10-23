@@ -86,6 +86,18 @@ class ModelContractTests(unittest.TestCase):
         with self.assertRaises(DomainError):model.generate('작은 사용자 입력', SCHEMA, lambda: None)
         self.assertNotIn('/v1/chat/completions', [p for p, _ in model.requests])
 
+    def test_summary_policy_reuses_runtime_without_changing_title_sampling(self):
+        model=FakeModel(self.settings())
+        model.generate_summary('전체 자막',SCHEMA,lambda:None)
+        summary=next(body for path,body in model.requests if path=='/v1/chat/completions')
+        self.assertEqual(summary['temperature'],.2)
+        self.assertEqual(summary['presence_penalty'],.2)
+        self.assertFalse(summary['chat_template_kwargs']['enable_thinking'])
+        model.requests.clear();model.generate('목차 제목',SCHEMA,lambda:None)
+        title=next(body for path,body in model.requests if path=='/v1/chat/completions')
+        self.assertEqual(title['temperature'],model.spec.temperature)
+        self.assertEqual(title['presence_penalty'],model.spec.presence_penalty)
+
     def test_invalid_template_response_is_safe_and_no_inference_occurs(self):
         model = FakeModel(self.settings())
         def unavailable(*args, **kwargs):raise urllib.error.URLError('private fixture')

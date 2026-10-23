@@ -54,6 +54,7 @@ def normalize_changes(rows, changes):
 class Store:
     def __init__(self, path):
         self.analysis_registration = None
+        self.summary_registration = None
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -465,6 +466,9 @@ class Store:
             if self.analysis_registration:
                 from .analysis_requests import register_source
                 register_source(db, job_id, self.analysis_registration())
+            if self.summary_registration:
+                from .summary_service import register
+                register(db, job_id, self.summary_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
 
     def finish_batch(self, batch_id):

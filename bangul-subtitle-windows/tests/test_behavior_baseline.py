@@ -56,9 +56,13 @@ class OutputBaselineTests(unittest.TestCase):
             self.assertEqual(function.__module__,'backend.app.store')
             self.assertIs(pickle.loads(pickle.dumps(function)),function)
 
-    def test_routes_and_request_schemas_are_unchanged(self):
+    def test_existing_routes_and_schemas_preserved_with_additive_summary_routes(self):
         routes=[dict(path=r.path,methods=sorted(getattr(r,'methods',[]) or [])) for r in create_app().routes]
-        self.assertEqual(routes,FIXTURE['routes'])
+        additions=[dict(path='/api/videos/{job_id}/summary',methods=['GET']),
+                   dict(path='/api/videos/{job_id}/summary',methods=['POST']),
+                   dict(path='/api/videos/{job_id}/summary/cancel',methods=['POST'])]
+        self.assertEqual([r for r in routes if r['path'] in {x['path'] for x in additions}],additions)
+        self.assertEqual([r for r in routes if r not in additions],FIXTURE['routes'])
         self.assertEqual(StartBody.model_json_schema(),FIXTURE['schemas']['start'])
         self.assertEqual(SaveBody.model_json_schema(),FIXTURE['schemas']['save'])
 

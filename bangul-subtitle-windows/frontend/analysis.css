@@ -15,6 +15,7 @@
 #analysis-status,#analysis-resource,#analysis-version {font-size:12px;line-height:1.6}
 #analysis-status {margin-top:10px}
 #analysis-status.error {color:var(--color-danger)}
+#whole-summary-status.error {color:var(--color-danger)}
 #chapter-list {list-style:none;margin:8px 0 0;padding:0}
 .chapter-item {border-top:1px solid var(--color-divider);padding:6px 0}
 .chapter-jump {display:flex;justify-content:flex-start;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere;text-align:left;border:0;padding:6px}

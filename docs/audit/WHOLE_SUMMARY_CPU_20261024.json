@@ -1,0 +1,557 @@
+{
+  "platform": "Windows-11-10.0.26200-SP0",
+  "threads": 16,
+  "sampling": {
+    "temperature": 0.2,
+    "top_p": 0.8,
+    "presence_penalty": 0.2
+  },
+  "model": {
+    "model": "Qwen/Qwen3.5-0.8B",
+    "quantization": "Q8_0",
+    "revision": "807dfd9a6fadbf703207aac3bfb0b2b3040d077c",
+    "sha256": "37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f",
+    "runtime": "llama.cpp-b11789"
+  },
+  "human_quality_assessed": false,
+  "runs": [
+    {
+      "case": "short",
+      "source_segments": 5,
+      "source_characters": 154,
+      "status": "completed",
+      "result": {
+        "summary": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.\n\n이상이 발견되면 작업을 중단하고 담당자에게 알립니다.\n\n작업 전에는 전원을 끄고 장비가 멈췄는지 확인합니다.\n\n보호구를 착용하고 두 사람이 함께 장비 상태를 점검합니다.\n\n작업을 마치면 도구 3개를 정리하고 점검 기록을 남깁니다.",
+        "summary_evidence": [
+          {
+            "text": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.",
+            "evidence_ids": [
+              "s1"
+            ]
+          },
+          {
+            "text": "이상이 발견되면 작업을 중단하고 담당자에게 알립니다.",
+            "evidence_ids": [
+              "s3"
+            ]
+          },
+          {
+            "text": "작업 전에는 전원을 끄고 장비가 멈췄는지 확인합니다.",
+            "evidence_ids": [
+              "s0"
+            ]
+          },
+          {
+            "text": "보호구를 착용하고 두 사람이 함께 장비 상태를 점검합니다.",
+            "evidence_ids": [
+              "s2"
+            ]
+          },
+          {
+            "text": "작업을 마치면 도구 3개를 정리하고 점검 기록을 남깁니다.",
+            "evidence_ids": [
+              "s4"
+            ]
+          }
+        ],
+        "diagnostics": {
+          "source_units": 5,
+          "unique_units": 5,
+          "input_chunks": 1,
+          "compression_levels": 0,
+          "generation_calls": 1,
+          "total_seconds": 12.70508289999998
+        }
+      },
+      "wall_seconds": 12.7029999999977,
+      "metrics": {
+        "calls": 1,
+        "prompt_tokens": 508,
+        "completion_tokens": 224,
+        "generation_seconds": 9.73248269999749,
+        "load_seconds": 2.9240757999978086,
+        "peak_rss_bytes": 1178615808,
+        "threads": 16,
+        "context_tokens": 8192
+      },
+      "phases": [
+        "loading",
+        "chunking",
+        "summary"
+      ],
+      "model_outputs": [
+        {
+          "claims": [
+            {
+              "text": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.",
+              "evidence_ids": [
+                "f00001"
+              ]
+            },
+            {
+              "text": "이상이 발견되면 작업을 중단하고 담당자에게 알립니다.",
+              "evidence_ids": [
+                "f00002"
+              ]
+            },
+            {
+              "text": "작업 전에는 전원을 끄고 장비가 멈췄는지 확인합니다.",
+              "evidence_ids": [
+                "f00003"
+              ]
+            },
+            {
+              "text": "보호구를 착용하고 두 사람이 함께 장비 상태를 점검합니다.",
+              "evidence_ids": [
+                "f00004"
+              ]
+            },
+            {
+              "text": "작업을 마치면 도구 3개를 정리하고 점검 기록을 남깁니다.",
+              "evidence_ids": [
+                "f00005"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "long",
+      "source_segments": 98,
+      "source_characters": 6825,
+      "status": "completed",
+      "result": {
+        "summary": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.\n\n이상이 발견되면 작업을 중단하고 담당자에게 알립니다.\n\n작업 전에는 안전 덮개의 상태를 살펴보고 점검 내용을 담당자와 공유합니다.\n\n점검 중에는 주변 조명에 관한 확인 순서를 따릅니다.\n\n작업 중에는 작업 공간에 관한 변경 사항을 확인합니다.\n\n작업 후에는 기록 보관함의 확인 결과를 기록합니다.",
+        "summary_evidence": [
+          {
+            "text": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.",
+            "evidence_ids": [
+              "s96"
+            ]
+          },
+          {
+            "text": "이상이 발견되면 작업을 중단하고 담당자에게 알립니다.",
+            "evidence_ids": [
+              "s97"
+            ]
+          },
+          {
+            "text": "작업 전에는 안전 덮개의 상태를 살펴보고 점검 내용을 담당자와 공유합니다.",
+            "evidence_ids": [
+              "s0"
+            ]
+          },
+          {
+            "text": "점검 중에는 주변 조명에 관한 확인 순서를 따릅니다.",
+            "evidence_ids": [
+              "s29"
+            ]
+          },
+          {
+            "text": "작업 중에는 작업 공간에 관한 변경 사항을 확인합니다.",
+            "evidence_ids": [
+              "s62"
+            ]
+          },
+          {
+            "text": "작업 후에는 기록 보관함의 확인 결과를 기록합니다.",
+            "evidence_ids": [
+              "s95"
+            ]
+          }
+        ],
+        "diagnostics": {
+          "source_units": 194,
+          "unique_units": 102,
+          "input_chunks": 1,
+          "compression_levels": 0,
+          "generation_calls": 1,
+          "total_seconds": 26.341809899997315
+        }
+      },
+      "wall_seconds": 26.34400000000096,
+      "metrics": {
+        "calls": 1,
+        "prompt_tokens": 3092,
+        "completion_tokens": 257,
+        "generation_seconds": 25.533949100001337,
+        "load_seconds": 0.0,
+        "peak_rss_bytes": 1274241024,
+        "threads": 16,
+        "context_tokens": 8192
+      },
+      "phases": [
+        "loading",
+        "chunking",
+        "summary"
+      ],
+      "model_outputs": [
+        {
+          "claims": [
+            {
+              "text": "전원 차단 확인 전에는 장비 안에 손을 넣으면 안 됩니다.",
+              "evidence_ids": [
+                "f00001"
+              ]
+            },
+            {
+              "text": "이상이 발견되면 작업을 중단하고 담당자에게 알립니다.",
+              "evidence_ids": [
+                "f00002"
+              ]
+            },
+            {
+              "text": "작업 전에는 안전 덮개의 상태를 살펴보고 점검 내용을 담당자와 공유합니다.",
+              "evidence_ids": [
+                "f00003"
+              ]
+            },
+            {
+              "text": "점검 중에는 주변 조명에 관한 확인 순서를 따릅니다.",
+              "evidence_ids": [
+                "f00004"
+              ]
+            },
+            {
+              "text": "작업 중에는 작업 공간에 관한 변경 사항을 확인합니다.",
+              "evidence_ids": [
+                "f00005"
+              ]
+            },
+            {
+              "text": "작업 후에는 기록 보관함의 확인 결과를 기록합니다.",
+              "evidence_ids": [
+                "f00006"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "noisy",
+      "source_segments": 241,
+      "source_characters": 23827,
+      "status": "completed",
+      "result": {
+        "summary": "이상이 발견되면 작업을 중단하고 담당자에게 알리며 임의로 다시 시작하지 않습니다. 마지막으로 이상 발견 시에는 반드시 작업을 중단하고 담당자의 확인을 받은 뒤 다시 시작해야 합니다.\n\n작업 전 준비 단계에서는 장비의 외관과 전원 연결 상태를 살펴봅니다.\n\n이 확인 항목의 기록 번호는 108번입니다.\n\n이 확인 항목의 기록 번호는 113번입니다.\n\n이 확인 항목의 기록 번호는 216번입니다.\n\n보호구가 손상되지 않았는지 확인하고 담당자와 작업 순서를 공유합니다.",
+        "summary_evidence": [
+          {
+            "text": "이상이 발견되면 작업을 중단하고 담당자에게 알리며 임의로 다시 시작하지 않습니다. 마지막으로 이상 발견 시에는 반드시 작업을 중단하고 담당자의 확인을 받은 뒤 다시 시작해야 합니다.",
+            "evidence_ids": [
+              "s60",
+              "s61",
+              "s62",
+              "s63",
+              "s64",
+              "s65",
+              "s66",
+              "s67",
+              "s68",
+              "s69",
+              "s70",
+              "s71",
+              "s72",
+              "s73",
+              "s74",
+              "s75",
+              "s76",
+              "s77",
+              "s78",
+              "s79",
+              "s80",
+              "s81",
+              "s82",
+              "s83",
+              "s84",
+              "s85",
+              "s86",
+              "s87",
+              "s88",
+              "s89",
+              "s90",
+              "s91",
+              "s92",
+              "s93",
+              "s94",
+              "s95",
+              "s96",
+              "s97",
+              "s98",
+              "s99",
+              "s100",
+              "s101",
+              "s102",
+              "s103",
+              "s104",
+              "s105",
+              "s106",
+              "s107",
+              "s108",
+              "s109",
+              "s110",
+              "s111",
+              "s112",
+              "s113",
+              "s114",
+              "s115",
+              "s116",
+              "s117",
+              "s118",
+              "s119",
+              "s240"
+            ]
+          },
+          {
+            "text": "작업 전 준비 단계에서는 장비의 외관과 전원 연결 상태를 살펴봅니다.",
+            "evidence_ids": [
+              "s0",
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7",
+              "s8",
+              "s9",
+              "s10",
+              "s11",
+              "s12",
+              "s13",
+              "s14",
+              "s15",
+              "s16",
+              "s17",
+              "s18",
+              "s19",
+              "s20",
+              "s21",
+              "s22",
+              "s23",
+              "s24",
+              "s25",
+              "s26",
+              "s27",
+              "s28",
+              "s29",
+              "s30",
+              "s31",
+              "s32",
+              "s33",
+              "s34",
+              "s35",
+              "s36",
+              "s37",
+              "s38",
+              "s39",
+              "s40",
+              "s41",
+              "s42",
+              "s43",
+              "s44",
+              "s45",
+              "s46",
+              "s47",
+              "s48",
+              "s49",
+              "s50",
+              "s51",
+              "s52",
+              "s53",
+              "s54",
+              "s55",
+              "s56",
+              "s57",
+              "s58",
+              "s59"
+            ]
+          },
+          {
+            "text": "이 확인 항목의 기록 번호는 108번입니다.",
+            "evidence_ids": [
+              "s107"
+            ]
+          },
+          {
+            "text": "이 확인 항목의 기록 번호는 113번입니다.",
+            "evidence_ids": [
+              "s112"
+            ]
+          },
+          {
+            "text": "이 확인 항목의 기록 번호는 216번입니다.",
+            "evidence_ids": [
+              "s215"
+            ]
+          },
+          {
+            "text": "보호구가 손상되지 않았는지 확인하고 담당자와 작업 순서를 공유합니다.",
+            "evidence_ids": [
+              "s0",
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7",
+              "s8",
+              "s9",
+              "s10",
+              "s11",
+              "s12",
+              "s13",
+              "s14",
+              "s15",
+              "s16",
+              "s17",
+              "s18",
+              "s19",
+              "s20",
+              "s21",
+              "s22",
+              "s23",
+              "s24",
+              "s25",
+              "s26",
+              "s27",
+              "s28",
+              "s29",
+              "s30",
+              "s31",
+              "s32",
+              "s33",
+              "s34",
+              "s35",
+              "s36",
+              "s37",
+              "s38",
+              "s39",
+              "s40",
+              "s41",
+              "s42",
+              "s43",
+              "s44",
+              "s45",
+              "s46",
+              "s47",
+              "s48",
+              "s49",
+              "s50",
+              "s51",
+              "s52",
+              "s53",
+              "s54",
+              "s55",
+              "s56",
+              "s57",
+              "s58",
+              "s59"
+            ]
+          }
+        ],
+        "diagnostics": {
+          "source_units": 721,
+          "unique_units": 249,
+          "input_chunks": 3,
+          "compression_levels": 1,
+          "generation_calls": 4,
+          "total_seconds": 62.81554139999935
+        }
+      },
+      "wall_seconds": 62.81300000000192,
+      "metrics": {
+        "calls": 4,
+        "prompt_tokens": 7841,
+        "completion_tokens": 521,
+        "generation_seconds": 60.02651250000417,
+        "load_seconds": 0.0,
+        "peak_rss_bytes": 1680293888,
+        "threads": 16,
+        "context_tokens": 8192
+      },
+      "phases": [
+        "loading",
+        "chunking",
+        "reducing",
+        "summary"
+      ],
+      "model_outputs": [
+        {
+          "keep_ids": [
+            "u00001",
+            "u00002",
+            "u00003",
+            "u00006",
+            "u00009",
+            "u00012"
+          ]
+        },
+        {
+          "keep_ids": [
+            "u00324",
+            "u00327",
+            "u00330",
+            "u00333",
+            "u00336",
+            "u00339"
+          ]
+        },
+        {
+          "keep_ids": [
+            "u00633",
+            "u00636",
+            "u00639",
+            "u00642",
+            "u00645",
+            "u00648"
+          ]
+        },
+        {
+          "claims": [
+            {
+              "text": "이상이 발견되면 작업을 중단하고 담당자에게 알리며 임의로 다시 시작하지 않습니다. 마지막으로 이상 발견 시에는 반드시 작업을 중단하고 담당자의 확인을 받은 뒤 다시 시작해야 합니다.",
+              "evidence_ids": [
+                "f00001",
+                "f00002"
+              ]
+            },
+            {
+              "text": "작업 전 준비 단계에서는 장비의 외관과 전원 연결 상태를 살펴봅니다.",
+              "evidence_ids": [
+                "f00003"
+              ]
+            },
+            {
+              "text": "이 확인 항목의 기록 번호는 108번입니다.",
+              "evidence_ids": [
+                "f00004"
+              ]
+            },
+            {
+              "text": "이 확인 항목의 기록 번호는 113번입니다.",
+              "evidence_ids": [
+                "f00005"
+              ]
+            },
+            {
+              "text": "이 확인 항목의 기록 번호는 216번입니다.",
+              "evidence_ids": [
+                "f00006"
+              ]
+            },
+            {
+              "text": "보호구가 손상되지 않았는지 확인하고 담당자와 작업 순서를 공유합니다.",
+              "evidence_ids": [
+                "f00007"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quality_observation": "short/long synthetic cases preserve tested prohibitions and source facts. The noisy case overemphasizes incidental record numbers despite passing mechanical guards; representativeness is not established."
+}

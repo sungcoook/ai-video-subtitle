@@ -62,6 +62,9 @@ class ResetJobs:
                     raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
             if any(r['state'] in ('queued','rendering') for r in renders):
                 raise DomainError('렌더링이 끝난 뒤 초기화해주세요.',409)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='summary_runs'").fetchone():
+                if db.execute("SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=? AND s.state IN ('pending','queued','running')", (batch_id,)).fetchone():
+                    raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
             for job in jobs:
                 path=Path(job['path']).absolute()
                 root=self.settings.uploads.absolute()
@@ -141,6 +144,9 @@ class ResetJobs:
                     active=db.execute("SELECT 1 FROM analysis_runs a JOIN jobs j ON j.id=a.job_id WHERE j.batch_id=? AND a.state IN ('queued','running')",(batch_id,)).fetchone()
                     if active:
                         raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='summary_runs'").fetchone():
+                    if db.execute("SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=? AND s.state IN ('pending','queued','running')", (batch_id,)).fetchone():
+                        raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
                 db.execute("INSERT INTO reset_intents VALUES (?,'moving',?,NULL)",(batch_id,packed(data)))
                 db.execute("UPDATE batches SET state='resetting' WHERE id=?",(batch_id,))
         else:

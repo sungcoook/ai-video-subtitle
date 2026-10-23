@@ -24,8 +24,9 @@
   <script src="assets/video-review.js?v=20261022-review" defer></script>
   <script src="assets/app.js?v=20261023-unified" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
-  <link rel="stylesheet" href="assets/analysis.css?v=20261023-unified">
-  <script src="assets/analysis.js?v=20261023-unified" defer></script>
+  <link rel="stylesheet" href="assets/analysis.css?v=20261024-summary">
+  <script src="assets/analysis.js?v=20261024-summary" defer></script>
+  <script src="assets/whole-summary.js?v=20261024-generation" defer></script>
   <script src="assets/batch-download.js?v=20261022-shutdown" defer></script>
   <script src="assets/korean-review.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css">
@@ -97,7 +98,7 @@
   </div>
   <div id="subtitle-body" class="subtitle-body" role="region" aria-label="요약·목차·자막 검수" tabindex="0">
   <section id="analysis-panel" class="analysis-panel" aria-label="영상 요약과 목차" hidden>
-   <details id="whole-summary" class="review-overview"><summary>영상 전체 요약 <span id="whole-summary-state" class="overview-state">추후 제공</span></summary><div id="whole-summary-content" class="whole-summary-content">전체 요약은 추후 제공됩니다.</div></details>
+   <details id="whole-summary" class="review-overview"><summary>영상 전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></summary><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div><p id="whole-summary-version" class="help"></p></details>
    <details id="chapter-navigation" class="review-overview"><summary>목차 <span id="chapter-count" class="overview-state"></span></summary>
    <p id="analysis-status" role="status" aria-live="polite"></p><p id="analysis-resource" class="help"></p>
    <progress id="analysis-progress" max="1" value="0" hidden aria-label="완료된 분석 창 비율"></progress>

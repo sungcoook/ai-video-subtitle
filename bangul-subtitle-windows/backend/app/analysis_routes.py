@@ -18,6 +18,18 @@ def register_analysis_routes(app):
     def generate(job_id: str):
         return app.state.analyses.request(job_id)
 
+    @app.get('/api/videos/{job_id}/summary')
+    def summary_status(job_id: str):
+        return app.state.summaries.status(job_id)
+
+    @app.post('/api/videos/{job_id}/summary')
+    def summary_generate(job_id: str):
+        return app.state.summaries.request(job_id)
+
+    @app.post('/api/videos/{job_id}/summary/cancel')
+    def summary_cancel(job_id: str):
+        return app.state.summaries.cancel(job_id)
+
     @app.post('/api/videos/{job_id}/analysis/cancel')
     def cancel(job_id: str):
         return app.state.analyses.cancel(job_id)

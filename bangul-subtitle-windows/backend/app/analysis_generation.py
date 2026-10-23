@@ -1,4 +1,4 @@
-"""Bounded chapter title generation; summary contracts are legacy v3 read-only."""
+"""Bounded chapter titles and guards shared with legacy/whole-summary readers."""
 import json
 import re
 from typing import Annotated
@@ -43,7 +43,7 @@ RETRYABLE = {'OUTPUT_INVALID', 'OUTPUT_INVALID_JSON', 'OUTPUT_TRUNCATED', 'TITLE
 
 
 def summary_conditions(text, evidence):
-    """Legacy v3 read validation only; the active v4 pipeline has no summary."""
+    """Conservative legacy guard, also used by the independent whole summary."""
     negative = r'않|안\s*(?:됩|되|넣|하|시작)|금지|중단|중지|말아|불가'
     source = ' '.join(s.text for s in evidence)
     if re.search(negative, source) and not re.search(negative, text):

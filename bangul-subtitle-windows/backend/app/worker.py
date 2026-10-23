@@ -19,6 +19,7 @@ class Worker:
         self.model_factory = model_factory
         self.queue = queue.Queue()
         self.analyses = None
+        self.summaries = None
         self.stop_event = threading.Event()
         self.thread = None
         self.model = None
@@ -50,6 +51,8 @@ class Worker:
     def _recover_operation(self, item):
         if item[0] == 'analysis':
             self.analyses._update(item[1], state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
+        elif item[0] == 'summary':
+            self.summaries.storage_failed(item[1])
         elif item[0] == 'batch':
             for job in self.store.batch(item[1])['jobs']:
                 if job['state'] in ('processing', 'queued'):
@@ -110,6 +113,8 @@ class Worker:
 
     def close(self):
         self.stop_event.set()
+        if self.summaries:
+            self.summaries.close()
         if self.analyses:
             self.analyses.close()
         if self.process and self.process.poll() is None:
@@ -126,6 +131,10 @@ class Worker:
     def submit_analysis(self, run_id):
         self.ensure_available()
         self.queue.put(('analysis', run_id))
+
+    def submit_summary(self, run_id):
+        self.ensure_available()
+        self.queue.put(('summary', run_id))
 
     def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
         self.ensure_available()
@@ -169,6 +178,7 @@ class Worker:
                 if self.analyses and not self.stop_event.is_set():
                     try:
                         self.analyses.recover()
+                        if self.summaries: self.summaries.recover()
                     except Exception as exc:
                         logging.error('Analysis request scan failed (%s)', type(exc).__name__)
                 continue
@@ -178,10 +188,10 @@ class Worker:
                 if self.fault:
                     # No more model/file writes after unrecoverable state loss.
                     continue
-                if item[0] == 'analysis':
+                if item[0] in ('analysis','summary'):
                     self.model = self.model_name = self.model_key = None
                     gc.collect()
-                    self.analyses.execute(item[1])
+                    (self.analyses if item[0]=='analysis' else self.summaries).execute(item[1])
                     if self.queue.empty():
                         self.analyses.model.close()
                 elif item[0] == 'batch':
@@ -190,6 +200,7 @@ class Worker:
                     self.batch(item[1])
                     if self.analyses and not self.stop_event.is_set():
                         self.analyses.automatic(item[1])
+                        if self.summaries: self.summaries.recover()
                 else:
                     if self.analyses:
                         self.analyses.model.close()

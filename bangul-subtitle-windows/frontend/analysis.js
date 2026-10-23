@@ -48,13 +48,6 @@ window.AnalysisUI=(()=>{
   }
   highlight();
  }
- function paintSummary(){
-  const summary=ready()&&typeof data.result.summary==='string'?data.result.summary.trim():'';
-  const stale=data?.freshness==='stale';
-  el('whole-summary-state').textContent=summary?(dirty()?'저장본 기준 · 미저장 수정 있음':'저장본 기준'):stale?'갱신 필요':'추후 제공';
-  const content=summary||(stale?'현재 저장본에 맞는 분석 결과가 없습니다. 새 전체 요약 생성은 추후 제공됩니다.':'전체 요약은 추후 제공됩니다. 현재는 목차와 제목을 생성합니다.');
-  if(el('whole-summary-content').textContent!==content)el('whole-summary-content').textContent=content;
- }
  const labels={unavailable:'자막 생성 후 목차를 준비할 수 있습니다.',queued:'목차 생성 대기 중 · 다른 영상의 자막 처리를 먼저 마칩니다.',running:'영상 내용을 분석하고 있습니다.',completed:'목차 준비 완료',failed:'목차 생성 실패',cancelled:'목차 생성이 취소됐습니다.',stale:'자막이나 분석 설정이 변경됐습니다. 목차를 갱신해주세요.'};
  function paint(){
   const job=state.batch?.jobs.find(j=>j.id===selected),available=ready(),structureChanged=Boolean(window.SegmentEditor?.structureChanged());
@@ -85,7 +78,7 @@ window.AnalysisUI=(()=>{
   }
   el('analysis-version').textContent=available?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.`:'';
   el('chapter-count').textContent=available?`${data.result.chapters.length}개 · ${structureChanged?'저장 후 갱신 필요':'준비 완료'}`:busy()?'준비 중':data?.status==='stale'?'갱신 필요':data?.status==='failed'?'생성 실패':'준비 전';
-  paintSummary();rendered();
+  window.WholeSummaryUI?.sync();rendered();
  }
  function highlight(){
   const valid=ready()&&!window.SegmentEditor?.structureChanged();
@@ -141,5 +134,5 @@ window.AnalysisUI=(()=>{
  };
  window.addEventListener('pagehide',()=>{clearTimeout(timer);requestVersion++;pending=null;});
  window.addEventListener('server-shutdown',()=>{clearTimeout(timer);requestVersion++;pending=null;});
- return {sync,refresh,rendered};
+ return {sync,refresh,rendered,legacySummary:()=>ready()&&typeof data.result.summary==='string'?data.result.summary:null};
 })();
