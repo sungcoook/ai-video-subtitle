@@ -1,0 +1,425 @@
+{
+  "success": {
+    "trace": [
+      [
+        "require_audio"
+      ],
+      [
+        "manager",
+        "job-0"
+      ],
+      [
+        "open",
+        "job-0",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        },
+        true
+      ],
+      [
+        "phase",
+        "job-0",
+        "model_loading",
+        false
+      ],
+      [
+        "load",
+        "turbo",
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      ],
+      [
+        "phase",
+        "job-0",
+        "audio_analysis",
+        false
+      ],
+      [
+        "transcribe",
+        "job-0"
+      ],
+      [
+        "phase",
+        "job-0",
+        "transcription",
+        false
+      ],
+      [
+        "phase",
+        "job-0",
+        "saving",
+        false
+      ],
+      [
+        "complete",
+        "job-0",
+        [
+          {
+            "start": 0.1,
+            "end": 0.8,
+            "text": "합성 자막"
+          }
+        ]
+      ],
+      [
+        "phase",
+        "job-0",
+        "completed",
+        true
+      ],
+      [
+        "cleanup",
+        "job-0"
+      ],
+      [
+        "require_audio"
+      ],
+      [
+        "manager",
+        "job-1"
+      ],
+      [
+        "open",
+        "job-1",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        },
+        true
+      ],
+      [
+        "phase",
+        "job-1",
+        "model_loading",
+        false
+      ],
+      [
+        "load",
+        "turbo",
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      ],
+      [
+        "phase",
+        "job-1",
+        "audio_analysis",
+        false
+      ],
+      [
+        "transcribe",
+        "job-1"
+      ],
+      [
+        "phase",
+        "job-1",
+        "transcription",
+        false
+      ],
+      [
+        "phase",
+        "job-1",
+        "saving",
+        false
+      ],
+      [
+        "complete",
+        "job-1",
+        [
+          {
+            "start": 0.1,
+            "end": 0.8,
+            "text": "합성 자막"
+          }
+        ]
+      ],
+      [
+        "phase",
+        "job-1",
+        "completed",
+        true
+      ],
+      [
+        "cleanup",
+        "job-1"
+      ],
+      [
+        "finish_batch"
+      ]
+    ],
+    "state": "completed",
+    "jobs": [
+      {
+        "id": "job-0",
+        "state": "completed",
+        "error": null,
+        "processed": 1.0,
+        "progress": 1.0
+      },
+      {
+        "id": "job-1",
+        "state": "completed",
+        "error": null,
+        "processed": 1.0,
+        "progress": 1.0
+      }
+    ],
+    "originals": {
+      "job-0": [
+        {
+          "start": 0.1,
+          "end": 0.8,
+          "text": "합성 자막"
+        }
+      ],
+      "job-1": [
+        {
+          "start": 0.1,
+          "end": 0.8,
+          "text": "합성 자막"
+        }
+      ]
+    }
+  },
+  "stop": {
+    "trace": [
+      [
+        "require_audio"
+      ],
+      [
+        "manager",
+        "job-0"
+      ],
+      [
+        "open",
+        "job-0",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        },
+        true
+      ],
+      [
+        "phase",
+        "job-0",
+        "model_loading",
+        false
+      ],
+      [
+        "load",
+        "turbo",
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      ],
+      [
+        "phase",
+        "job-0",
+        "audio_analysis",
+        false
+      ],
+      [
+        "transcribe",
+        "job-0"
+      ],
+      [
+        "phase",
+        "job-0",
+        "transcription",
+        false
+      ],
+      [
+        "acknowledge_stop",
+        "job-0"
+      ],
+      [
+        "phase",
+        "job-0",
+        "stopped",
+        false
+      ],
+      [
+        "finish_batch"
+      ]
+    ],
+    "state": "stopped",
+    "jobs": [
+      {
+        "id": "job-0",
+        "state": "stopped",
+        "error": null,
+        "processed": 0.0,
+        "progress": 0.0
+      },
+      {
+        "id": "job-1",
+        "state": "stopped",
+        "error": null,
+        "processed": 0.0,
+        "progress": 0.0
+      }
+    ],
+    "originals": {}
+  },
+  "invalid": {
+    "trace": [
+      [
+        "require_audio"
+      ],
+      [
+        "manager",
+        "job-0"
+      ],
+      [
+        "open",
+        "job-0",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        },
+        true
+      ],
+      [
+        "phase",
+        "job-0",
+        "failed",
+        false
+      ],
+      [
+        "failed",
+        "job-0",
+        "합성 체크포인트 오류"
+      ],
+      [
+        "finish_batch"
+      ]
+    ],
+    "state": "failed",
+    "jobs": [
+      {
+        "id": "job-0",
+        "state": "failed",
+        "error": "합성 체크포인트 오류",
+        "processed": 0.0,
+        "progress": 0.0
+      }
+    ],
+    "originals": {}
+  },
+  "iterator": {
+    "trace": [
+      [
+        "require_audio"
+      ],
+      [
+        "manager",
+        "job-0"
+      ],
+      [
+        "open",
+        "job-0",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        },
+        true
+      ],
+      [
+        "phase",
+        "job-0",
+        "model_loading",
+        false
+      ],
+      [
+        "load",
+        "turbo",
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      ],
+      [
+        "phase",
+        "job-0",
+        "audio_analysis",
+        false
+      ],
+      [
+        "iterator_options",
+        {
+          "language": "ko",
+          "task": "transcribe",
+          "beam_size": 5,
+          "vad_filter": true
+        }
+      ],
+      [
+        "phase",
+        "job-0",
+        "transcription",
+        false
+      ],
+      [
+        "phase",
+        "job-0",
+        "transcription",
+        true
+      ],
+      [
+        "phase",
+        "job-0",
+        "saving",
+        false
+      ],
+      [
+        "complete",
+        "job-0",
+        [
+          {
+            "start": 0.1,
+            "end": 0.8,
+            "text": "합성 자막"
+          }
+        ]
+      ],
+      [
+        "phase",
+        "job-0",
+        "completed",
+        true
+      ],
+      [
+        "cleanup",
+        "job-0"
+      ],
+      [
+        "generator_close"
+      ],
+      [
+        "finish_batch"
+      ]
+    ],
+    "state": "completed",
+    "jobs": [
+      {
+        "id": "job-0",
+        "state": "completed",
+        "error": null,
+        "processed": 1.0,
+        "progress": 1.0
+      }
+    ],
+    "originals": {
+      "job-0": [
+        {
+          "start": 0.1,
+          "end": 0.8,
+          "text": "합성 자막"
+        }
+      ]
+    }
+  }
+}

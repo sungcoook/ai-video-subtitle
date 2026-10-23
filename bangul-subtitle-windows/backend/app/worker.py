@@ -222,85 +222,90 @@ class Worker:
             if public['state'] != 'queued' or not self.store.claim_job(public['id']):
                 continue
             job = self.store.job(public['id'])
-            generator, segments, stopped = None, [], False
-            options = self.inference_options(job)
-            def checkpoint():
-                if self.store.job(job['id'])['state'] == 'stop_requested':
-                    raise JobStopped()
-                if self.stop_event.is_set():
-                    raise InterruptedError()
-            try:
-                checkpoint()
-                require_audio_track(job['path'])
-                from .checkpoints import checkpoint_manager
-                checkpoints = checkpoint_manager(self.store, self.settings, job)
-                checkpoints.open(job, options, create=True)
-                self.set_phase(job['id'], 'model_loading')
-                model = self.load_model(job['model'], job.get('model_repo'))
-                checkpoint()
-                self.set_phase(job['id'], 'audio_analysis')
-                if job['model'] == 'qwen3-asr' or hasattr(model, 'feature_extractor'):
-                    segments = checkpoints.transcribe(model, job, options, checkpoint,
-                        lambda phase, progress=False: self.set_phase(job['id'], phase, progress))
-                    checkpoint()
-                    self.set_phase(job['id'], 'saving')
-                    self.store.complete(job['id'], segments)
-                    self.set_phase(job['id'], 'completed', progress=True)
-                    try: checkpoints.cleanup_completed(job['id'])
-                    except (OSError, DomainError): logging.warning('Completed checkpoint cleanup deferred')
-                    continue
-                # Legacy injected model factories in isolated tests may not
-                # expose decoder seeks. They never advance a resume cursor.
-                generator, info = model.transcribe(job['path'], **options)
-                checkpoint()
-                processed = 0
-                duration = job['duration'] or info.duration
-                self.set_phase(job['id'], 'transcription')
-                for segment in generator:
-                    checkpoint()
-                    processed = min(max(processed, segment.end), duration)
-                    self.store.update_job(job['id'], processed=processed,
-                                          progress=min(.99, processed / duration) if duration > 0 else 0)
-                    self.set_phase(job['id'], 'transcription', progress=True)
-                    text = segment.text.strip()
-                    if text:
-                        original = {'start': segment.start, 'end': segment.end, 'text': text}
-                        words = getattr(segment, 'words', None)
-                        if words:
-                            original['words'] = [{'start': w.start, 'end': w.end, 'word': w.word} for w in words]
-                        segments.append(original)
+            self._process_job(job)
+        self.store.finish_batch(batch_id)
+
+
+    def _process_job(self, job):
+        """Process one claimed job with its existing cancellation and cleanup scope."""
+        generator, segments, stopped = None, [], False
+        options = self.inference_options(job)
+        def checkpoint():
+            if self.store.job(job['id'])['state'] == 'stop_requested':
+                raise JobStopped()
+            if self.stop_event.is_set():
+                raise InterruptedError()
+        try:
+            checkpoint()
+            require_audio_track(job['path'])
+            from .checkpoints import checkpoint_manager
+            checkpoints = checkpoint_manager(self.store, self.settings, job)
+            checkpoints.open(job, options, create=True)
+            self.set_phase(job['id'], 'model_loading')
+            model = self.load_model(job['model'], job.get('model_repo'))
+            checkpoint()
+            self.set_phase(job['id'], 'audio_analysis')
+            if job['model'] == 'qwen3-asr' or hasattr(model, 'feature_extractor'):
+                segments = checkpoints.transcribe(model, job, options, checkpoint,
+                    lambda phase, progress=False: self.set_phase(job['id'], phase, progress))
                 checkpoint()
                 self.set_phase(job['id'], 'saving')
                 self.store.complete(job['id'], segments)
                 self.set_phase(job['id'], 'completed', progress=True)
                 try: checkpoints.cleanup_completed(job['id'])
                 except (OSError, DomainError): logging.warning('Completed checkpoint cleanup deferred')
-            except JobStopped:
-                stopped = True
-            except Exception as exc:
-                self.set_phase(job['id'], 'failed')
-                error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·실행 환경·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
-                         if self.model_name != job['model'] else
-                         '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
-                if isinstance(exc, InterruptedError):
-                    error = '앱 종료로 작업이 중단되었습니다. 재시도해주세요.'
-                elif isinstance(exc, DomainError):
-                    error = str(exc)
-                logging.error('Inference failed (%s)', type(exc).__name__)
-                self.store.fail_job(job['id'], error)
+                return
+            # Legacy injected model factories in isolated tests may not
+            # expose decoder seeks. They never advance a resume cursor.
+            generator, info = model.transcribe(job['path'], **options)
+            checkpoint()
+            processed = 0
+            duration = job['duration'] or info.duration
+            self.set_phase(job['id'], 'transcription')
+            for segment in generator:
+                checkpoint()
+                processed = min(max(processed, segment.end), duration)
+                self.store.update_job(job['id'], processed=processed,
+                                      progress=min(.99, processed / duration) if duration > 0 else 0)
+                self.set_phase(job['id'], 'transcription', progress=True)
+                text = segment.text.strip()
+                if text:
+                    original = {'start': segment.start, 'end': segment.end, 'text': text}
+                    words = getattr(segment, 'words', None)
+                    if words:
+                        original['words'] = [{'start': w.start, 'end': w.end, 'word': w.word} for w in words]
+                    segments.append(original)
+            checkpoint()
+            self.set_phase(job['id'], 'saving')
+            self.store.complete(job['id'], segments)
+            self.set_phase(job['id'], 'completed', progress=True)
+            try: checkpoints.cleanup_completed(job['id'])
+            except (OSError, DomainError): logging.warning('Completed checkpoint cleanup deferred')
+        except JobStopped:
+            stopped = True
+        except Exception as exc:
+            self.set_phase(job['id'], 'failed')
+            error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·실행 환경·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
+                     if self.model_name != job['model'] else
+                     '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
+            if isinstance(exc, InterruptedError):
+                error = '앱 종료로 작업이 중단되었습니다. 재시도해주세요.'
+            elif isinstance(exc, DomainError):
+                error = str(exc)
+            logging.error('Inference failed (%s)', type(exc).__name__)
+            self.store.fail_job(job['id'], error)
+        finally:
+            # Close the lazy decoder/generator before acknowledging stop.
+            # No input files or shared model cache are removed.
+            try:
+                if generator is not None and hasattr(generator, 'close'):
+                    generator.close()
             finally:
-                # Close the lazy decoder/generator before acknowledging stop.
-                # No input files or shared model cache are removed.
-                try:
-                    if generator is not None and hasattr(generator, 'close'):
-                        generator.close()
-                finally:
-                    segments.clear()
-                    generator = None
-            if stopped or self.store.job(job['id'])['state'] == 'stop_requested':
-                self.store.acknowledge_stop(job['id'])
-                self.set_phase(job['id'], 'stopped')
-        self.store.finish_batch(batch_id)
+                segments.clear()
+                generator = None
+        if stopped or self.store.job(job['id'])['state'] == 'stop_requested':
+            self.store.acknowledge_stop(job['id'])
+            self.set_phase(job['id'], 'stopped')
 
     @staticmethod
     def inference_options(job):

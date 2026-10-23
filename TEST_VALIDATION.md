@@ -9,6 +9,7 @@ Windows Python 3.12 x64 환경에서 공식 앱 폴더로 이동한다. 운영 �
 ```powershell
 python -m pip install -r requirements-test.txt
 python -B -m unittest discover -s tests -p "test_*.py" -v
+node --test tests/test_frontend_values.cjs
 python -B tests/run_analysis_browser.py
 python -B tests/run_review_browser.py
 python -B tests/run_waveform_browser.py
@@ -18,9 +19,11 @@ python -B tests/run_waveform_browser.py
 
 ## 현재 확인 결과
 
-- 전체 unittest **153개: 152 PASS/1 SKIP**, 실패 0. 시작 기준선은 127개 중 126 PASS/1 SKIP였다.
+- 전체 unittest **157개: 156 PASS/1 SKIP**, 실패 0. 시작 기준선은 127개 중 126 PASS/1 SKIP였다.
 - 초기 브라우저 기준선: 분석 38·검수 69·파형 36개 통과, JS 예외 0. 후속 단계별 재검사는 [현재 범위](docs/REFACTORING.md)를 따른다.
 - 변경 전 synthetic fixture로 자막 파일 바이트·BOM/줄바꿈·오류·파일명·경로 등록/요청 스키마·과거 모델 이력을 고정한다.
 - Python 3.12.10, FastAPI 0.143.0, Pydantic 2.14.1, faster-whisper 1.2.1, CTranslate2 4.8.3, httpx 0.28.1 환경이다. 기존 `.venv`와 Git 제외 `.state/testdeps`를 사용했으며 운영 패키지는 변경하지 않았다.
 - FFmpeg/libass 실행 파일이 없어 실제 MP4 렌더 검사는 스킵했다. 편집·자막 출력은 FFmpeg 없이 별도 실행한다.
 - 실제 음성 인식/LLM 품질·장시간 자원·실제 Chrome 94·Rocky Linux·새 PC 전체 설치 합격을 의미하지 않는다.
+
+JavaScript 순수 계산 검사는 Node 3개 테스트에서 변경 전 19개 사례를 비교한다. Node.js는 개발 검사에만 필요하다.
