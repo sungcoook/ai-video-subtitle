@@ -18,7 +18,7 @@ python -B tests/run_waveform_browser.py
 
 ## 현재 확인 결과
 
-- 전체 unittest **135개: 134 PASS/1 SKIP**, 실패 0. 시작 기준선은 127개 중 126 PASS/1 SKIP였다.
+- 전체 unittest **142개: 141 PASS/1 SKIP**, 실패 0. 시작 기준선은 127개 중 126 PASS/1 SKIP였다.
 - 초기 브라우저 기준선: 분석 38·검수 69·파형 36개 통과, JS 예외 0. 후속 단계별 재검사는 [현재 범위](docs/REFACTORING.md)를 따른다.
 - 변경 전 synthetic fixture로 자막 파일 바이트·BOM/줄바꿈·오류·파일명·경로 등록/요청 스키마·과거 모델 이력을 고정한다.
 - Python 3.12.10, FastAPI 0.143.0, Pydantic 2.14.1, faster-whisper 1.2.1, CTranslate2 4.8.3, httpx 0.28.1 환경이다. 기존 `.venv`와 Git 제외 `.state/testdeps`를 사용했으며 운영 패키지는 변경하지 않았다.

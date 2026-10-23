@@ -7,6 +7,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from .errors import DomainError, JobStopped
+from .subtitle_results import validate_generated_segments, prepare_generated_segments
 from .subtitle_exports import timestamp, timed_cues, sami_events, export_text, preview_labels
 from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
 from .segmentation import segment_subtitles, validate_mode
@@ -419,32 +420,18 @@ class Store:
 
     def complete(self, job_id, segments):
         job = self.job(job_id)
-        def validate(rows):
-            previous = 0.0
-            for row in rows:
-                start, end = row.get('start'), row.get('end')
-                if (isinstance(start, bool) or isinstance(end, bool)
-                        or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
-                        or not math.isfinite(start) or not math.isfinite(end)
-                        or start < 0 or start >= end or start < previous - .001
-                        or (job['duration'] and end > job['duration'] + .001)
-                        or not isinstance(row.get('text'), str) or not row['text'].strip()):
-                    raise DomainError('생성 자막의 텍스트·시간 정합성이 올바르지 않아 저장하지 않았습니다.')
-                previous = end
-        validate(segments)
+        validate_generated_segments(segments, job['duration'])
         if job['state'] in ('stop_requested', 'stopped'):
             raise JobStopped()
         mode = 'time' if job['interval_seconds'] is not None else job.get('segmentation_mode', 'auto')
         audit = {}
-        try:
-            canonical, timing, note = segment_subtitles(segments, job['interval_seconds'], mode,
-                                                       duration=job['duration'] or None, report=audit)
-        except ValueError:
-            raise DomainError('Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.') from None
+        canonical, timing, note = prepare_generated_segments(
+            segments, job['interval_seconds'], mode, duration=job['duration'],
+            report=audit, segmenter=segment_subtitles)
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             state = db.execute('SELECT state FROM jobs WHERE id=?', (job_id,)).fetchone()
-            validate(canonical)
+            validate_generated_segments(canonical, job['duration'])
             if state and state['state'] in ('stop_requested', 'stopped'):
                 raise JobStopped()
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
