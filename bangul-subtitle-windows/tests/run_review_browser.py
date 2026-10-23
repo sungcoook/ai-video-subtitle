@@ -15,7 +15,7 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT.parents[1])); sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / 'tests'))
 
 
 def serve(folder, port):
@@ -63,7 +63,7 @@ def serve(folder, port):
 
 
 def run(measure_only=False):
-    from scripts.cdp import CDP
+    from support.cdp import CDP
     checks = []; measurements = []
     artifacts = ROOT / '.state/review-layout'; artifacts.mkdir(parents=True, exist_ok=True)
     label = 'before' if measure_only else 'after'

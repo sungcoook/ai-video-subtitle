@@ -1,0 +1,651 @@
+{
+  "baseline": "b69106b",
+  "cases": {
+    "empty": [],
+    "unicode_gaps_overlap": [
+      {
+        "id": "a",
+        "start": 0,
+        "end": 0,
+        "saved_text": "<태그> & \"인용\""
+      },
+      {
+        "id": "b",
+        "start": 1.0005,
+        "end": 2.5005,
+        "saved_text": "첫 줄\r\n\r\n둘째 줄"
+      },
+      {
+        "id": "c",
+        "start": 1.5,
+        "end": 3,
+        "saved_text": "겹침 구간"
+      },
+      {
+        "id": "d",
+        "start": 3661.2345,
+        "end": 3662.3456,
+        "saved_text": "마지막 자막"
+      }
+    ],
+    "emoji_and_normalization": [
+      {
+        "id": "emoji",
+        "start": 0.0005,
+        "end": 0.0015,
+        "saved_text": "가 나 😀\n끝"
+      }
+    ]
+  },
+  "exports": [
+    {
+      "case": "empty",
+      "format": "txt",
+      "encoding": "utf-8",
+      "base64": "77u/",
+      "preview": []
+    },
+    {
+      "case": "empty",
+      "format": "srt",
+      "encoding": "utf-8",
+      "base64": "",
+      "preview": []
+    },
+    {
+      "case": "empty",
+      "format": "vtt",
+      "encoding": "utf-8",
+      "base64": "V0VCVlRUCgo=",
+      "preview": []
+    },
+    {
+      "case": "empty",
+      "format": "smi",
+      "encoding": "utf-8",
+      "base64": "PFNBTUk+CjxIRUFEPgo8VElUTEU+7ZWc6rWt7Ja0IOyekOuniTwvVElUTEU+CjxNRVRBIEhUVFAtRVFVSVY9IkNvbnRlbnQtVHlwZSIgQ09OVEVOVD0idGV4dC9zYW1pOyBjaGFyc2V0PVVURi04Ij4KPFNUWUxFIFRZUEU9InRleHQvY3NzIj4KPCEtLQpQIHsgZm9udC1mYW1pbHk6IE1hbGd1biBHb3RoaWMsIHNhbnMtc2VyaWY7IGZvbnQtc2l6ZTogMjBwdDsgY29sb3I6IHdoaXRlOyB0ZXh0LWFsaWduOiBjZW50ZXI7IH0KLktSQ0MgeyBOYW1lOiBLb3JlYW47IGxhbmc6IGtvLUtSOyBTQU1JVHlwZTogQ0M7IH0KLS0+CjwvU1RZTEU+CjwvSEVBRD4KPEJPRFk+CjxTWU5DIFN0YXJ0PSIwIj48UCBDbGFzcz0iS1JDQyI+Jm5ic3A7PC9QPjwvU1lOQz4KPC9CT0RZPgo8L1NBTUk+Cg==",
+      "preview": []
+    },
+    {
+      "case": "empty",
+      "format": "smi",
+      "encoding": "cp949",
+      "base64": "PFNBTUk+CjxIRUFEPgo8VElUTEU+x9Gxub7uIMDauLc8L1RJVExFPgo8TUVUQSBIVFRQLUVRVUlWPSJDb250ZW50LVR5cGUiIENPTlRFTlQ9InRleHQvc2FtaTsgY2hhcnNldD1DUDk0OSI+CjxTVFlMRSBUWVBFPSJ0ZXh0L2NzcyI+CjwhLS0KUCB7IGZvbnQtZmFtaWx5OiBNYWxndW4gR290aGljLCBzYW5zLXNlcmlmOyBmb250LXNpemU6IDIwcHQ7IGNvbG9yOiB3aGl0ZTsgdGV4dC1hbGlnbjogY2VudGVyOyB9Ci5LUkNDIHsgTmFtZTogS29yZWFuOyBsYW5nOiBrby1LUjsgU0FNSVR5cGU6IENDOyB9Ci0tPgo8L1NUWUxFPgo8L0hFQUQ+CjxCT0RZPgo8U1lOQyBTdGFydD0iMCI+PFAgQ2xhc3M9IktSQ0MiPiZuYnNwOzwvUD48L1NZTkM+CjwvQk9EWT4KPC9TQU1JPgo=",
+      "preview": []
+    },
+    {
+      "case": "unicode_gaps_overlap",
+      "format": "txt",
+      "encoding": "utf-8",
+      "base64": "77u/PO2DnOq3uD4gJiAi7J247JqpIgrssqsg7KSEDQoNCuuRmOynuCDspIQK6rK57LmoIOq1rOqwhArrp4jsp4Drp4kg7J6Q66eJCg==",
+      "preview": [
+        {
+          "id": "a",
+          "label": ""
+        },
+        {
+          "id": "b",
+          "label": ""
+        },
+        {
+          "id": "c",
+          "label": ""
+        },
+        {
+          "id": "d",
+          "label": ""
+        }
+      ]
+    },
+    {
+      "case": "unicode_gaps_overlap",
+      "format": "srt",
+      "encoding": "utf-8",
+      "base64": "MQowMDowMDowMCwwMDAgLS0+IDAwOjAwOjAwLDAwMAo87YOc6re4PiAmICLsnbjsmqkiCgoyCjAwOjAwOjAxLDAwMCAtLT4gMDA6MDA6MDIsNTAwCuyyqyDspIQNCg0K65GY7Ke4IOykhAoKMwowMDowMDowMSw1MDAgLS0+IDAwOjAwOjAzLDAwMArqsrnsuagg6rWs6rCECgo0CjAxOjAxOjAxLDIzNCAtLT4gMDE6MDE6MDIsMzQ2CuuniOyngOuniSDsnpDrp4kKCg==",
+      "preview": [
+        {
+          "id": "a",
+          "label": "00:00:00,000 --> 00:00:00,000"
+        },
+        {
+          "id": "b",
+          "label": "00:00:01,000 --> 00:00:02,500"
+        },
+        {
+          "id": "c",
+          "label": "00:00:01,500 --> 00:00:03,000"
+        },
+        {
+          "id": "d",
+          "label": "01:01:01,234 --> 01:01:02,346"
+        }
+      ]
+    },
+    {
+      "case": "unicode_gaps_overlap",
+      "format": "vtt",
+      "encoding": "utf-8",
+      "base64": "V0VCVlRUCgoxCjAwOjAwOjAwLjAwMCAtLT4gMDA6MDA6MDAuMDAxCiZsdDvtg5zqt7gmZ3Q7ICZhbXA7ICLsnbjsmqkiCgoyCjAwOjAwOjAxLjAwMCAtLT4gMDA6MDA6MDIuNTAwCuyyqyDspIQKwqAK65GY7Ke4IOykhAoKMwowMDowMDowMS41MDAgLS0+IDAwOjAwOjAzLjAwMArqsrnsuagg6rWs6rCECgo0CjAxOjAxOjAxLjIzNCAtLT4gMDE6MDE6MDIuMzQ2CuuniOyngOuniSDsnpDrp4kKCg==",
+      "preview": [
+        {
+          "id": "a",
+          "label": "00:00:00.000 --> 00:00:00.001"
+        },
+        {
+          "id": "b",
+          "label": "00:00:01.000 --> 00:00:02.500"
+        },
+        {
+          "id": "c",
+          "label": "00:00:01.500 --> 00:00:03.000"
+        },
+        {
+          "id": "d",
+          "label": "01:01:01.234 --> 01:01:02.346"
+        }
+      ]
+    },
+    {
+      "case": "unicode_gaps_overlap",
+      "format": "smi",
+      "encoding": "utf-8",
+      "base64": "PFNBTUk+CjxIRUFEPgo8VElUTEU+7ZWc6rWt7Ja0IOyekOuniTwvVElUTEU+CjxNRVRBIEhUVFAtRVFVSVY9IkNvbnRlbnQtVHlwZSIgQ09OVEVOVD0idGV4dC9zYW1pOyBjaGFyc2V0PVVURi04Ij4KPFNUWUxFIFRZUEU9InRleHQvY3NzIj4KPCEtLQpQIHsgZm9udC1mYW1pbHk6IE1hbGd1biBHb3RoaWMsIHNhbnMtc2VyaWY7IGZvbnQtc2l6ZTogMjBwdDsgY29sb3I6IHdoaXRlOyB0ZXh0LWFsaWduOiBjZW50ZXI7IH0KLktSQ0MgeyBOYW1lOiBLb3JlYW47IGxhbmc6IGtvLUtSOyBTQU1JVHlwZTogQ0M7IH0KLS0+CjwvU1RZTEU+CjwvSEVBRD4KPEJPRFk+CjxTWU5DIFN0YXJ0PSIwIj48UCBDbGFzcz0iS1JDQyI+Jmx0O+2DnOq3uCZndDsgJmFtcDsgIuyduOyaqSI8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMSI+PFAgQ2xhc3M9IktSQ0MiPiZuYnNwOzwvUD48L1NZTkM+CjxTWU5DIFN0YXJ0PSIxMDAwIj48UCBDbGFzcz0iS1JDQyI+7LKrIOykhDxicj48YnI+65GY7Ke4IOykhDwvUD48L1NZTkM+CjxTWU5DIFN0YXJ0PSIxNTAwIj48UCBDbGFzcz0iS1JDQyI+7LKrIOykhDxicj48YnI+65GY7Ke4IOykhDxicj7qsrnsuagg6rWs6rCEPC9QPjwvU1lOQz4KPFNZTkMgU3RhcnQ9IjI1MDAiPjxQIENsYXNzPSJLUkNDIj7qsrnsuagg6rWs6rCEPC9QPjwvU1lOQz4KPFNZTkMgU3RhcnQ9IjMwMDAiPjxQIENsYXNzPSJLUkNDIj4mbmJzcDs8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMzY2MTIzNCI+PFAgQ2xhc3M9IktSQ0MiPuuniOyngOuniSDsnpDrp4k8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMzY2MjM0NiI+PFAgQ2xhc3M9IktSQ0MiPiZuYnNwOzwvUD48L1NZTkM+CjwvQk9EWT4KPC9TQU1JPgo=",
+      "preview": [
+        {
+          "id": "a",
+          "label": "SYNC Start=\"0\" → SYNC Start=\"1\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "b",
+          "label": "SYNC Start=\"1000\" → SYNC Start=\"2500\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "c",
+          "label": "SYNC Start=\"1500\" → SYNC Start=\"3000\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "d",
+          "label": "SYNC Start=\"3661234\" → SYNC Start=\"3662346\" · 종료/다음 구간 전환"
+        }
+      ]
+    },
+    {
+      "case": "unicode_gaps_overlap",
+      "format": "smi",
+      "encoding": "cp949",
+      "base64": "PFNBTUk+CjxIRUFEPgo8VElUTEU+x9Gxub7uIMDauLc8L1RJVExFPgo8TUVUQSBIVFRQLUVRVUlWPSJDb250ZW50LVR5cGUiIENPTlRFTlQ9InRleHQvc2FtaTsgY2hhcnNldD1DUDk0OSI+CjxTVFlMRSBUWVBFPSJ0ZXh0L2NzcyI+CjwhLS0KUCB7IGZvbnQtZmFtaWx5OiBNYWxndW4gR290aGljLCBzYW5zLXNlcmlmOyBmb250LXNpemU6IDIwcHQ7IGNvbG9yOiB3aGl0ZTsgdGV4dC1hbGlnbjogY2VudGVyOyB9Ci5LUkNDIHsgTmFtZTogS29yZWFuOyBsYW5nOiBrby1LUjsgU0FNSVR5cGU6IENDOyB9Ci0tPgo8L1NUWUxFPgo8L0hFQUQ+CjxCT0RZPgo8U1lOQyBTdGFydD0iMCI+PFAgQ2xhc3M9IktSQ0MiPiZsdDvFwrHXJmd0OyAmYW1wOyAiwM6/6yI8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMSI+PFAgQ2xhc3M9IktSQ0MiPiZuYnNwOzwvUD48L1NZTkM+CjxTWU5DIFN0YXJ0PSIxMDAwIj48UCBDbGFzcz0iS1JDQyI+w7kgwdk8YnI+PGJyPrXRwrAgwdk8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMTUwMCI+PFAgQ2xhc3M9IktSQ0MiPsO5IMHZPGJyPjxicj610cKwIMHZPGJyPrDjxKcgsbiwozwvUD48L1NZTkM+CjxTWU5DIFN0YXJ0PSIyNTAwIj48UCBDbGFzcz0iS1JDQyI+sOPEpyCxuLCjPC9QPjwvU1lOQz4KPFNZTkMgU3RhcnQ9IjMwMDAiPjxQIENsYXNzPSJLUkNDIj4mbmJzcDs8L1A+PC9TWU5DPgo8U1lOQyBTdGFydD0iMzY2MTIzNCI+PFAgQ2xhc3M9IktSQ0MiPri2wfa4tyDA2ri3PC9QPjwvU1lOQz4KPFNZTkMgU3RhcnQ9IjM2NjIzNDYiPjxQIENsYXNzPSJLUkNDIj4mbmJzcDs8L1A+PC9TWU5DPgo8L0JPRFk+CjwvU0FNST4K",
+      "preview": [
+        {
+          "id": "a",
+          "label": "SYNC Start=\"0\" → SYNC Start=\"1\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "b",
+          "label": "SYNC Start=\"1000\" → SYNC Start=\"2500\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "c",
+          "label": "SYNC Start=\"1500\" → SYNC Start=\"3000\" · 종료/다음 구간 전환"
+        },
+        {
+          "id": "d",
+          "label": "SYNC Start=\"3661234\" → SYNC Start=\"3662346\" · 종료/다음 구간 전환"
+        }
+      ]
+    },
+    {
+      "case": "emoji_and_normalization",
+      "format": "txt",
+      "encoding": "utf-8",
+      "base64": "77u/4YSA4YWhIOuCmCDwn5iACuuBnQo=",
+      "preview": [
+        {
+          "id": "emoji",
+          "label": ""
+        }
+      ]
+    },
+    {
+      "case": "emoji_and_normalization",
+      "format": "srt",
+      "encoding": "utf-8",
+      "base64": "MQowMDowMDowMCwwMDAgLS0+IDAwOjAwOjAwLDAwMgrhhIDhhaEg64KYIPCfmIAK64GdCgo=",
+      "preview": [
+        {
+          "id": "emoji",
+          "label": "00:00:00,000 --> 00:00:00,002"
+        }
+      ]
+    },
+    {
+      "case": "emoji_and_normalization",
+      "format": "vtt",
+      "encoding": "utf-8",
+      "base64": "V0VCVlRUCgoxCjAwOjAwOjAwLjAwMCAtLT4gMDA6MDA6MDAuMDAyCuGEgOGFoSDrgpgg8J+YgArrgZ0KCg==",
+      "preview": [
+        {
+          "id": "emoji",
+          "label": "00:00:00.000 --> 00:00:00.002"
+        }
+      ]
+    },
+    {
+      "case": "emoji_and_normalization",
+      "format": "smi",
+      "encoding": "utf-8",
+      "base64": "PFNBTUk+CjxIRUFEPgo8VElUTEU+7ZWc6rWt7Ja0IOyekOuniTwvVElUTEU+CjxNRVRBIEhUVFAtRVFVSVY9IkNvbnRlbnQtVHlwZSIgQ09OVEVOVD0idGV4dC9zYW1pOyBjaGFyc2V0PVVURi04Ij4KPFNUWUxFIFRZUEU9InRleHQvY3NzIj4KPCEtLQpQIHsgZm9udC1mYW1pbHk6IE1hbGd1biBHb3RoaWMsIHNhbnMtc2VyaWY7IGZvbnQtc2l6ZTogMjBwdDsgY29sb3I6IHdoaXRlOyB0ZXh0LWFsaWduOiBjZW50ZXI7IH0KLktSQ0MgeyBOYW1lOiBLb3JlYW47IGxhbmc6IGtvLUtSOyBTQU1JVHlwZTogQ0M7IH0KLS0+CjwvU1RZTEU+CjwvSEVBRD4KPEJPRFk+CjxTWU5DIFN0YXJ0PSIwIj48UCBDbGFzcz0iS1JDQyI+4YSA4YWhIOuCmCDwn5iAPGJyPuuBnTwvUD48L1NZTkM+CjxTWU5DIFN0YXJ0PSIyIj48UCBDbGFzcz0iS1JDQyI+Jm5ic3A7PC9QPjwvU1lOQz4KPC9CT0RZPgo8L1NBTUk+Cg==",
+      "preview": [
+        {
+          "id": "emoji",
+          "label": "SYNC Start=\"0\" → SYNC Start=\"2\" · 종료/다음 구간 전환"
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "name": "원본 영상.mp4",
+      "model": "turbo",
+      "segmentation_mode": "auto",
+      "batch_created": 0
+    },
+    {
+      "name": "CON.mp4",
+      "model": "small",
+      "interval_seconds": 5,
+      "batch_created": 0
+    },
+    {
+      "name": "가<>.mp4",
+      "model": "Qwen/Qwen3-ASR-0.6B-hf",
+      "segmentation_mode": "sentence"
+    },
+    {
+      "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.mp4",
+      "model": "turbo",
+      "segmentation_mode": "adaptive",
+      "batch_created": 0
+    }
+  ],
+  "names": [
+    "원본 영상_Turbo_자동_19700101-090000.srt",
+    "_CON_Small_5초_19700101-090000.srt",
+    "가___모델미상_문장우선-이전_날짜미상.srt",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀_Turbo_가독성최적화-실험_19700101-090000.srt"
+  ],
+  "stems": [
+    "원본 영상",
+    "영상",
+    "가__",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  ],
+  "archive_names": [
+    "원본 영상_Turbo_자동_19700101-090000.srt",
+    "_CON_Small_5초_19700101-090000.srt",
+    "가___모델미상_문장우선-이전_날짜미상.srt",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀_Turbo_가독성최적화-실험_19700101-090000.srt",
+    "원본 영상_2_Turbo_자동_19700101-090000.srt"
+  ],
+  "routes": [
+    {
+      "path": "/api/videos/{job_id}/analysis",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/analysis",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/analysis/cancel",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/analysis/download",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/config",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/server/shutdown",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/download-plan",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/downloads",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batch-downloads/{download_id}",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batch-downloads/{download_id}/cancel",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batch-downloads/{download_id}/file",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batches",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/events",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/uploads",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/start",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/stop",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/reset-plan",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/reset",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/batches/{batch_id}/restart",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/retry",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/waveform",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/source",
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/subtitles",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/subtitles",
+      "methods": [
+        "PUT"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/review",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/download",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/dictionary-candidates",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/dictionary-register",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/preview",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/videos/{job_id}/render",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/renders/{render_id}",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/renders/{render_id}/download",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/assets",
+      "methods": []
+    }
+  ],
+  "schemas": {
+    "start": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "const": "turbo",
+          "default": "turbo",
+          "title": "Model",
+          "type": "string"
+        },
+        "interval_seconds": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interval Seconds"
+        },
+        "segmentation_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "adaptive",
+                "sentence",
+                "auto",
+                "time"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segmentation Mode"
+        }
+      },
+      "title": "StartBody",
+      "type": "object"
+    },
+    "save": {
+      "$defs": {
+        "Change": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 10000,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "text"
+          ],
+          "title": "Change",
+          "type": "object"
+        },
+        "SegmentEdit": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 10000,
+              "title": "Text",
+              "type": "string"
+            },
+            "start": {
+              "minimum": 0,
+              "title": "Start",
+              "type": "number"
+            },
+            "end": {
+              "exclusiveMinimum": 0,
+              "title": "End",
+              "type": "number"
+            },
+            "source_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100000,
+              "title": "Source Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "start",
+            "end",
+            "source_ids"
+          ],
+          "title": "SegmentEdit",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "maxItems": 100000,
+          "title": "Changes",
+          "type": "array"
+        },
+        "segments": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SegmentEdit"
+              },
+              "maxItems": 100000,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segments"
+        }
+      },
+      "required": [
+        "revision",
+        "changes"
+      ],
+      "title": "SaveBody",
+      "type": "object"
+    }
+  }
+}

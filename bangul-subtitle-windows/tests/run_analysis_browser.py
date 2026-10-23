@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT.parents[1]));sys.path.insert(0,str(ROOT))
+sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'tests'))
 
 
 def serve(folder,port):
@@ -62,8 +62,9 @@ def serve(folder,port):
 
 
 def run():
-    from scripts.cdp import CDP
+    from support.cdp import CDP
     checks=[]
+    (ROOT / '.state').mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='bangul-analysis-browser-') as folder:
         folder=Path(folder)
         with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]

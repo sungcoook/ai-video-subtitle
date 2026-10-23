@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 """Actual audio envelopes, bounded resources and read-only waveform API."""
 import hashlib
 import tempfile
@@ -111,9 +112,9 @@ class WaveformTests(unittest.TestCase):
             self.assertNotIn('unsafe-inline', first.headers['Content-Security-Policy'])
             self.assertNotIn(nonce, second.text)
 
-    def test_existing_exports_editing_and_mp4_render(self):
+    @contextmanager
+    def export_client(self):
         settings = Settings(root=Path(self.temp.name))
-        if not settings.ffmpeg(): self.skipTest('FFmpeg runtime unavailable')
         path = settings.root / 'fixture.mp4'; path.write_bytes(media_bytes())
         with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
             store = client.app.state.store
@@ -121,15 +122,24 @@ class WaveformTests(unittest.TestCase):
             store.start(bid, 'turbo'); store.claim_job('render')
             store.complete('render', [dict(start=.1, end=.8, text='합성 자막입니다.')]); store.finish_batch(bid)
             headers = {'X-Workspace-Token': client.get('/api/config').json()['token']}
-            self.assertEqual(client.get('/api/videos/render/waveform').status_code, 200)
             row = store.result('render')['segments'][0]
             saved = client.put('/api/videos/render/subtitles', headers=headers,
                 json={'revision': 0, 'changes': [{'id': row['id'], 'text': '저장한 자막입니다.'}]})
             self.assertEqual(saved.status_code, 200, saved.text)
+            yield client, headers
+
+    def test_existing_exports_and_editing_without_ffmpeg(self):
+        with self.export_client() as (client, headers):
+            self.assertEqual(client.get('/api/videos/render/waveform').status_code, 200)
             for fmt in ('txt', 'srt', 'vtt', 'smi'):
                 response = client.get('/api/videos/render/download?format=' + fmt)
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertIn('저장한 자막'.encode(), response.content)
+
+    def test_existing_mp4_render(self):
+        if not Settings(root=Path(self.temp.name)).ffmpeg():
+            self.skipTest('FFmpeg runtime unavailable')
+        with self.export_client() as (client, headers):
             response = client.post('/api/videos/render/render', headers=headers, json={'revision': 1})
             self.assertEqual(response.status_code, 200, response.text)
             client.app.state.worker.queue.join()

@@ -11,7 +11,7 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT.parents[1])); sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / 'tests'))
 
 
 def serve(folder, port):
@@ -56,7 +56,7 @@ def serve(folder, port):
 
 
 def run():
-    from scripts.cdp import CDP
+    from support.cdp import CDP
     checks = []
     artifacts = ROOT / '.state/waveform-qa'; artifacts.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='bangul-waveform-') as folder:

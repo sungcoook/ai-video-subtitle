@@ -1,5 +1,15 @@
 # 방울자막 — 다음 작업
 
+<!-- REFACTORING_CURRENT_BEGIN -->
+## 동작 보존 리팩토링 — 현재 상태
+
+- 검사 기반 정리 완료: 자체 포함 CDP, 테스트 의존성 명시, 자막 출력·파일명·API 스키마·과거 모델 특성화, FFmpeg 없이 편집·출력 검사 실행
+- 전체 unittest 134개 중 133 PASS/1 SKIP. 적용 범위·계획·검증 한계는 [현재 리팩토링 문서](docs/REFACTORING.md)를 따른다.
+- 이어지는 단계는 해당 문서의 예정 항목 순서대로 진행한다. 기존 API·출력·DB·모델·UI 계약을 유지한다.
+- Qwen 전체 제거·설치 패키지 축소·렌더 실행 변경은 호환성과 해당 실행 검증을 확보하기 전 진행하지 않는다.
+<!-- REFACTORING_CURRENT_END -->
+
+
 ## GitHub 공식 구조 — 2026-10-23
 
 - 최신 Windows 실행본을 단일 공식 프로젝트로 두며 저장소 기준 앱 경로는 `bangul-subtitle-windows/`다. 저장소 루트의 `방울자막 실행.bat`은 이 앱의 `start_windows.bat`을 호출한다.

@@ -1,0 +1,2 @@
+-r requirements-windows.txt
+httpx==0.28.1

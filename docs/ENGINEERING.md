@@ -561,3 +561,10 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 - 두 smoke는 원문은 같으나 임시 segment UUID와 pipeline 보완 시점이 다르다. 통제된 속도/모델 우열 비교나 의미 품질 합격선으로 사용하지 않는다. 정식 비교는 고정 snapshot/hash를 재사용하는 tests/run_analysis_quality.py manifest에서 pipeline=topics_v2를 선택한다. 필수 사실 주석·분리된 tuning/evaluation·반복·시간/메모리 예산을 요구하며 기본은 검증만, --run을 명시해야 생성한다. 결과는 semantic_quality_assessed=false·human_review_required=true다.
 - 앱 조치: 처음에는 운영 잠금으로 검사 진입이 차단됐다. 작업 목록 없음·Worker 대기·이 실행기 PID를 확인하고 SQLite 백업 후 정상 종료하여 검사했다. finally에서 정상 실행기로 복구하고 HTTP 200·worker ready·기존 CPU 16 설정·등록 작업 없음으로 확인했다. 운영 DB에는 additive schema를 적용했으며 기존 원본/수정본/사전은 덮어쓰지 않는다. 백업은 .state/backups/에 보관하고 Git에서 제외한다.
 - 적용 범위는 Windows 실행/배포 소스다. Linux/Rocky 실제 배포 검증(S10), 긴 cue atom, 접점/종합 checkpoint, 실제 장시간 영상, 사람이 주석한 품질 게이트는 남아 있다. 중대 환각/부정 반전 0·필수 사실 95%·제목 대표성 90%를 통과했다고 선언하지 않는다.
+## 12. 동작 보존 리팩토링
+
+공식 소스를 기준으로 [단계별 현재 상태와 보존 계약](REFACTORING.md)을 관리한다.
+현재 완료 범위: 검사 기반 정리 완료: 자체 포함 CDP, 테스트 의존성 명시, 자막 출력·파일명·API 스키마·과거 모델 특성화, FFmpeg 없이 편집·출력 검사 실행
+전체 격리 unittest 134개 중 133 PASS/1 SKIP. 초기 브라우저 기준선은 분석 38·검수 69·파형 36개 통과/JS 예외 0이다.
+FFmpeg/libass 부재에 따른 실제 MP4 렌더, 실제 영상 ASR·LLM 품질·장시간 성능은 미검증이다.
+이번 변경에서 모델·UI·API·저장 형식·처리 순서·오류 문구를 변경하지 않는다. 과거 Qwen 체크포인트와 결과 이력은 보존한다.
