@@ -16,12 +16,14 @@ from typing import Literal
 
 import re
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.background import BackgroundTask
 
+from .batch_download_routes import register_batch_download_routes
+from .batch_routes import register_batch_routes
 from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL
 from .errors import DomainError
 from .store import Store, export_text, safe_relative, preview_labels
@@ -293,83 +295,9 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         return JSONResponse({'stopping': True}, status_code=202,
                             background=BackgroundTask(shutdown_callback))
 
-    @app.get('/api/batches/{batch_id}/download-plan')
-    def batch_download_plan(batch_id: str, format: str, encoding: str = 'utf-8'):
-        return app.state.batch_downloads.plan(batch_id, format, encoding)
+    register_batch_download_routes(app, control=control, shutdown_requested=shutdown_requested, body_type=BatchDownloadBody)
 
-    @app.post('/api/batches/{batch_id}/downloads')
-    def start_batch_download(batch_id: str, body: BatchDownloadBody):
-        with control:
-            return app.state.batch_downloads.start(batch_id, body.format, body.encoding, body.plan_key,
-                                                  body.allow_partial, app.state.ffmpeg['available'])
-
-    @app.get('/api/batch-downloads/{download_id}')
-    def batch_download_status(download_id: str):
-        return app.state.batch_downloads.status(download_id)
-
-    @app.post('/api/batch-downloads/{download_id}/cancel')
-    def cancel_batch_download(download_id: str):
-        return app.state.batch_downloads.cancel(download_id)
-
-    @app.get('/api/batch-downloads/{download_id}/file')
-    async def batch_download_file(download_id: str, request: Request):
-        manager = app.state.batch_downloads
-        def lease():
-            with control: return manager.acquire(download_id)
-        task, path = await asyncio.to_thread(lease)
-        size = path.stat().st_size
-        async def stream_zip():
-            complete = False
-            try:
-                with path.open('rb') as source:
-                    while not task['_cancel'].is_set() and not shutdown_requested.is_set():
-                        if await request.is_disconnected():
-                            return
-                        chunk = await asyncio.to_thread(source.read, 1024 * 1024)
-                        if not chunk:
-                            complete = True
-                            return
-                        yield chunk
-            finally:
-                manager.release(task, complete)
-        return StreamingResponse(stream_zip(), media_type='application/zip',
-            headers={'Content-Length': str(size), 'Content-Disposition': "attachment; filename*=UTF-8''" + quote(task['filename'],safe='')},
-            background=BackgroundTask(manager.release, task, False))
-
-    @app.get('/api/batches')
-    def batches():
-        return app.state.store.batches()
-
-    @app.get('/api/batches/{batch_id}')
-    def batch(batch_id: str):
-        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
-
-    @app.get('/api/batches/{batch_id}/events')
-    async def events(batch_id: str, request: Request):
-        initial = app.state.store.batch(batch_id)
-        async def stream():
-            last = initial
-            read_failures = 0
-            while not await request.is_disconnected():
-                if shutdown_requested.is_set():
-                    yield 'event: server-shutdown\ndata: {}\n\n'
-                    return
-                result = {**last, 'storage_error': None}
-                if read_failures < 3:
-                    try:
-                        last = await asyncio.to_thread(app.state.store.batch, batch_id)
-                        read_failures = 0
-                        result = {**last, 'storage_error': None}
-                    except Exception as exc:
-                        read_failures += 1
-                        logging.error('Progress read failed (%s)', type(exc).__name__)
-                        result['storage_error'] = '작업 상태를 읽지 못했습니다. 디스크 공간·DB 권한을 확인해주세요.'
-                else:
-                    result['storage_error'] = '상태 조회가 반복 실패하여 조회를 중단했습니다. 디스크·DB 상태를 확인한 후 화면을 새로고침해주세요.'
-                result = app.state.worker.progress_snapshot(result)
-                yield 'data: ' + json.dumps(result, ensure_ascii=False) + '\n\n'
-                await asyncio.sleep(1)
-        return StreamingResponse(stream(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no'})
+    register_batch_routes(app, shutdown_requested=shutdown_requested)
 
     @app.post('/api/uploads')
     def uploads(files: list[UploadFile] = File(...), relative_paths: str = Form('[]'), batch_id: str = Form('')):
