@@ -20,6 +20,8 @@ def validate_generated_segments(rows, duration):
 
 def prepare_generated_segments(segments, interval_seconds, mode, *, duration, report, segmenter):
     try:
-        return segmenter(segments, interval_seconds, mode, duration=duration or None, report=report)
+        canonical, timing, note = segmenter(
+            segments, interval_seconds, mode, duration=duration or None, report=report)
+        return canonical, timing, note
     except ValueError:
         raise DomainError('Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.') from None

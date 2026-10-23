@@ -54,6 +54,12 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(str(caught.exception),'Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.')
         self.assertEqual(self.snapshot(),(0,0,'processing'))
 
+    def test_segmentation_shape_error_uses_the_same_safe_error(self):
+        with patch('backend.app.store.segment_subtitles',return_value=([], 'incomplete')):
+            with self.assertRaises(DomainError) as caught:self.store.complete('job',self.raw)
+        self.assertEqual(str(caught.exception),'Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. 원본 파일은 보존됩니다.')
+        self.assertEqual(self.snapshot(),(0,0,'processing'))
+
     def test_adaptive_audit_failure_keeps_original_cues(self):
         with self.store.connection() as db:db.execute('UPDATE jobs SET segmentation_mode="adaptive" WHERE id="job"')
         candidate=[dict(start=.2,end=.8,text='변환 후보')]

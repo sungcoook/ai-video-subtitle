@@ -3,8 +3,8 @@
 <!-- REFACTORING_CURRENT_BEGIN -->
 ## 동작 보존 리팩토링 — 현재 상태
 
-- Worker의 단일 영상 처리를 보조 메서드로 분리 완료. 추가 4개 trace 회귀로 저장·phase·중지 확인·오류·iterator 정리 순서를 비교함. 실제 FFmpeg 검증이 없어 렌더 코드는 변경하지 않음
-- 전체 unittest 157개 중 156 PASS/1 SKIP. 적용 범위·계획·검증 한계는 [현재 리팩토링 문서](docs/REFACTORING.md)를 따른다.
+- 추론 작업 본문을 분리하고 큐·체크포인트·정지 처리 순서를 보존했다. 최종 특성화 검사로 분할 결과의 잘못된 형태도 기존 DomainError로 변환함을 확인했다.
+- 전체 unittest 158개 중 157 PASS/1 SKIP. 적용 범위·계획·검증 한계는 [현재 리팩토링 문서](docs/REFACTORING.md)를 따른다.
 - 계획 순서의 검증 가능한 분리를 완료했다. 후속은 실제 FFmpeg/libass 렌더 검사, 실제 영상 품질·장시간 검사와 Qwen 전체 제거/설치 의존성 축소의 별도 호환성 판단이다.
 - Qwen 전체 제거·설치 패키지 축소·렌더 실행 변경은 호환성과 해당 실행 검증을 확보하기 전 진행하지 않는다.
 <!-- REFACTORING_CURRENT_END -->
