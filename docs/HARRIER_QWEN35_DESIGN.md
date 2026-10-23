@@ -38,7 +38,7 @@ Whisper Turbo의 고정 자막 → Harrier 문맥 임베딩 → Python 전역 DP
 ## 저장·UI·내보내기
 
 - pipeline `harrier270m-global-dp-qwen35-chapter-titles-v4-1`, native schema_version=4, analysis_kind=chapters_only다. top-level summary/summary_evidence/keywords/fact_coverage와 목차별 summary를 생략한다. 빈 요약 값을 넣지 않는다. 목차 필드 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`는 유지한다.
-- 새 AI 분석 화면에는 목차 시간과 제목만 있다. 요약/키워드 영역과 단계 안내는 없다. 검수 초안·영상 전환·재생 상태를 유지한 목차 시간 탐색·자막 네 형식/MP4 출력은 보존한다.
+- AI 분석 탭을 자막 검수에 통합한다. 본문의 소유 자막 앞에 목차 제목을 넣고 상단 목차 버튼에서 이동 목록·기존 생성 상태/취소를 연다. 전체 요약은 같은 스크롤 영역에 기본 접힌 표시 구조만 준비하며 유효한 과거 summary만 읽는다. 새 요약 생성·목차별 요약·키워드 생성은 추가하지 않는다. 요약을 접으면 검수 위치로 돌아가며 초안·영상 전환·재생 상태·자막 네 형식/MP4 출력과 기존 JSON 계약을 유지한다. UI 판단 근거·실제 검증 범위는 [통합 검수](ENGINEERING.md)를 따른다.
 - TXT는 `.목차.txt`, ZIP은 `.목차.zip`, native `.analysis.json`은 v4다. VTT/개별 ZIP/일괄 ZIP은 같은 결과를 사용한다. 기존 format=km101 경로의 v4 투영은 schema_version=4/analysis_kind=chapters_only/error_message/local로 구별하며, local은 기존 대본·목차·시간8필드다. summary_all_text/tag_all_text/local.summary/local.tag_text/timeline_summary는 없다. 구 v2/v3의 기존 요약/태그 투영 계약은 읽기 호환으로 유지한다.
 - 기존 v1/v2/v3 저장 행·모델·자막은 삭제하거나 재작성하지 않는다. 새 fingerprint가 구 요약 결과/체크포인트와 섞이지 않도록 이전 설정은 stale/CONFIG_CHANGED로 유지하고 명시 갱신한다. 신규 생성은 v4만 저장한다. 분석 실패가 완료된 자막을 실패로 바꾸지 않는다.
 

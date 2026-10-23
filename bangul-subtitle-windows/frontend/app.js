@@ -113,7 +113,7 @@ function renderResult(){
  const job=state.batch?.jobs.find(j=>j.id===state.selected);
  $('file-name').textContent=job?.name||'선택된 영상 없음';$('file-name').title=job?.relative_path||'';
  $('file-position').textContent=job?`${job.position+1} / ${state.batch.jobs.length}`:'0 / 0';
- const body=$('subtitle-body'),scroll=body.scrollTop;body.replaceChildren();body.dataset.gapKey='';
+ const body=$('subtitle-body'),rows=$('subtitle-rows'),scroll=body.scrollTop;rows.replaceChildren();rows.dataset.chaptersKey='';body.dataset.gapKey='';
  const segments=state.result?.segments||[];$('segment-count').textContent=`${segments.length}개 구간${job?.segmentation_mode==='adaptive'?' · 가독성 실험':job?.segmentation_note?(job.segmentation_timing==='original-fallback'?' · 원구간 유지':' · 일부 긴 구간 유지'):''}`;$('segment-count').title=job?.segmentation_note||'';
  // Segmentation diagnostics remain in the response; no auxiliary split UI.
  if(!job||!state.result||job.state!=='completed'||!segments.length){
@@ -124,7 +124,7 @@ function renderResult(){
   if(job?.state==='processing'){
    const image=node('img','processing-mascot');image.src=appURL('/assets/images/bangwooli_working.png?v=c17a20eb');image.alt='노트북으로 자막을 만드는 방울이';image.width=180;image.height=180;empty.append(image);
   }
-  empty.append(node('h3','',title),node('p','',text));body.append(empty);
+  empty.append(node('h3','',title),node('p','',text));rows.append(empty);
  }else{
   const fragment=document.createDocumentFragment();
   if(state.editing)window.SegmentEditor?.toolbar(fragment);
@@ -142,9 +142,9 @@ function renderResult(){
    }
    row.append(content);fragment.append(row);
   }
-  body.append(fragment);
+  rows.append(fragment);
  }
- body.scrollTop=scroll;updateControls();ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.SegmentEditor?.refresh();
+ updateControls();window.AnalysisUI?.rendered();body.scrollTop=scroll;ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.SegmentEditor?.refresh();
 }
 async function retryJob(id){if(state.busy)return;state.busy=true;updateControls();try{try{await api(`/api/videos/${id}/retry`,{method:'POST'});}catch(e){if(!e.message.includes('처음부터')||!confirm(`${e.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`))throw e;await api(`/api/videos/${id}/retry`,{method:'POST',body:JSON.stringify({allow_from_beginning:true})});}toast('실패한 영상을 다시 처리합니다.');}catch(e){toast(e.message,true);}finally{state.busy=false;updateControls();}}
 async function uploadFiles(items){if(state.busy||state.batch&&state.batch.state!=='draft')return;const max=state.config.max_files;if(items.length>max){toast(`한 번에 최대 ${max}개까지 등록할 수 있습니다.`,true);return;}if(!items.length){toast('선택한 폴더에 파일이 없습니다.');return;}const form=new FormData();for(const item of items)form.append('files',item.file,item.file.name);form.append('relative_paths',JSON.stringify(items.map(i=>i.path)));if(state.batch)form.append('batch_id',state.batch.id);state.busy=true;updateControls();$('upload-status').hidden=false;$('upload-status').querySelector('span').textContent='서버로 파일 전송 중';const progress=$('upload-status').querySelector('progress');progress.value=0;

@@ -3,22 +3,65 @@
 window.AnalysisUI=(()=>{
  const el=id=>document.getElementById(id),video=el('review-video');
  let selected=null,revision=null,data=null,requestVersion=0,timer=null,loading=false,pending=null;
- let view='review';
- function setView(next,focus=false){
-  view=next;const analysis=view==='analysis';
-  el('analysis-panel').hidden=!analysis;el('subtitle-body').hidden=analysis;
-  el('analysis-panel').closest('.results').dataset.view=view;
-  el('analysis-panel').closest('.results').querySelector('.result-top h2').textContent=analysis?'AI 분석':'자막 검수';
-  for(const name of ['review','analysis']){const button=el('view-'+name),active=name===view;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;if(active&&focus)button.focus();}
-  el('chapters-toggle').setAttribute('aria-expanded',String(analysis));
-  if(analysis&&selected)refresh();
+ const returns=new Map();
+ const panels=[['summary-toggle','whole-summary'],['chapters-toggle','chapter-navigation']];
+ function anchor(){
+  const body=el('subtitle-body'),bounds=body.getBoundingClientRect(),top=bounds.top;
+  const row=[...el('subtitle-rows').querySelectorAll('.segment')].find(r=>{const rect=r.getBoundingClientRect();return rect.bottom>top&&rect.top<bounds.bottom;});
+  const input=document.activeElement;
+  return {id:row?.dataset.segment,offset:row?row.getBoundingClientRect().top-top:0,scroll:body.scrollTop,input:body.contains(input)&&input.matches('textarea')?input:null};
+ }
+ function restore(id){
+  const value=returns.get(id);returns.delete(id);if(!value)return;
+  const body=el('subtitle-body'),row=[...el('subtitle-rows').querySelectorAll('.segment')].find(r=>r.dataset.segment===value.id);
+  body.scrollTop=row?body.scrollTop+row.getBoundingClientRect().top-body.getBoundingClientRect().top-value.offset:value.scroll;
+  if(value.input?.isConnected)value.input.focus({preventScroll:true});
+ }
+ function overviewState(){
+  for(const [button,id] of panels){el(button).setAttribute('aria-expanded',String(el(id).open));if(el(id).open)el('follow-caption').checked=false;else restore(id);}
+ }
+ function toggleOverview(id){
+  const panel=el(id),body=el('subtitle-body');
+  if(!panel.open){returns.set(id,anchor());panel.open=true;el('follow-caption').checked=false;body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;}
+  else panel.open=false;
+  overviewState();
  }
  const busy=()=>['queued','running'].includes(data?.status);
+ const ready=()=>Boolean(data?.available&&data.result&&selected===state.selected&&state.result?.job.id===selected&&data.source_revision===state.result.job.revision&&data.source_revision===state.batch?.jobs.find(j=>j.id===selected)?.revision);
+ function chapterButton(chapter){
+  const button=node('button','chapter-jump');button.type='button';button.dataset.chapter=chapter.id;button.dataset.ms=String(chapter.start_ms);
+  button.disabled=Boolean(window.SegmentEditor?.structureChanged());
+  button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).replace(',','.')),node('span','',chapter.title));return button;
+ }
+ function rendered(){
+  const rows=el('subtitle-rows'),valid=ready()&&!window.SegmentEditor?.structureChanged();
+  const chapters=valid?data.result.chapters:[],signature=valid?JSON.stringify([selected,revision,data.result.analysis_id,chapters]):'';
+  if(rows.dataset.chaptersKey!==signature){
+   rows.dataset.chaptersKey=signature;rows.querySelectorAll('.transcript-chapter').forEach(row=>row.remove());
+   const cues=new Map([...rows.querySelectorAll('.segment')].map(row=>[row.dataset.segment,row]));
+   for(const chapter of chapters){
+    // Use saved ownership, never manufacture a cue ID from timestamps or the title.
+    const first=(chapter.owned_segment_ids||chapter.source_segment_ids||[])[0],cue=cues.get(first);
+    if(!cue)continue;
+    const heading=node('h3','transcript-chapter');heading.dataset.firstCue=first;heading.append(chapterButton(chapter));cue.before(heading);
+   }
+  }
+  highlight();
+ }
+ function paintSummary(){
+  const summary=ready()&&typeof data.result.summary==='string'?data.result.summary.trim():'';
+  const stale=data?.freshness==='stale';
+  el('whole-summary-state').textContent=summary?(dirty()?'저장본 기준 · 미저장 수정 있음':'저장본 기준'):stale?'갱신 필요':'추후 제공';
+  const content=summary||(stale?'현재 저장본에 맞는 분석 결과가 없습니다. 새 전체 요약 생성은 추후 제공됩니다.':'전체 요약은 추후 제공됩니다. 현재는 목차와 제목을 생성합니다.');
+  if(el('whole-summary-content').textContent!==content)el('whole-summary-content').textContent=content;
+ }
  const labels={unavailable:'자막 생성 후 목차를 준비할 수 있습니다.',queued:'목차 생성 대기 중 · 다른 영상의 자막 처리를 먼저 마칩니다.',running:'영상 내용을 분석하고 있습니다.',completed:'목차 준비 완료',failed:'목차 생성 실패',cancelled:'목차 생성이 취소됐습니다.',stale:'자막이나 분석 설정이 변경됐습니다. 목차를 갱신해주세요.'};
  function paint(){
-  const job=state.batch?.jobs.find(j=>j.id===selected),ready=Boolean(data?.available&&data.source_revision===job?.revision);
+  const job=state.batch?.jobs.find(j=>j.id===selected),available=ready(),structureChanged=Boolean(window.SegmentEditor?.structureChanged());
+  el('analysis-panel').hidden=job?.state!=='completed'||state.result?.job.id!==selected;
+  for(const [button] of panels)el(button).disabled=el('analysis-panel').hidden;
   const phases={waiting_resource:'목차 제목 모델 준비를 기다리고 있습니다. 요청한 자막은 보존됩니다.',embedding:'의미 임베딩으로 목차 경계를 찾고 있습니다.',loading:'목차 제목 모델을 불러오고 있습니다.',chunking:'자막의 분석 범위를 나누고 있습니다.',chapters:'각 목차의 제목을 작성하고 있습니다.',validating:'분석 결과를 검증하고 있습니다.'};
-  el('analysis-status').textContent=(data?.error||phases[data?.phase]||labels[data?.status]||'목차 상태를 확인하고 있습니다.')+(data?.freshness==='stale'?' · 저장 자막이 바뀌어 갱신이 필요합니다.':'')+(dirty()?' · 저장되지 않은 자막 수정은 반영되지 않습니다.':'');
+  el('analysis-status').textContent=(data?.error||phases[data?.phase]||labels[data?.status]||'목차 상태를 확인하고 있습니다.')+(data?.freshness==='stale'?' · 저장 자막이 바뀌어 갱신이 필요합니다.':'')+(structureChanged?' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.':dirty()?' · 저장되지 않은 자막 수정은 반영되지 않습니다.':'');
   el('analysis-status').classList.toggle('error',Boolean(data?.error));
   el('analysis-progress').hidden=!busy();el('analysis-progress').value=data?.progress||0;
   el('analysis-generate').disabled=loading||busy()||job?.state!=='completed'||!data?.resource?.available||state.busy;
@@ -28,29 +71,27 @@ window.AnalysisUI=(()=>{
   if(data?.blocked_reason==='CONFIG_CHANGED'){el('analysis-generate').disabled=loading||job?.state!=='completed'||state.busy;el('analysis-generate').textContent='현재 설정으로 갱신';}
   el('analysis-generate').title=data?.resource?.reason||'';
   el('analysis-cancel').hidden=!busy();
-  for(const id of ['download-analysis-txt','download-analysis-zip']){el(id).disabled=!ready;el(id).title=ready?'현재 저장 자막의 목차를 받습니다.':'현재 저장 자막의 목차가 필요합니다.';}
-  el('download-analysis-km101').disabled=!ready||!data?.km101_ready;
+  for(const id of ['download-analysis-txt','download-analysis-zip']){el(id).disabled=!available;el(id).title=available?'현재 저장 자막의 목차를 받습니다.':'현재 저장 자막의 목차가 필요합니다.';}
+  el('download-analysis-km101').disabled=!available||!data?.km101_ready;
   el('download-analysis-km101').title=data?.km101_reason==='schema_upgrade_required'?'AI 분석 JSON을 받으려면 목차를 갱신해주세요.':'';
   el('analysis-resource').textContent=data?.resource&&!data.resource.available?data.resource.reason:'';
   const list=el('chapter-list');
-  const signature=ready?data.result.analysis_id:'';
+  const signature=available?JSON.stringify([data.result.analysis_id,data.result.chapters,structureChanged]):'';
   if(list.dataset.analysis!==signature){
    list.dataset.analysis=signature;list.replaceChildren();
-   for(const chapter of ready?data.result.chapters:[]){
-    const row=node('li','chapter-item'),button=node('button','chapter-jump');button.type='button';button.dataset.chapter=chapter.id;button.dataset.ms=String(chapter.start_ms);
-    button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).replace(',','.')),node('span','',chapter.title));
-    row.append(button);
-    list.append(row);
+   for(const chapter of available?data.result.chapters:[]){
+    const row=node('li','chapter-item');row.append(chapterButton(chapter));list.append(row);
    }
   }
-  el('analysis-version').textContent=ready?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.`:'';
-  highlight();
+  el('analysis-version').textContent=available?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.`:'';
+  el('chapter-count').textContent=available?`${data.result.chapters.length}개 · ${structureChanged?'저장 후 갱신 필요':'준비 완료'}`:busy()?'준비 중':data?.status==='stale'?'갱신 필요':data?.status==='failed'?'생성 실패':'준비 전';
+  paintSummary();rendered();
  }
  function highlight(){
-  const valid=data?.available&&selected===state.selected&&data.source_revision===state.result?.job.revision;
+  const valid=ready()&&!window.SegmentEditor?.structureChanged();
   const time=video.currentTime*1000;
   const active=valid&&!video.ended?data.result.chapters.find(c=>time>=c.start_ms&&time<c.end_ms)?.id:null;
-  for(const button of el('chapter-list').querySelectorAll('button')){
+  for(const button of el('subtitle-body').querySelectorAll('.chapter-jump')){
    button.classList.toggle('active',button.dataset.chapter===active);
    if(button.dataset.chapter===active)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
   }
@@ -65,7 +106,7 @@ window.AnalysisUI=(()=>{
  }
  function sync(){
   const id=state.selected||null,rev=state.result?.job.id===id?state.result.job.revision:null;
-  if(id!==selected||rev!==revision){selected=id;revision=rev;data=null;pending=null;requestVersion++;clearTimeout(timer);el('chapter-list').replaceChildren();el('chapter-list').dataset.analysis='';if(id)refresh();}
+  if(id!==selected||rev!==revision){selected=id;revision=rev;data=null;pending=null;requestVersion++;clearTimeout(timer);returns.clear();for(const [,panel] of panels)el(panel).open=false;overviewState();el('chapter-list').replaceChildren();el('chapter-list').dataset.analysis='';if(id)refresh();}
   paint();
  }
  async function generate(){
@@ -73,19 +114,24 @@ window.AnalysisUI=(()=>{
   try{const value=await api(`/api/videos/${encodeURIComponent(id)}/analysis`,{method:'POST'});if(id===selected){data=value;paint();schedule();}}
   catch(error){toast(error.message,true);}finally{loading=false;if(id===selected)paint();}
  }
- async function jump(ms,id){
-  if(id!==selected||id!==state.selected)return;
-  if(video.readyState<1&&!video.error){pending={ms,id};el('analysis-status').textContent='영상을 불러온 뒤 선택한 목차로 이동합니다.';return;}
+ async function jump(ms,id,chapterId){
+  if(id!==selected||id!==state.selected||!ready()||window.SegmentEditor?.structureChanged())return;
+  const chapter=data.result.chapters.find(c=>c.id===chapterId);if(!chapter)return;
+  const cueId=(chapter.owned_segment_ids||chapter.source_segment_ids||[])[0];
+  const row=[...el('subtitle-rows').querySelectorAll('.segment')].find(r=>r.dataset.segment===cueId);
+  const scrollToCue=()=>{if(id===selected&&row?.isConnected){const body=el('subtitle-body');body.scrollTop+=row.getBoundingClientRect().top-body.getBoundingClientRect().top;}};
+  returns.clear();el('follow-caption').checked=false;
+  scrollToCue();
+  if(video.readyState<1&&!video.error){pending={ms,id,chapterId};el('analysis-status').textContent='영상을 불러온 뒤 선택한 목차로 이동합니다.';return;}
   pending=null;
   await ReviewPlayer.seek(ms/1000,{autoplay:false,expectedJob:id,strict:true});
+  scrollToCue();
  }
- el('chapters-toggle').onclick=()=>setView(view==='analysis'?'review':'analysis');
- for(const name of ['review','analysis'])el('view-'+name).onclick=()=>setView(name);
- el('view-review').parentElement.onkeydown=event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();setView(event.key==='Home'?'review':event.key==='End'?'analysis':view==='analysis'?'review':'analysis',true);}};
+ for(const [button,id] of panels){el(button).onclick=()=>toggleOverview(id);el(id).addEventListener('toggle',overviewState);}
  el('analysis-generate').onclick=generate;
  el('analysis-cancel').onclick=async()=>{if(!selected)return;const id=selected;try{const value=await api(`/api/videos/${encodeURIComponent(id)}/analysis/cancel`,{method:'POST'});if(id===selected){data=value;paint();}}catch(error){toast(error.message,true);}};
- el('chapter-list').onclick=event=>{const button=event.target.closest('[data-chapter]');if(button&&data?.available)jump(Number(button.dataset.ms),selected);};
- video.addEventListener('loadedmetadata',()=>{if(pending){const value=pending;pending=null;jump(value.ms,value.id);}});
+ el('subtitle-body').addEventListener('click',event=>{const button=event.target.closest('.chapter-jump');if(button&&!button.disabled)jump(Number(button.dataset.ms),selected,button.dataset.chapter);});
+ video.addEventListener('loadedmetadata',()=>{if(pending){const value=pending;pending=null;jump(value.ms,value.id,value.chapterId);}});
  video.addEventListener('error',()=>{pending=null;});
  for(const name of ['timeupdate','seeked','loadedmetadata','ended'])video.addEventListener(name,highlight);
  for(const [id,format] of [['download-analysis-txt','txt'],['download-analysis-zip','zip'],['download-analysis-km101','km101']])el(id).onclick=async()=>{
@@ -95,5 +141,5 @@ window.AnalysisUI=(()=>{
  };
  window.addEventListener('pagehide',()=>{clearTimeout(timer);requestVersion++;pending=null;});
  window.addEventListener('server-shutdown',()=>{clearTimeout(timer);requestVersion++;pending=null;});
- return {sync,refresh,setView};
+ return {sync,refresh,rendered};
 })();

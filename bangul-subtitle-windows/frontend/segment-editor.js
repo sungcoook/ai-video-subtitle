@@ -134,7 +134,7 @@ window.SegmentEditor=(()=>{
    if(state.result.job.duration-previous>=SubtitleQuality.LIMITS.gapSeconds)gapRow(previous,state.result.job.duration,null);
   }
  }
- function gapRow(start,end,target){const row=node('div','segment-gap');row.append(node('p','segment-warning',`${stamp(start)} ~ ${stamp(end)} · ${(end-start).toFixed(1)}초 동안 자막 없음 · 무음일 수 있습니다.`),button('자막 추가','add',()=>add(start,end)));if(target)target.before(row);else $('subtitle-body').append(row);}
+ function gapRow(start,end,target){const row=node('div','segment-gap');row.append(node('p','segment-warning',`${stamp(start)} ~ ${stamp(end)} · ${(end-start).toFixed(1)}초 동안 자막 없음 · 무음일 수 있습니다.`),button('자막 추가','add',()=>add(start,end)));if(target)target.before(row);else $('subtitle-rows').append(row);}
  function changed(){clearTimeout(timer);timer=setTimeout(refresh,350);}
  function compare(root){
   const data=active()?baseline:state.result;if(!data?.structure_edited&&!structureChanged())return false;

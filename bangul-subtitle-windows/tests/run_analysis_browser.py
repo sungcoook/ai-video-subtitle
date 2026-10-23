@@ -1,4 +1,8 @@
-"""Explicit isolated Chrome QA: chapter navigation and analysis UI."""
+"""Isolated Chrome QA: unified review, chapter ownership and summary display.
+
+Legacy summary/error responses are injected at the browser API boundary only;
+the temporary server still produces v4 chapters and never generates summaries.
+"""
 import asyncio
 import base64
 from contextlib import asynccontextmanager
@@ -23,10 +27,12 @@ def serve(folder,port):
     from backend.app.config import Settings
     from test_analysis import Model
     from test_analysis_topics import Embedding
+    model_calls=[]
     class BrowserModel(Model):
         def __init__(self, settings):
             super().__init__(settings);self.embedding=Embedding([[1.,0.],[0.,1.]])
         def generate(self,prompt,schema,check):
+            model_calls.append(1)
             result=super().generate(prompt,schema,check)
             if 'titles' in result:
                 for i,item in enumerate(result['titles'],1):item['title']='작업 준비' if i==1 else '작업 후 정리'
@@ -56,6 +62,9 @@ def serve(folder,port):
             yield
     app.router.lifespan_context=bootstrap
     runner=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=int(port),log_level='warning',access_log=False,timeout_graceful_shutdown=3))
+    @app.get('/api/qa/model-calls')
+    def calls():
+        return {'count':len(model_calls)}
     @app.post('/api/qa/shutdown')
     def shutdown():
         runner.should_exit=True
@@ -104,10 +113,17 @@ def run():
                 cdp.call('Emulation.setDeviceMetricsOverride',{'width':width,'height':height,'deviceScaleFactor':1,'mobile':False})
                 cdp.call('Page.navigate',{'url':f'http://127.0.0.1:{port}/'})
                 wait("Boolean(window.AnalysisUI&&state.result?.job.state==='completed'&&document.querySelectorAll('#chapter-list button').length===2&&document.getElementById('review-video').readyState>=1)")
+                if width==1366:initial_calls=cdp.evaluate("(async()=>await api('/api/qa/model-calls'))()")['count']
+                cdp.evaluate("document.querySelector('.results').scrollIntoView({block:'start'})")
+                image=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
+                (ROOT/f'.state/unified-review-{width}.png').write_bytes(base64.b64decode(image['data']))
                 cdp.evaluate("document.getElementById('chapters-toggle').click()")
-                check(f'{width}: panel visible',"!document.getElementById('analysis-panel').hidden")
+                check(f'{width}: chapters open beside subtitles',"document.getElementById('chapter-navigation').open&&!document.getElementById('subtitle-body').hidden&&document.querySelectorAll('#subtitle-rows .segment').length===2")
                 check(f'{width}: no page horizontal overflow',"document.documentElement.scrollWidth<=innerWidth+1")
-                check(f'{width}: panel bounded',"document.getElementById('analysis-panel').getBoundingClientRect().bottom<=document.querySelector('.results').getBoundingClientRect().bottom+1")
+                check(f'{width}: one scroll area',"['analysis-panel','whole-summary','chapter-navigation','chapter-list','whole-summary-content','subtitle-rows'].every(id=>!['auto','scroll'].includes(getComputedStyle(document.getElementById(id)).overflowY))")
+                check(f'{width}: summary collapsed by default',"!document.getElementById('whole-summary').open&&document.getElementById('summary-toggle').getAttribute('aria-expanded')==='false'")
+                check(f'{width}: no analysis tab',"!document.getElementById('view-analysis')&&!document.querySelector('.analysis-view-tabs')&&document.querySelector('.result-top h2').textContent==='자막 검수'")
+                check(f'{width}: chapter headings map to owned cues',"(()=>{let headings=[...document.querySelectorAll('.transcript-chapter')];return headings.length===2&&headings.every(h=>h.nextElementSibling.dataset.segment===h.dataset.firstCue)&&headings[0].textContent.includes('작업 준비')&&headings[1].textContent.includes('작업 후 정리')})()")
                 cdp.evaluate("document.getElementById('review-video').pause();document.querySelectorAll('#chapter-list button')[1].click()")
                 wait("!document.getElementById('review-video').seeking&&Math.abs(document.getElementById('review-video').currentTime-25)<.2")
                 check(f'{width}: pause preserved',"document.getElementById('review-video').paused")
@@ -120,23 +136,48 @@ def run():
                 check(f'{width}: batch analysis action',"Boolean(document.querySelector('[data-batch-format=analysis]'))")
                 check(f'{width}: titles without chapter summaries',"!document.getElementById('analysis-summary')&&!document.getElementById('analysis-keywords')&&document.querySelectorAll('#chapter-list button').length===2&&document.querySelectorAll('.chapter-summary,.chapter-subtopics').length===0")
                 check(f'{width}: km101 ready',"!document.getElementById('download-analysis-km101').disabled")
-                check(f'{width}: analysis heading',"document.querySelector('.result-top h2').textContent==='AI 분석'")
+                check(f'{width}: review actions stay available',"!document.getElementById('edit').disabled&&!document.getElementById('compare').disabled")
                 cdp.evaluate("setDownloadMenu(false);document.querySelector('.results').scrollIntoView({block:'start'})")
                 if width<480:
                     cdp.evaluate("document.getElementById('player-toggle').click()")
                     check('mobile player collapses without unloading media',"document.getElementById('player-content').hidden&&document.getElementById('review-video').readyState>=1")
                 image=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
                 (ROOT/f'.state/analysis-ui-{width}.png').write_bytes(base64.b64decode(image['data']))
-            cdp.evaluate("document.getElementById('view-review').click();document.getElementById('edit').click();window.qaTextarea=document.querySelector('#subtitle-body textarea');window.qaOriginal=qaTextarea.value;qaTextarea.value='초안 유지 검사';qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('view-analysis').click()")
-            check('draft stays connected while analysis tab is open',"qaTextarea.isConnected&&qaTextarea.value==='초안 유지 검사'&&dirty()&&document.getElementById('subtitle-body').hidden")
-            cdp.evaluate("document.getElementById('view-review').click()")
-            check('same draft node on review return',"document.querySelector('#subtitle-body textarea')===qaTextarea&&qaTextarea.value==='초안 유지 검사'")
-            cdp.evaluate("qaTextarea.value=qaOriginal;qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('cancel').click();document.getElementById('view-analysis').click()")
-            cdp.evaluate("selectJob('browser-b')")
+            cdp.evaluate("document.getElementById('edit').click();window.qaTextarea=document.querySelector('#subtitle-body textarea');window.qaOriginal=qaTextarea.value;qaTextarea.value='초안 유지 검사';qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('summary-toggle').click()")
+            check('draft stays connected while summary is open',"qaTextarea.isConnected&&qaTextarea.value==='초안 유지 검사'&&dirty()&&!document.getElementById('subtitle-body').hidden")
+            check('v4 does not pretend to generate summaries',"document.getElementById('whole-summary-content').textContent.includes('추후 제공')&&document.querySelectorAll('#whole-summary button').length===0")
+            cdp.evaluate("(async()=>{window.qaApi=api;window.qaStatus=await qaApi('/api/videos/'+state.selected+'/analysis');api=async(path,options)=>path.endsWith('/analysis')&&!options?{...qaStatus,result:{...qaStatus.result,summary:('저장된 전체 자막에 근거한 요약입니다.\\n\\n').repeat(80)+'<img src=x onerror=alert(1)>'}}:qaApi(path,options);await AnalysisUI.refresh()})()")
+            check('legacy summary is plain text and preserves paragraphs',"document.getElementById('whole-summary-content').textContent.includes('<img')&&!document.querySelector('#whole-summary img')&&getComputedStyle(document.getElementById('whole-summary-content')).whiteSpace==='pre-wrap'")
+            check('legacy summary warns about unsaved edits',"document.getElementById('whole-summary-state').textContent.includes('미저장')&&qaTextarea.isConnected")
+            image=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
+            (ROOT/'.state/unified-summary-long.png').write_bytes(base64.b64decode(image['data']))
+            cdp.evaluate("document.getElementById('summary-toggle').click();window.qaSpacer=document.createElement('div');qaSpacer.style.height='900px';document.getElementById('subtitle-rows').prepend(qaSpacer);let body=document.getElementById('subtitle-body');body.scrollTop+=qaTextarea.getBoundingClientRect().top-body.getBoundingClientRect().top;window.qaOffset=qaTextarea.getBoundingClientRect().top-body.getBoundingClientRect().top;document.getElementById('summary-toggle').click()")
+            check('summary shortcut opens at summary',"document.getElementById('whole-summary').open&&document.getElementById('whole-summary').getBoundingClientRect().top>=document.getElementById('subtitle-body').getBoundingClientRect().top-2")
+            cdp.evaluate("document.getElementById('summary-toggle').click()")
+            check('closing summary restores review position and draft node',"Math.abs(qaTextarea.getBoundingClientRect().top-document.getElementById('subtitle-body').getBoundingClientRect().top-qaOffset)<2&&document.querySelector('#subtitle-body textarea')===qaTextarea")
+            cdp.evaluate("document.getElementById('summary-toggle').click();document.querySelector('#whole-summary > summary').click()")
+            wait("!document.getElementById('whole-summary').open&&document.getElementById('summary-toggle').getAttribute('aria-expanded')==='false'")
+            check('native summary close also restores review position',"Math.abs(qaTextarea.getBoundingClientRect().top-document.getElementById('subtitle-body').getBoundingClientRect().top-qaOffset)<2")
+            cdp.evaluate("(async()=>{api=async(path,options)=>path.endsWith('/analysis')&&!options?{...qaStatus,status:'failed',available:false,result:null,error:'격리 검사 실패'}:qaApi(path,options);await AnalysisUI.refresh()})()")
+            check('analysis failure leaves review and summary scaffold usable',"qaTextarea.isConnected&&!document.getElementById('subtitle-body').hidden&&!document.getElementById('summary-toggle').disabled&&document.querySelectorAll('.transcript-chapter').length===0&&document.getElementById('chapter-count').textContent.includes('실패')")
+            cdp.evaluate("(async()=>{api=qaApi;await AnalysisUI.refresh();qaSpacer.remove();qaTextarea.value=qaOriginal;qaTextarea.dispatchEvent(new Event('input',{bubbles:true}));SegmentEditor.timeEdit(state.result.segments[0].id);let dialog=document.querySelector('.segment-dialog');dialog.querySelector('[aria-label=\"시작 시각\"]').value='00:00:03.000';dialog.querySelector('[aria-label=\"시간 수정 미리보기\"]').click();dialog.querySelector('.edit-preview button').click()})()")
+            check('time edit suppresses outdated ownership headings and navigation',"SegmentEditor.structureChanged()&&document.querySelectorAll('.transcript-chapter').length===0&&[...document.querySelectorAll('#chapter-list button')].every(b=>b.disabled)&&document.getElementById('analysis-status').textContent.includes('저장 후')")
+            check('editor gaps remain inside cue container',"[...document.querySelectorAll('.segment-gap')].every(row=>row.parentElement.id==='subtitle-rows')")
+            cdp.evaluate("SegmentEditor.undo()")
+            check('undo restores chapter headings',"!SegmentEditor.structureChanged()&&document.querySelectorAll('.transcript-chapter').length===2")
+            cdp.evaluate("document.getElementById('cancel').click()")
+            cdp.evaluate("api=async(path,options)=>path==='/api/videos/browser-a/analysis'&&!options?new Promise(resolve=>window.qaRelease=()=>resolve({...qaStatus,result:{...qaStatus.result,summary:'이전 영상 응답',chapters:qaStatus.result.chapters.map(c=>({...c,title:'이전 영상 응답'}))}})):qaApi(path,options);AnalysisUI.refresh();selectJob('browser-b')")
+            wait("state.result?.job.id==='browser-b'&&document.querySelectorAll('#chapter-list button').length===2")
+            cdp.evaluate("(async()=>{qaRelease();api=qaApi;await new Promise(resolve=>setTimeout(resolve,50))})()")
+            check('late response cannot overwrite selected video',"!document.getElementById('subtitle-body').textContent.includes('이전 영상 응답')")
             wait("state.result?.job.id==='browser-b'&&document.querySelectorAll('#chapter-list button').length===2")
             check('video switch retains independent analysis',"document.getElementById('analysis-version').textContent.includes('분석 r1')")
+            check('video switch collapses overview',"!document.getElementById('whole-summary').open&&!document.getElementById('chapter-navigation').open")
             cdp.evaluate("(async()=>{let r=state.result;await api('/api/videos/browser-b/subtitles',{method:'PUT',body:JSON.stringify({revision:r.job.revision,changes:[{id:r.segments[0].id,text:'수정된 점검 내용입니다.'}]})});await loadResult('browser-b');await AnalysisUI.refresh()})()")
-            check('saved edit invalidates downloads',"document.getElementById('download-analysis-txt').disabled&&document.querySelectorAll('#chapter-list button').length===0")
+            check('saved edit invalidates downloads and chapter headings',"document.getElementById('download-analysis-txt').disabled&&document.querySelectorAll('#chapter-list button,.transcript-chapter').length===0")
+            check('saved edit marks summary as needing refresh',"document.getElementById('whole-summary-state').textContent==='갱신 필요'&&!document.getElementById('whole-summary-content').textContent.includes('저장된 전체 자막에 근거한')")
+            assert cdp.evaluate("(async()=>await api('/api/qa/model-calls'))()")['count']==initial_calls
+            checks.append('overview navigation and refresh never invoke inference')
             exceptions=[e for e in cdp.events if e.get('method')=='Runtime.exceptionThrown']
             assert not exceptions,exceptions
             output=ROOT/'.state/analysis-browser.json';output.parent.mkdir(exist_ok=True)
