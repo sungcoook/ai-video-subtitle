@@ -59,7 +59,13 @@ QWEN06 = AnalysisModelSpec(
     '9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031', 'Q8_0',
     temperature=.7, top_k=20, presence_penalty=1.5)
 
-# User-selected analysis default; BASELINE remains stable for stored identities and comparison.
-DEFAULT_SPEC = QWEN06
+QWEN08 = AnalysisModelSpec(
+    'qwen35-08b-q8', 'Qwen/Qwen3.5-0.8B', 'ggml-org/Qwen3.5-0.8B-GGUF',
+    '807dfd9a6fadbf703207aac3bfb0b2b3040d077c', 'Qwen3.5-0.8B-Q8_0.gguf', 833592096,
+    '37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f', 'Q8_0',
+    temperature=1., top_p=1., top_k=20, presence_penalty=1.5)
 
-MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (BASELINE, QWEN06)})
+# Q8 keeps quantization error modest for the small Korean generator; quality is measured separately.
+DEFAULT_SPEC = QWEN08
+
+MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (BASELINE, QWEN06, QWEN08)})

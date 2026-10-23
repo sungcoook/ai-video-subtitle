@@ -11,7 +11,6 @@
 .chapter-jump {display:flex;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;text-align:left;border:0;padding:6px}
 .chapter-time {flex-shrink:0;font-variant-numeric:tabular-nums;font-size:11px;color:var(--color-primary)}
 .chapter-jump.active {background:var(--color-selected);color:var(--color-primary)}
-.chapter-summary {margin:2px 6px 4px;font-size:12px;line-height:1.6;color:var(--color-label)}
 .download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
 .analysis-view-tabs {display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--color-divider)}
 .analysis-view-tabs button {height:30px;padding:0 14px}

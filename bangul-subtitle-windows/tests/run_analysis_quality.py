@@ -37,7 +37,7 @@ class EvaluationManifest(BaseModel):
     max_case_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     max_model_rss_bytes: Annotated[int, Field(gt=0)]
     cases: Annotated[tuple[EvaluationCase, ...], Field(min_length=1)]
-    pipeline: Literal['summary_prompt', 'topics_v2'] = 'summary_prompt'
+    pipeline: Literal['summary_prompt', 'topics_v3'] = 'summary_prompt'
 
     @model_validator(mode='after')
     def known_profiles_and_cases(self):
@@ -120,7 +120,7 @@ def evaluate(manifest, sources, *, model_factory=LlamaTextModel):
                     try:
                         check()
                         before=dict(model.metrics)
-                        if manifest.pipeline=='topics_v2':
+                        if manifest.pipeline=='topics_v3':
                             from backend.app.analysis_topics import analyze
                             output=analyze(source,model,check)
                         else:

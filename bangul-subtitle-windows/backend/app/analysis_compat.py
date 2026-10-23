@@ -9,7 +9,7 @@ from .analysis_validation import (Topic, closed, partition, validate_coverage, v
                                   check_evidence, fail)
 
 
-def validate_result(result, source):
+def _validate_v2(result, source):
     source=validate_source(source,require_text=True)
     if (type(result.get('schema_version')) is not int or result['schema_version'] != 2
             or result.get('snapshot_hash') != snapshot_hash(source)
@@ -47,8 +47,39 @@ def validate_result(result, source):
     return source
 
 
+def validate_result(result, source):
+    if result.get('schema_version') == 2:
+        return _validate_v2(result, source)
+    from .analysis_topics import validate_new_chapters
+    from .analysis_generation import WholeSummary, korean, summary_conditions
+    source=validate_source(source, require_text=True)
+    if (type(result.get('schema_version')) is not int or result['schema_version'] != 3
+            or result.get('snapshot_hash') != snapshot_hash(source)
+            or result.get('input_hash') != source_hash(source.segments)
+            or result.get('source_revision') != source.source_revision
+            or result.get('media') != source.media.model_dump(mode='json',exclude={'job_id'})):
+        fail('RESULT_SOURCE_MISMATCH','분석 결과와 고정 입력이 일치하지 않습니다.')
+    validate_new_chapters(result.get('chapters'), source)
+    summary=closed(WholeSummary, dict(claims=result.get('summary_evidence')))
+    rows={s.id:s for s in source.segments}
+    for claim in summary.claims:
+        check_evidence(claim.text, claim.evidence_ids, rows)
+        korean(claim.text, [rows[sid] for sid in claim.evidence_ids])
+        summary_conditions(claim.text, [rows[sid] for sid in claim.evidence_ids])
+    if result.get('summary') != ' '.join(c.text for c in summary.claims):
+        fail('RESULT_INVALID','전체 요약과 원문 근거가 일치하지 않습니다.')
+    keywords=result.get('keywords')
+    if not isinstance(keywords,list) or not 1 <= len(keywords) <= 15:
+        fail('RESULT_INVALID','키워드 형식이 올바르지 않습니다.')
+    for word in keywords:
+        check_evidence(word['text'],word['evidence_ids'],rows)
+        if not any(word['text'] in rows[sid].text for sid in word['evidence_ids']):
+            fail('UNSUPPORTED_KEYWORD','키워드가 원문에 없습니다.')
+    return source
+
+
 def assemble(source,payload,run,identity,metrics):
-    result=dict(payload,schema_version=2,analysis_id=run['id'],analysis_revision=run['analysis_revision'],
+    result=dict(payload,schema_version=3,analysis_id=run['id'],analysis_revision=run['analysis_revision'],
         source_revision=source.source_revision,input_hash=source_hash(source.segments),
         request_id=run['request_id'],pipeline=run['pipeline'],provenance=identity,execution=metrics,
         media=source.media.model_dump(mode='json',exclude={'job_id'}),
@@ -58,8 +89,10 @@ def assemble(source,payload,run,identity,metrics):
 
 
 def native_v1(result):
+    # A breaking field removal is explicitly versioned; never mislabel it v1.
+    if result.get('schema_version')==3:return result
     if result.get('schema_version')==1:return result
-    if result.get('schema_version')!=2:
+    if result.get('schema_version') not in (2,3):
         fail('SCHEMA_UPGRADE_REQUIRED','지원하지 않는 분석 결과 버전입니다.')
     fields=('analysis_id','analysis_revision','source_revision','input_hash','media',
             'summary','provenance','execution','created_at','review_status')
@@ -70,7 +103,7 @@ def native_v1(result):
 
 
 def km101(result, source):
-    if result.get('schema_version')!=2:
+    if result.get('schema_version') not in (2,3):
         fail('SCHEMA_UPGRADE_REQUIRED','km101 형식을 받으려면 요약·목차를 갱신해주세요.')
     source=validate_result(result,source)
     original_srt,original_full=render_original_scripts(source)
@@ -80,22 +113,23 @@ def km101(result, source):
         return f'{hours:02}:{minutes:02}:{seconds:02},{milli:03}'
     contents=[];timeline=[]
     for chapter in result['chapters']:
-        subtitles=[item['text'] for item in chapter['subtopics']]
+        subtitles=[item['text'] for item in chapter['subtopics']] if result['schema_version']==2 else [chapter['title']]
         contents.append(dict(main_title=chapter['title'],subtitle=subtitles))
-        timeline.append(dict(timeline_title=chapter['title'],timeline_subtitle=subtitles,
-            timeline_start=clock(chapter['start_ms']),timeline_end=clock(chapter['end_ms']),
-            timeline_summary=chapter['summary']))
+        entry=dict(timeline_title=chapter['title'],timeline_subtitle=subtitles,
+            timeline_start=clock(chapter['start_ms']),timeline_end=clock(chapter['end_ms']))
+        if result['schema_version']==2:entry['timeline_summary']=chapter['summary']
+        timeline.append(entry)
     tags=[item['text'] for item in result['keywords']]
     value=dict(tag_all_text=tags,summary_all_text=result['summary'],error_message='',local=[dict(
         contents_text=contents,timeline_text=timeline,input_key=source.media.job_id,
         input_name=PurePath(source.media.filename).stem,tag_text=tags,timestamp_script=original_srt,
         timestamp_script_correction=saved_srt,full_script=original_full,
         full_script_correction=saved_full,summary=result['summary'])])
-    return KM101Result.model_validate_json(json.dumps(value,ensure_ascii=False),strict=True).model_dump(mode='json')
+    return KM101Result.model_validate_json(json.dumps(value,ensure_ascii=False),strict=True).model_dump(mode='json',exclude_none=True)
 
 
 def saved_km101(db,result):
-    if result.get('schema_version')!=2:
+    if result.get('schema_version') not in (2,3):
         fail('SCHEMA_UPGRADE_REQUIRED','km101 형식을 받으려면 요약·목차를 갱신해주세요.')
     row=db.execute('SELECT source_snapshot FROM analysis_requests WHERE id=?',(result['request_id'],)).fetchone()
     if row is None:fail('SNAPSHOT_INVALID','분석 기준 입력을 찾을 수 없습니다. 다시 생성해주세요.')

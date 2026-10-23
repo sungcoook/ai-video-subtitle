@@ -14,6 +14,7 @@ from .config import ROOT
 from .errors import DomainError
 from .analysis_model_spec import DEFAULT_SPEC
 from .analysis_schema import _unique_object
+from .analysis_embedding import HarrierEmbedding
 
 MODEL_NAME, MODEL_SHA = DEFAULT_SPEC.filename, DEFAULT_SPEC.sha256
 IDENTITY = DEFAULT_SPEC.identity
@@ -35,8 +36,9 @@ class LlamaTextModel:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.verified = None
         self.deadline = None
+        self.embedding = HarrierEmbedding(settings)
         self.metrics = {'calls': 0, 'prompt_tokens': 0, 'completion_tokens': 0,
-                        'generation_seconds': 0.0, 'peak_rss_bytes': 0,
+                        'generation_seconds': 0.0, 'load_seconds': 0.0, 'peak_rss_bytes': 0,
                         'threads': max(1, settings.cpu_threads), 'context_tokens': spec.context_tokens}
 
     @property
@@ -67,7 +69,9 @@ class LlamaTextModel:
 
     def readiness(self):
         available = self.model.is_file() and self.model.stat().st_size == self.spec.expected_bytes and self.binary.is_file()
+        embedding = self.embedding.readiness()
         return {'available': available, 'model': self.identity['model'], 'spec_id': self.spec.spec_id,
+                'embedding': embedding,
                 'reason': None if available else '요약 모델을 준비해주세요. prepare_analysis.bat을 실행한 뒤 다시 시도하세요.'}
 
     def request(self, path, payload=None, timeout=30):
@@ -87,6 +91,7 @@ class LlamaTextModel:
     def start(self, check):
         if self.process and self.process.poll() is None:
             return
+        began = time.perf_counter()
         if not self.readiness()['available']:
             raise DomainError(self.readiness()['reason'], 409)
         signature = (str(self.model.resolve()), self.spec.sha256,
@@ -114,6 +119,8 @@ class LlamaTextModel:
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self._await_server(check)
+            self.metrics['load_seconds'] += time.perf_counter()-began
+            self._record_memory()
         except BaseException:
             self.close()
             raise
@@ -210,6 +217,7 @@ class LlamaTextModel:
             raise DomainError('모델의 요약 형식을 확인하지 못했습니다. 다시 생성해주세요.', 409) from None
 
     def close(self):
+        self.embedding.close()
         process, self.process = self.process, None
         if process and process.poll() is None:
             process.terminate()

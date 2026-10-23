@@ -30,7 +30,7 @@ def register_analysis_routes(app):
             db.execute('BEGIN')
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
                 config_fingerprint=fingerprint(app.state.analyses.model))['result']
-            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version')==2) else None
+            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version') in (2,3)) else None
         files = export_files(result,compat)
         if format == 'zip':
             filename, content, mime = safe_stem(result['media']['filename']) + '.요약목차.zip', single_zip(result,compat), 'application/zip'

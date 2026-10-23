@@ -1,12 +1,10 @@
 # 방울자막 — Windows
 
-## 자막 분석 기본 모델 (2026-10-23)
+## 자막 분석 (2026-10-23)
 
-사용자 선택에 따라 요약·목차·제목 분석은 **Qwen3-0.6B Q8_0**을 기본으로 사용한다. Whisper Turbo 음성 인식은 그대로다.
-기존 4B 가중치·저장 결과는 보존하며, 이전 분석은 설정 변경으로 갱신이 필요하다.
-전체 unittest 162개 중 161 PASS/1 SKIP, 실제 합성 분석·native JSON·km101·ZIP 검사를 통과했다.
-정식 의미 품질·속도 우위 판정은 미검증이다. [현재 모델과 검증](docs/ENGINEERING.md#13-자막-분석-기본-모델-교체)을 따른다.
-
+목차 경계는 **Harrier OSS v1 270M + Python**, 목차 제목과 영상 전체 요약은 **Qwen3.5-0.8B Q8_0**이 담당합니다. 목차별 요약 생성·표시는 제거했습니다. 자막·원본 ID/시간·검수·영상별 다운로드·자동 분석 순서는 유지합니다.
+새 JSON은 schema v3이며 과거 v1/v2 읽기 호환을 유지합니다. 첫 시작에 모델을 자동 준비하고 분석 중에는 로컬 파일만 사용합니다.
+Windows Python 167개 중 166 PASS/FFmpeg 1 SKIP, Chrome 38 PASS/JS 예외 0, Node 3 PASS입니다. 설계·설정은 [상세 설계](docs/HARRIER_QWEN35_DESIGN.md), 실제 성능과 한계는 [검증 보고서](docs/audit/HARRIER_QWEN35_20261023.md)를 따릅니다. 사람 품질·Rocky 검증은 미완료입니다.
 
 이 저장소의 공식 프로젝트는 [`bangul-subtitle-windows/`](bangul-subtitle-windows/)입니다. Windows용 최신 실행·개발 소스, 테스트, 설치 명세와 정적 리소스를 이 경로에 모았습니다.
 

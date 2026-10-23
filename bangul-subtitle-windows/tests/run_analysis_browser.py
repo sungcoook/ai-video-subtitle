@@ -22,13 +22,15 @@ def serve(folder,port):
     from backend.app.main import create_app
     from backend.app.config import Settings
     from test_analysis import Model
-    from test_analysis_topics import topic,wire_topic
+    from test_analysis_topics import Embedding
     class BrowserModel(Model):
+        def __init__(self, settings):
+            super().__init__(settings);self.embedding=Embedding([0.])
         def generate(self,prompt,schema,check):
-            if 'chapters' not in schema['properties']:return super().generate(prompt,schema,check)
-            check()
-            rows=json.JSONDecoder().raw_decode(prompt.split('\n',1)[1])[0]['owned_segments']
-            return {'chapters':[wire_topic(dict(topic([row]),title='작업 준비' if i==1 else '작업 후 정리'),schema) for i,row in enumerate(rows,1)]}
+            result=super().generate(prompt,schema,check)
+            if 'titles' in result:
+                for i,item in enumerate(result['titles'],1):item['title']='작업 준비' if i==1 else '작업 후 정리'
+            return result
     folder=Path(folder);source=folder/'fixture.mp4'
     with av.open(str(source),'w') as output:
         stream=output.add_stream('libx264',rate=1);stream.width=160;stream.height=90;stream.pix_fmt='yuv420p'
@@ -116,7 +118,7 @@ def run():
                 cdp.evaluate("document.getElementById('review-video').pause();document.getElementById('download-toggle').click()")
                 check(f'{width}: analysis downloads ready',"!document.getElementById('download-analysis-txt').disabled&&!document.getElementById('download-analysis-zip').disabled")
                 check(f'{width}: batch analysis action',"Boolean(document.querySelector('[data-batch-format=analysis]'))")
-                check(f'{width}: keywords and subtopics',"document.querySelectorAll('.analysis-keyword').length>0&&document.querySelectorAll('.chapter-subtopics li').length===2")
+                check(f'{width}: titles without chapter summaries',"document.querySelectorAll('.analysis-keyword').length>0&&document.querySelectorAll('#chapter-list button').length===2&&document.querySelectorAll('.chapter-summary,.chapter-subtopics').length===0")
                 check(f'{width}: km101 ready',"!document.getElementById('download-analysis-km101').disabled")
                 check(f'{width}: analysis heading',"document.querySelector('.result-top h2').textContent==='AI 분석'")
                 cdp.evaluate("setDownloadMenu(false);document.querySelector('.results').scrollIntoView({block:'start'})")

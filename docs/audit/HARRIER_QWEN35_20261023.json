@@ -1,0 +1,988 @@
+{
+  "date": "2026-10-23",
+  "timezone": "Asia/Seoul",
+  "base_commit": "5cc958e",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "environment": {
+    "cpu": "Intel Core i7-1360P",
+    "ram": "16GB nominal",
+    "python": "3.12",
+    "torch": "2.8.0",
+    "transformers": "5.20.2",
+    "runtime": "llama.cpp b11789 b531e4c74"
+  },
+  "acceptance": {
+    "source_ownership": "all nonblank IDs exactly once in source order",
+    "timestamps": "source cue endpoints only",
+    "chapter_summaries": "absent in v3",
+    "quality": "human evaluation required; no semantic pass asserted"
+  },
+  "baseline_old_pipeline": {
+    "status": "failed",
+    "elapsed_seconds": 66.14,
+    "error": "분석 결과의 원문 근거가 소유 범위와 맞지 않습니다.",
+    "execution": {
+      "calls": 2,
+      "prompt_tokens": 1981,
+      "completion_tokens": 1418,
+      "generation_seconds": 62.912688400014304,
+      "peak_rss_bytes": 1916657664,
+      "threads": 16,
+      "context_tokens": 8192
+    }
+  },
+  "comparison": {
+    "fixture": "synthetic-korean-safety-v1",
+    "snapshot_hash": "276a2cf2ad04e6c00d3cbc0dcca3549329c8966f7ba40b22e7f6fd9ae241cc38",
+    "threads": 4,
+    "semantic_quality_assessed": false,
+    "human_labelled_boundary_accuracy": null,
+    "runs": [
+      {
+        "profile": "qwen3-06b-q8",
+        "pipeline": "harrier270m-qwen35-titles-whole-summary-v3-1",
+        "model_identity": {
+          "model": "Qwen/Qwen3-0.6B",
+          "quantization": "Q8_0",
+          "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+          "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+          "runtime": "llama.cpp-b11789"
+        },
+        "status": "completed",
+        "result": {
+          "summary": "작업 전에는 안전모와 보호안경을 착용해야 합니다. 보호구가 손상되어 있으면 작업을 시작하면 안 됩니다. 장비 전원을 켜기 전에 비상정지 버튼과 덮개의 상태를 확인합니다. 이상이 있으면 관리자에게 보고하고 사용을 중단합니다. 이제 사고 발생 시 대응 절차를 설명하겠습니다. 사고를 발견하면 즉시 비상정지 버튼을 누릅니다. 전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣으면 안 됩니다. 다친 사람이 있으면 구조를 요청하고 담당자에게 알립니다. 마지막으로 작업 후 정리입니다. 정해진 위치에 도구를 보관하고 점검 결과를 기록합니다. 고장이 의심되는 장비는 표시한 뒤 별도로 보관합니다.",
+          "summary_evidence": [
+            {
+              "text": "작업 전에는 안전모와 보호안경을 착용해야 합니다. 보호구가 손상되어 있으면 작업을 시작하면 안 됩니다.",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "장비 전원을 켜기 전에 비상정지 버튼과 덮개의 상태를 확인합니다. 이상이 있으면 관리자에게 보고하고 사용을 중단합니다.",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "이제 사고 발생 시 대응 절차를 설명하겠습니다. 사고를 발견하면 즉시 비상정지 버튼을 누릅니다.",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣으면 안 됩니다. 다친 사람이 있으면 구조를 요청하고 담당자에게 알립니다.",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "마지막으로 작업 후 정리입니다. 정해진 위치에 도구를 보관하고 점검 결과를 기록합니다. 고장이 의심되는 장비는 표시한 뒤 별도로 보관합니다.",
+              "evidence_ids": [
+                "s4"
+              ]
+            }
+          ],
+          "chapters": [
+            {
+              "id": "chapter-001",
+              "owned_segment_ids": [
+                "s0",
+                "s1",
+                "s2",
+                "s3",
+                "s4"
+              ],
+              "start_ms": 0,
+              "end_ms": 170000,
+              "title": "작업 전 및 작업 중의 안전 절차",
+              "source_segment_ids": [
+                "s0",
+                "s1",
+                "s2",
+                "s3",
+                "s4"
+              ]
+            }
+          ],
+          "keywords": [
+            {
+              "text": "보호구가 손상",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "비상 정지 버튼",
+              "evidence_ids": [
+                "s1",
+                "s2"
+              ]
+            },
+            {
+              "text": "발견하면 즉시 비상",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "전원이 차단되었는지 확인하기",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "보관하고 점검 결과",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "보호 안경",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "보고하고 사용",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "즉시 비상 정지",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "차단되었는지 확인하기",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "표시한 뒤 별도로",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "안전모와",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "장비 전원",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "요청하고 담당자",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "뒤 별도로 보관",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "보호구가",
+              "evidence_ids": [
+                "s0"
+              ]
+            }
+          ],
+          "diagnostics": [
+            {
+              "code": "semantic_boundaries",
+              "unit_count": 5,
+              "similarities": [
+                0.6498592300737668,
+                0.7473102661523471,
+                0.7924247328549305,
+                0.7321369536260073
+              ],
+              "depths": [
+                0.14256550278116376,
+                0.045114466702583456,
+                0.0,
+                0.060287779228923255
+              ],
+              "relative_drops": [
+                0.10743142080399481,
+                -0.022503293967445548,
+                -0.08265591623755686,
+                -0.002272210598992519
+              ],
+              "depth_threshold": 0.06777306777298417,
+              "selected_unit_offsets": [],
+              "settings": {
+                "unit_chars": 100,
+                "unit_max_chars": 420,
+                "unit_max_ms": 30000,
+                "context_units": 2,
+                "depth_radius": 3,
+                "min_depth": 0.06,
+                "relative_drop": 0.04,
+                "depth_mad_scale": 0.5,
+                "max_similarity": 0.92,
+                "min_chapter_ms": 30000,
+                "min_chapter_units": 1,
+                "single_gap_similarity": 0.55
+              },
+              "boundary_seconds": 15.399339299998246,
+              "embedding_metrics": {
+                "load_seconds": 13.029011700011324,
+                "embedding_seconds": 1.920421599992551,
+                "batches": 2,
+                "texts": 8
+              }
+            }
+          ],
+          "embedding_provenance": {
+            "model": "microsoft/harrier-oss-v1-270m",
+            "revision": "31de22b673913c7d658c0f03f792d77c2dcf8ebd",
+            "sha256": "90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a"
+          },
+          "analysis_timings": {
+            "title_seconds": 2.0570050999813247,
+            "summary_seconds": 9.505881099990802
+          },
+          "fact_coverage": {
+            "status": "mechanical_mapping_only",
+            "method": "source-summary",
+            "reduction_levels": 0,
+            "semantic_review_required": true
+          },
+          "pipeline_fingerprint": "c4ad8fd8ab24bd3260180efaa6b0b78077dc22717fcb15bdb218b6719ada077f",
+          "snapshot_hash": "276a2cf2ad04e6c00d3cbc0dcca3549329c8966f7ba40b22e7f6fd9ae241cc38",
+          "schema_version": 3,
+          "analysis_id": "benchmark",
+          "analysis_revision": 1,
+          "source_revision": 0,
+          "input_hash": "61ececd1ada44796d9c184c74a5f811b541f1927be42830f15cf772fc6e88a32",
+          "request_id": "benchmark",
+          "pipeline": "harrier270m-qwen35-titles-whole-summary-v3-1",
+          "provenance": {
+            "model": "Qwen/Qwen3-0.6B",
+            "quantization": "Q8_0",
+            "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+            "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+            "runtime": "llama.cpp-b11789"
+          },
+          "execution": {
+            "calls": 2,
+            "prompt_tokens": 823,
+            "completion_tokens": 357,
+            "generation_seconds": 11.434593300014967,
+            "load_seconds": 2.2411725999845657,
+            "peak_rss_bytes": 1746501632,
+            "threads": 4,
+            "context_tokens": 8192
+          },
+          "media": {
+            "filename": "합성 안전교육.mp4",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "duration_ms": 180000
+          },
+          "review_status": "automatic_draft",
+          "created_at": 1792733969.1864614
+        },
+        "seconds": 29.25190199998906,
+        "sampled_combined_rss_bytes": 3245932544,
+        "execution": {
+          "calls": 2,
+          "prompt_tokens": 823,
+          "completion_tokens": 357,
+          "generation_seconds": 11.434593300014967,
+          "load_seconds": 2.2411725999845657,
+          "peak_rss_bytes": 1746501632,
+          "threads": 4,
+          "context_tokens": 8192
+        },
+        "embedding": {
+          "load_seconds": 13.029011700011324,
+          "embedding_seconds": 1.920421599992551,
+          "batches": 2,
+          "texts": 8
+        }
+      },
+      {
+        "profile": "qwen35-08b-q8",
+        "pipeline": "harrier270m-qwen35-titles-whole-summary-v3-1",
+        "model_identity": {
+          "model": "Qwen/Qwen3.5-0.8B",
+          "quantization": "Q8_0",
+          "revision": "807dfd9a6fadbf703207aac3bfb0b2b3040d077c",
+          "sha256": "37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f",
+          "runtime": "llama.cpp-b11789"
+        },
+        "status": "completed",
+        "result": {
+          "summary": "작업 전에 안전모와 보호안경을 착용해야 하며, 그 중 하나라도 손상되면 작업을 시작하지 않습니다. 장비 전원을 켜기 전에는 비상정지 버튼과 덮개 상태를 확인하고, 이상이 있으면 관리자에게 보고하여 사용을 중단해야 합니다. 사고 발생 시 즉시 비상정지 버튼을 누르며, 사고를 발견하면 대응 절차를 설명하겠습니다. 전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣지 않으며, 다친 사람이 있다면 구조를 요청하고 담당자에게 알립니다. 작업 후 정해진 위치에 도구를 보관하며 점검 결과를 기록해야 합니다. 고장이 의심되는 장비는 표시된 뒤 별도로 보관해야 합니다.",
+          "summary_evidence": [
+            {
+              "text": "작업 전에 안전모와 보호안경을 착용해야 하며, 그 중 하나라도 손상되면 작업을 시작하지 않습니다.",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "장비 전원을 켜기 전에는 비상정지 버튼과 덮개 상태를 확인하고, 이상이 있으면 관리자에게 보고하여 사용을 중단해야 합니다.",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "사고 발생 시 즉시 비상정지 버튼을 누르며, 사고를 발견하면 대응 절차를 설명하겠습니다.",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣지 않으며, 다친 사람이 있다면 구조를 요청하고 담당자에게 알립니다.",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "작업 후 정해진 위치에 도구를 보관하며 점검 결과를 기록해야 합니다. 고장이 의심되는 장비는 표시된 뒤 별도로 보관해야 합니다.",
+              "evidence_ids": [
+                "s4"
+              ]
+            }
+          ],
+          "chapters": [
+            {
+              "id": "chapter-001",
+              "owned_segment_ids": [
+                "s0",
+                "s1",
+                "s2",
+                "s3",
+                "s4"
+              ],
+              "start_ms": 0,
+              "end_ms": 170000,
+              "title": "안전 보호 및 작업 전 관리",
+              "source_segment_ids": [
+                "s0",
+                "s1",
+                "s2",
+                "s3",
+                "s4"
+              ]
+            }
+          ],
+          "keywords": [
+            {
+              "text": "보호구가 손상",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "비상 정지 버튼",
+              "evidence_ids": [
+                "s1",
+                "s2"
+              ]
+            },
+            {
+              "text": "발견하면 즉시 비상",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "전원이 차단되었는지 확인하기",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "보관하고 점검 결과",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "보호 안경",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "보고하고 사용",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "즉시 비상 정지",
+              "evidence_ids": [
+                "s2"
+              ]
+            },
+            {
+              "text": "차단되었는지 확인하기",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "표시한 뒤 별도로",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "안전모와",
+              "evidence_ids": [
+                "s0"
+              ]
+            },
+            {
+              "text": "장비 전원",
+              "evidence_ids": [
+                "s1"
+              ]
+            },
+            {
+              "text": "요청하고 담당자",
+              "evidence_ids": [
+                "s3"
+              ]
+            },
+            {
+              "text": "뒤 별도로 보관",
+              "evidence_ids": [
+                "s4"
+              ]
+            },
+            {
+              "text": "보호구가",
+              "evidence_ids": [
+                "s0"
+              ]
+            }
+          ],
+          "diagnostics": [
+            {
+              "code": "semantic_boundaries",
+              "unit_count": 5,
+              "similarities": [
+                0.6498592300737668,
+                0.7473102661523471,
+                0.7924247328549305,
+                0.7321369536260073
+              ],
+              "depths": [
+                0.14256550278116376,
+                0.045114466702583456,
+                0.0,
+                0.060287779228923255
+              ],
+              "relative_drops": [
+                0.10743142080399481,
+                -0.022503293967445548,
+                -0.08265591623755686,
+                -0.002272210598992519
+              ],
+              "depth_threshold": 0.06777306777298417,
+              "selected_unit_offsets": [],
+              "settings": {
+                "unit_chars": 100,
+                "unit_max_chars": 420,
+                "unit_max_ms": 30000,
+                "context_units": 2,
+                "depth_radius": 3,
+                "min_depth": 0.06,
+                "relative_drop": 0.04,
+                "depth_mad_scale": 0.5,
+                "max_similarity": 0.92,
+                "min_chapter_ms": 30000,
+                "min_chapter_units": 1,
+                "single_gap_similarity": 0.55
+              },
+              "boundary_seconds": 8.614990000001853,
+              "embedding_metrics": {
+                "load_seconds": 5.85887119997642,
+                "embedding_seconds": 2.2826463999808766,
+                "batches": 2,
+                "texts": 8
+              }
+            }
+          ],
+          "embedding_provenance": {
+            "model": "microsoft/harrier-oss-v1-270m",
+            "revision": "31de22b673913c7d658c0f03f792d77c2dcf8ebd",
+            "sha256": "90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a"
+          },
+          "analysis_timings": {
+            "title_seconds": 2.393863999983296,
+            "summary_seconds": 19.352743800001917
+          },
+          "fact_coverage": {
+            "status": "mechanical_mapping_only",
+            "method": "source-summary",
+            "reduction_levels": 0,
+            "semantic_review_required": true
+          },
+          "pipeline_fingerprint": "2099f60fdfa28d87ac571bc514cbe0fd047c9f791da8cf9388e5c12ca3bb215d",
+          "snapshot_hash": "276a2cf2ad04e6c00d3cbc0dcca3549329c8966f7ba40b22e7f6fd9ae241cc38",
+          "schema_version": 3,
+          "analysis_id": "benchmark",
+          "analysis_revision": 1,
+          "source_revision": 0,
+          "input_hash": "61ececd1ada44796d9c184c74a5f811b541f1927be42830f15cf772fc6e88a32",
+          "request_id": "benchmark",
+          "pipeline": "harrier270m-qwen35-titles-whole-summary-v3-1",
+          "provenance": {
+            "model": "Qwen/Qwen3.5-0.8B",
+            "quantization": "Q8_0",
+            "revision": "807dfd9a6fadbf703207aac3bfb0b2b3040d077c",
+            "sha256": "37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f",
+            "runtime": "llama.cpp-b11789"
+          },
+          "execution": {
+            "calls": 3,
+            "prompt_tokens": 1011,
+            "completion_tokens": 597,
+            "generation_seconds": 21.613320200005546,
+            "load_seconds": 2.778762799978722,
+            "peak_rss_bytes": 1238245376,
+            "threads": 4,
+            "context_tokens": 8192
+          },
+          "media": {
+            "filename": "합성 안전교육.mp4",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "duration_ms": 180000
+          },
+          "review_status": "automatic_draft",
+          "created_at": 1792734003.0838785
+        },
+        "seconds": 33.34434969999711,
+        "sampled_combined_rss_bytes": 3472994304,
+        "execution": {
+          "calls": 3,
+          "prompt_tokens": 1011,
+          "completion_tokens": 597,
+          "generation_seconds": 21.613320200005546,
+          "load_seconds": 2.778762799978722,
+          "peak_rss_bytes": 1238245376,
+          "threads": 4,
+          "context_tokens": 8192
+        },
+        "embedding": {
+          "load_seconds": 5.85887119997642,
+          "embedding_seconds": 2.2826463999808766,
+          "batches": 2,
+          "texts": 8
+        }
+      }
+    ]
+  },
+  "default_16_thread_api_smoke": {
+    "status": "completed",
+    "elapsed_seconds": 38.553,
+    "execution": {
+      "calls": 2,
+      "prompt_tokens": 616,
+      "completion_tokens": 335,
+      "generation_seconds": 13.960721599985845,
+      "load_seconds": 2.8456497000006493,
+      "peak_rss_bytes": 1225560064,
+      "threads": 16,
+      "context_tokens": 8192
+    }
+  },
+  "offline": {
+    "status": "completed",
+    "seconds": 35.28588749998016,
+    "python_external_connect_attempts": 0,
+    "scope": "HF offline flags and Python connect guard; not OS/native-wide network isolation"
+  },
+  "tests": {
+    "unittest": {
+      "total": 167,
+      "passed": 166,
+      "skipped": 1,
+      "skip_reason": "FFmpeg/libass render unavailable",
+      "seconds": 21.176
+    },
+    "chrome_checks": 38,
+    "javascript_exceptions": 0,
+    "node_checks": 3,
+    "post_review_topic_metrics_regression": {
+      "passed": 17,
+      "seconds": 0.029
+    }
+  },
+  "instruction_tuning": {
+    "scope": "two synthetic tuning inputs; not held-out or human-labelled",
+    "no_instruction": {
+      "safety_offsets": [],
+      "clear_offsets": [
+        2,
+        4
+      ]
+    },
+    "category_instruction": {
+      "safety_offsets": [],
+      "clear_offsets": [
+        4
+      ]
+    },
+    "sts_instruction": {
+      "safety_offsets": [
+        4
+      ],
+      "clear_offsets": [
+        4
+      ]
+    },
+    "reproduction": {
+      "scope": "synthetic tuning, not held-out or human-labelled",
+      "runs": [
+        {
+          "case": "safety",
+          "instruction": "",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.6498592300737668,
+              0.7473102661523471,
+              0.7924247328549305,
+              0.7321369536260073
+            ],
+            "depths": [
+              0.14256550278116376,
+              0.045114466702583456,
+              0.0,
+              0.060287779228923255
+            ],
+            "relative_drops": [
+              0.10743142080399481,
+              -0.022503293967445548,
+              -0.08265591623755686,
+              -0.002272210598992519
+            ],
+            "depth_threshold": 0.06777306777298417,
+            "selected_unit_offsets": [],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            5
+          ]
+        },
+        {
+          "case": "clear",
+          "instruction": "",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.6503422893803561,
+              0.49878158037479675,
+              0.5664781931878191,
+              0.43821388499588887
+            ],
+            "depths": [
+              0.0,
+              0.2192573218185817,
+              0.08386409619253699,
+              0.21212840438446723
+            ],
+            "relative_drops": [
+              -0.1491844031941878,
+              0.05289654214655798,
+              -0.03736560827080515,
+              0.13365346931843514
+            ],
+            "depth_threshold": 0.1818445566950133,
+            "selected_unit_offsets": [
+              2,
+              4
+            ],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            2,
+            2,
+            2
+          ]
+        },
+        {
+          "case": "safety",
+          "instruction": "Instruct: Identify the category of documents\nQuery: ",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.8663111821313327,
+              0.8713346689130371,
+              0.9099943888803727,
+              0.8523919070767628
+            ],
+            "depths": [
+              0.043683206749039916,
+              0.038659719967335526,
+              0.0,
+              0.05760248180360983
+            ],
+            "relative_drops": [
+              0.011595806158724797,
+              0.004897823783118982,
+              -0.046648469506661794,
+              0.030154839564818015
+            ],
+            "depth_threshold": 0.06,
+            "selected_unit_offsets": [],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            5
+          ]
+        },
+        {
+          "case": "clear",
+          "instruction": "Instruct: Identify the category of documents\nQuery: ",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.9193481688531446,
+              0.7726394250223323,
+              0.7676279544954289,
+              0.6573987411626258
+            ],
+            "depths": [
+              0.0,
+              0.14670874383081234,
+              0.15172021435771577,
+              0.2619494276905189
+            ],
+            "relative_drops": [
+              -0.18679279529301562,
+              0.008818863148067457,
+              0.01550082385060536,
+              0.1624731082943428
+            ],
+            "depth_threshold": 0.1780246500591907,
+            "selected_unit_offsets": [
+              4
+            ],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            4,
+            2
+          ]
+        },
+        {
+          "case": "safety",
+          "instruction": "Instruct: Retrieve semantically similar text\nQuery: ",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.799762050150688,
+              0.8497111366294992,
+              0.8742258410511623,
+              0.8003186978035691
+            ],
+            "depths": [
+              0.07446379090047428,
+              0.024514704421663147,
+              0.0,
+              0.07390714324759318
+            ],
+            "relative_drops": [
+              0.04165650834405554,
+              -0.024942273627692635,
+              -0.0576285461899102,
+              0.040914311473547404
+            ],
+            "depth_threshold": 0.061698195454330945,
+            "selected_unit_offsets": [
+              4
+            ],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            4,
+            1
+          ]
+        },
+        {
+          "case": "clear",
+          "instruction": "Instruct: Retrieve semantically similar text\nQuery: ",
+          "diagnostics": {
+            "unit_count": 5,
+            "similarities": [
+              0.7834557473610948,
+              0.7140210370755098,
+              0.7317087759278291,
+              0.6717830923069503
+            ],
+            "depths": [
+              0.0,
+              0.08712244913790435,
+              0.051746971433265676,
+              0.11167265505414448
+            ],
+            "relative_drops": [
+              -0.07761811225766502,
+              0.014961501456448256,
+              -0.008622150346644153,
+              0.07127876114786091
+            ],
+            "depth_threshold": 0.08441613119080471,
+            "selected_unit_offsets": [
+              4
+            ],
+            "settings": {
+              "unit_chars": 100,
+              "unit_max_chars": 420,
+              "unit_max_ms": 30000,
+              "context_units": 2,
+              "depth_radius": 3,
+              "min_depth": 0.06,
+              "relative_drop": 0.04,
+              "depth_mad_scale": 0.5,
+              "max_similarity": 0.92,
+              "min_chapter_ms": 30000,
+              "min_chapter_units": 1,
+              "single_gap_similarity": 0.55
+            }
+          },
+          "source_segment_counts": [
+            4,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "single fixed-order comparison; cache and concurrent test load not controlled",
+    "sampled RSS is current Python benchmark process plus its own llama child at 100ms intervals, not system peak",
+    "related safety subtopics under-segmented",
+    "Qwen3.5 first output weakened prohibition; conservative guard forced retry",
+    "human quality/boundary accuracy and Rocky Linux unmeasured"
+  ],
+  "changed_files": [
+    "bangul-subtitle-windows/MODEL_FILES.txt",
+    "bangul-subtitle-windows/README_WINDOWS.md",
+    "bangul-subtitle-windows/SHA256SUMS.txt",
+    "bangul-subtitle-windows/backend/app/analysis.py",
+    "bangul-subtitle-windows/backend/app/analysis_boundaries.py",
+    "bangul-subtitle-windows/backend/app/analysis_compat.py",
+    "bangul-subtitle-windows/backend/app/analysis_embedding.py",
+    "bangul-subtitle-windows/backend/app/analysis_exports.py",
+    "bangul-subtitle-windows/backend/app/analysis_generation.py",
+    "bangul-subtitle-windows/backend/app/analysis_legacy.py",
+    "bangul-subtitle-windows/backend/app/analysis_model.py",
+    "bangul-subtitle-windows/backend/app/analysis_model_spec.py",
+    "bangul-subtitle-windows/backend/app/analysis_routes.py",
+    "bangul-subtitle-windows/backend/app/analysis_schema.py",
+    "bangul-subtitle-windows/backend/app/analysis_service.py",
+    "bangul-subtitle-windows/backend/app/analysis_topics.py",
+    "bangul-subtitle-windows/backend/app/analysis_wire.py",
+    "bangul-subtitle-windows/backend/app/batch_download.py",
+    "bangul-subtitle-windows/frontend/analysis.css",
+    "bangul-subtitle-windows/frontend/analysis.js",
+    "bangul-subtitle-windows/prepare_analysis.bat",
+    "bangul-subtitle-windows/prepare_analysis.py",
+    "bangul-subtitle-windows/start_windows.bat",
+    "bangul-subtitle-windows/tests/run_analysis_browser.py",
+    "bangul-subtitle-windows/tests/run_analysis_quality.py",
+    "bangul-subtitle-windows/tests/run_analysis_smoke.py",
+    "bangul-subtitle-windows/tests/run_harrier_benchmark.py",
+    "bangul-subtitle-windows/tests/run_harrier_boundaries.py",
+    "bangul-subtitle-windows/tests/test_analysis.py",
+    "bangul-subtitle-windows/tests/test_analysis_default.py",
+    "bangul-subtitle-windows/tests/test_analysis_embedding.py",
+    "bangul-subtitle-windows/tests/test_analysis_model.py",
+    "bangul-subtitle-windows/tests/test_analysis_projection.py",
+    "bangul-subtitle-windows/tests/test_analysis_topics.py",
+    "AI_SUMMARY_IMPLEMENTATION_PLAN.md",
+    "NEXTSTEP.md",
+    "README.md",
+    "docs/AI_SUMMARY_STAGE_DESIGN.md",
+    "docs/ENGINEERING.md",
+    "docs/HARRIER_QWEN35_DESIGN.md",
+    "docs/MODELS.md",
+    "docs/audit/HARRIER_QWEN35_20261023.json",
+    "docs/audit/HARRIER_QWEN35_20261023.md"
+  ]
+}

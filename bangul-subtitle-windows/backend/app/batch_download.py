@@ -183,7 +183,7 @@ class BatchDownloads:
                     if result['analysis_id'] != file['analysis_id']:
                         raise DomainError('요약 저장본이 변경되었습니다. 다운로드 대상을 다시 확인해주세요.', 409)
                     from .analysis_compat import saved_km101
-                    compat=saved_km101(db,result) if result.get('schema_version')==2 else None
+                    compat=saved_km101(db,result) if result.get('schema_version') in (2,3) else None
                     content = json.dumps(dict(result=result,compat=compat), ensure_ascii=False).encode('utf-8')
                 else:
                     rows = current_segments(db, file['id'])

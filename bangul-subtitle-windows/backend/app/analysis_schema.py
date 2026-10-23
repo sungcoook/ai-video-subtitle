@@ -256,7 +256,8 @@ class TimelineEntry(FrozenContract):
     timeline_end: Clock
     timeline_title: Nonempty
     timeline_subtitle: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
-    timeline_summary: Nonempty
+    # Historical v1/v2 read compatibility only. New v3 projections omit this field.
+    timeline_summary: Nonempty | None = None
 
     @model_validator(mode='after')
     def positive_range(self):

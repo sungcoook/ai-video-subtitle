@@ -29,7 +29,7 @@ def export_files(result, compat=None):
     if result.get('keywords'):
         lines.extend(['[키워드]', ' · '.join(k['text'] for k in result['keywords']), ''])
     for i, chapter in enumerate(result['chapters'], 1):
-        lines.extend([f"{i}. {clock(chapter['start_ms'])}  {chapter['title']}", chapter['summary'], ''])
+        lines.extend([f"{i}. {clock(chapter['start_ms'])}  {chapter['title']}", ''])
         if chapter.get('subtopics'):lines.extend('  - '+s['text'] for s in chapter['subtopics'])
         title = chapter['title'].replace('-->', '→').replace('\n', ' ').replace('\r', ' ')
         title = title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -53,6 +53,6 @@ def single_zip(result, compat=None):
 def file_manifest(result, paths):
     return {'analysis_id': result['analysis_id'], 'analysis_revision': result['analysis_revision'],
             'source_revision': result['source_revision'], 'media': result['media'],
-            **({k:result[k] for k in ('snapshot_hash','pipeline_fingerprint')} if result.get('schema_version')==2 else {}),
+            **({k:result[k] for k in ('snapshot_hash','pipeline_fingerprint')} if result.get('schema_version') in (2,3) else {}),
             'files': [{'path': name, 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}
                       for name, data in paths.items()]}

@@ -79,7 +79,7 @@ def run(profile=DEFAULT_SPEC.spec_id,seconds=600,output=None):
                               'chapters':len((status['result'] or {}).get('chapters',[])), 'error':status['error']},ensure_ascii=True),flush=True)
             assert status['available'], status
             assert client.get('/api/videos/analysis-fixture/analysis/download?format=zip').status_code == 200
-            assert client.get('/api/videos/analysis-fixture/analysis/download?format=json').json()['schema_version']==1
+            assert client.get('/api/videos/analysis-fixture/analysis/download?format=json').json()['schema_version']==3
             compat=client.get('/api/videos/analysis-fixture/analysis/download?format=km101').json()
             assert len(compat['local'])==1 and len(compat['local'][0])==10
 

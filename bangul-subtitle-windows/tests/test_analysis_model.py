@@ -14,7 +14,7 @@ import urllib.error
 from pydantic import ValidationError
 
 from backend.app.analysis_model import LlamaTextModel, IDENTITY
-from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, MODEL_SPECS
+from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, QWEN08, MODEL_SPECS
 from backend.app.analysis_schema import snapshot_hash, validate_source
 from backend.app.store import DomainError
 from run_analysis_quality import EvaluationManifest, evaluate, load_manifest, own_workspace
@@ -54,12 +54,12 @@ class ModelContractTests(unittest.TestCase):
     def settings(self):
         return SimpleNamespace(cpu_threads=3)
 
-    def test_default_uses_qwen06_and_legacy_baseline_is_pinned(self):
+    def test_default_uses_qwen08_and_legacy_baseline_is_pinned(self):
         model = LlamaTextModel(self.settings())
         self.assertEqual(model.identity, IDENTITY)
         self.assertIs(model.spec, DEFAULT_SPEC)
-        self.assertIs(DEFAULT_SPEC, QWEN06)
-        self.assertEqual(model.model.name, QWEN06.filename)
+        self.assertIs(DEFAULT_SPEC, QWEN08)
+        self.assertEqual(model.model.name, QWEN08.filename)
         self.assertEqual(LlamaTextModel(self.settings(), spec=BASELINE).identity, BASELINE.identity)
         self.assertEqual(QWEN06.expected_bytes, 639446688)
         self.assertEqual(QWEN06.artifact_repo, 'Qwen/Qwen3-0.6B-GGUF')
@@ -219,13 +219,13 @@ class EvaluationContractTests(unittest.TestCase):
 
     def test_topics_pipeline_is_evaluated_with_the_same_source_and_no_quality_claim(self):
         from test_analysis_topics import Model
-        value=self.manifest();value['pipeline']='topics_v2'
+        value=self.manifest();value['pipeline']='topics_v3'
         manifest=EvaluationManifest.model_validate_json(json.dumps(value))
         def factory(settings,spec):
             model=Model();model.metrics={};model.readiness=lambda:dict(available=True);model.close=lambda:None
             return model
         report=evaluate(manifest,{'fixture':self.source()},model_factory=factory)
-        self.assertEqual(report['scope'],'topics_v2')
+        self.assertEqual(report['scope'],'topics_v3')
         self.assertEqual(report['runs'][0]['output']['chapters'][0]['owned_segment_ids'],['s1'])
         self.assertFalse(report['semantic_quality_assessed'])
 

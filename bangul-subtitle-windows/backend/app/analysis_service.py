@@ -13,6 +13,12 @@ from .errors import DomainError
 
 
 class Analyses(LegacyAnalyses):
+    def readiness(self):
+        resource = self.model.readiness()
+        if 'embedding' in resource and not resource['embedding']['available']:
+            return {**resource, 'available': False, 'reason': resource['embedding']['reason']}
+        return resource
+
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.notified=set()
@@ -178,7 +184,7 @@ class Analyses(LegacyAnalyses):
             phase=lambda phase:self._update(rid,phase=phase),
             save=lambda state,progress:self._update(rid,checkpoint=_json(state),progress=progress,phase='chapters'))
         metrics=dict(getattr(self.model,'metrics',{}))
-        for key in ('calls','prompt_tokens','completion_tokens','generation_seconds'):
+        for key in ('calls','prompt_tokens','completion_tokens','generation_seconds','load_seconds'):
             if key in metrics:metrics[key]-=before.get(key,0)
         self._update(rid,phase='validating')
         result=assemble(source,payload,run,self.model.identity,metrics)

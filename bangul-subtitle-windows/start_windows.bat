@@ -36,9 +36,10 @@ if not defined BANGUL_PYTHON (
 
 echo 패키지 확인 완료. 방울자막을 시작합니다...
 set "BANGUL_PREPARE_ANALYSIS="
-if not exist "models\text-analysis\Qwen3-0.6B-Q8_0.gguf" set "BANGUL_PREPARE_ANALYSIS=1"
-if not exist "tools\llama\llama-server.exe" set "BANGUL_PREPARE_ANALYSIS=1"
+"%BANGUL_PYTHON%" -B prepare_analysis.py --check
+if errorlevel 1 set "BANGUL_PREPARE_ANALYSIS=1"
 if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
+if errorlevel 1 goto :failed
 "%BANGUL_PYTHON%" -B run_windows.py
 if errorlevel 1 goto :failed
 exit /b 0

@@ -1,4 +1,4 @@
-"""Compact model-only wire format; canonical clients retain the rich contract."""
+"""Historical v2 compact-output reader; never used to generate new chapters."""
 from typing import Annotated
 
 from pydantic import Field

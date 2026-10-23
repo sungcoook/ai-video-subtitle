@@ -17,7 +17,7 @@ window.AnalysisUI=(()=>{
  const labels={unavailable:'자막 생성 후 요약·목차를 준비할 수 있습니다.',queued:'요약·목차 생성 대기 중 · 다른 영상의 자막 처리를 먼저 마칩니다.',running:'영상 내용을 분석하고 있습니다.',completed:'요약·목차 준비 완료',failed:'요약·목차 생성 실패',cancelled:'요약·목차 생성이 취소됐습니다.',stale:'자막이나 분석 설정이 변경됐습니다. 요약·목차를 갱신해주세요.'};
  function paint(){
   const job=state.batch?.jobs.find(j=>j.id===selected),ready=Boolean(data?.available&&data.source_revision===job?.revision);
-  const phases={waiting_resource:'요약 모델 준비를 기다리고 있습니다. 요청한 자막은 보존됩니다.',loading:'요약 모델을 불러오고 있습니다.',chunking:'자막의 분석 범위를 나누고 있습니다.',chapters:'영상의 주제와 근거를 분석하고 있습니다.',reducing:'긴 영상의 핵심 사실을 종합하고 있습니다.',summary:'전체 요약과 키워드를 작성하고 있습니다.',validating:'분석 결과를 검증하고 있습니다.'};
+  const phases={waiting_resource:'요약 모델 준비를 기다리고 있습니다. 요청한 자막은 보존됩니다.',embedding:'의미 임베딩으로 목차 경계를 찾고 있습니다.',loading:'요약 모델을 불러오고 있습니다.',chunking:'자막의 분석 범위를 나누고 있습니다.',chapters:'영상의 주제와 근거를 분석하고 있습니다.',reducing:'긴 영상의 핵심 사실을 종합하고 있습니다.',summary:'전체 요약과 키워드를 작성하고 있습니다.',validating:'분석 결과를 검증하고 있습니다.'};
   el('analysis-status').textContent=(data?.error||phases[data?.phase]||labels[data?.status]||'요약·목차 상태를 확인하고 있습니다.')+(data?.freshness==='stale'?' · 저장 자막이 바뀌어 갱신이 필요합니다.':'')+(dirty()?' · 저장되지 않은 자막 수정은 반영되지 않습니다.':'');
   el('analysis-status').classList.toggle('error',Boolean(data?.error));
   el('analysis-progress').hidden=!busy();el('analysis-progress').value=data?.progress||0;
@@ -43,7 +43,7 @@ window.AnalysisUI=(()=>{
     button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).replace(',','.')),node('span','',chapter.title));
     row.append(button);
     if(chapter.subtopics?.length){const topics=node('ul','chapter-subtopics');for(const item of chapter.subtopics)topics.append(node('li','',item.text));row.append(topics);}
-    row.append(node('p','chapter-summary',chapter.summary));list.append(row);
+    list.append(row);
    }
   }
   el('analysis-version').textContent=ready?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.`:'';

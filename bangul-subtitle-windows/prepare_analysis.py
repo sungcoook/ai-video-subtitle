@@ -3,7 +3,9 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import os
 import zipfile
+from backend.app.analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_HASHES, HARRIER_BYTES
 from download_models import transfer
 from backend.app.analysis_model_spec import DEFAULT_SPEC, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
 
@@ -37,19 +39,36 @@ def fetch(url, target, size, sha):
     partial.replace(target)
 
 
-def prepare(profile=DEFAULT_SPEC.spec_id):
+def prepare_embedding():
+    from huggingface_hub import hf_hub_download
+    folder = ROOT / 'models/harrier'
+    for name, sha in HARRIER_HASHES.items():
+        target = folder / name
+        if not target.is_file() or digest(target) != sha:
+            downloaded = Path(hf_hub_download(HARRIER_REPO, name, revision=HARRIER_REVISION, local_dir=folder))
+            if digest(downloaded) != sha:
+                raise RuntimeError('Harrier resource SHA256 mismatch.')
+    (folder/'resource.json').write_text(json.dumps(dict(revision=HARRIER_REVISION,
+        sha256=HARRIER_HASHES),indent=2), encoding='utf-8')
+    print('Harrier CPU embedding snapshot verified.', flush=True)
+
+
+def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
     spec = MODEL_SPECS[profile]
     runtime = ROOT / 'tools/llama'
     archive = ROOT / 'tools' / RUNTIME_FILE
-    fetch(f'https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_TAG}/{RUNTIME_FILE}',
-          archive, RUNTIME_BYTES, RUNTIME_SHA)
-    runtime.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive) as z:
-        for item in z.infolist():
-            target = (runtime / item.filename).resolve()
-            if not target.is_relative_to(runtime.resolve()) or item.file_size > 500 * 1024 * 1024:
-                raise RuntimeError('Invalid runtime archive entry.')
-        z.extractall(runtime)
+    if os.name == 'nt':
+        fetch(f'https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_TAG}/{RUNTIME_FILE}',
+              archive, RUNTIME_BYTES, RUNTIME_SHA)
+        runtime.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive) as z:
+            for item in z.infolist():
+                target = (runtime / item.filename).resolve()
+                if not target.is_relative_to(runtime.resolve()) or item.file_size > 500 * 1024 * 1024:
+                    raise RuntimeError('Invalid runtime archive entry.')
+            z.extractall(runtime)
+    elif not Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(runtime/'llama-server'))).is_file():
+        raise RuntimeError('Prepare the Linux llama.cpp b11789 CPU llama-server and set SUBTITLE_ANALYSIS_RUNTIME.')
     folder = ROOT / 'models/text-analysis'
     fetch(f'https://huggingface.co/{spec.artifact_repo}/resolve/{spec.revision}/{spec.filename}?download=true',
           folder / spec.filename, spec.expected_bytes, spec.sha256)
@@ -59,10 +78,20 @@ def prepare(profile=DEFAULT_SPEC.spec_id):
                     base_model=spec.base_model, license=spec.license)
     metadata_name = 'resource.json' if spec == DEFAULT_SPEC else 'resource-' + spec.spec_id + '.json'
     (folder / metadata_name).write_text(json.dumps(metadata, indent=2), encoding='utf-8')
+    if embedding and spec == DEFAULT_SPEC:
+        prepare_embedding()
     print('CPU text-analysis model and runtime verified.', flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=tuple(MODEL_SPECS), default=DEFAULT_SPEC.spec_id)
-    prepare(parser.parse_args().profile)
+    parser.add_argument('--check', action='store_true', help='Check local resources without downloading.')
+    args=parser.parse_args()
+    if args.check:
+        from types import SimpleNamespace
+        from backend.app.analysis_model import LlamaTextModel
+        model=LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[args.profile])
+        ready=model.readiness()
+        raise SystemExit(0 if ready['available'] and ready['embedding']['available'] else 1)
+    prepare(args.profile)

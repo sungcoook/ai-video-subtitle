@@ -22,38 +22,19 @@ from test_analysis_topics import topic,wire_topic,wire_keywords
 import hashlib
 
 
-class Model:
-    identity = {'model':'synthetic-test-model','revision':'v1'}
-    spec = BASELINE
+from test_analysis_topics import Model as PipelineModel
+
+class Model(PipelineModel):
+    identity={'model':'synthetic-test-model','revision':'v1'}
     @property
     def fingerprint(self):
         return hashlib.sha256(json.dumps(self.identity,sort_keys=True).encode()).hexdigest()
-    def __init__(self, settings):
-        self.calls=0
-        self.closed=False
-    def readiness(self):
-        return {'available':True,'model':'fixture','reason':None}
-    def start(self,check):
-        check()
-    def token_count(self,text):
-        return max(1,len(text)//3)
-    def close(self):
-        self.closed=True
-    def generate(self,prompt,schema,check):
-        check();self.calls+=1
-        rows=json.JSONDecoder().raw_decode(prompt.split('\n',1)[1])[0]
-        if 'merge' in schema['properties']:return {'merge':False}
-        if 'chapters' in schema['properties']:
-            rows=rows['owned_segments']
-            short=[dict(r,text=r['text'].split('.')[0]+'.') for r in rows]
-            value=topic(short[:1]);value['end_segment_id']=rows[-1]['id']
-            return {'chapters':[wire_topic(value,schema)]}
-        claims=[]
-        for note in rows:
-            if 'key_facts' in note:
-                claims.extend(dict(text=f['text'],chapter_ids=[note['chapter_id']],fact_ids=[f['id']],evidence_ids=f['evidence_ids']) for f in note['key_facts'])
-            else:claims+=note['claims']
-        return {'claims':claims,'keywords':wire_keywords(prompt,schema)}
+    @fingerprint.setter
+    def fingerprint(self,value):pass
+    def __init__(self,settings):
+        super().__init__();self.closed=False
+    def readiness(self):return dict(available=True,reason=None)
+    def close(self):self.closed=True
 
 
 class AnalysisTests(unittest.TestCase):
@@ -97,7 +78,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertNotIn(str(self.settings.root),json.dumps(data))
 
     def test_completed_request_is_idempotent(self):
-        a=self.generate();calls=self.manager.model.calls
+        a=self.generate();calls=list(self.manager.model.calls)
         b=self.generate()
         self.assertEqual(a['result']['analysis_id'],b['result']['analysis_id'])
         self.assertEqual(calls,self.manager.model.calls)
@@ -129,7 +110,7 @@ class AnalysisTests(unittest.TestCase):
         def changed(*args):
             value=original(*args)
             row=self.store.result('a')['segments'][0]
-            self.store.save('a',0,[{'id':row['id'],'text':'수정된 저장 자막입니다.'}])
+            if self.store.job('a')['revision']==0:self.store.save('a',0,[{'id':row['id'],'text':'수정된 저장 자막입니다.'}])
             return value
         self.manager.model.generate=changed
         self.client.post('/api/videos/a/analysis',headers=self.headers)
@@ -151,7 +132,7 @@ class AnalysisTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(body.content)) as archive:
             self.assertEqual(len(archive.namelist()),4)
             data=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.analysis.json'))))
-            self.assertEqual(data['schema_version'],1)
+            self.assertEqual(data['schema_version'],3)
             compat=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.km101.json'))))
             self.assertEqual(len(compat['local']),1)
             vtt=archive.read(next(n for n in archive.namelist() if n.endswith('.vtt'))).decode()
@@ -216,10 +197,10 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(value['summary_all_text'],result['summary'])
         self.assertEqual(local['timestamp_script_correction'],'')
         self.assertEqual(local['contents_text'][0]['main_title'],result['chapters'][0]['title'])
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],3)
 
     def test_legacy_saved_result_stays_readable_and_requires_explicit_upgrade(self):
-        result=self.generate()['result'];legacy=native_v1(result)
+        result=self.generate()['result'];legacy={**result,'schema_version':1,'chapters':[dict(c,summary='과거 목차 요약') for c in result['chapters']]}
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE');_,_,digest=snapshot(db,'a')
             db.execute('UPDATE analysis_runs SET request_id=NULL,config_fingerprint=NULL,pipeline=?,input_hash=?,result=? WHERE id=?',
@@ -229,7 +210,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertTrue(status['available']);self.assertFalse(status['km101_ready'])
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=km101').status_code,409)
-        self.assertEqual(self.generate()['result']['schema_version'],2)
+        self.assertEqual(self.generate()['result']['schema_version'],3)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):
         self.make('b')
@@ -263,11 +244,11 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.manager.status('long')['status'],'failed')
         with self.store.connection() as db:
             saved=json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
-        self.assertIn('completed',saved,self.manager.status('long'))
-        self.assertEqual(len(saved['completed']),1)
+        self.assertIn('chapters',saved,self.manager.status('long'))
+        self.assertIn('boundaries',saved)
         calls_before=len(attempts)
         result=self.generate('long')['result']
-        self.assertGreaterEqual(len(result['chapters']),2)
+        self.assertEqual([sid for c in result['chapters'] for sid in c['owned_segment_ids']],[r['id'] for r in self.store.result('long')['segments']])
         self.assertNotEqual(attempts[calls_before],attempts[0])
 
     def test_missing_resources_does_not_change_subtitle_state(self):
@@ -314,7 +295,7 @@ class AnalysisTests(unittest.TestCase):
                 response=client.post(f'/api/batches/{bid}/start',headers=headers,json={})
                 self.assertEqual(response.status_code,200,response.text)
                 client.app.state.worker.queue.join()
-                self.assertEqual([x[0] for x in events],['asr','asr','analysis','analysis'])
+                self.assertEqual([x[0] for x in events],['asr','asr','analysis','analysis','analysis','analysis'])
                 self.assertEqual(len({x[1] for x in events}),1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])
                 self.assertTrue(client.app.state.analyses.status('b')['available'])
