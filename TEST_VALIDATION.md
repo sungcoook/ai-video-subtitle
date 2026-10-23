@@ -6,7 +6,7 @@
 
 모든 Python 테스트와 실제 모델 smoke는 다음 인터프리터로 실행했다.
 
-`C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`
+`%PYTHON%`
 
 | 검증 | 결과와 성격 |
 |---|---|
@@ -26,7 +26,7 @@
 실행 명령:
 
 ```powershell
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -m unittest tests.test_checkpoints tests.test_batch_control tests.test_reset_jobs tests.test_segment_edits tests.test_app tests.test_batch_download tests.test_four_formats tests.test_worker_recovery tests.test_worker_render_limits tests.test_upload_guard tests.test_ffmpeg_platform -v
+& '%PYTHON%' -m unittest tests.test_checkpoints tests.test_batch_control tests.test_reset_jobs tests.test_segment_edits tests.test_app tests.test_batch_download tests.test_four_formats tests.test_worker_recovery tests.test_worker_render_limits tests.test_upload_guard tests.test_ffmpeg_platform -v
 ```
 
 ## 결과 분류
@@ -39,7 +39,7 @@
 
 ### 의존성 등으로 실행하지 못했던 테스트
 
-- 이전 기본 Python은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe`였다. 실제 수집 오류는 `ModuleNotFoundError: No module named 'fastapi'`이며 `tests.test_upload_guard`, `tests.test_batch_download`가 import 단계에서 중단됐다. 당시 `backend.app.main` import는 `ModuleNotFoundError: No module named 'av'`, 다른 실행은 NumPy/FastAPI 누락으로 중단된 기록이 있다. 이는 그 인터프리터에 대한 차단이지 프로젝트 전체의 실행 불가가 아니었다.
+- 이전 기본 Python은 `기본 Python 3.12 인터프리터`였다. 실제 수집 오류는 `ModuleNotFoundError: No module named 'fastapi'`이며 `tests.test_upload_guard`, `tests.test_batch_download`가 import 단계에서 중단됐다. 당시 `backend.app.main` import는 `ModuleNotFoundError: No module named 'av'`, 다른 실행은 NumPy/FastAPI 누락으로 중단된 기록이 있다. 이는 그 인터프리터에 대한 차단이지 프로젝트 전체의 실행 불가가 아니었다.
 - 지정 Conda Python에는 `fastapi`, `starlette`, `av`, `numpy`, `faster_whisper`, `uvicorn`, `httpx`, `multipart`, `psutil`이 설치되어 있음을 import spec으로 확인했다. 임의 설치/변경 없이 위 85개 테스트를 실행했다.
 - 과거 Chrome 자동화 중 API 서버가 의존성 부족으로 기동하지 못한 경우는 BLOCKED다. 다른 과거 JSON 보고서에 PASS가 기록되어 있어도 실행 환경·브라우저 버전이 남지 않았다면 현재 재검증으로 간주하지 않는다. Chrome 94 실기는 확인하지 않았다.
 

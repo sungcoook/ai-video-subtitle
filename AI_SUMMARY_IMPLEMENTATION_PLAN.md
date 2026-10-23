@@ -14,11 +14,9 @@
 
 | 소스 트리 | 확인한 상태 | 이번 계획의 적용 |
 |---|---|---|
-| `윈도우방울자막/bangul-subtitle-windows/` | 현재 Windows 실행본. 영상별 분석 기능이 이미 있음 | 우선 확장 대상 |
-| 루트 `backend/`, `frontend/` | 기본 자막 생성·검수·출력. Windows 분석 변경이 자동 반영되지 않음 | 마지막 단계에서 필요한 변경만 선별 이식 |
-| `edo_stt_ai/` | 별도 참고 시스템과 결과 JSON | 형식·설계 참고. 실행 경로 직접 교체 안 함 |
+| `bangul-subtitle-windows/` | 최신 Windows 실행본이자 유일한 공식 소스. 영상별 분석 기능이 구현됨 | 모든 후속 구현·검증의 기준 |
 
-이하 `W`는 저장소 기준 `윈도우방울자막/bangul-subtitle-windows/`를 뜻한다. 실제 저장소 루트는 `C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle`다.
+이하 `W`는 저장소 기준 `bangul-subtitle-windows/`를 뜻한다. 별도의 루트 백엔드·프런트엔드 구현은 공식 소스에 포함하지 않는다.
 
 ### A.2 실제 구성
 
@@ -57,7 +55,7 @@ Python/FastAPI·SQLite·일반 HTML/CSS/JavaScript 구성이다. React·Vite·�
 
 ## B. km101.json 분석 결과
 
-참고 파일: `edo_stt_ai/요약 결과파일/km101.json`.
+참고 파일: 당시 분석에 사용한 외부 KM101 예시 JSON(현재 저장소에는 포함하지 않음).
 
 실제 바이트를 읽고 UTF-8 엄격 디코딩·JSON 파싱·SRT 파싱·원본/교정 비교·목차 대응을 확인했다.
 
@@ -354,8 +352,8 @@ Qwen3-0.6B-GGUF를 우선 평가하되 현재 4B 모델을 기준선으로 유�
 ### 10단계 — Windows·Rocky Linux 검증
 
 - 목적: 동일 분석 계약의 실제 플랫폼 확인.
-- 주요 사항: 실행기 OS 경로·프로세스 종료·계측 분리, 루트 대응 소스 선별 반영.
-- 변경 예상: 루트 backend/app·frontend의 대응 파일, 운영 설정, ENGINEERING·배포 안내·체크섬.
+- 주요 사항: 실행기 OS 경로·프로세스 종료·계측 분리, 공식 Windows 소스의 배포 계약 확인.
+- 변경 예상: 필요할 경우 `W`의 Windows 실행 설정과 ENGINEERING·배포 안내·체크섬. 별도 루트 backend/frontend 트리는 유지하지 않는다.
 - 신규: 플랫폼 검사·필요한 Linux 운영 안내.
 - 선행: 1~9단계, 실제 Rocky 버전·CPU·Python·오프라인 준비 자료 확정.
 - 위험: exe·공유 라이브러리·권한·SELinux·경로 대소문자·소스 트리 차이.

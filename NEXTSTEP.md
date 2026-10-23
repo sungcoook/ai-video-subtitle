@@ -1,9 +1,25 @@
 # 방울자막 — 다음 작업
 
+## GitHub 공식 구조 — 2026-10-23
+
+- 최신 Windows 실행본을 단일 공식 프로젝트로 두며 저장소 기준 앱 경로는 `bangul-subtitle-windows/`다. 저장소 루트의 `방울자막 실행.bat`은 이 앱의 `start_windows.bat`을 호출한다.
+- 상위 저장소에 있던 중복 구현은 GitHub의 새 트리에서 제외했다. 이전 파일은 기존 커밋과 `backup/canonical-windows-20261023` 복구 브랜치에 남아 있다.
+- Python 환경, 모델 가중치, 영상·음성, 실행 DB와 사전 운영본은 로컬에 유지하고 Git 추적 대상에서 제외한다.
+- 최신 Windows 작업본의 109개 추적 파일과 6개 미추적 소스·문서 파일(총 115개)을 새 경로로 복사했다. 복사한 각 파일의 SHA-256 일치 수는 115/115다. 두 모델 설치 산출 메타데이터, 가상환경, `.state`, 사용자 workspace, 가중치는 포함하지 않았다.
+- 새 경로에서 Windows unittest 127개를 실행해 126개 통과·1개 스킵(FFmpeg 실행 파일 없음)을 확인했다. Python 59개와 JavaScript 14개 구문 검사, 백엔드 import 및 앱 루트 확인을 통과했다.
+- 게시 트리 기준 Markdown 링크 31개 문서 검사에서 깨진 상대 링크 0개, 설정·실행 경로 검사는 기존 위치와 일치했다. 기능 코드와 API·출력 구현은 수정하지 않았다.
+
+## Windows CPU 실행 설정 — 2026-10-22
+
+- 실행기에도 남아 있던 `논리 프로세서 수 - 1`을 전체 수로 변경한다. `worker.cpu`는 설정값과 로드된 모델에 전달된 값을 별도로 공개하며 스레드 수를 모델 캐시 키에 포함한다.
+- 실제 Documents 실행본은 15스레드·전체 affinity로 동작 중이었다. 프로세스 CPU 평균 89.67~90.58%, Windows 전체 Utility 99%를 관측했다. 이전에 신고된 30~50%는 재현되지 않았다. AboveNormal 우선순위 시험은 이득이 확인되지 않아 Normal로 복원했으며 작업을 중단하지 않았다.
+- 16스레드의 속도 우위는 실측하지 않았다. 현재 작업을 방해하지 않으며, 다음 서버 시작에서 새 설정을 사용한다. 격리 회귀 40개 중 39개 통과·1개 스킵, Turbo 고정·Python 및 JS 구문 검사 통과. 상세 검증 범위와 결과는 ENGINEERING 3.1절에 기록한다.
+- 실제 Documents 실행본에 누적 변경 소스 14개를 백업 후 반영하고 명세 94개 SHA256을 확인했다. 새 프로세스의 실행기·Settings는 16스레드를 반환했다. 기존 서버는 재시작하지 않았으며 복사 전후 현재 영상은 약 90.29%로 처리 중이었다. 진행 중 작업은 기존 15스레드를 유지한다.
+
 ## Windows 파일별 파형 UI — 2026-10-21
 
-- 적용 범위: `윈도우방울자막/bangul-subtitle-windows/`. 처리현황의 현재 영상에만 파형을 표시하고 영상 목록은 파일명·상태·재시도 버튼을 제공한다. 실제 원본 피크·로컬 WaveSurfer 7.12.12·확인된 STT 진행률의 650ms 보간을 사용한다. 전체 진행률 집계·막대와 Whisper 추론 경로는 유지한다. 구현 근거·검증 결과는 [ENGINEERING 3.4절 및 S-05](docs/ENGINEERING.md)를 따른다.
-- 대용량: 전체 파일을 브라우저에 디코딩하지 않는다. 서버 8kHz 스트리밍·8,192개 min/max 버킷·단일 추출·25초 예산·3시간 상한이며 초과/실패 시 기본 진행률로 대체한다. 200개 최대 작업·실제 수 GB 파일·장시간 STT와 파형 추출의 CPU 경합은 추가 실측 대상이다. 제한 분기의 합성 검사를 대용량 실기 측정으로 간주하지 않는다.
+- 적용 범위: `bangul-subtitle-windows/`. 처리현황의 현재 영상에만 파형을 표시하고 영상 목록은 파일명·상태·재시도 버튼을 제공한다. 실제 원본 피크·로컬 WaveSurfer 7.12.12·확인된 STT 진행률의 650ms 보간을 사용한다. 전체 진행률 집계·막대와 Whisper 추론 경로는 유지한다. 구현 근거·검증 결과는 [ENGINEERING 3.4절 및 S-05](docs/ENGINEERING.md)를 따른다.
+- 대용량: 전체 파일을 브라우저에 디코딩하지 않는다. 서버 8kHz 스트리밍·8,192개 min/max 버킷·단일 추출·경과 시간 제한 없음·3시간 길이 상한이며 초과/실패 시 기본 진행률로 대체한다. 200개 최대 작업·실제 수 GB 파일·장시간 STT와 파형 추출의 CPU 경합은 추가 실측 대상이다. 제한 분기의 합성 검사를 대용량 실기 측정으로 간주하지 않는다.
 - 후속 검증: 회사 클라우드PC·Chrome 94·실제 업무 영상의 파형 코덱 범위와 부하. 이 Windows UI 결과가 아래 Rocky Linux 폐쇄망 운영 판정을 대체하지 않는다. 이번 UI 작업에서 Linux 소스 트리를 수정하지 않는다.
 - 현재 PC에는 앱이 사용할 FFmpeg 실행 파일이 없어 자막 삽입 MP4의 실행 회귀 검사는 미실행이다. 기존 Worker 렌더 코드·MP4 API 계약은 유지하며, FFmpeg/libass가 준비된 환경에서는 `test_waveforms.py`의 관련 검사를 실행한다. 파형 추출 자체는 PyAV를 사용하므로 외부 FFmpeg 실행 파일이 필요하지 않다.
 
@@ -40,7 +56,7 @@
 
 ## 2026-10-20 실제 브라우저 E2E 회귀
 
-- 환경/격리: Windows 11, Chrome **155.0.8059.85**, `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15). 기존 Chrome/CDP 스크립트는 격리된 `test_runs` DB·작은 합성 미디어·합성 CSV만 사용했다. 실제 Whisper 추론과 운영 자료 접근 없음.
+- 환경/격리: Windows 11, Chrome **155.0.8059.85**, `지정 Conda 환경` (Python 3.12.15). 기존 Chrome/CDP 스크립트는 격리된 `test_runs` DB·작은 합성 미디어·합성 CSV만 사용했다. 실제 Whisper 추론과 운영 자료 접근 없음.
 - 재현·수정 1건: `video_review_browser --stage 11`의 360×768 화면에서 자막 목록 높이가 108px이었다(가로 overflow 없음). 480px 이하 CSS에 목록 `min-height:120px`만 적용했다. 이후 `video_review_browser --stage 10` 9개, `--stage 12` 9개 전부 PASS; 수정 후 360×768 영역 120px 및 360×640 짧은 화면 검사도 통과했다.
 - PASS: `generation_control_browser` 18개(시작·정지·복구·오류·주요 폭·예외 없음); `batch_download_browser --formats txt srt vtt smi mp4` 23개(개별/ZIP·작업 전환·이력·취소·5개 출력·1800/1440/1280/900/480/360 폭·콘솔); `stability_browser` 17개(저장 중 추가 입력·중복 저장·실패·합성 IME·실 revision 충돌); `segment_editor_browser` 50개(구간 병합/분할/추가/시간·Undo·CSV 교정·원본 비교·공백·짧은 MP4·반응형). 구간 편집 첫 시도는 영상 currentTime assertion에서 실패했으나 메타데이터 준비 race였고, 제품/test 코드를 바꾸지 않은 재실행에서 currentTime 입력 포함 50개 모두 통과했다.
 - 부분 실패/미검증: stage 11의 두 번째 실행에서는 반응형 assertion까지 통과했지만 이후 오래된 테스트가 현재 UI에 없는 `#interval-custom` 입력을 참조해 중단됐다. 현재 모델/구간 UI는 auto/adaptive/5초/10초이며 테스트가 과거 custom 입력을 가정하므로 해당 테스트 결과를 PASS로 세지 않았다. `review_tools_browser`도 현재 DOM에 없는 `data-review-tool=quality`/`split` 버튼을 클릭하려다 중단했다. 현행 마크업에는 TXT 원문 도구만 있어 해당 오래된 quality/split 팝오버 검증은 미실행으로 남긴다. assertions는 수정·완화하지 않았다.
@@ -48,7 +64,7 @@
 
 ## 2026-10-20 자막 출력물 정합성 최종 검증
 
-- 환경/대상: 지정 Conda Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`; 기존 합성 영상·격리 SQLite 테스트 fixture만 사용. 운영 DB/영상/원본 자막 변경 없음.
+- 환경/대상: 지정 Conda Python `지정 Conda 환경`; 기존 합성 영상·격리 SQLite 테스트 fixture만 사용. 운영 DB/영상/원본 자막 변경 없음.
 - PASS 6개, 11.309초: SMI 한글·영문/특수문자 escape·여러 줄 및 공백 종료, 저장 revision의 네 형식 다운로드와 preview 동일성, 각 형식 ZIP 파일 바이트가 동일 저장본 serializer 결과와 일치, MP4의 captions.srt가 저장 SRT와 일치, 기존 MP4 캐시 재사용/새 revision 재생성, `0~2초` 및 `12~14초` 구간과 10초 공백의 TXT/SRT/VTT/SMI 타임라인 보존.
 - 기존 선택 fixture에 영문 문장이 없어, 변경 없이 일회성 합성 serializer probe도 실행했다. 한글+`English`+태그/앰퍼샌드+2줄 입력을 TXT/SRT/VTT/SMI에 각각 넣고 본문·escape·줄바꿈 보존 assertion 네 형식 모두 PASS.
 - 실제 렌더: 짧은 합성 영상 FFmpeg MP4 렌더·디코딩 테스트 통과. 렌더 실행 도중 다른 저장 revision이 생긴 경우 진행 중 렌더는 요청 snapshot을 유지하고 새 revision에서 다시 렌더되는 경로도 확인했다. 원본 영상 hash 보존 assertion 포함.
@@ -57,7 +73,7 @@
 
 ## 2026-10-20 백엔드·SQLite 최종 회귀
 
-- 환경/격리: `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe` (Python 3.12.15), Windows 11. 운영 DB·기존 작업을 사용하지 않고 기존 테스트의 임시 SQLite/합성 파일만 사용했다. 애플리케이션 코드 및 테스트 assertion 변경 없음.
+- 환경/격리: `지정 Conda 환경` (Python 3.12.15), Windows 11. 운영 DB·기존 작업을 사용하지 않고 기존 테스트의 임시 SQLite/합성 파일만 사용했다. 애플리케이션 코드 및 테스트 assertion 변경 없음.
 - PASS, 핵심 85개: `test_checkpoints`+`test_batch_control` 20, `test_reset_jobs` 10, `test_segment_edits` 6, `test_app` 10, `test_batch_download` 8, `test_four_formats` 9, `test_worker_recovery`+`test_worker_render_limits` 9, `test_upload_guard` 10, `test_ffmpeg_platform` 3. 총괄 실행 51.052초, `OK`.
 - PASS, 저장 무결성/호환성 추가 24개: `test_security_integrity` 14, `test_sentence_segmentation` 10. 총괄 실행 24.010초, `OK`. 두 명 동시 동일 revision 저장은 한 건만 성공하고 나머지는 409였으며, snapshot 생성 실패는 저장과 revision을 롤백했다. 구형 SQLite 스키마의 additive migration 후 기존 저장본·원본·revision 유지, 구형 API 및 기본 segmentation 설정도 합성 DB에서 확인했다.
 - 확인된 동작: 저장 충돌·중복 시작/재시작·취소·재기동 복구·원본 불변·오류 응답 계약·업로드 오류 정리·ZIP/MP4 snapshot 및 기존 결과 보호가 포함됐다. 기존 짧은 합성 MP4 렌더 경로도 테스트에서 실행했다. Whisper 관련 worker/checkpoint는 mock 합성 추론이며 실제 모델 추론 결과로 분류하지 않는다.
@@ -75,7 +91,7 @@
 
 ## 2026-10-20 프론트엔드 성능 검사
 
-- 환경/범위: Windows Chrome **155.0.8059.85**, Python 테스트 실행 파일은 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`. 300개 합성 자막, 앱 격리 저장소, 기존 Chrome stage 12 플레이어 회귀를 사용했다. 실제 영상/Whisper 추론은 실행하지 않았다.
+- 환경/범위: Windows Chrome **155.0.8059.85**, Python 테스트 실행 파일은 `지정 Conda 환경`. 300개 합성 자막, 앱 격리 저장소, 기존 Chrome stage 12 플레이어 회귀를 사용했다. 실제 영상/Whisper 추론은 실행하지 않았다.
 - 재현 및 수정 1건: video `timeupdate`마다 현재 자막을 찾는 것 외에도 모든 `.cue-jump` 버튼의 `disabled` 값을 전부 다시 쓰던 중복 O(n) 작업을 확인했다. seek/정지/종료/loadedmetadata 때만 버튼 상태를 갱신하고, 빈번한 timeupdate에서는 강조만 처리하도록 분리했다. 동일 300행에서 100 이벤트씩 20회 묶은 JS elapsed 중앙값/p95가 **9.6/11.2ms → 1.1/1.3ms**였다(중앙값 약 88.5% 감소). 이는 합성 Chrome 이벤트 dispatch 처리시간이며 실제 재생 전체 FPS/RSS 수치가 아니다.
 - 분석/입력: `segment-editor.js`는 편집 분석을 350ms debounce 및 내용 key로 제한하고, 텍스트 input마다 전체 `renderResult()`를 호출하지 않는다. 저장 revision 캐시는 `quality-review.js` 모듈에 있으나 현재 브라우저 품질 UI 검사가 페이지와 불일치해 실사용 경로는 검증하지 못했다. 50,000개 합성 품질 분석은 약 **25.1ms → 24.1ms**로 사실상 동일하여 수정하지 않았다.
 - 회귀: `tests.video_review_browser --stage 12` (Conda Python) 9개 확인 통과: 재생·seek·4탭 시각/강조·CC/트랙·편집/취소/저장·빠른 전환/SSE 및 콘솔/원본 보존. 실제 Whisper inference 없음.
@@ -83,13 +99,13 @@
 
 ## 2026-10-20 테스트 환경·결과 신뢰성 감사
 
-- 기본 셸 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe`이며 FastAPI 등 모듈이 없어 이전 일부 테스트 수집이 실패했다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 의존성이 준비되어 있었다. 과거 기록에 Python 경로가 없으면 소급 추정하지 않고 `환경 확인 불가`로 분류한다.
+- 기본 셸 `python`은 `기본 Python 3.12 인터프리터`이며 FastAPI 등 모듈이 없어 이전 일부 테스트 수집이 실패했다. 지정 Conda `지정 Conda 환경`에는 의존성이 준비되어 있었다. 과거 기록에 Python 경로가 없으면 소급 추정하지 않고 `환경 확인 불가`로 분류한다.
 - Conda에서 체크포인트·작업 제어·초기화·편집/저장·앱/MP4·ZIP·worker·업로드·FFmpeg 플랫폼 관련 **85개** 회귀 통과. 별도 기존 5.013초 합성 클립 실제 small CPU/int8 smoke 1회: 로딩 1.841초, 추론 2.757초, 구간 1개. 회귀는 주로 격리 DB/합성 입력/Mock 모델이며 실제 모델 smoke는 정확도 확인이 아니다.
 - 세 범주와 상세 명령, 과거 기록의 환경 추적 한계 및 미검증 범위를 [TEST_VALIDATION.md](TEST_VALIDATION.md)에 정리했다. README의 과거 집계와 Chrome 94 표현을 현행 판정과 구분했다. 운영 데이터/모델/DB 변경 및 패키지 설치 없음.
 
 ## 2026-10-20 파일 입출력·FFmpeg·디스크 검사
 
-- 환경/의존성 확인: 셸 기본 `python`은 `C:\Users\40053511\AppData\Local\Programs\Python\Python312\python.exe` (Python 3.12)이며 `fastapi`, `starlette`, `av`, `numpy`, `faster_whisper`, `uvicorn`, `httpx`, `multipart`, `psutil`이 모두 import 불가였다. 그래서 첫 시도에서 `tests.test_upload_guard`와 `tests.test_batch_download`는 `ModuleNotFoundError: No module named 'fastapi'`로 수집되지 않았다. 지정 Conda `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`에는 위 모듈이 모두 설치되어 있었다. 임의 설치 없이 해당 환경에서 이어 검사했다. `Settings().ffmpeg()`는 저장소 번들 `tools/ffmpeg/bin/ffmpeg.exe`를 반환했고 파일이 존재했다.
+- 환경/의존성 확인: 셸 기본 `python`은 `기본 Python 3.12 인터프리터` (Python 3.12)이며 `fastapi`, `starlette`, `av`, `numpy`, `faster_whisper`, `uvicorn`, `httpx`, `multipart`, `psutil`이 모두 import 불가였다. 그래서 첫 시도에서 `tests.test_upload_guard`와 `tests.test_batch_download`는 `ModuleNotFoundError: No module named 'fastapi'`로 수집되지 않았다. 지정 Conda `지정 Conda 환경`에는 위 모듈이 모두 설치되어 있었다. 임의 설치 없이 해당 환경에서 이어 검사했다. `Settings().ffmpeg()`는 저장소 번들 `tools/ffmpeg/bin/ffmpeg.exe`를 반환했고 파일이 존재했다.
 - 기존 격리 테스트: Conda 환경에서 `tests.test_upload_guard`, `tests.test_ffmpeg_platform`, `tests.test_batch_download` 총 21개 통과. 업로드 임시 multipart spool 종료, 크기/공간 부족·중단 시 부분 파일 정리, ZIP의 디스크 파일 생성·1MiB 청크 복사·취소·실패·TTL 삭제 범위·MP4 결과 캐시 재사용을 확인했다. ZIP 응답은 1MiB 스트리밍이며 전체 응답을 메모리에 모으지 않는다. 대량 스트레스나 긴 영상 렌더는 실행하지 않았다.
 - 재현 및 수정 1건: 개별 MP4 API는 `submit_render()`에 용량/예약 공간 한도를 넘기지 않아 `Worker.render()`가 블로킹 `wait()` 경로로 감시 없이 FFmpeg를 기다렸다. ZIP MP4와 달리 개별 렌더는 크기·디스크 한도 및 cooperative stop 점검이 빠지는 경로를 코드와 격리 fake-process 테스트로 확인했다. 개별 렌더도 기존 `SUBTITLE_BATCH_MAX_MB`/`SUBTITLE_BATCH_RESERVE_MB` 한도를 전달하고, 250ms polling 중 취소·크기·여유 공간을 확인하도록 했다. 합성 FFmpeg가 11B partial을 쓰고 제한이 10B인 동일 조건에서 수정 전 로직은 wait 완료 후 11B를 final로 확정했지만, 수정 후에는 즉시 실패 처리·프로세스 종료·partial 11B 제거(final 0B)했다. free=9B/reserve=10B 조건도 수정 후 즉시 실패하고 partial을 제거했다. 이는 mock 파일 동작 비교이며 실제 렌더 성능 측정은 아니다.
 - 회귀: `tests.test_worker_render_limits`, `tests.test_worker_recovery`, `tests.test_app`, `tests.test_four_formats` 28개 통과. 기존 실제 2초 합성 영상 FFmpeg 렌더 및 원본 불변 테스트 포함. 앞서 실행한 업로드·FFmpeg 플랫폼·batch ZIP 21개도 전부 통과했다. 대용량 파일·실제 디스크 고갈·강제 프로세스 종료는 시험하지 않았다.

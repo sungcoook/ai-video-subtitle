@@ -43,6 +43,6 @@ frontend/index.html, frontend/app.js, frontend/progress-status.js, frontend/prog
 소스/재시작 전 DB 백업: backups/before-progress-ui-20261013-152849/. 현재 서버 http://127.0.0.1:8000 실행 중. Chrome Ctrl+F5 후 새 작업에서 확인합니다. 기존 긴 영상은 완료된 결과로 보존됩니다.
 
 ```powershell
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -X utf8 -m unittest tests.test_progress_phases tests.test_app -v
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -X utf8 -m tests.progress_status_browser
+& '%PYTHON%' -B -X utf8 -m unittest tests.test_progress_phases tests.test_app -v
+& '%PYTHON%' -B -X utf8 -m tests.progress_status_browser
 ```

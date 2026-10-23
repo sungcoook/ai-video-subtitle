@@ -292,15 +292,15 @@
 
 ### 월요일 실행 환경 참고
 
-프로젝트: `C:\Users\40053511\subtitle-ai-project`, Python: `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`.
+프로젝트: `%PROJECT_ROOT%`, Python: `%PYTHON%`.
 
 CMD 예시(서버가 이미 켜져 있다면 중복 실행하지 않음):
 
 ```bat
-cd /d "C:\Users\40053511\subtitle-ai-project"
+cd /d "%PROJECT_ROOT%"
 set HF_HUB_OFFLINE=1
 set TRANSFORMERS_OFFLINE=1
-"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+"%PYTHON%" -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
 Chrome: `http://127.0.0.1:8000`. 서버 종료는 작업과 저장을 마친 뒤 해당 서버 터미널에서 `Ctrl+C`로 진행합니다. 다른 프로세스는 임의 종료하지 않습니다.
@@ -308,8 +308,8 @@ Chrome: `http://127.0.0.1:8000`. 서버 종료는 작업과 저장을 마친 뒤
 Codex 재개 CMD(실행 파일 존재/CLI 지원은 재확인):
 
 ```bat
-cd /d "C:\Users\40053511\subtitle-ai-project"
-"C:\Users\40053511\Tools\codex\codex-x86_64-pc-windows-msvc.exe\codex-x86_64-pc-windows-msvc.exe" resume --last
+cd /d "%PROJECT_ROOT%"
+"%CODEX_EXE%" resume --last
 ```
 
 다른 대화가 복원되거나 resume 실패 시 새 세션에서 아래 10절만 전달해도 진행할 수 있어야 합니다. CLI/환경을 임의 재설치하지 않습니다.
@@ -380,7 +380,7 @@ cd /d "C:\Users\40053511\subtitle-ai-project"
 ### 최신 실행 프롬프트 — 2026-10-19 이후 재개용
 
 ```text
-방울자막 개발을 이어갑니다. 프로젝트는 C:\Users\40053511\subtitle-ai-project, Python은 C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe입니다.
+방울자막 개발을 이어갑니다. 프로젝트는 %PROJECT_ROOT%, Python은 %PYTHON%입니다.
 NEXTSTEP.md 0절과 README.md 15.8절, git status/log/diff, 실제 코드를 먼저 확인하세요. 10/15 원문 계획은 이력이며 이미 구현한 기능을 중복 개발하지 마세요. 사용자 확인 전 운영 CSV 삭제를 복원하거나 덮어쓰지 마세요.
 10/19 구현: CC 동작 문구, 기존 revisions 전체 snapshot 기반 구조 편집 저장, 이전/다음 병합·텍스트/시간 독립 분할·수동 추가·시간 수정·현재 시각 입력·미리보기/초안/Undo/명시 저장, 수정 모드 품질 경고와 보라 조치·주황 교정, TXT 원문 유지/분할 UI 제거, 출처 기반 CSV 분리, 전체 구조 원본 비교입니다. 기존 segments/recognition_originals trigger와 원본은 유지하며 새 DB 스키마 마이그레이션은 없습니다.
 현재 코드의 current_segments/normalize_structure, Store.save/preview/create_render, BatchDownloads의 조회 경로, SegmentEditor의 초안/accepted/Undo를 기준으로 검토하세요. 구조 저장 원본은 최신 revisions의 source_ids 포함 snapshot이며, 구식 텍스트 작업은 segments를 사용합니다. source_ids=[]는 사용자 수동 추가입니다.
@@ -400,8 +400,8 @@ NEXTSTEP.md 0절과 README.md 15.8절, git status/log/diff, 실제 코드를 먼
 ```text
 방울자막 — 인라인 검수와 수동 자막 구간 편집 개발을 재개합니다.
 
-프로젝트: C:\Users\40053511\subtitle-ai-project
-Python: C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe
+프로젝트: %PROJECT_ROOT%
+Python: %PYTHON%
 현재 기술: HTML/CSS/JavaScript + Python FastAPI + SQLite + faster-whisper CPU/int8.
 RAM 8GB/CPU 전용·오프라인 업무망 Windows/Rocky 이식을 고려합니다.
 
@@ -551,10 +551,10 @@ Git commit/push는 직접 하지 마세요. 별도 명시적 승인 전 실행�
 CMD를 열고 실행합니다. 가상환경 활성화 없이 정확한 Python을 직접 사용하는 권장 명령입니다.
 
 ```bat
-cd /d "C:\Users\40053511\subtitle-ai-project"
+cd /d "%PROJECT_ROOT%"
 set HF_HUB_OFFLINE=1
 set TRANSFORMERS_OFFLINE=1
-"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+"%PYTHON%" -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
 Chrome: http://127.0.0.1:8000. 새 코드가 안 보이면 Ctrl+F5. 실행 터미널에서 Uvicorn running 및 Application startup complete 확인. 종료는 작업/편집 저장이 끝난 뒤 해당 터미널 Ctrl+C입니다. 창을 닫거나 다른 Python 프로세스를 임의 종료하지 않습니다.
@@ -562,7 +562,7 @@ Chrome: http://127.0.0.1:8000. 새 코드가 안 보이면 Ctrl+F5. 실행 터�
 환경 활성화가 필요하면:
 
 ```bat
-call "C:\ProgramData\miniforge3\condabin\conda.bat" activate "C:\ProgramData\miniforge3\envs\subtitle-ai"
+call "%CONDA_BAT%" activate "%CONDA_PREFIX%"
 python -c "import sys; print(sys.executable)"
 ```
 
@@ -573,8 +573,8 @@ python -c "import sys; print(sys.executable)"
 별도 CMD에서 프로젝트로 이동한 뒤:
 
 ```bat
-cd /d "C:\Users\40053511\subtitle-ai-project"
-"C:\Users\40053511\Tools\codex\codex-x86_64-pc-windows-msvc.exe\codex-x86_64-pc-windows-msvc.exe" resume --last
+cd /d "%PROJECT_ROOT%"
+"%CODEX_EXE%" resume --last
 ```
 
 현재 설치 CLI 도움말에서 --last 지원을 확인했습니다. 세션이 선택되지 않으면 같은 실행 파일에 `resume`만 전달해 목록을 확인합니다. 마지막 CLI 기록이 오늘 대화와 일치한다고 보장하지는 않습니다. 홈/인증 경고가 나면 일반 사용자 CMD의 `echo %USERPROFILE%`와 실행 경로를 확인하고 `.codex`를 초기화하거나 삭제하지 않습니다.
@@ -582,7 +582,7 @@ cd /d "C:\Users\40053511\subtitle-ai-project"
 복원 실패 시 새 세션:
 
 ```bat
-"C:\Users\40053511\Tools\codex\codex-x86_64-pc-windows-msvc.exe\codex-x86_64-pc-windows-msvc.exe"
+"%CODEX_EXE%"
 ```
 
 전달할 시작 요청: “DEVELOPMENT_STATUS.md, NEXT_STEPS.md, SPEC.md, README.md를 읽고 현황부터 보고해주세요. 일반 Turbo 복구 및 사용자 확인 20분 성공 결과를 유지하고, 기존 데이터/모델/로그를 보존해주세요. 한국어 FT 조사·재적용·전체 긴 영상 반복은 승인 전 하지 마세요.”

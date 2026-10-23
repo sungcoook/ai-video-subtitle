@@ -12,9 +12,9 @@
 
 이 문서에서 W는 저장소의 Windows 배포 소스 폴더를 뜻한다.
 
-- 저장소: C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle
-- W: C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/윈도우방울자막/bangul-subtitle-windows
-- 루트 backend와 frontend는 별도 트리이며 S10에서 필요한 변경만 이식한다.
+- 저장소: Git 저장소 루트 (`.`)
+- W: `bangul-subtitle-windows/`
+- 공식 애플리케이션 소스는 W 하나로 유지한다. Linux/Rocky 배포는 별도 실기 검증이며 별도 소스 트리를 뜻하지 않는다.
 - 본문 경로는 저장소 또는 W를 기준으로 표시한다. 신규 파일은 구현 단계의 예정 위치다.
 - 코드 블록은 설계 예시다. 운영 환경에서 바로 실행하는 명령이나 마이그레이션 산출물이 아니다.
 
@@ -755,7 +755,7 @@ GET 검증 후 전송 중 사용자가 새 자막을 저장하면 이미 고정�
 ### S10.1 목적·파일·선행 조건
 
 - 목적: 같은 스키마·분석 로직을 두 OS에서 검증하고 적용 범위를 기록한다.
-- 변경: 필요한 루트 backend/app·frontend 대응 파일, W의 OS 실행기 설정·배포 안내, docs/ENGINEERING.md, 배포 체크섬.
+- 변경: 필요한 경우 W의 OS 실행기 설정·배포 안내, docs/ENGINEERING.md, 배포 체크섬. 별도 루트 backend/app·frontend 트리는 만들지 않는다.
 - 신규: 플랫폼 계약 검사와 docs/AI_SUMMARY_ROCKY_DEPLOYMENT.md(실제 이식 단계의 예정 문서).
 - 선행: S1~S9, 대상 Rocky 버전·CPU·Python·wheel·모델·실행기·FFmpeg·폰트의 준비 확인.
 - 위험: Windows EXE 선택, Linux shared library·glibc·CPU 명령어·파일 권한·SELinux, 두 소스 트리의 다른 기존 기능.

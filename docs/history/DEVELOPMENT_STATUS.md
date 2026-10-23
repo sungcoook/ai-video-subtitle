@@ -86,7 +86,7 @@
 | Large | Systran/faster-whisper-large-v3 | 사용자 HF 캐시 snapshots/edaa852ec7e145841d8ffdb056a99866b5f0a478 |
 | Turbo | mobiuslabsgmbh/faster-whisper-large-v3-turbo | 사용자 HF 캐시 snapshots/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf |
 
-캐시: `C:\Users\40053511\.cache\huggingface\hub\models--<조직>--<모델>\snapshots\<revision>`. 종료 전 실제 서버에서 4모델 available 확인. Medium의 과거 실제 추론19구간·저장·TXT/SRT·MP4·복구 성공 보고서 `test_runs/20261012-172426/report.json` 확인. Medium/Large는 이번 종료 준비에서 새 추론하지 않았습니다.
+캐시: `%HF_HOME%\hub\models--<조직>--<모델>\snapshots\<revision>`. 종료 전 실제 서버에서 4모델 available 확인. Medium의 과거 실제 추론19구간·저장·TXT/SRT·MP4·복구 성공 보고서 `test_runs/20261012-172426/report.json` 확인. Medium/Large는 이번 종료 준비에서 새 추론하지 않았습니다.
 
 ### 구현 및 검증 상태
 
@@ -114,7 +114,7 @@
 
 ### 환경·경로·Git
 
-프로젝트 `C:\Users\40053511\subtitle-ai-project`, Python `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`, FFmpeg `tools/ffmpeg/bin/ffmpeg.exe`. Miniforge conda.bat/activate.bat 실재 확인.
+프로젝트 `%PROJECT_ROOT%`, Python `%PYTHON%`, FFmpeg `tools/ffmpeg/bin/ffmpeg.exe`. Miniforge conda.bat/activate.bat 실재 확인.
 
 실제 의존성: faster-whisper1.2.1, ctranslate2 4.8.2, av18.1.0, huggingface-hub2.2.0, fastapi0.143.0, uvicorn0.54.0, python-multipart0.0.32, httpx0.28.1. 주요 경로: backend/app/config.py·worker.py·main.py·store.py·segmentation.py, frontend/, data/workspace.sqlite3, outputs/model_metadata/.
 
@@ -305,7 +305,7 @@ Codex CLI 실체와 resume --last 도움말 확인. 도구의help에서 홈 경�
 
 ## 설치 환경과 FFmpeg
 
-Python: `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`, 3.12.15.
+Python: `%PYTHON%`, 3.12.15.
 
 승인 후 추가한 패키지:
 

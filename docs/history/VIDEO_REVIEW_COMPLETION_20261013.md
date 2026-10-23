@@ -53,9 +53,9 @@ Chrome이 원본 코덱/컨테이너를 지원하지 않으면 안내를 표시�
 검증 명령:
 
 ```powershell
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -X utf8 -m unittest tests.test_video_review tests.test_four_formats tests.test_webvtt tests.test_app -v
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -X utf8 -m tests.video_review_browser --stage 10
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -X utf8 -m tests.four_formats_browser
+& '%PYTHON%' -B -X utf8 -m unittest tests.test_video_review tests.test_four_formats tests.test_webvtt tests.test_app -v
+& '%PYTHON%' -B -X utf8 -m tests.video_review_browser --stage 10
+& '%PYTHON%' -B -X utf8 -m tests.four_formats_browser
 ```
 
 권장 커밋 메시지: `feat: add synchronized video and subtitle review with live VTT captions`

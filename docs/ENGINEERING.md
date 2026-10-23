@@ -1,6 +1,6 @@
 # 방울자막 — 현재 설계·기술 판단·검증 계획
 
-최종 갱신: 2026-10-22 (Asia/Seoul)
+최종 갱신: 2026-10-23 (Asia/Seoul)
 
 이 문서는 **현재 유효한 사양과 판단 근거를 유지하는 기술 기준 문서**다. 변경을 시간순으로 쌓는 작업 일지가 아니다. 구현이나 계획이 달라지면 해당 항목을 고쳐 현재 상태와 일치시킨다. 이전 내용은 Git 이력으로 확인한다.
 
@@ -8,13 +8,15 @@
 
 | 대상 | 상태 | 이 문서의 적용 범위 |
 |---|---|---|
-| Windows 실행본 | 현재 운영·개발 대상 | `윈도우방울자막/bangul-subtitle-windows/` |
-| 저장소 루트의 `backend/`, `frontend/` | 별도 소스 트리 | Windows 변경이 자동 반영되었다고 간주하지 않음 |
+| Windows 실행본 | 유일한 공식 운영·개발 소스 | `bangul-subtitle-windows/` |
+| 별도 운영체제 배포 | 실제 실행 검증 전 | 공식 앱 경로와 기능 계약을 기준으로 별도 검증 |
 | 텍스트 요약·주제 목차·목차 제목 | Windows 초기 구현·통합 검사 완료 | 영상별 저장·재생 탐색·내보내기. 실제 영상 품질 평가는 진행 전 |
 | 텍스트 후처리 모델 | 초기 배포: Qwen3.5-4B Q4_K_M | 실제 다운로드·SHA256 검증·CPU 생성 확인. 후보 간 정식 품질 비교는 미실행 |
 | km101 호환 분석 확장 | Windows 핵심 통합·126 PASS/1 SKIP·Chrome 38 PASS·기존 4B 실제 생성 확인. 의미 품질/S10 미완료 | [구현 계획](../AI_SUMMARY_IMPLEMENTATION_PLAN.md) · [상세 설계](AI_SUMMARY_STAGE_DESIGN.md) |
 
 상태 표기: **확정**은 사용자 요구사항, **구현**은 코드에 반영된 동작, **제안**은 미확정 설계, **예정**은 미실행 실험, **관측**은 실제 확인한 결과를 의미한다.
+
+2026-10-23 저장소 구조 확인: `bangul-subtitle-windows/`가 유일한 공식 앱 소스이며 루트 실행 배치가 이 프로젝트를 시작한다. 현재 Windows 소스 115개를 새 경로에 바이트 단위로 보존했다. 새 경로의 unittest 127개 중 126개 통과·1개 스킵(FFmpeg 미설치), Python 59개·JavaScript 14개 구문 검사와 백엔드 import를 확인했다. 구조 전환에서 기능 코드·API·파일 출력 계약은 바꾸지 않았다.
 
 ## 2. 확정 요구사항
 
@@ -36,15 +38,48 @@
 
 ## 3. 현재 Windows 구현
 
+### Windows 설치·시작 흐름
+
+- CMD 시작 시 `bangwooli-banner.txt`의 ASCII 방울이를 `type`으로 출력한다. 사용자 참고 이미지의 명암을 문자로 옮긴 정적 배너이며 Python·추가 패키지가 필요 없다. `|`, `>`, `%` 등 그림의 문자를 배치 명령으로 해석하지 않도록 별도 텍스트 파일을 읽는다. `start_windows.bat /banner-only`는 그림 출력 직후 성공 종료하여 설치·서버·Chrome을 시작하지 않는다.
+- `방울자막 실행.bat` → `start_windows.bat`은 준비된 Python 환경을 우선 사용한다. 공통 `windows_environment.py --check`가 `requirements-windows.txt`의 모든 고정 버전을 확인하므로 설치와 실행 사이에 별도의 버전 목록이 어긋나지 않는다. 준비된 환경에서는 pip와 다운로드를 실행하지 않는다.
+- 패키지가 부족하면 `setup_windows.bat /auto`가 Python 3.12 x64 `.venv`를 준비하고 공통 설치기를 실행한다. pip stdout·stderr를 CMD와 UTF-8 `.state/setup.log`에 즉시 기록하고 다운로드 진행 표시를 활성화한다. 10초간 출력이 없으면 실제 작업의 경과 시간과 진행 중 안내를 표시하며 진행률을 추정하지 않는다. 설치 캐시를 재사용한다.
+- 설치 subprocess의 실패 코드를 보존하고 실패 시 다음 단계로 진행하지 않는다. 새 패키지 설치가 끝나면 `pip check`, 고정 버전 재확인, 주요 패키지 실제 import를 통과해야 준비 완료로 판단한다. 성공한 `/auto` 경로에는 pause가 없으며 같은 배치에서 서버 준비 확인 후 Chrome을 연다. 실패한 실행만 원인·로그 위치와 키 입력 대기를 표시한다.
+- 최초 요약·목차 모델 준비도 같은 출력 방식과 `.state/analysis-setup.log`를 사용한다. 실행 배치에서 선택한 Python 환경을 재사용한다. 모델 가중치와 llama.cpp 실행 파일은 Git 대상이 아니므로 새 clone에는 별도 준비가 필요하다.
+- 검증 결과(2026-10-22): 설치기 회귀 6개 통과. 자식이 출력 수신 확인을 기다리는 검사로 종료 전 실시간 출력을 검증했고 stdout·stderr와 로그 일치, 실패 코드 전파·후속 단계 중단, 준비된 환경의 pip 생략을 확인했다. 최초 샌드박스 검사 3개는 임시 폴더 접근 제한으로 실패해 실제 Windows 권한 환경에서 재실행·통과했다. 실제 `.venv`에서 pip check와 주요 패키지 import를 통과했고 CMD `setup_windows.bat /auto`가 키 입력 없이 정상 복귀했다. 설치 분기 추가 검사는 환경 판정만 주입하고 실제 pip를 `PIP_NO_INDEX=1`로 실행해 실시간 출력·호환성·import까지 종료 코드 0을 확인했다. 이 추가 검사에서는 설치된 패키지를 다시 다운로드하지 않았다.
+- 실행 확인: 사용자가 지정한 전체 경로의 배치로 실제 서버 HTTP 200·Turbo available=true와 해당 Chrome 프로필 프로세스를 확인했다. 다시 실행하면 0.43초에 기존 서버를 열며 server.json의 PID·setup.log 수정 시각이 유지됐다. 새 clone에 없던 Turbo·요약 가중치와 llama.cpp는 이 PC의 기존 실행본에서 복사했다. 기존 사용자 workspace·DB는 이전하거나 덮어쓰지 않았다. 완전히 비어 있는 새 PC에서의 전체 다운로드 재검사는 미실행이다.
+
+### 화면의 서버 종료 버튼
+
+- Windows 헤더 우측 `서버 연결됨` 옆에 `서버 종료` 버튼을 둔다. 확인 창은 미저장 자막이 있으면 이를 명시한다. 성공 시 버튼을 잠그고 `서버 종료 중`을 표시하며, 로컬 HTTP 연결 종료를 확인하면 `서버 종료됨`으로 바꾼다. 확인 취소·API 오류는 화면과 실행 중 서버를 유지하며 실패 후 다시 시도할 수 있다.
+- 실행기는 Uvicorn Server 인스턴스를 소유하는 `run_windows.py --serve PORT` 자식을 실행한다. `POST /api/server/shutdown`은 기존 토큰·same-origin 검사에 더해 실제 client IP가 loopback인지 확인한다. 종료 콜백이 없는 직접 Uvicorn 실행은 capability 0으로 버튼을 비활성화하고 API 503을 반환한다. 임의 PID 종료·os._exit를 사용하지 않는다.
+- 종료 요청은 한 번만 수락하며 응답 202를 보낸 후 Uvicorn `should_exit`를 설정한다. 즉시 worker stop_event와 파형 취소를 설정하고 새로운 쓰기 요청은 503으로 거절한다. SSE는 종료 이벤트를 보내고 닫으며 ZIP 스트림도 종료한다. 브라우저의 진행 연결·분석·사전·다운로드 폴링을 중단한다. 열린 연결은 최대 5초 drain 후 기존 lifespan에서 다운로드·분석 모델·Worker를 정리하고 인스턴스 잠금을 해제한다. Worker는 현재 네이티브 계산이 반환될 때 중단을 확인하므로 프로세스 종료 시간 상한을 보장하지 않는다. 기존 저장 결과·파일은 삭제하지 않으며 진행 중 추론은 기존 종료 처리에 따라 중단 상태를 기록한다.
+- 정상 종료 코드 0은 실행기의 정상 완료로 처리하고 server.json을 제거한다. 성공 종료 후 오류용 pause 창을 띄우지 않는다. 다시 사용하려면 같은 실행 배치를 실행한다.
+- 검증(2026-10-22): API·실제 서버 검사 5개 통과(GET·토큰 누락·다른 Origin·외부 client 거부, 반복 종료 콜백 1회, 새 쓰기 차단, 관리되지 않는 서버 거부, 열린 SSE를 포함한 실제 Uvicorn 종료 코드 0). 격리 Chrome에서 1280px·420px 헤더 배치, 확인 취소, 미저장 안내, 실패 후 재시도, 실제 버튼 클릭·종료 표시·포트 닫힘을 확인했으며 JS 예외 0개였다. 실제 실행본은 진행 작업 0개를 확인하고 재시작해 적용했다. 실제 종료 API → 포트 닫힘 → 실행 CMD 코드 0 → server.json 삭제까지 확인하고 사용자용 서버·Chrome을 다시 열었다. 실제 장시간 추론 중 종료의 대기 시간은 미측정이다.
+
+- 추가 회귀 검증: CPU 설정·실행기 5개, 분석 저장·취소·정리 17개를 통과했다. 변경 JS 5개 구문 검사, 배포 소스 98개 SHA256, diff 공백 검사도 통과했다.
+
 ### 3.1 음성 인식과 자원 사용
 
 - 모델: `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 앱 ID `turbo`.
 - 실행: faster-whisper/CTranslate2, CPU, int8. 모델 파일은 `models/turbo/`에서 준비한다.
 - 새 추론의 API 기본값과 허용값은 `turbo`다. Worker도 해당 모델을 허용한다. 모델 다운로드 도구는 Turbo를 준비한다.
 - 단일 Worker가 여러 영상의 음성 인식을 순차 실행한다. MP4 렌더도 같은 큐를 사용한다.
+- CPU 스레드 기본값은 `os.cpu_count()`의 논리 프로세서 수 전체다. Windows 실행기도 같은 값을 전달하며 코어 1개를 제외하지 않는다. 운영자가 명시한 `SUBTITLE_CPU_THREADS`는 우선한다. 모델 내부 연산을 병렬화하며, 영상별 독립 추론을 동시에 실행하는 설정은 아니다.
+- `/api/config` 및 진행 상태 응답의 `worker.cpu`는 논리 프로세서 수, 설정 스레드 수, 현재 로드된 모델에 전달한 스레드 수를 구별한다. 스레드 설정이 달라지면 다음 모델 로딩에서 캐시를 재사용하지 않는다. 이미 실행 중인 네이티브 풀은 소스 파일 갱신으로 바뀌지 않는다.
+- CPU 사용률과 처리 속도를 함께 판단한다. 토큰을 순서대로 생성하는 구간과 동기화 때문에 사용률 100%를 항상 유지한다고 보증하지 않는다. 병렬 스레드를 늘릴 때도 실제 처리량을 확인하며, 탐색 폭·문맥·체크포인트 형식을 속도만을 위해 변경하지 않는다.
 - 자막 원문과 저장된 자막을 구분하며, 수정본에는 revision이 있다. 후처리 입력은 이 저장 구조를 활용하는 방향으로 설계한다.
 
-구현 근거: Windows 소스의 [`config.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/config.py), [`main.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/main.py), [`worker.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/worker.py), [`store.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/store.py).
+구현 근거: Windows 소스의 [`config.py`](../bangul-subtitle-windows/backend/app/config.py), [`main.py`](../bangul-subtitle-windows/backend/app/main.py), [`worker.py`](../bangul-subtitle-windows/backend/app/worker.py), [`store.py`](../bangul-subtitle-windows/backend/app/store.py).
+
+**관측 / 2026-10-22 실제 진행 중 작업:** i7-1360P·12코어/16논리 프로세서에서 Documents 실행본은 `SUBTITLE_CPU_THREADS=15`로 시작되어 있었다. 기본 설정 파일의 4보다 Windows 실행기의 `논리 수 - 1` 환경변수가 우선한 결과다. 프로세스 affinity는 16개 전체였고 15개 연산 스레드가 활성 상태였다. 프로세스 누적 CPU 시간으로 측정한 10.20초 표본은 90.58%, 별도 15개 1초 표본 평균은 89.67%(84.67~92.19%)였다. Windows ProcessorInformation 전체 지표는 Processor Utility 99%, Processor Time 97%, Processor Performance 102%였다. AC 전원 연결·최대 프로세서 상태 100%였으며, 신고된 30~50% 상태는 이번 계측에서 재현하지 못했다. 프로세스 우선순위 AboveNormal을 시험했으나 속도 이득을 확인하지 못해 Normal로 복원했다. 진행 중인 모델은 중단하거나 재로딩하지 않았다. 동일 음성 구간의 전후 비교가 아니므로 우선순위 변경·16스레드 설정의 속도 향상률을 주장하지 않는다. 결과물과 진행 상태는 보존한다.
+
+**검증 기준:** 실행기와 Settings가 동일한 전체 논리 수를 전달하는지, 명시 환경변수의 적용, 로드된 모델 스레드와 설정값의 구별, 스레드 변경 시 모델 캐시 무효화, API 진단값을 격리된 모델로 확인한다. 실제 인식 설정과 체크포인트 경계는 유지한다. 현재 영상 추론을 방해하는 추가 실모델 벤치마크는 실행하지 않는다.
+
+**검증 결과:** 실제 앱의 Python 3.12 가상환경에서 `test_cpu_configuration.py`, `test_media_probe.py`, `test_waveforms.py`, `test_analysis.py` 총 40개 중 39개 통과·FFmpeg 필요 1개 스킵(16.522초). CPU 설정 회귀 5개는 이 집계에 포함한다. `test_turbo_only.py` 통과, Python 소스 29개 구문 분석 및 변경 JavaScript 3개 `node --check` 통과. 처음 샌드박스에서 TestClient가 대기 상태에 들어간 실행은 중지했고, 동일 검사를 실제 권한 환경의 격리 임시 DB로 완료했다. 실제 16스레드 추론의 성능·품질 비교는 미실행이다.
+
+**실행본 반영:** Documents의 Windows 앱에 누적 변경 소스 14개를 기존 파일 백업 후 복사했다. 영상·작업 DB·모델 가중치는 수정하지 않았고 설치 명세 94개 SHA256이 일치했다. 실행 폴더의 새 프로세스에서 실행기 환경 구성과 Settings를 함께 읽어 논리 프로세서 16개·설정 스레드 16개를 확인했다. 복사 전후 기존 영상은 처리 중·진행률 약 90.29%를 유지했다. 기존 서버는 재시작하지 않았으며 진행 중인 15스레드 네이티브 풀은 작업을 계속한다. 진단 API·경과 시간 제한 제거 등 Python 모듈 변경은 다음 서버 시작부터 반영된다. 설치 백업과 상세 결과는 실행 폴더 및 소스의 `.state/`에 보관한다.
+
+스레드 최적화 판단의 외부 근거: [CTranslate2 병렬 처리](https://opennmt.net/CTranslate2/parallel.html), [CPU 성능 권고](https://opennmt.net/CTranslate2/performance.html). 전체 논리 수를 허용하는 설정은 사용자의 코어 제한 제거 요구를 구현한 것이며, 이 하이브리드 CPU에서 가장 빠른 스레드 수라는 실험 결론은 아니다.
 
 ### 3.2 영상 등록 UI
 
@@ -53,7 +88,7 @@
 - 키보드 방향키로 두 선택 항목 사이를 이동할 수 있다.
 - 판단 근거: 스크롤 컨테이너 안의 절대 위치 메뉴는 아래쪽 항목이 잘릴 수 있다. 한 행 배치와 흐름 내 배치로 두 항목의 동시 가시성을 확보한다.
 
-구현 근거: [`index.html`](../윈도우방울자막/bangul-subtitle-windows/frontend/index.html), [`workspace-controls.css`](../윈도우방울자막/bangul-subtitle-windows/frontend/workspace-controls.css), [`app.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/app.js).
+구현 근거: [`index.html`](../bangul-subtitle-windows/frontend/index.html), [`workspace-controls.css`](../bangul-subtitle-windows/frontend/workspace-controls.css), [`app.js`](../bangul-subtitle-windows/frontend/app.js).
 
 **영상 입력 조건 / 구현:** 지원 컨테이너·영상 스트림·유효한 길이와 함께 **오디오 트랙 존재**를 등록 시 검사한다. 오디오 트랙이 없으면 음성이 포함된 파일과 `영상+오디오` 다운로드가 필요하다고 안내하고 등록하지 않는다. 혼합 업로드에서는 해당 파일만 제외한다. 기존 등록 파일도 추론·재시도 시 모델 로딩과 체크포인트 생성 전에 다시 검사한다. 오디오 트랙 존재는 실제 음성·정상 디코딩을 보증하지 않으며 무음과 트랙 부재를 구분한다.
 
@@ -61,7 +96,7 @@
 - 관측: 신고된 MP4는 66,024,404바이트·695.428067초이며 H.264 영상 트랙 1개, 오디오 트랙 0개다. SHA256 `df34dfc2ac561b1c65a9438b0263c4730ab1026135737a4f8e1f5de465e0b802`; 원본과 실패 작업 2개의 업로드 복사본 해시가 같아 업로드 과정의 트랙 손실은 아니다. 설치된 faster-whisper의 `decode_audio`에서 없는 첫 오디오 스트림을 선택하여 `IndexError`가 발생함을 재현했다. 사용자 파일은 Git에 포함하지 않는다.
 - 사전 검사 기준 S-04: 합성 영상 전용 파일의 등록 거부·임시 업로드 정리, 영상+오디오 파일 등록과 추론 흐름, 혼합 업로드의 부분 승인, 기존 영상 전용 작업의 시작·재시도 시 구체적 오류와 모델 미호출, 손상 파일·영상 트랙 부재의 기존 안내 보존을 확인한다. 실제 신고 파일에도 동일한 등록 거부 사유를 확인한다. 결과는 검사를 실행한 뒤 아래에 기록한다.
 
-구현 근거: [`media_probe.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/media_probe.py), [`main.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/main.py), [`worker.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/worker.py).
+구현 근거: [`media_probe.py`](../bangul-subtitle-windows/backend/app/media_probe.py), [`main.py`](../bangul-subtitle-windows/backend/app/main.py), [`worker.py`](../bangul-subtitle-windows/backend/app/worker.py).
 
 ### 3.3 현재 다운로드와 플레이어 연결 지점
 
@@ -70,7 +105,7 @@
 - 현재 일괄 다운로드의 형식 집합은 `txt`, `srt`, `vtt`, `smi`, `mp4`, `analysis`다. `analysis`는 영상별 TXT·JSON·목차 VTT와 포장 명세를 ZIP으로 제공한다.
 - 플레이어는 기존 자막 이동과 함께 목차 이동을 제공한다. `ReviewPlayer.seek(time, options)`에서 목차는 영상 ID·시각을 검증하고 `seeked` 도달을 확인하며 재생/정지 상태를 유지한다.
 
-구현 근거: [`batch_download.py`](../윈도우방울자막/bangul-subtitle-windows/backend/app/batch_download.py), [`batch-download.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/batch-download.js), [`video-review.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/video-review.js).
+구현 근거: [`batch_download.py`](../bangul-subtitle-windows/backend/app/batch_download.py), [`batch-download.js`](../bangul-subtitle-windows/frontend/batch-download.js), [`app.js`](../bangul-subtitle-windows/frontend/app.js).
 
 ### 3.3.1 자막 검수 공간과 영상 기본 접힘
 
@@ -84,7 +119,7 @@
 - 검증: `tests/run_review_browser.py` **69 PASS**, 기존 `tests/run_analysis_browser.py` **38 PASS**, 두 검사 모두 JS 예외 0. 기존 사용자 변경을 제외한 커밋 소스만 별도 임시 폴더에 추출한 동일 107개 검사도 통과했다. 배포 SHA256과 운영 서버 정적 UI의 바이트 일치를 확인했다. 세 화면에서 두 행의 DOM 제거와 레이아웃, TXT/SRT/VTT/SMI 실제 파일(UTF-8·SMI CP949), 편집 저장 후 다운로드의 저장본 반영을 확인했다. 영상 선택·실제 업로드 핸들러(격리 DB), 재생·탐색, 초안·커서·동일 textarea 및 composition 이벤트 상태도 검사했다. 전후·편집·긴 자막 스크린샷과 변경 JS 구문을 확인했다. 실제 키보드 IME 연속 입력·모든 브라우저·폰트 확대는 미검증이다.
 - 적용: Documents 실행본과 저장소 Windows 배포 소스는 같은 폴더다. 정적 UI 변경이므로 새로고침으로 적용한다. 운영 DB·영상·모델을 검사에 사용하거나 백엔드를 재시작하지 않는다.
 
-구현 근거: Windows [`app.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/app.js), [`index.html`](../윈도우방울자막/bangul-subtitle-windows/frontend/index.html), [`video-review.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/video-review.js), [`video-review.css`](../윈도우방울자막/bangul-subtitle-windows/frontend/video-review.css).
+구현 근거: Windows [`app.js`](../bangul-subtitle-windows/frontend/app.js), [`index.html`](../bangul-subtitle-windows/frontend/index.html), [`app.js`](../bangul-subtitle-windows/frontend/app.js), [`video-review.css`](../bangul-subtitle-windows/frontend/video-review.css).
 
 ### 3.4 파일별 실제 오디오 파형 진행률
 
@@ -92,7 +127,7 @@
 
 - 실제 오디오를 별도 읽기 전용 API에서 8kHz mono로 스트리밍 디코딩한다. 8,192개 시간 버킷의 최소·최대값(16,384개 수치)을 반환한다. 원본 전체를 브라우저에 가져와 디코딩하거나 STT의 VAD 압축 오디오를 파형 시간축으로 사용하지 않는다. 원본 타임스탬프를 영상 시간축에 대응하고 빈 구간은 0으로 둔다. 화면의 정규화는 파일 안의 상대 높이·세부 형태를 유지한다.
 - 선택 근거: 브라우저 전체 MP4 디코딩은 파일 크기·길이·채널에 따라 큰 메모리를 요구한다. 피크 전달은 브라우저가 영상 오디오 코덱을 지원하지 않아도 사용할 수 있다. 이 API는 모델·STT 큐·체크포인트·추론 옵션·자막 결과를 변경하지 않는다. 다만 독립 CPU 디코딩의 실제 동시 실행 부하는 평가 한계다.
-- 서버 동시 추출 1개·디코더 1스레드, 3시간 이하·25초 처리 예산(프레임 사이 검사), 메모리 LRU 16개. 파일 ID·digest·경로·크기·mtime 키를 사용하며 디스크 캐시는 만들지 않는다. 연결 종료·서버 종료 시 프레임 사이에서 취소한다. 긴 파일·미지원 오디오·시간 초과·실패는 실제 진행률 막대로 대체하며 임의 파형을 만들지 않는다.
+- 서버 동시 추출 1개, 3시간 이하·경과 시간 제한 없음, 메모리 LRU 16개. 파일 ID·digest·경로·크기·mtime 키를 사용하며 디스크 캐시는 만들지 않는다. 연결 종료·서버 종료 시 프레임 사이에서 취소한다. 3시간 초과·미지원 오디오·실패는 실제 진행률 막대로 대체하며 임의 파형을 만들지 않는다.
 - 프런트엔드는 처리현황의 현재 영상에만 파형을 표시하고 해당 영상의 피크만 요청한다. 영상 목록은 파일명·처리 상태·재시도 버튼을 제공한다. 피크 LRU 16개·표시 파형 1개이며 영상 전환 시 이전 인스턴스를 해제한다. 행 DOM을 ID로 재사용하고 진행 갱신 시 인스턴스 재생성·오디오 재디코딩을 하지 않는다. 화면 밖 파형·삭제·작업 전환·페이지 종료 시 인스턴스·진행 애니메이션·요청을 정리한다. 실패·중지는 미완료 요청과 보간을 멈추며 이미 표시한 파형은 정적으로 유지한다. Blob/Object URL은 생성하지 않는다.
 - 색상: 미진행 `#BAE6FD`, 진행 `#2563EB`; cursorWidth 0·상호작용 비활성. 실제 서버 진행률을 기존과 같이 내림 정수 퍼센트로 제한하고 완료 상태에서만 100%를 사용한다. 공유 requestAnimationFrame 루프와 파일별 보간 상태로 이전 표시값에서 확인된 목표까지 650ms 동안 보간하고 같은 값으로 파형 마스크와 숫자를 갱신한다. 미수신 미래 값으로 진행하지 않는다. 실패·일시중지·재시도 감소·시작 식별 변경은 확인값으로 맞추며 모션 줄이기·백그라운드에서는 즉시 맞춘다. 검수 플레이어의 재생/탐색과 연결하지 않는다.
 - 스타일 보안: WaveSurfer의 Shadow DOM 스타일에는 HTML 응답별 무작위 nonce를 전달하고 CSP의 `style-src`에 해당 nonce만 허용한다. `unsafe-inline`을 추가하지 않으며 문서는 no-store다. nonce 누락 상태에서 두 레이어가 분리 표시되는 문제를 Chrome 시각 검사로 발견해 수정했다. 실제 겹침·색상 픽셀·동일 alpha 형태를 검사한다.
@@ -276,7 +311,7 @@ ZIP 구조 예시:
 8. 재생 시각이 `[start_ms, end_ms)`에 속한 목차를 강조한다. 공백·영상 마지막 시점에는 다음 목차를 미리 선택하지 않는다. 재생 시각 변경으로 LLM 호출이나 자막 DOM 재생성을 하지 않는다.
 9. 앱 내 목차는 DB/API에서 바로 읽는다. 사용자가 JSON을 다운로드·재업로드해야만 동작하는 구조로 만들지 않는다. 외부 플레이어 연동·파일 재반입은 별도 어댑터로 검토하고 영상 해시·스키마·크기·시간 검증을 통과시킨다.
 
-근거 자료: [HTMLMediaElement.currentTime 및 탐색](https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime), 기존 [`video-review.js`](../윈도우방울자막/bangul-subtitle-windows/frontend/video-review.js). 브라우저 표준의 탐색 기능과 별개로 컨테이너·코덱·키프레임·원본 자막 시각의 오차를 실제 영상에서 평가해야 한다.
+근거 자료: [HTMLMediaElement.currentTime 및 탐색](https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime), 기존 [`app.js`](../bangul-subtitle-windows/frontend/app.js). 브라우저 표준의 탐색 기능과 별개로 컨테이너·코덱·키프레임·원본 자막 시각의 오차를 실제 영상에서 평가해야 한다.
 
 ### 4.9 내려받기·플레이어 설계의 결정 범위
 
@@ -290,7 +325,7 @@ L항 권장안은 승인되었다. [상위 계획](../AI_SUMMARY_IMPLEMENTATION_
 
 검수/AI 분석 탭은 공통 플레이어를 유지하고 DOM을 숨겨 전환한다. 생성/갱신·취소·모델 대기·최신 여부를 구분한다. native v1 JSON과 km101 JSON의 버튼·투영은 별개다. 초기 교정 필드는 비어 있고 같은 요청에 고정한 사용자 저장 revision만 교정 대본으로 내보낸다.
 
-실제 모델 의미 품질과 0.6B 채택은 아직 검증하지 않았다. 기존 4B가 기본이며 품질 합격 전 교체하지 않는다. 루트 소스/Linux 이식과 긴 cue atom·장시간 자원 실기는 완료되지 않았다.
+실제 모델 의미 품질과 0.6B 채택은 아직 검증하지 않았다. 기존 4B가 기본이며 품질 합격 전 교체하지 않는다. Linux/Rocky 실제 실행(S10)과 긴 cue atom·장시간 자원 실기는 완료되지 않았다.
 
 ## 5. 모델·실행기 선정 근거
 
@@ -525,4 +560,4 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 - 같은 합성 원문·4 threads·600초 예산의 이전 compact v4 관측: **73.735초, 2회 응답 후 EVIDENCE_OUTSIDE로 실패**. peak 1914269696 bytes. 한 번 재시도해도 목차 소유 범위와 근거가 맞지 않아 게시하지 않았다. 이 설정의 구조 검사 실패로 **미채택**이다. 최종 v6으로 후보 재평가·대표 자료·반복 비교는 미실행이다.
 - 두 smoke는 원문은 같으나 임시 segment UUID와 pipeline 보완 시점이 다르다. 통제된 속도/모델 우열 비교나 의미 품질 합격선으로 사용하지 않는다. 정식 비교는 고정 snapshot/hash를 재사용하는 tests/run_analysis_quality.py manifest에서 pipeline=topics_v2를 선택한다. 필수 사실 주석·분리된 tuning/evaluation·반복·시간/메모리 예산을 요구하며 기본은 검증만, --run을 명시해야 생성한다. 결과는 semantic_quality_assessed=false·human_review_required=true다.
 - 앱 조치: 처음에는 운영 잠금으로 검사 진입이 차단됐다. 작업 목록 없음·Worker 대기·이 실행기 PID를 확인하고 SQLite 백업 후 정상 종료하여 검사했다. finally에서 정상 실행기로 복구하고 HTTP 200·worker ready·기존 CPU 16 설정·등록 작업 없음으로 확인했다. 운영 DB에는 additive schema를 적용했으며 기존 원본/수정본/사전은 덮어쓰지 않는다. 백업은 .state/backups/에 보관하고 Git에서 제외한다.
-- 적용 범위는 Windows 실행/배포 소스다. 루트 backend/frontend 선별 이식·Linux/Rocky 실기(S10), 긴 cue atom, 접점/종합 checkpoint, 실제 장시간 영상, 사람이 주석한 품질 게이트는 남아 있다. 중대 환각/부정 반전 0·필수 사실 95%·제목 대표성 90%를 통과했다고 선언하지 않는다.
+- 적용 범위는 Windows 실행/배포 소스다. Linux/Rocky 실제 배포 검증(S10), 긴 cue atom, 접점/종합 checkpoint, 실제 장시간 영상, 사람이 주석한 품질 게이트는 남아 있다. 중대 환각/부정 반전 0·필수 사실 95%·제목 대표성 90%를 통과했다고 선언하지 않는다.

@@ -17,8 +17,8 @@
 승인된 패키지 묶음을 준비한 후 설치할 PC에서 사용하는 명령 예시(이번 작업에서 실행하지 않음):
 
 ```cmd
-"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -m pip install --no-index --find-links wheelhouse -r backend\requirements.txt
-"C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" -c "from importlib.metadata import version; from kiwipiepy import Kiwi; print(version('kiwipiepy')); print(Kiwi(num_workers=1).space('한국어 자막 검수'))"
+"%PYTHON%" -m pip install --no-index --find-links wheelhouse -r backend\requirements.txt
+"%PYTHON%" -c "from importlib.metadata import version; from kiwipiepy import Kiwi; print(version('kiwipiepy')); print(Kiwi(num_workers=1).space('한국어 자막 검수'))"
 ```
 
 기존 KNLM 파일은 이 설치 환경에 포함되지 않으므로 `model_type='knlm'`로 바꾸지 않습니다. 검수 기능 오류가 발생해도 Whisper 추론·자막 편집·저장에는 영향을 주지 않도록 분리했습니다. 일반 서버 명령과 포트는 기존과 같습니다.
@@ -41,7 +41,7 @@
 
 ## 인터넷 사용이 승인된 준비 PC에서 다운로드
 
-이 작업에서는 이미 다운로드된 파일을 검증하여 사용했으며 다시 다운로드하지 않았습니다. 아래 명령은 새 PC 준비용 안내이며 필요한 경우에만 실행합니다. Python은 기존 환경 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`를 사용합니다. huggingface_hub는 현재 환경에 설치되어 있으며 이번 작업에서 패키지 설치/업데이트는 하지 않았습니다.
+이 작업에서는 이미 다운로드된 파일을 검증하여 사용했으며 다시 다운로드하지 않았습니다. 아래 명령은 새 PC 준비용 안내이며 필요한 경우에만 실행합니다. Python은 기존 환경 `%PYTHON%`를 사용합니다. huggingface_hub는 현재 환경에 설치되어 있으며 이번 작업에서 패키지 설치/업데이트는 하지 않았습니다.
 
 프로젝트 루트에서 Python에 다음 코드를 전달하거나 실행합니다. 개발 PC의 절대 모델 경로를 소스에 넣지 않습니다.
 
@@ -92,7 +92,7 @@ Get-FileHash -Algorithm SHA256 '.\models\whisper-large-v3-turbo-korean-ct2\model
 # 다른 PC에 일반 모델을 복사한 경우에만 사용: $env:SUBTITLE_MODEL_TURBO = 'models\turbo'
 $env:HF_HUB_OFFLINE = '1'
 $env:TRANSFORMERS_OFFLINE = '1'
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+& '%PYTHON%' -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
 다른 Conda 설치 위치라면 실행 Python 경로만 해당 환경으로 바꿉니다. SUBTITLE_MODEL_TURBO는 생략하면 프로젝트 기준 기본 폴더를 사용합니다. 상대 경로는 현재 셸 위치가 아니라 소스 프로젝트 루트 기준으로 해석됩니다. 모든 실제 모델 생성은 로컬 폴더와 local_files_only=True를 사용하며 추론 중 외부 다운로드를 하지 않습니다.

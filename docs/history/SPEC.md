@@ -157,7 +157,7 @@
 - Windows 회사 클라우드 PC, VS Code, Miniforge 가상환경 **`subtitle-ai`**, Python 3.12.
 - `faster-whisper==1.2.1` 테스트 완료. `PyAV av==18.1.0`으로 버전 호환 문제를 해결한 이력이 있음. 새 환경으로 재설치하거나 무조건 최신으로 올리지 말 것. 먼저 `python -m pip show faster-whisper av`로 현재 상태 확인.
 - CPU `device="cpu", compute_type="int8"`로 Small/Medium/Large-v3/Turbo 사용. GPU 사용 가능성/성능은 확인 전 임의 가정 금지.
-- Whisper 모델은 `C:\Users\...\.cache\huggingface\hub`에 이미 내려받아진 상태. 실행 시 **`local_files_only=True`** 적용. `medium`, `large-v3`, `turbo` 등 실제 캐시 유무 확인; API 키·Hugging Face 토큰·온라인 서비스 전송을 요구하지 말 것.
+- Whisper 모델은 `%HF_HOME%\hub`에 이미 내려받아진 상태. 실행 시 **`local_files_only=True`** 적용. `medium`, `large-v3`, `turbo` 등 실제 캐시 유무 확인; API 키·Hugging Face 토큰·온라인 서비스 전송을 요구하지 말 것.
 - 기존 `test_whisper.py`, `test_video.mp4`, `result/`는 **삭제/덮어쓰기 금지**. 신규 앱 구조로 분리하여 점진적 통합.
 - Miniforge Prompt 또는 VS Code 선택된 `subtitle-ai` Python 사용. 기존 일반 Python/Conda `base`와 혼동하지 않게 `sys.executable` 확인.
 

@@ -285,7 +285,7 @@ python -c "import sys; print(sys.executable)"
 python -m pip check
 ```
 
-현재 개발 PC의 Python은 `C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe`입니다. 이 실행 파일을 직접 지정하면 환경 활성화 없이도 해당 Python으로 서버를 실행할 수 있습니다.
+현재 개발 PC의 Python은 `%PYTHON%`입니다. 이 실행 파일을 직접 지정하면 환경 활성화 없이도 해당 Python으로 서버를 실행할 수 있습니다.
 
 소스만 준비된 상태에서는 모델·FFmpeg가 별도 필요합니다. 모델 없이 서버 화면은 열 수 있지만 해당 모델 선택·추론 시작은 제한됩니다. FFmpeg 없이도 기본 STT·자막 편집·파일 내보내기는 가능하며 MP4 기능은 제한됩니다.
 
@@ -307,7 +307,7 @@ CMD에서 conda 명령을 찾지 못하지만 현재 Miniforge 경로가 맞는 
 
 ```cmd
 cd /d "%USERPROFILE%\subtitle-ai-project"
-call "C:\ProgramData\miniforge3\condabin\conda.bat" activate "C:\ProgramData\miniforge3\envs\subtitle-ai"
+call "%CONDA_BAT%" activate "%CONDA_PREFIX%"
 set HF_HUB_OFFLINE=1
 set TRANSFORMERS_OFFLINE=1
 python -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
@@ -321,7 +321,7 @@ Conda가 PowerShell에 구성되어 있다면 같은 `conda activate subtitle-ai
 Set-Location "$env:USERPROFILE\subtitle-ai-project"
 $env:HF_HUB_OFFLINE = '1'
 $env:TRANSFORMERS_OFFLINE = '1'
-& 'C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe' -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+& '%PYTHON%' -B -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
 오프라인 변수는 해당 터미널에서 실행하는 프로세스에 적용됩니다. 앱의 모델 생성 자체도 `local_files_only=True`를 사용합니다. 모델을 인터넷에서 준비하는 작업과 오프라인 앱 실행은 구분해야 합니다.
@@ -1582,7 +1582,7 @@ python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 
 테스트는 별도 DB·CSV·합성 영상으로 수행했고 운영 DB·사용자 영상·자막·모델을 변경하지 않았습니다. 장시간 추론도 하지 않았습니다. 외부 DNS 차단은 시험 브라우저에 적용한 것이며 서버 전체의 완전한 네트워크 차단 증명은 아닙니다. CSS가 모든 브라우저에서 동일한 픽셀로 표시된다는 보장도 아닙니다.
 
-Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](../../INTEGRITY_AUDIT.md)에 미수정으로 구분했습니다.
+Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](../audit/INTEGRITY_AUDIT_before_canonical.md)에 미수정으로 구분했습니다.
 
 ### 15.12 체크포인트 이어하기·작업 초기화·좌우 버튼 — 2026-10-19
 
@@ -1695,7 +1695,7 @@ flowchart TD
 
 새 문법 교정 AI/ET5, Kiwi 자동 맞춤법 검사, 사전에 없는 오인식의 자동 판단, 무확인 자동 사전 등록, 영상 미리보기 자동 트랜스코딩, 로그인·사용자별 데이터 분리, 자동 배포·Docker·systemd 설치는 현재 제공 기능이 아닙니다. 직접 시간 편집은 15.8절에서 지원합니다. stopped 작업의 초기화는 15.12절에서 지원하며, 용량 표시·모든 상태의 작업을 대상으로 하는 일반 삭제 관리는 보류입니다.
 
-[DEPLOYMENT.md](DEPLOYMENT.md)는 Windows 모델 배치와 과거 준비 기록을 포함합니다. [MANUAL.md](MANUAL.md) 및 개별 변경 보고서는 상세 참고 자료이지만 작성 이후 코드가 바뀐 내용은 현재 소스를 우선합니다. 이 README의 Linux 부분은 검증 계획과 제약을 정리한 것이며 완료된 운영 배포 문서가 아닙니다.
+[DEPLOYMENT.md](DEPLOYMENT.md)는 Windows 모델 배치와 과거 준비 기록을 포함합니다. 구 저장소 파일 인벤토리인 MANUAL.md는 공식 Windows 트리에서 제외했으며 이전 Git 이력에 보존합니다. 개별 변경 보고서는 상세 참고 자료이지만 작성 이후 코드가 바뀐 내용은 현재 소스를 우선합니다. 이 README의 Linux 부분은 검증 계획과 제약을 정리한 것이며 완료된 운영 배포 문서가 아닙니다.
 
 ## 17. Chrome 94 사전 호환성 점검 — 2026-10-19
 

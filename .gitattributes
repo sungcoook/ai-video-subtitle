@@ -1,0 +1,11 @@
+# Keep source checksums reproducible across Windows checkouts.
+* text=auto eol=lf
+*.bat text eol=crlf
+models/** -text
+frontend/vendor/** -text
+*.png binary
+*.jpg binary
+*.woff binary
+*.woff2 binary
+# The terminal banner intentionally ends with a blank line for console spacing.
+bangul-subtitle-windows/bangwooli-banner.txt whitespace=-blank-at-eof

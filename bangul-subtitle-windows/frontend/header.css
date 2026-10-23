@@ -1,0 +1,126 @@
+/* Stage 2: a compact brand/service header, aligned with workspace gutters. */
+.app-header {
+  height: 64px;
+  padding-inline: var(--space-6);
+  background: var(--color-surface);
+  border-top: 2px solid var(--color-primary);
+  border-bottom: 1px solid var(--color-border);
+}
+.header-inner {
+  width: 100%;
+  max-width: 1752px;
+  height: 100%;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.brand-character {
+  width: 64px;
+  height: 62px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.brand-copy { min-width: 0; }
+.brand-character { user-select: none; }
+.brand-character-dancing {
+  transform-origin: center;
+  animation: bangwooli-dance 3s ease-in-out;
+}
+/* Shrinking before movement keeps the dance inside the original image box. */
+@keyframes bangwooli-dance {
+  0%, 100% { transform: none; }
+  8%, 28%, 48%, 68%, 88% { transform: translateY(-1px) rotate(-4deg) scale(.86); }
+  18%, 38%, 58%, 78% { transform: translateY(1px) rotate(4deg) scale(.86); }
+  96% { transform: scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Deliberately triggered by ten clicks: retain a gentler, stationary dance. */
+  @keyframes bangwooli-dance {
+    0%, 100% { transform: none; }
+    10%, 30%, 50%, 70%, 90% { transform: rotate(-2deg) scale(.9); }
+    20%, 40%, 60%, 80% { transform: rotate(2deg) scale(.9); }
+  }
+}
+.brand h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-bold);
+  line-height: 28px;
+  letter-spacing: -.3px;
+  color: var(--color-primary-active);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand .subtitle {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  line-height: 18px;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+  font-size: var(--text-caption);
+  line-height: 18px;
+  color: var(--color-label);
+}
+.connection-status { display: flex; align-items: center; gap: 6px; }
+.connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
+.connection-status { white-space: nowrap; }
+.connection .server-shutdown {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: 6px;
+  background: var(--color-surface, #fff);
+  color: var(--color-label);
+  font-size: inherit;
+  white-space: nowrap;
+}
+.connection .server-shutdown:hover:not(:disabled) { color: #b42318; border-color: #f3b4ad; background: #fff5f4; }
+.connection .server-shutdown:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.connection .server-shutdown:disabled { opacity: .5; cursor: default; }
+body.server-stopping main { pointer-events: none; }
+.local-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--color-divider);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.local-tag svg { width: 16px; height: 16px; }
+@media(max-width:1000px) {
+  .app-header { padding-inline: var(--space-3); }
+}
+@media(max-width:760px) {
+  .header-inner { gap: var(--space-3); }
+  .brand { gap: var(--space-2); }
+  .brand-character { width: 54px; height: 58px; }
+  .brand h1 { font-size: 17px; line-height: 24px; }
+  .connection { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .local-tag { display: none; }
+}
+@media(max-width:420px) {
+  .connection { max-width: 110px; row-gap: 4px; }
+  .brand-character { width: 50px; height: 54px; }
+  .brand h1 { font-size: 16px; }
+  .brand .subtitle { white-space: normal; font-size: 10px; line-height: 14px; }
+}
