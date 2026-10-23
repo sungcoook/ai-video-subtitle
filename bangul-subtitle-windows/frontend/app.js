@@ -39,7 +39,7 @@ function intervalValue(){
  return Number.isFinite(value)&&value>=1&&value<=60?value:NaN;
 }
 function intervalMode(){return ['sentence','adaptive'].includes($('interval-select').value)?$('interval-select').value:intervalValue()===null?'auto':'time';}
-function intervalLabel(value,mode){return SubtitleValues.intervalLabel(value,mode);}
+function intervalLabel(value,mode){return mode==='adaptive'?'가독성 최적화':mode==='sentence'?'문장 우선 (이전)':value==null?'자동 (모델 인식 기준)':`${value}초 목표`;}
 function setIntervalChoice(value,mode){
  for(const option of [...$('interval-select').options])if(option.dataset.legacy)option.remove();
  const preset=['sentence','adaptive'].includes(mode)?mode:value==null?'auto':String(value);
@@ -52,7 +52,7 @@ function updateIntervalHelp(){
  const value=intervalValue();
  $('interval-help').textContent=intervalMode()==='adaptive'?'의심 구간만 검토합니다. 안전한 시간·발화 근거가 없으면 원구간 유지 · 시청 가독성 개선 검증 전':intervalMode()==='sentence'?'이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.':Number.isNaN(value)?'분할 방식을 선택해주세요.':value===null?'Turbo 모델의 인식 구간과 정렬 시각을 사용합니다.':`약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
 }
-function updateControls(){const {resetting,active,draft,available,ready,blocked}=SubtitleValues.controlState(state);for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
+function updateControls(){const resetting=['resetting','reset_failed'].includes(state.batch?.state);const active=['running','stop_requested','resetting'].includes(state.batch?.state);const draft=!state.batch||state.batch.state==='draft';const available=state.config?.models.find(m=>m.id==='turbo')?.available;const ready=state.result?.job.state==='completed'&&!state.loading&&!resetting;const blocked=state.busy||state.loading||resetting;for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
  $('interval-select').disabled=!draft||state.busy;
  const interval=intervalValue();updateIntervalHelp();
  const worker=state.batch?.worker||state.config?.worker, workerError=state.batch?.storage_error||(worker&&!worker.accepting?(worker.error||'작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.'):null);
@@ -64,7 +64,11 @@ function updateControls(){const {resetting,active,draft,available,ready,blocked}
  for(const fmt of ['txt','srt','vtt','smi'])$('download-'+fmt).disabled=!ready||blocked;
  $('smi-encoding').disabled=!ready||blocked;if(!ready||blocked)setDownloadMenu(false);updateRenderLabel();window.BatchDownloadUI?.update();window.AnalysisUI?.sync();}
 function updateRenderLabel(){const render=state.render;if(!render){$('render-state').textContent='';return;}if(render.job!==state.selected){$('render-state').textContent=render.pending?'다른 영상 MP4 처리 중':'';return;}$('render-state').textContent=render.state==='queued'?'MP4 생성 대기':render.state==='rendering'?'MP4 렌더링 중':render.state==='completed'?`MP4 준비 완료 · 저장본 r${render.revision}`:render.state==='failed'?'MP4 생성 실패':render.pending?'MP4 상태 확인 중':'';}
-function processingTimeLabel(job){return SubtitleValues.processingTimeLabel(job);}
+function processingTimeLabel(job){
+ if(job.state!=='completed'||!Number.isFinite(job.started)||!Number.isFinite(job.finished)||job.finished<job.started)return '—';
+ const seconds=Math.floor(job.finished-job.started);
+ return `${String(Math.floor(seconds/60)).padStart(2,'0')}분 ${String(seconds%60).padStart(2,'0')}초`;
+}
 const queueRows = new Map();
 function renderQueue(){
  const root=$('queue'), jobs=state.batch?.jobs||[], ids=new Set(jobs.map(job=>job.id));

@@ -27,3 +27,5 @@ python -B tests/run_waveform_browser.py
 - 실제 음성 인식/LLM 품질·장시간 자원·실제 Chrome 94·Rocky Linux·새 PC 전체 설치 합격을 의미하지 않는다.
 
 JavaScript 순수 계산 검사는 Node 3개 테스트에서 변경 전 19개 사례를 비교한다. Node.js는 개발 검사에만 필요하다.
+
+초기 합격 이후 UI 분리 버전의 최종 파형 브라우저 검사에서는 프레임 단조 증가 항목이 실패했다. 제품 UI 분리는 되돌렸으며, 실패 시도와 시작 기준에서도 재현되는 시각 경계 조건은 [검증 기록](docs/REFACTORING.md)에 남긴다. 최종 범위의 통과 결과와 이 미수정 기존 문제를 구분한다.
