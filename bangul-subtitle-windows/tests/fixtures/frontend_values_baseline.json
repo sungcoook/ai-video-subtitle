@@ -1,0 +1,233 @@
+{
+  "jobs": [
+    {},
+    {
+      "state": "completed",
+      "started": 0,
+      "finished": 61.99
+    },
+    {
+      "state": "completed",
+      "started": -1,
+      "finished": 0
+    },
+    {
+      "state": "completed",
+      "started": 3,
+      "finished": 2
+    },
+    {
+      "state": "completed",
+      "started": "0",
+      "finished": 2
+    },
+    {
+      "state": "completed",
+      "started": 0,
+      "finished": 3661
+    },
+    {
+      "state": "processing",
+      "started": 0,
+      "finished": 2
+    }
+  ],
+  "intervals": [
+    [
+      null,
+      null
+    ],
+    [
+      5,
+      null
+    ],
+    [
+      null,
+      "adaptive"
+    ],
+    [
+      null,
+      "sentence"
+    ],
+    [
+      0,
+      "time"
+    ],
+    [
+      2.5,
+      "time"
+    ]
+  ],
+  "states": [
+    {
+      "busy": false,
+      "loading": false,
+      "batch": null,
+      "config": null,
+      "result": null
+    },
+    {
+      "busy": false,
+      "loading": false,
+      "batch": {
+        "state": "draft"
+      },
+      "config": {
+        "models": [
+          {
+            "id": "turbo",
+            "available": true
+          }
+        ]
+      },
+      "result": {
+        "job": {
+          "state": "completed"
+        }
+      }
+    },
+    {
+      "busy": false,
+      "loading": false,
+      "batch": {
+        "state": "resetting"
+      },
+      "config": {
+        "models": [
+          {
+            "id": "turbo",
+            "available": true
+          }
+        ]
+      },
+      "result": {
+        "job": {
+          "state": "completed"
+        }
+      }
+    },
+    {
+      "busy": false,
+      "loading": false,
+      "batch": {
+        "state": "reset_failed"
+      },
+      "config": {
+        "models": [
+          {
+            "id": "turbo",
+            "available": false
+          }
+        ]
+      },
+      "result": null
+    },
+    {
+      "busy": true,
+      "loading": false,
+      "batch": {
+        "state": "running"
+      },
+      "config": {
+        "models": [
+          {
+            "id": "turbo",
+            "available": true
+          }
+        ]
+      },
+      "result": {
+        "job": {
+          "state": "completed"
+        }
+      }
+    },
+    {
+      "loading": true,
+      "batch": {
+        "state": "stopped"
+      },
+      "config": {
+        "models": []
+      },
+      "result": {
+        "job": {
+          "state": "completed"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "times": [
+      "—",
+      "01분 01초",
+      "00분 01초",
+      "—",
+      "—",
+      "61분 01초",
+      "—"
+    ],
+    "labels": [
+      "자동 (모델 인식 기준)",
+      "5초 목표",
+      "가독성 최적화",
+      "문장 우선 (이전)",
+      "0초 목표",
+      "2.5초 목표"
+    ],
+    "controls": [
+      {
+        "resetting": false,
+        "active": false,
+        "draft": true,
+        "available": {
+          "undefined": true
+        },
+        "ready": false,
+        "blocked": false
+      },
+      {
+        "resetting": false,
+        "active": false,
+        "draft": true,
+        "available": true,
+        "ready": true,
+        "blocked": false
+      },
+      {
+        "resetting": true,
+        "active": true,
+        "draft": false,
+        "available": true,
+        "ready": false,
+        "blocked": true
+      },
+      {
+        "resetting": true,
+        "active": false,
+        "draft": false,
+        "available": false,
+        "ready": false,
+        "blocked": true
+      },
+      {
+        "resetting": false,
+        "active": true,
+        "draft": false,
+        "available": true,
+        "ready": true,
+        "blocked": true
+      },
+      {
+        "resetting": false,
+        "active": false,
+        "draft": false,
+        "available": {
+          "undefined": true
+        },
+        "ready": false,
+        "blocked": true
+      }
+    ]
+  }
+}
