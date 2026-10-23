@@ -25,7 +25,7 @@ def serve(folder,port):
     from test_analysis_topics import Embedding
     class BrowserModel(Model):
         def __init__(self, settings):
-            super().__init__(settings);self.embedding=Embedding([0.])
+            super().__init__(settings);self.embedding=Embedding([[1.,0.],[0.,1.]])
         def generate(self,prompt,schema,check):
             result=super().generate(prompt,schema,check)
             if 'titles' in result:

@@ -47,16 +47,12 @@ def wire_keywords(prompt,schema):
 
 class Embedding:
     fingerprint='synthetic-vectors'
-    def __init__(self,similarities=None):
-        self.similarities=similarities;self.calls=0;self.metrics={};self.closed=False
+    def __init__(self,vectors=None):
+        self.vectors=vectors;self.calls=0;self.metrics={};self.closed=False
     def encode(self,texts,check):
         self.calls+=1;check()
         self.metrics['texts']=self.metrics.get('texts',0)+len(texts)
-        similarities=self.similarities or [1.]*(len(texts)//2)
-        result=[]
-        for value in similarities:
-            result.extend([[1.,0.],[value,math.sqrt(max(0.,1-value*value))]])
-        return result
+        return self.vectors if self.vectors is not None else [[1.,0.] for _ in texts]
     def close(self):self.closed=True
 
 
@@ -66,8 +62,9 @@ class Model:
         self.spec=replace(BASELINE,source_token_budget=budget)
         self.fingerprint=self.spec.fingerprint(2)
         self.calls=[];self.invalid=0
-        self.embedding=Embedding([0.] if split else None)
-        self.boundary_settings=BoundarySettings(unit_chars=1,unit_max_chars=420,min_chapter_ms=0)
+        self.embedding=Embedding([[1.,0.],[0.,1.]] if split else None)
+        self.boundary_settings=BoundarySettings(unit_chars=1,unit_max_chars=420,
+            min_chapter_ms=0,min_chapter_chars=1,context_windows=(1,),depth_radius=1)
     def start(self,check):check()
     def close(self):pass
     def token_count(self,text):return max(1,len(text)//2)
@@ -158,16 +155,26 @@ class TopicTests(unittest.TestCase):
 
     def test_local_depth_detects_changes_and_merges_short_spans(self):
         s=source(['주제 설명입니다.']*9)
-        settings=BoundarySettings(unit_chars=1,context_units=1,min_chapter_ms=0)
-        chapters,diag=detect_boundaries(s,Embedding([.95,.93,.2,.94,.92,.3,.95,.94]),lambda:None,settings)
+        settings=BoundarySettings(unit_chars=1,context_units=1,context_windows=(1,),depth_radius=1,
+            min_chapter_ms=0,min_chapter_chars=1)
+        vectors=[[1.,0.,0.]]*3+[[0.,1.,0.]]*3+[[0.,0.,1.]]*3
+        chapters,diag=detect_boundaries(s,Embedding(vectors),lambda:None,settings)
         self.assertEqual(diag['selected_unit_offsets'],[3,6])
         self.assertEqual([len(c['owned_segment_ids']) for c in chapters],[3,3,3])
-        merged,_=detect_boundaries(s,Embedding([.95,.93,.2,.94,.92,.3,.95,.94]),lambda:None,replace(settings,min_chapter_ms=40000))
+        merged,_=detect_boundaries(s,Embedding(vectors),lambda:None,replace(settings,min_chapter_ms=40000))
         self.assertEqual(len(merged),1)
+
+    def test_global_optimizer_keeps_non_peak_boundaries_as_candidates(self):
+        s=source(['설명합니다.']*4)
+        settings=BoundarySettings(unit_chars=1,context_units=1,context_windows=(1,),depth_radius=1,
+            min_chapter_ms=0,min_chapter_chars=1)
+        _,diag=detect_boundaries(s,Embedding([[1.,0.],[1.,0.],[0.,1.],[0.,1.]]),lambda:None,settings)
+        self.assertEqual(diag['eligible_unit_offsets'],[1,2,3])
 
     def test_similar_subtopics_do_not_force_a_chapter_count(self):
         s=source(['장비 점검 설명입니다.']*6)
-        result,_=detect_boundaries(s,Embedding([.94,.93,.94,.93,.94]),lambda:None,BoundarySettings(unit_chars=1,min_chapter_ms=0))
+        result,_=detect_boundaries(s,Embedding([[1.,0.]]*6),lambda:None,
+            BoundarySettings(unit_chars=1,min_chapter_ms=0,min_chapter_chars=1,context_windows=(1,)))
         self.assertEqual(len(result),1)
 
     def test_checkpoint_revalidates_ownership_and_skips_embedding_and_titles(self):
@@ -215,7 +222,7 @@ class TopicTests(unittest.TestCase):
         def cancel():raise InterruptedError()
         with self.assertRaises(InterruptedError):analyze(s,model,cancel)
         self.assertEqual(model.calls,[])
-        model.embedding=Embedding([float('nan')])
+        model.embedding=Embedding([[float('nan'),0.],[0.,1.]])
         with self.assertRaises(DomainError):analyze(s,model,lambda:None)
         self.assertEqual(model.calls,[])
 

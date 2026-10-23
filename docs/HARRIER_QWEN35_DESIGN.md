@@ -21,24 +21,26 @@ Whisper Large-v3 Turbo → 고정 자막 snapshot → 문맥 복원 → Harrier 
 
 ## 의미 분할 알고리즘과 근거
 
-1. 비어 있지 않은 소유 대상 자막을 원래 순서로 읽는다. 문장부호가 있는 발화는 의미 단위가 충분할 때 끝내고, 짧은 미완결 발화는 인접 발화와 합친다. 문장부호가 없는 STT는 문자 수·기존 자막 끝·최대 문맥 길이로 묶는다. 이 과정은 분석용 문자열만 구성한다. 원문 한 cue 안의 가짜 목차 시각을 만들지 않는다.
-2. 단위 사이마다 왼쪽/오른쪽 최대 2단위의 문맥 전체를 임베딩한다. 따라서 짧은 Whisper cue 하나씩의 유사도에만 의존하지 않는다. CPU batch 기본 4, 입력 기본 512 token이다. 더 긴 입력은 모든 문자를 작은 임시 텍스트 조각으로 나누어 각 조각을 공식 방식으로 pooling/L2한 후 길이 가중 합을 재정규화한다. 단일 장문 cue의 분석 시간은 늘 수 있으며 내부 주제 전환 시각을 새로 만들지는 않는다.
-3. 코사인 유사도 곡선의 local minima에서 좌우 반경 3의 가장 높은 유사도와 골짜기 차이 합(depth)을 구한다. 인접 문맥 대비 상대 하락과 절대 cosine 상한도 함께 사용한다. depth 기준은 `max(min_depth, median(depth)+scale*MAD)`다. 단일 경계만 있는 입력은 상대 기준을 계산할 수 없어 별도 설정 `single_gap_similarity`를 사용한다.
-4. 강한 depth 후보부터 앞뒤 구간의 최소 길이를 만족하는 경계를 선택한다. 짧은 구간의 경계는 제거하여 이웃에 병합한다. 시간 길이만으로 새 경계를 만들지 않으며 목차 수를 고정하지 않는다. 비슷한 주제가 나중에 반복되어도 비인접 구간을 합치지 않는다.
-5. 확정 경계에서 Python이 `chapter-001`부터 ID, 소유 ID 목록, 첫 원문 start/마지막 원문 end를 부여한다. 전체 소유 ID의 평탄화가 원래 비공백 자막 ID 목록과 정확히 같아야 한다. 중복·누락·역순·원본에 없는 ID/시간을 거부한다.
+1. 비어 있지 않은 자막 cue를 원래 순서대로 읽고, 문장부호·문자 수·자막 끝 시각을 이용해 분석용 문맥 단위로 묶는다. 줄바꿈이나 시간 간격만으로 목차 경계를 만들지 않는다. 원문 cue·ID·시간은 건드리지 않는다.
+2. 각 문맥 단위와 초반에 발견한 명시적 순서 목차 후보를 한 번씩 Harrier로 임베딩한다. 기존 경계기는 경계마다 양쪽 문맥 문자열을 다시 임베딩했지만, 새 방식은 단위 벡터를 재사용해 모델 입력 수를 약 `2(N-1)`에서 `N+목차 후보 수`로 줄인다. CPU batch 기본 4, 입력 기본 512 token이다. 긴 cue는 모든 문자를 모델 한도에 맞춰 임시 조각으로 인코딩한 뒤 길이 가중 풀링하므로 자르지 않는다.
+3. 각 단위 경계에서 2·4·8·16 단위 창의 길이 가중 중심 벡터를 만들고 양쪽 코사인 유사도를 비교한다. 유사도 급락의 상대 점수, 주변 local peak의 depth, 중앙값·MAD 보정을 함께 쓴다. depth·상대 하락·최대 유사도 기준을 모두 만족하는 peak는 설정 가능한 보상으로 강화한다. 전환·이어말하기 표현과 명시 목차 순서 신호도 보조 점수다. 정규식이 최종 구간을 결정하지는 않는다.
+4. 보호된 목차 소개 구간을 제외한 모든 단위 경계를 전역 DP 후보로 남긴다. 경계 점수는 후보를 하드하게 제거하지 않고 최적화의 보상에 반영한다. 적격 후보 사이의 모든 구간 비용을 임베딩 prefix sum으로 계산하고, 구간 내 가중 embedding SSE·추가 목차 복잡도 벌점·경계 점수로 목차 수와 경계를 함께 고른다. `K=1..12` 중에서 선택하며 최대 1,500 문맥 단위로 계산을 제한한다. 최소 600자·30초·1단위 조건으로 짧은 구간을 만들지 않는다. 짧은 전체 입력은 예외로 한 목차를 허용한다.
+5. Python이 선택된 경계에서 `chapter-001`부터 ID, 원문 소유 ID, 첫 cue 시작·마지막 cue 종료 시각을 부여한다. 평탄화한 소유 ID가 원래 비공백 cue 목록과 정확히 일치하는지 검사하며 중복·누락·역순·새 ID/시각을 거부한다.
 
-[TextTiling](https://aclanthology.org/J97-1003/)의 cohesion/depth 관점을 임베딩 문맥 비교에 적용했다. duration 강제 분할·LLM의 자유 끝 ID보다 소유권을 명확하게 검증할 수 있어 선택했다. Harrier 검색/MTEB 점수는 목차 정확도로 사용하지 않는다. 합성 자료에서는 분명한 이질 주제는 분리됐지만 관련 안전교육 단계는 한 목차로 남았다. 임계값은 한국어 실제 평가셋에 맞춰 검증해야 한다.
+[TextTiling](https://aclanthology.org/J97-1003/)의 문맥 유사도 급락과 전역 구간 응집도 개념을 적용했다. 임베딩 단위를 한 번만 인코딩하고 DP는 Python에서 계산하므로 LLM에 경계를 맡기는 방식보다 생성 호출과 ID 오류 가능성을 줄이면서, 국소 임계값 하나로 경계를 미리 버리지 않는다. 비용은 문맥 단위 수에 대해 대략 `O(N²D + K·N²)`이며 가중 SSE 비용 표는 최대 약 18MB(1,500단위, float64)다. 한도 초과 시 더 거칠게 추정해 결과를 내지 않고 안전하게 실패한다. Harrier 검색/MTEB 점수는 목차 정확도로 사용하지 않는다. 사람 지정 경계와 다양한 장르 영상으로 품질을 확인하기 전까지 높은 정확도가 입증된 것으로 보지 않는다.
 
 | 설정 | 기본값 | 환경변수 |
 |---|---:|---|
-| 최소 단위 문자 / 상한 / 최대 시간 | 100 / 420 / 30,000ms | `SUBTITLE_BOUNDARY_UNIT_CHARS`, `UNIT_MAX_CHARS`, `UNIT_MAX_MS` (모두 같은 접두사) |
-| 앞뒤 문맥 단위 / depth 반경 | 2 / 3 | `SUBTITLE_BOUNDARY_CONTEXT_UNITS`, `DEPTH_RADIUS` |
-| 최소 depth / 상대 하락 / MAD 배율 | .06 / .04 / .5 | `SUBTITLE_BOUNDARY_MIN_DEPTH`, `RELATIVE_DROP`, `DEPTH_MAD_SCALE` |
-| 최대 cosine / 단일 경계 cosine | .92 / .55 | `SUBTITLE_BOUNDARY_MAX_SIMILARITY`, `SINGLE_GAP_SIMILARITY` |
-| 최소 목차 시간 / 단위 수 | 30,000ms / 1 | `SUBTITLE_BOUNDARY_MIN_CHAPTER_MS`, `MIN_CHAPTER_UNITS` |
+| 문맥 단위 목표 문자 / 상한 / 최대 시간 | 100 / 420 / 30,000ms | `SUBTITLE_BOUNDARY_UNIT_CHARS`, `UNIT_MAX_CHARS`, `UNIT_MAX_MS` |
+| 다중 문맥 창 / 추가 호환 창 | 2, 4, 8, 16 / 2단위 | `SUBTITLE_BOUNDARY_CONTEXT_WINDOWS` (쉼표 구분), `CONTEXT_UNITS` |
+| local depth 반경 / 최소 depth / 상대 하락 / MAD 배율 / peak 보상 | 16 / .06 / .04 / .5 / .5 | `DEPTH_RADIUS`, `MIN_DEPTH`, `RELATIVE_DROP`, `DEPTH_MAD_SCALE`, `SALIENCE_REWARD` |
+| 최대 cosine / 한 경계 cosine | .92 / .55 | `MAX_SIMILARITY`, `SINGLE_GAP_SIMILARITY` |
+| 구간 최소 문자 / 시간 / 단위 | 600 / 30,000ms / 1 | `MIN_CHAPTER_CHARS`, `MIN_CHAPTER_MS`, `MIN_CHAPTER_UNITS` |
+| 목차 수 / 계산 단위 한도 | 12 / 1,500 | `MAX_CHAPTERS`, `MAX_UNITS` |
+| 동적 복잡도 배율 / 사용자 벌점 | 2.5 / 자동 계산 | `COMPLEXITY_SCALE`, `COMPLEXITY_PENALTY` |
 | 임베딩 batch / 최대 token | 4 / 512 | `SUBTITLE_EMBEDDING_BATCH_SIZE`, `SUBTITLE_EMBEDDING_MAX_TOKENS` |
 
-표의 축약 환경변수 이름 앞에도 `SUBTITLE_BOUNDARY_`가 붙는다. 값은 설정 fingerprint에 포함되므로 변경 전 checkpoint를 혼합하지 않는다. 이 기본값은 조정 출발점이며 만능 임계값·사람 경계 정확도 합격선이 아니다.
+축약 환경변수 이름 앞에도 `SUBTITLE_BOUNDARY_`가 붙는다. 모든 설정은 모델·경계 fingerprint에 포함되어 이전 checkpoint와 섞이지 않는다. 값은 조정 가능한 출발점이며 만능 임계값이나 사람 경계 정확도 합격선이 아니다. `COMPLEXITY_PENALTY`를 지정하지 않으면 전체 분산과 단위 수로 계산한다.
 
 ## 모델·프롬프트·메모리
 

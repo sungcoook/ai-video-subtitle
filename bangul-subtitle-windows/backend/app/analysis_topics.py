@@ -10,7 +10,7 @@ from .analysis_boundaries import BoundarySettings, boundary_fingerprint, detect_
 from .analysis_generation import encoded, title_chapters, whole_summary, korean
 from .analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_SHA
 
-PIPELINE_V2 = 'harrier270m-qwen35-titles-whole-summary-v3-1'
+PIPELINE_V2 = 'harrier270m-global-dp-qwen35-titles-whole-summary-v3-2'
 
 
 def fingerprint(model):

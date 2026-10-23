@@ -10,7 +10,7 @@
 |---|---|---|
 | Windows 실행본 | 유일한 공식 운영·개발 소스 | `bangul-subtitle-windows/` |
 | 별도 운영체제 배포 | 실제 실행 검증 전 | 공식 앱 경로와 기능 계약을 기준으로 별도 검증 |
-| 텍스트 요약·주제 목차·목차 제목 | Windows 초기 구현·통합 검사 완료 | 영상별 저장·재생 탐색·내보내기. 실제 영상 품질 평가는 진행 전 |
+| 텍스트 요약·주제 목차·목차 제목 | Windows 초기 구현·통합 검사 완료; 전역 DP 분할 적용 | 영상별 저장·재생 탐색·JSON/TXT 내보내기. 다양한 실제 영상 품질 평가는 예정 |
 | 텍스트 분석 모델 | Harrier270M 경계 + Qwen3.5-0.8B Q8_0 제목/전체 요약 | 실제 Windows CPU 로딩/생성 확인. 사람 품질·Rocky 미검증 |
 | km101 호환 분석 확장 | v3 구간 요약 제거·v1/v2 읽기 호환. 의미 품질/Rocky 미완료 | [구현 계획](../AI_SUMMARY_IMPLEMENTATION_PLAN.md) · [상세 설계](AI_SUMMARY_STAGE_DESIGN.md) |
 
@@ -138,7 +138,7 @@
 
 ## 4. 현재 영상별 분석
 
-**확정·구현:** Whisper Turbo 자막 snapshot → 문장/문맥 복원 → Harrier OSS v1 270M → Python 경계 확정 → Qwen3.5-0.8B Q8_0 제목 및 실제 원문 전체 요약 → 검증·저장·UI/다운로드다. 원본 텍스트·ID·시간과 사용자 수정본을 변경하지 않는다. 폴더는 여러 영상의 등록 수단이며 결과는 영상 하나 단위다. 목차별 요약 생성과 새 소주제 생성은 제거했다. 키워드 UI는 Python이 원문에서 선택한 표현으로 유지한다.
+**확정·구현:** Whisper Turbo 자막 snapshot → 문맥 단위 복원 → Harrier OSS v1 270M → 다중 문맥 임베딩과 전역 DP로 Python이 경계 확정 → Qwen3.5-0.8B Q8_0 목차 제목 및 실제 원문 전체 요약 → 검증·저장·UI/다운로드다. 원본 텍스트·ID·시간과 사용자 수정본을 변경하지 않는다. 폴더는 여러 영상의 등록 수단이며 결과는 영상 하나 단위다. 목차별 요약 생성과 새 소주제 생성은 제거했다. 키워드 UI는 Python이 원문에서 선택한 표현으로 유지한다.
 
 알고리즘·선택 근거·대안·조정 설정·공식 사용법/라이선스·파일별 책임·메모리 정책·새 JSON 계약·롤백은 [상세 설계](HARRIER_QWEN35_DESIGN.md)를 따른다. 사전 기준과 실제 측정·미측정은 [검증 보고서](audit/HARRIER_QWEN35_20261023.md), 재현 가능한 합성 원문은 `tests/run_harrier_benchmark.py`를 따른다.
 
@@ -146,18 +146,19 @@
 
 - STT 완료 transaction에서 고정 입력과 pending 요청을 영속 등록한다. 묶음 STT 후 단일 Worker에서 영상별 분석을 자동 실행한다. 분석 실패로 이미 완료된 자막 상태를 실패로 바꾸거나 원문을 손상시키지 않는다.
 - Python이 전체 비공백 소유 ID의 순서·중복/누락 없음·실제 원문 시작/끝을 검증한다. Qwen에는 경계/소유권 생성 필드가 없다. 과거 역순 끝 ID 오류를 정확히 재현하고 새 제목 역순·중복·누락·새 ID가 경계를 바꿀 수 없음을 회귀 검사한다.
+- 경계기는 cue 단위 임베딩을 한 번 계산해 여러 문맥 창의 코사인 변화·depth와 전역 구간 응집도/복잡도 벌점을 함께 최적화한다. 제목은 확정된 각 구간의 실제 자막으로 Qwen이 생성하고, 전체 요약은 구간 제목과 독립적으로 모든 원문 자막에서 생성한다. 별도 실험 스크립트에는 생성기가 없으므로 기존 검증된 Qwen JSON 생성 계약을 재사용한다.
 - 호환 snapshot/fingerprint의 경계·완료 제목 checkpoint를 재사용한다. 생성 중 수정은 고정 snapshot 완료+stale이며 최신 다운로드는 막는다. 이전 pending 설정은 CONFIG_CHANGED로 보존한다. 구 v1 queued 생성은 갱신 안내 후 실패하며 폐기된 구간 요약 프롬프트를 실행하지 않는다.
 
 ### 4.2 저장·UI·내보내기
 
-- 새 저장 및 `format=json`은 **schema_version=3**다. 목차 필드는 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`이며 summary/summary_claims/key_facts는 없다. 최상위 summary/summary_evidence는 영상 전체 요약이다.
+- 새 저장 및 `format=json`은 기존 다운로드와 동일한 **schema_version=3** 계약을 유지한다. `format=json`, `.analysis.json`, ZIP 내부 JSON, km101 다운로드 경로와 필드는 변경하지 않는다. 목차 필드는 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`이며 summary/summary_claims/key_facts는 없다. 최상위 summary/summary_evidence는 영상 전체 요약이다.
 - v1/v2 읽기·투영은 유지하며 기존 행·가중치를 삭제하거나 재작성하지 않는다. 설정이 바뀐 결과는 갱신 필요 상태다. 새 km101은 영상별 10필드·local 1개·원본/수정 대본·밀리초를 유지하되 timeline_summary를 생략한다. subtitle/timeline_subtitle은 동일 목차 제목 하나를 투영한다. 외부 소비자의 필수 구간 요약 의존은 v3에 맞춰야 한다.
 - AI 분석 탭은 전체 요약·키워드·목차 시간/제목을 표시한다. 구간 요약은 표시하지 않는다. 검수 초안과 공통 플레이어를 유지하며 원문 시간 탐색·재생/정지 유지·영상 전환 계약을 보존한다.
 - TXT는 전체 요약·시간/제목, JSON은 v3, chapter VTT는 원문 시각/제목이다. 개별/영상별 일괄 ZIP은 같은 저장 snapshot과 manifest를 제공한다. 자막 TXT/SRT/VTT/SMI·MP4 경로는 변경하지 않았다.
 
 ## 5. 모델·자원 판단
 
-Harrier는 공식 last-token pooling/L2·CPU float32·무지시 document 표현, batch 4·512 token을 사용한다. 긴 입력은 무잘림 임시 분할/가중 정규화를 사용한다. 공식 clustering/STS instruction과의 합성 조정 비교는 상세 설계에 기록했다. 관련 안전교육 세부 단계의 과소 분할이 관측되었으며 검색/MTEB 점수를 목차 정확도로 사용하지 않는다.
+Harrier는 공식 last-token pooling/L2·CPU float32·무지시 document 표현, batch 4·512 token을 사용한다. 긴 입력은 무잘림 임시 분할/가중 정규화를 사용한다. 새 경계 방식은 각 cue 문맥 단위를 한 번 임베딩하고 재사용하며, 보호된 목차 소개 구간 외의 모든 경계를 전역 DP 후보로 둔다. DP는 최대 1,500단위·12목차로 제한하고, 600자·30초 최소 구간과 가변 복잡도 벌점을 적용한다. i7-1360P의 4-thread 합성 run에서 Harrier 로딩 6.900초, 5단위 임베딩 0.196초, 18단위 임베딩 0.536초, Python 분할 계산은 약 0.002~0.003초였다. 18단위·세 주제 합성 입력은 평가 설정(최소 100자·시간 제한 없음)에서 no-instruction 기준 경계 offset 6·12를 선택했으며, safety 5단위 입력은 한 목차로 남았다. 이는 합성 관측이고 사람 기준 정확도·최대 RAM은 미측정이다. 검색/MTEB 점수를 목차 정확도로 사용하지 않는다.
 
 Qwen3.5는 공식 ggml-org Q8_0·833,592,096 bytes·고정 SHA/revision을 사용한다. 기존 llama.cpp b11789의 실제 로딩·GGUF 내장 공식 Jinja·non-thinking·JSON 생성을 확인해 실행기를 교체하지 않았다. context8192·원문2800·출력1500·seed42·temperature1/top_p1/top_k20/presence1.5다. 모델 선택 UI는 이미 제거되어 있었다. 0.6B/4B 명세는 과거 identity/명시 비교/복구용으로 보존한다.
 
@@ -167,9 +168,9 @@ Qwen3.5는 공식 ggml-org Q8_0·833,592,096 bytes·고정 SHA/revision을 사�
 
 사전 무결성 기준은 원문 정확 소유·가짜 시간0·LLM 경계 권한 없음·새 구간 요약 필드0·실제 자막 전체 요약·검수/다운로드/큐 보존이다. 경계 F1/Pk/WindowDiff와 한국어 필수 사실·부정/조건·대표성은 사람이 주석한 분리 평가셋이 필요하며 **미측정**이다. 구조/근거 검사는 의미 품질의 충분조건이 아니다.
 
-- 변경 전 Windows 162개 중161 PASS/FFmpeg1 SKIP. 최종167개 중166 PASS/1 SKIP(21.176초), Node3 PASS, Chrome 분석38 PASS/JS 예외0.
+- 전역 DP 적용 후 Windows 전체 unittest는 168개 중167 PASS/1 SKIP(20.947초)였다. 목차 회귀 18개와 JSON 다운로드 계약(schema_version=3, API/ZIP 동일 결과)을 포함한다. 기존 Chrome38·Node3 회귀는 이전 UI/계약 검증이며 이번 경계 알고리즘 변경으로 UI 소스는 바뀌지 않았다.
 - 기존 0.6B/구 pipeline의 이번 합성 분석은 EVIDENCE_OUTSIDE로66.14초 뒤 실패했다. 신규 pipeline 동일 원문에서 0.6B29.252초, 0.8B33.344초를 관측했다. 0.8B에는 금지 조건 재시도1회가 포함된다. 각1회·고정 순서·캐시/부하 차이가 있어 속도/품질 우위를 주장하지 않는다.
-- 기본16 threads의 별도 실제 API smoke는38.553초 completed·native v3/km101/ZIP 통과였다. HF 오프라인 플래그+Python 외부 connect 차단 아래 분석도 completed·외부 시도0이었다. OS/네이티브 전체 네트워크 차단 검사는 아니다.
+- 이전 알고리즘의 기본16 threads API smoke는38.553초 completed·native v3/km101/ZIP 통과였다. HF 오프라인 플래그+Python 외부 connect 차단 아래 분석도 completed·외부 시도0이었다. 이 지연 수치는 전역 DP 적용 전이며 새 알고리즘 성능으로 해석하지 않는다. OS/네이티브 전체 네트워크 차단 검사는 아니다.
 - 실제 신고 영상/운영 DB/사전은 검사용으로 수정하지 않았고 운영 서버나 진행 작업을 재시작하지 않았다. 실행본과 공식 배포 소스는 변경 소스만 동기화한다.
 
 미검증: 사람이 주석한 한국어 실영상·관련 세부 주제의 과소 분할·요약 의미 품질 점수, 긴 영상/열/다량 큐·캐시/최적 threads/batch, FFmpeg/libass 실제 MP4 실행, Rocky Linux/libc/권한/Chrome94·OS 전체 폐쇄망이다. Windows 검사를 Rocky 운영 GO로 해석하지 않는다. 다음 실험은 tuning/evaluation 자료 분리, 실패 사례 포함, 반복·순서 통제·측정 범위/판정 기준 사전 고정 후 진행한다.

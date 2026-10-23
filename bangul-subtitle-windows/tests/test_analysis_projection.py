@@ -12,7 +12,7 @@ from test_analysis_topics import Model,source
 class ProjectionTests(unittest.TestCase):
     def fixture(self,s=None):
         s=s or source(['이상 시 작동하지 않는다.','작업 후 정리한다.'])
-        model=Model(split=True)
+        model=Model(split=sum(bool(segment.text.strip()) for segment in s.segments)>1)
         return s,assemble(s,analyze(s,model,lambda:None),
             dict(id='run',analysis_revision=1,request_id='request',pipeline=PIPELINE_V2),{}, {})
 
