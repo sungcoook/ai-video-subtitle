@@ -115,12 +115,12 @@ def run():
             wait("document.getElementById('current-waveform').dataset.ready==='true'&&__waves.filter(w=>!w.__gone).length===1")
             time.sleep(.2)
             check('real_nonuniform_audio_peaks', "__waves.filter(w=>!w.__gone).every(w=>new Set(w.getDecodedData().getChannelData(0)).size>100)")
-            check('sky_blue_base_blue_progress_no_cursor', "__waves.filter(w=>!w.__gone).every(w=>w.options.waveColor==='#BAE6FD'&&w.options.progressColor==='#2563EB'&&w.options.cursorWidth===0&&getComputedStyle(w.getWrapper().querySelector('[part=cursor]')).width==='0px')")
+            check('light_lime_base_vivid_lime_progress_no_cursor', "__waves.filter(w=>!w.__gone).every(w=>w.options.waveColor==='#D9F99D'&&w.options.progressColor==='#84CC16'&&w.options.cursorWidth===0&&getComputedStyle(w.getWrapper().querySelector('[part=cursor]')).width==='0px')")
             check('shadow_styles_applied_and_wave_layers_overlap', "__waves.filter(w=>!w.__gone).every(w=>getComputedStyle(w.getWrapper().querySelector('[part=progress]')).position==='absolute'&&Math.abs(w.getWrapper().querySelector('[part=progress]').getBoundingClientRect().top-w.getWrapper().querySelector('[part=canvases]').getBoundingClientRect().top)<1&&w.getWrapper().getBoundingClientRect().height===(w.__host.closest('#current-waveform')?52:38))")
             check('real_canvas_pixel_colors_and_identical_alpha_shape', """__waves.filter(w=>!w.__gone).every(w=>{
               const a=w.getWrapper().querySelector('[part=canvases] canvas'),b=w.getWrapper().querySelector('[part=progress] canvas');
               const x=a.getContext('2d').getImageData(0,0,a.width,a.height).data,y=b.getContext('2d').getImageData(0,0,b.width,b.height).data;
-              let sky=0,blue=0;for(let i=0;i<x.length;i+=4){if(x[i+3]!==y[i+3])return false;if(x[i]===186&&x[i+1]===230&&x[i+2]===253&&x[i+3]===255)sky++;if(y[i]===37&&y[i+1]===99&&y[i+2]===235&&y[i+3]===255)blue++;}return sky>100&&blue>100;
+              let light=0,lime=0;for(let i=0;i<x.length;i+=4){if(x[i+3]!==y[i+3])return false;if(x[i]===217&&x[i+1]===249&&x[i+2]===157&&x[i+3]===255)light++;if(y[i]===132&&y[i+1]===204&&y[i+2]===22&&y[i+3]===255)lime++;}return light>100&&lime>100;
             })""")
             check('only_processing_status_has_waveform', "document.getElementById('current-percent').textContent==='0%'&&document.querySelectorAll('#queue .file-waveform,#queue .queue-file-progress,#queue canvas,#queue progress').length===0&&[...document.querySelectorAll('#queue .queue-row')].every(e=>e.getBoundingClientRect().height<=64)")
             cdp.evaluate("window.__base={created:__waves.length,redraw:__redraw};window.__canvases=__waves.filter(w=>!w.__gone).flatMap(w=>[...w.getWrapper().querySelectorAll('canvas')].map(c=>c.toDataURL()));window.__row=document.querySelector('[data-job=wave-a]')")
@@ -147,7 +147,7 @@ def run():
             check('playback_does_not_drive_stt_progress', "+document.getElementById('current-waveform').dataset.value===90&&__waves.filter(w=>!w.__gone).every(w=>!w.isPlaying())")
             cdp.evaluate("state.batch.jobs[0].state='completed';state.batch.jobs[0].progress=1;state.batch.completed=1;state.batch.progress=.5;state.batch.state='completed';renderQueue();renderProgress()")
             wait("document.getElementById('current-percent').textContent==='100%'")
-            check('completed_full_blue', "__waves.filter(w=>!w.__gone&&w.__host.closest('#current-waveform')).every(w=>w.getWrapper().querySelector('[part=progress]').style.width==='100%')")
+            check('completed_full_lime', "__waves.filter(w=>!w.__gone&&w.__host.closest('#current-waveform')).every(w=>w.getWrapper().querySelector('[part=progress]').style.width==='100%')")
             wait("document.getElementById('overall-progress').value===.5")
             check('overall_native_bar_counts_and_aggregation_preserved', "document.getElementById('overall-progress').tagName==='PROGRESS'&&document.getElementById('overall-count').textContent==='1 / 2개 완료'&&state.batch.progress===.5")
             cdp.evaluate("state.batch.state='running';state.batch.jobs[1].state='processing';state.batch.jobs[1].progress=.32;renderQueue();renderProgress()")

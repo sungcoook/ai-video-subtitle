@@ -114,7 +114,7 @@
     try {
       wave = WaveSurfer.create({container: view.canvas, height: view.host.id === 'current-waveform' ? 52 : 38,
         cspNonce: document.querySelector('meta[name=wave-style-nonce]')?.content,
-        waveColor: '#BAE6FD', progressColor: '#2563EB', cursorWidth: 0, cursorColor: 'transparent',
+        waveColor: '#D9F99D', progressColor: '#84CC16', cursorWidth: 0, cursorColor: 'transparent',
         interact: false, dragToSeek: false, autoScroll: false, autoCenter: false, hideScrollbar: true,
         normalize: true, fillParent: true, minPxPerSec: 0, mediaControls: false});
       view.wave = wave; instances++; view.duration = data.duration;
