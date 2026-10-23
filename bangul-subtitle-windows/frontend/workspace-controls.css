@@ -46,10 +46,10 @@
 .progress-section .progress-label { margin: 5px 0 3px; line-height: 18px; }
 .progress-section .progress-foot { margin-top: 6px; }
 .progress-section #batch-state { color: var(--color-primary); font-weight: 600; }
-.progress-section #overall-progress { height: 6px; }
 .progress-section #current-progress { height: 4px; }
 .setup .queue-section { flex: 1 0 174px; min-height: 174px; padding: 10px 0 0; display: flex; flex-direction: column; overflow: hidden; }
 .queue-section .section-heading { margin: 0 16px 8px; }
+.queue-section .queue-completed { margin-left: auto; flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .queue-section .count { margin-left: 4px; padding: 1px 6px; background: var(--color-selected); border-radius: 4px; line-height: 18px; }
 .queue-section .queue-header { padding: 4px 16px; flex-shrink: 0; border-top: 1px solid var(--color-divider); border-bottom-color: var(--color-divider); }
 .queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

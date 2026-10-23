@@ -44,10 +44,7 @@
     const paused = jobs.find(job => ['stop_requested','stopped'].includes(job.state) && job.started);
     const current = processing || (running ? jobs.find(job => job.state === 'queued') : paused || finished);
     el('batch-state').textContent = statusLabels[batch?.state] || '대기';
-    el('overall-count').textContent = `${batch?.completed || 0} / ${jobs.length}개 완료`;
-    const overallTarget = percentage(batch?.progress);
-    animate('overall', batch?.id || 'empty', overallTarget, value => {el('overall-progress').value = value / 100;});
-    el('overall-progress').setAttribute('aria-label', `전체 확인된 진행률 ${overallTarget}%`);
+    el('queue-completed').textContent = `${batch?.completed || 0}개 완료`;
     el('failed-count').textContent = `실패 ${batch?.failed || 0}개`;
     el('current-name').textContent = current?.name || '현재 영상';
     el('current-name').title = current?.relative_path || '';

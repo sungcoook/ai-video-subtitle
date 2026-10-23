@@ -2,6 +2,7 @@
 import base64
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -58,7 +59,8 @@ def serve(folder, port):
 def run():
     from support.cdp import CDP
     checks = []
-    artifacts = ROOT / '.state/waveform-qa'; artifacts.mkdir(parents=True, exist_ok=True)
+    artifacts = Path(os.getenv('WAVEFORM_QA_ARTIFACTS', str(ROOT / '.state/waveform-qa')))
+    artifacts.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='bangul-waveform-') as folder:
         folder = Path(folder)
         with socket.socket() as sock: sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
@@ -106,6 +108,7 @@ def run():
                 result = cdp.call('Page.captureScreenshot', {'format': 'png', 'captureBeyondViewport': False})
                 (artifacts / name).write_bytes(base64.b64decode(result['data']))
             wait("typeof state!=='undefined'&&state.config&&state.batch?.jobs.length===4&&!state.busy")
+            check('overall_progress_removed_and_empty_completed_count', "!document.getElementById('overall-progress')&&!document.getElementById('overall-count')&&!document.querySelector('.progress-section').textContent.includes('전체 진행')&&document.querySelector('.queue-section .section-heading #queue-completed').textContent==='0개 완료'")
             cdp.evaluate("""
               state.source?.close();window.__original=JSON.parse(JSON.stringify(state.batch));
               state.batch.jobs=state.batch.jobs.filter(j=>['wave-a','wave-b'].includes(j.id)).map((j,i)=>({...j,position:i,state:i?'queued':'processing',progress:0,started:Date.now()/1000-12}));
@@ -148,8 +151,10 @@ def run():
             cdp.evaluate("state.batch.jobs[0].state='completed';state.batch.jobs[0].progress=1;state.batch.completed=1;state.batch.progress=.5;state.batch.state='completed';renderQueue();renderProgress()")
             wait("document.getElementById('current-percent').textContent==='100%'")
             check('completed_full_lime', "__waves.filter(w=>!w.__gone&&w.__host.closest('#current-waveform')).every(w=>w.getWrapper().querySelector('[part=progress]').style.width==='100%')")
-            wait("document.getElementById('overall-progress').value===.5")
-            check('overall_native_bar_counts_and_aggregation_preserved', "document.getElementById('overall-progress').tagName==='PROGRESS'&&document.getElementById('overall-count').textContent==='1 / 2개 완료'&&state.batch.progress===.5")
+            check('completed_count_uses_existing_aggregation_in_list_heading', "document.querySelector('.queue-section .section-heading #queue-completed').textContent==='1개 완료'&&state.batch.progress===.5")
+            cdp.evaluate("state.batch.completed=2;renderProgress()")
+            check('completed_count_updates_without_total_fraction', "document.getElementById('queue-completed').textContent==='2개 완료'")
+            cdp.evaluate("state.batch.completed=1;renderProgress()")
             cdp.evaluate("state.batch.state='running';state.batch.jobs[1].state='processing';state.batch.jobs[1].progress=.32;renderQueue();renderProgress()")
             wait("document.getElementById('current-percent').textContent==='32%'&&document.getElementById('current-waveform').dataset.ready==='true'")
             check('next_file_replaces_current_waveform_without_list_waveforms', "document.getElementById('current-name').textContent===state.batch.jobs[1].name&&__waves.filter(w=>!w.__gone).length===1&&document.querySelectorAll('#queue .file-waveform').length===0")
@@ -166,6 +171,7 @@ def run():
                 cdp.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': False})
                 time.sleep(.2)
                 check(f'layout_{width}', 'document.documentElement.scrollWidth<=innerWidth+1')
+                check(f'completed_count_right_of_heading_{width}', "(()=>{const h=document.querySelector('.queue-section .section-heading'),a=h.querySelector('h2').getBoundingClientRect(),b=document.getElementById('queue-completed').getBoundingClientRect(),c=h.getBoundingClientRect();return b.left>=a.right&&b.right<=c.right+1&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<2})()")
                 shot(f'waveform-{width}.png')
             cdp.call('Emulation.setDeviceMetricsOverride', {'width': 1440, 'height': 1000, 'deviceScaleFactor': 1, 'mobile': False})
             cdp.evaluate("state.batch.jobs=__original.jobs.filter(j=>['wave-c','wave-d'].includes(j.id)).map((j,i)=>({...j,state:i?'queued':'processing',progress:0}));state.batch.state='running';renderQueue();renderProgress()")
@@ -186,6 +192,8 @@ def run():
             wait("document.querySelector('#current-waveform .wave-hint').textContent==='기본 진행률 표시'")
             check('library_failure_retains_numeric_native_progress', "document.getElementById('current-percent').textContent==='20%'&&!document.getElementById('current-progress').hidden")
             cdp.evaluate("window.WaveSurfer=__library;state.batch.jobs=[];renderQueue();renderProgress()")
+            cdp.evaluate("ProgressStatus.render(null)")
+            check('new_or_empty_batch_resets_completed_count', "document.getElementById('queue-completed').textContent==='0개 완료'")
             exceptions = [e for e in cdp.events if e.get('method') == 'Runtime.exceptionThrown']
             assert not exceptions, exceptions
             checks.append('no_javascript_exceptions')
