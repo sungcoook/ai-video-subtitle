@@ -5,11 +5,11 @@ import hashlib
 import json
 import zipfile
 from download_models import transfer
-from backend.app.analysis_model_spec import BASELINE, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
+from backend.app.analysis_model_spec import DEFAULT_SPEC, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
 
 ROOT = Path(__file__).resolve().parent
-MODEL_REPO, MODEL_REVISION = BASELINE.artifact_repo, BASELINE.revision
-MODEL_FILE, MODEL_BYTES, MODEL_SHA = BASELINE.filename, BASELINE.expected_bytes, BASELINE.sha256
+MODEL_REPO, MODEL_REVISION = DEFAULT_SPEC.artifact_repo, DEFAULT_SPEC.revision
+MODEL_FILE, MODEL_BYTES, MODEL_SHA = DEFAULT_SPEC.filename, DEFAULT_SPEC.expected_bytes, DEFAULT_SPEC.sha256
 
 
 def digest(path):
@@ -37,7 +37,7 @@ def fetch(url, target, size, sha):
     partial.replace(target)
 
 
-def prepare(profile=BASELINE.spec_id):
+def prepare(profile=DEFAULT_SPEC.spec_id):
     spec = MODEL_SPECS[profile]
     runtime = ROOT / 'tools/llama'
     archive = ROOT / 'tools' / RUNTIME_FILE
@@ -57,12 +57,12 @@ def prepare(profile=BASELINE.spec_id):
                     model_file=spec.filename, model_bytes=spec.expected_bytes, model_sha256=spec.sha256,
                     quantization=spec.quantization, runtime_tag=RUNTIME_TAG, runtime_sha256=RUNTIME_SHA,
                     base_model=spec.base_model, license=spec.license)
-    metadata_name = 'resource.json' if spec == BASELINE else 'resource-' + spec.spec_id + '.json'
+    metadata_name = 'resource.json' if spec == DEFAULT_SPEC else 'resource-' + spec.spec_id + '.json'
     (folder / metadata_name).write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     print('CPU text-analysis model and runtime verified.', flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile', choices=tuple(MODEL_SPECS), default=BASELINE.spec_id)
+    parser.add_argument('--profile', choices=tuple(MODEL_SPECS), default=DEFAULT_SPEC.spec_id)
     prepare(parser.parse_args().profile)

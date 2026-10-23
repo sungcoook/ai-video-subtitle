@@ -14,7 +14,7 @@ import urllib.error
 from pydantic import ValidationError
 
 from backend.app.analysis_model import LlamaTextModel, IDENTITY
-from backend.app.analysis_model_spec import BASELINE, QWEN06, MODEL_SPECS
+from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, MODEL_SPECS
 from backend.app.analysis_schema import snapshot_hash, validate_source
 from backend.app.store import DomainError
 from run_analysis_quality import EvaluationManifest, evaluate, load_manifest, own_workspace
@@ -54,10 +54,13 @@ class ModelContractTests(unittest.TestCase):
     def settings(self):
         return SimpleNamespace(cpu_threads=3)
 
-    def test_default_stays_baseline_and_candidate_is_pinned(self):
+    def test_default_uses_qwen06_and_legacy_baseline_is_pinned(self):
         model = LlamaTextModel(self.settings())
         self.assertEqual(model.identity, IDENTITY)
-        self.assertIs(model.spec, BASELINE)
+        self.assertIs(model.spec, DEFAULT_SPEC)
+        self.assertIs(DEFAULT_SPEC, QWEN06)
+        self.assertEqual(model.model.name, QWEN06.filename)
+        self.assertEqual(LlamaTextModel(self.settings(), spec=BASELINE).identity, BASELINE.identity)
         self.assertEqual(QWEN06.expected_bytes, 639446688)
         self.assertEqual(QWEN06.artifact_repo, 'Qwen/Qwen3-0.6B-GGUF')
         self.assertNotEqual(QWEN06.identity, BASELINE.identity)
@@ -135,17 +138,17 @@ class ModelContractTests(unittest.TestCase):
             process.terminate.assert_called_once();process.kill.assert_called_once()
             self.assertIsNone(model.process)
 
-    def test_candidate_preparation_preserves_baseline_metadata(self):
+    def test_legacy_preparation_preserves_active_model_metadata(self):
         import prepare_analysis
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);model_dir=root/'models/text-analysis';model_dir.mkdir(parents=True)
-            (model_dir/'resource.json').write_text('baseline untouched',encoding='utf-8')
+            (model_dir/'resource.json').write_text('active default untouched',encoding='utf-8')
             with patch.object(prepare_analysis,'ROOT',root), patch.object(prepare_analysis,'fetch') as fetch, patch.object(prepare_analysis.zipfile,'ZipFile'):
-                prepare_analysis.prepare(QWEN06.spec_id)
-            self.assertEqual((model_dir/'resource.json').read_text(encoding='utf-8'),'baseline untouched')
-            candidate=json.loads((model_dir/('resource-'+QWEN06.spec_id+'.json')).read_text())
-            self.assertEqual(candidate['model_sha256'],QWEN06.sha256)
-            self.assertIn(QWEN06.revision,fetch.call_args_list[-1].args[0])
+                prepare_analysis.prepare(BASELINE.spec_id)
+            self.assertEqual((model_dir/'resource.json').read_text(encoding='utf-8'),'active default untouched')
+            legacy=json.loads((model_dir/('resource-'+BASELINE.spec_id+'.json')).read_text())
+            self.assertEqual(legacy['model_sha256'],BASELINE.sha256)
+            self.assertIn(BASELINE.revision,fetch.call_args_list[-1].args[0])
 
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
         model=LlamaTextModel(self.settings());model.deadline=time.monotonic()-1

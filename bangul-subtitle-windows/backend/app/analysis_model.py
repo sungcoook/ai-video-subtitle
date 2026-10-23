@@ -12,17 +12,17 @@ import urllib.request
 
 from .config import ROOT
 from .errors import DomainError
-from .analysis_model_spec import BASELINE
+from .analysis_model_spec import DEFAULT_SPEC
 from .analysis_schema import _unique_object
 
-MODEL_NAME, MODEL_SHA = BASELINE.filename, BASELINE.sha256
-IDENTITY = BASELINE.identity
+MODEL_NAME, MODEL_SHA = DEFAULT_SPEC.filename, DEFAULT_SPEC.sha256
+IDENTITY = DEFAULT_SPEC.identity
 
 
 class LlamaTextModel:
     identity = IDENTITY
 
-    def __init__(self, settings, *, spec=BASELINE):
+    def __init__(self, settings, *, spec=DEFAULT_SPEC):
         self.settings = settings
         self.spec = spec
         self.identity = spec.identity

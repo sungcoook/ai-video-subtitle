@@ -11,7 +11,7 @@
 | Windows 실행본 | 유일한 공식 운영·개발 소스 | `bangul-subtitle-windows/` |
 | 별도 운영체제 배포 | 실제 실행 검증 전 | 공식 앱 경로와 기능 계약을 기준으로 별도 검증 |
 | 텍스트 요약·주제 목차·목차 제목 | Windows 초기 구현·통합 검사 완료 | 영상별 저장·재생 탐색·내보내기. 실제 영상 품질 평가는 진행 전 |
-| 텍스트 후처리 모델 | 초기 배포: Qwen3.5-4B Q4_K_M | 실제 다운로드·SHA256 검증·CPU 생성 확인. 후보 간 정식 품질 비교는 미실행 |
+| 텍스트 후처리 모델 | 사용자 선택: Qwen3-0.6B Q8_0 | 실제 다운로드·SHA256 검증·CPU 생성 확인. 후보 간 정식 품질 비교는 미실행 |
 | km101 호환 분석 확장 | Windows 핵심 통합·126 PASS/1 SKIP·Chrome 38 PASS·기존 4B 실제 생성 확인. 의미 품질/S10 미완료 | [구현 계획](../AI_SUMMARY_IMPLEMENTATION_PLAN.md) · [상세 설계](AI_SUMMARY_STAGE_DESIGN.md) |
 
 상태 표기: **확정**은 사용자 요구사항, **구현**은 코드에 반영된 동작, **제안**은 미확정 설계, **예정**은 미실행 실험, **관측**은 실제 확인한 결과를 의미한다.
@@ -325,13 +325,13 @@ L항 권장안은 승인되었다. [상위 계획](../AI_SUMMARY_IMPLEMENTATION_
 
 검수/AI 분석 탭은 공통 플레이어를 유지하고 DOM을 숨겨 전환한다. 생성/갱신·취소·모델 대기·최신 여부를 구분한다. native v1 JSON과 km101 JSON의 버튼·투영은 별개다. 초기 교정 필드는 비어 있고 같은 요청에 고정한 사용자 저장 revision만 교정 대본으로 내보낸다.
 
-실제 모델 의미 품질과 0.6B 채택은 아직 검증하지 않았다. 기존 4B가 기본이며 품질 합격 전 교체하지 않는다. Linux/Rocky 실제 실행(S10)과 긴 cue atom·장시간 자원 실기는 완료되지 않았다.
+사용자의 2026-10-23 교체 지시에 따라 기본값은 Qwen3-0.6B Q8_0이다. 이 선택은 정식 의미 품질 합격과 구분하며 기존 4B는 비교 기준으로 보존한다. Linux/Rocky 실제 실행(S10)과 긴 cue atom·장시간 자원 실기는 완료되지 않았다.
 
 ## 5. 모델·실행기 선정 근거
 
 ### 5.1 현재 판단
 
-**판단 D-05 / 초기 배포 선정:** `unsloth/Qwen3.5-4B-GGUF`의 Q4_K_M과 공식 `llama.cpp` Windows CPU 빌드를 사용한다. 다운로드 무결성과 실제 한국어 합성 자료 생성·저장을 확인했다. 이 선정은 후보 중 성능이 가장 좋다는 결론이 아니며, 정식 품질 비교 결과에 따라 갱신한다.
+**판단 D-05 / 현재 사용자 선택:** `Qwen/Qwen3-0.6B-GGUF`의 Q8_0과 기존 공식 `llama.cpp` Windows CPU 빌드를 사용한다. 사용자가 더 작은 분석 모델로 교체하도록 명시했으며, 이전의 품질 합격 전 4B 유지 계획을 이 선택에 한해 갱신한다. 무결성과 현재 pipeline의 합성 생성·내보내기는 13절에서 확인한다. 정식 의미 품질·속도 우위는 미검증이며 기존 4B 명세·가중치·결과는 보존한다.
 
 | 후보 | 평가 이유 | 미확인 사항 |
 |---|---|---|
@@ -420,7 +420,7 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 
 **S-01 / 합성 한국어 모델 smoke**
 
-- 재현: Windows 배포 소스에서 `python -B tests/run_analysis_smoke.py`.
+- 당시 재현: Windows 배포 소스에서 `python -B tests/run_analysis_smoke.py`. 현재 기본값이 0.6B이므로 이 과거 4B 관측을 재검사할 때는 `--profile qwen35-4b-q4`를 명시한다.
 - 자료: 소스에 고정한 `synthetic-korean-safety-v1`, 180초로 정의한 합성 자막 5구간. 실제 영상의 ASR를 수행한 실험은 아니다. 사용자 영상·DB·사전은 사용하지 않았다.
 - 실행 전 코드의 통과 조건: 임시 DB에서 분석 완료·저장본 제공 가능, 개별 ZIP HTTP 200. 목차 내용·세 경계의 관측은 개발 검토이며 정식 사람 평가 합격선은 아니다.
 - 실행 환경: 이 PC의 i7-1360P·약 16GB RAM, CPU 4스레드, context 8,192, 실제 입력 창 토큰 상한 2,800, seed 42, temperature 0.2, 사고 모드 끔. 상태는 `automatic_draft`로 저장한다.
@@ -508,12 +508,12 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 
 ## 10. km101 확장 개발 — S2 모델·실행기 계약
 
-**구현 / 2026-10-22:** analysis_model_spec.py에서 기존 4B 기준선과 0.6B 후보를 분리했다. 운영 기본값과 v1 identity는 기존 4B를 유지한다. 후보는 명시적인 spec 주입 또는 준비 도구 --profile로만 선택하며 다른 모델로 자동 대체하지 않는다.
+**현재 구현 / 2026-10-23:** analysis_model_spec.py의 `BASELINE`은 기존 4B identity를 보존하고 `DEFAULT_SPEC`은 사용자 선택의 Qwen3-0.6B Q8_0을 가리킨다. 앱·준비 도구·smoke가 같은 기본 spec을 사용하며 4B는 명시적 profile로 비교할 수 있다. 다른 모델로 자동 대체하지 않는다.
 
 - 후보 metadata: 공식 [Qwen/Qwen3-0.6B-GGUF API](https://huggingface.co/api/models/Qwen/Qwen3-0.6B-GGUF?blobs=true), revision 23749fefcc72300e3a2ad315e1317431b06b590a, Qwen3-0.6B-Q8_0.gguf, 639446688 bytes, SHA256 9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031. 이 명세는 공식 metadata에서 고정했으며 이후 실제 후보 가중치를 반입·SHA 검증했다(11절). 모델 품질 합격은 아니다. 후보 Q8은 0.6B 품질 손실을 줄이는 평가 출발점이며 실제 메모리·시간 우위는 검증 대상이다.
 - 고정 llama.cpp b11789의 [server 문서](https://github.com/ggml-org/llama.cpp/blob/b11789/tools/server/README.md)에서 apply-template/tokenize 계약을 확인했다. 실행기는 system/user와 실제 Jinja 템플릿을 렌더링하고 입력 토큰 + 출력 예약 1500 + 안전 여유 256을 context 8192와 비교한다. endpoint 미지원·잘린 출력·중복 키·비정상 JSON·응답 구조는 명시적으로 거부한다.
 - readiness는 stat, start는 선택 spec 크기·SHA 검사다. 경로 override도 같은 spec 검증을 따른다. 시작 중 취소/실패 시 소유 자식을 회수하고 fingerprint에 파일·런타임·스레드·생성 설정을 포함한다. CPU 스레드 설정은 기존 작업 폴더의 사용자 변경을 보존했다.
-- prepare_analysis.py --profile qwen3-06b-q8는 별도 후보 metadata를 사용하여 기준선 resource.json을 덮어쓰지 않는다. 이번 작업에서는 실행하지 않았다.
+- prepare_analysis.py의 기본 profile은 qwen3-06b-q8이며 기본 설치 metadata는 resource.json이다. 명시적 qwen35-4b-q4 준비는 profile별 metadata를 써 현재 기본 설치 기록을 덮어쓰지 않는다. 기존 두 가중치는 보존한다.
 - tests/run_analysis_quality.py는 snapshot hash·분리된 tuning/evaluation 구분·필수 사실·반복·시간/메모리 예산을 요구한다. 기본 동작은 manifest 검증뿐이다. --run --workspace <앱 workspace> --output <새 보고서>를 명시해야 생성하며 같은 앱의 instance.lock으로 STT와 겹치지 않게 한다. summary_prompt와 topics_v2를 명시적으로 구분한다. topics_v2는 현재 전체 주제 pipeline을 같은 고정 snapshot으로 평가한다.
 - 생성 성공은 semantic_quality_assessed=false, human_review_required=true로 기록한다. RSS를 측정하지 못하면 null·미평가이며 0 byte나 성능 합격으로 간주하지 않는다. 메모리 초과는 해당 profile 반복을 중단한다.
 - 검증: Windows Python 3.12.10에서 python -B -m unittest discover -s tests -p "test_analysis_*.py" -v, 총 31개 PASS·실패/스킵 0·0.738초. S1 19개, S2 12개이며 임시 파일·합성 snapshot·주입 실행기만 사용했다. 파일 hash 거부·template 예산·JSON/length·취소/kill·후보 metadata 보존·manifest hash·배타 잠금을 검사했다.
@@ -521,11 +521,11 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 
 ## 11. km101 Windows 통합 — 현재 구현과 검증
 
-**현재 구현 / 2026-10-22:** S1~S9의 Windows 핵심 경로를 연결했다. 기본 모델은 기존 4B이며 native 구조·저장·내보내기를 실제 합성 자료로 확인했다. 이 결과는 정식 의미 품질·실제 영상 성능 합격 또는 S10 완료를 뜻하지 않는다.
+**현재 구현 / 2026-10-22:** S1~S9의 Windows 핵심 경로를 연결했다. 현재 기본 모델은 사용자 선택의 0.6B이며 실제 검증은 13절을 따른다. 아래 2026-10-22의 4B native 구조·저장·내보내기 관측은 당시 결과로 보존한다. 이 결과는 정식 의미 품질·실제 영상 성능 합격 또는 S10 완료를 뜻하지 않는다.
 
 | 범위 | 현재 동작 | 근거·한계 |
 |---|---|---|
-| S1·S2 입력/실행기 | strict/frozen snapshot·r0/rN·원본/저장 대본, 고정 모델 spec·SHA·전체 템플릿 토큰 예산, CPU 단일 slot | 기존 4B 기본·0.6B는 별도 후보. runtime b11789 실제 도움말에서 --reasoning off/--reasoning-budget 0 지원을 확인해 적용. 예상 밖 reasoning_content 거부 |
+| S1·S2 입력/실행기 | strict/frozen snapshot·r0/rN·원본/저장 대본, 고정 모델 spec·SHA·전체 템플릿 토큰 예산, CPU 단일 slot | 0.6B 기본·4B는 고정 비교 기준. runtime b11789 실제 도움말에서 --reasoning off/--reasoning-budget 0 지원을 확인해 적용. 예상 밖 reasoning_content 거부 |
 | S3 주제 범위 | 실제 tokenizer 2800 이하의 창·읽기 문맥·soft 전환 후보, 정확히 한 번 소유·실제 ms, 인접 접점 1회 검토 | 예산 초과 접점은 window_boundary_uncertain 진단. 긴 단일 cue atom은 미구현이며 SOURCE_CUE_TOO_LONG으로 구조 편집 안내. 가짜 시간·원문 절단 없음 |
 | S4 공동 생성 | 제목·1~3개 짧은 소주제·근거/우선순위가 있는 claims 공동 생성. 같은 주장을 구간 요약·핵심 사실로 재사용 | rich canonical을 모델이 세 번 쓰면서 길이 초과가 발생해 model-only WireBatch로 줄였다. 저장/외부 계약은 유지. 근거 ID는 호출별 짧은 alias와 enum으로 제한한 뒤 원본 ID로 복원 |
 | S4 검증/재시도 | 범위·순서·숫자/단위 경계·미등장 한자 거부, 잘못된 구조는 이전 출력과 오류를 주고 최대 1회 수정 | 모든 고유명사·부정·조건 의미를 자동 판정하지 않는다. length는 실제 cue 경계에서 최대 깊이 3으로 나누며 단일 cue/병합 실패는 명시 거부 |
@@ -554,10 +554,10 @@ CPU·RAM·OS / 실행기·라이브러리·모델 revision·양자화·파일 �
 - 이전 S-01 약 55초는 이전 pipeline/더 단순한 출력의 별도 관측이다. 이번 결과와 통제된 속도 비교로 사용하지 않는다. 현재 결과의 어색한 표현·핵심 사실의 의미 대응·제목 대표성은 별도 사람 평가 대상이다.
 - 재현: SUBTITLE_CPU_THREADS=4와 격리 테스트 의존성 경로를 설정하고 python -B tests/run_analysis_smoke.py --profile qwen35-4b-q4 --seconds 600. 운영 앱과 겹치지 않도록 instance.lock을 획득할 때만 실행한다. .state/analysis-smoke.json·프로필별 calls.jsonl에 합성 출력과 호출별 시간을 보관한다.
 
-### 11.3 0.6B 후보와 적용 상태
+### 11.3 이전 0.6B 후보 검사 관측 (2026-10-22)
 
-- 공식 Qwen3-0.6B-Q8_0.gguf **639446688 bytes·고정 SHA256을 실제 반입/검증**했다. 4B 파일/기본 spec을 바꾸지 않는다. 후보는 Q8_0·temperature .7·top_p .8·top_k 20·presence_penalty 1.5·seed 42로 별도 선택한다.
-- 같은 합성 원문·4 threads·600초 예산의 이전 compact v4 관측: **73.735초, 2회 응답 후 EVIDENCE_OUTSIDE로 실패**. peak 1914269696 bytes. 한 번 재시도해도 목차 소유 범위와 근거가 맞지 않아 게시하지 않았다. 이 설정의 구조 검사 실패로 **미채택**이다. 최종 v6으로 후보 재평가·대표 자료·반복 비교는 미실행이다.
+- 공식 Qwen3-0.6B-Q8_0.gguf **639446688 bytes·고정 SHA256을 실제 반입/검증**했다. 당시에는 4B 파일/기본 spec을 바꾸지 않았다. 당시 후보는 Q8_0·temperature .7·top_p .8·top_k 20·presence_penalty 1.5·seed 42로 별도 선택한다.
+- 같은 합성 원문·4 threads·600초 예산의 이전 compact v4 관측: **73.735초, 2회 응답 후 EVIDENCE_OUTSIDE로 실패**. peak 1914269696 bytes. 한 번 재시도해도 목차 소유 범위와 근거가 맞지 않아 게시하지 않았다. 당시 설정의 구조 검사 실패로 **미채택**이었다. 현재 사용자 선택과 v6 단회 재검사는 13절을 따른다. 대표 자료·반복 비교는 여전히 미실행이다.
 - 두 smoke는 원문은 같으나 임시 segment UUID와 pipeline 보완 시점이 다르다. 통제된 속도/모델 우열 비교나 의미 품질 합격선으로 사용하지 않는다. 정식 비교는 고정 snapshot/hash를 재사용하는 tests/run_analysis_quality.py manifest에서 pipeline=topics_v2를 선택한다. 필수 사실 주석·분리된 tuning/evaluation·반복·시간/메모리 예산을 요구하며 기본은 검증만, --run을 명시해야 생성한다. 결과는 semantic_quality_assessed=false·human_review_required=true다.
 - 앱 조치: 처음에는 운영 잠금으로 검사 진입이 차단됐다. 작업 목록 없음·Worker 대기·이 실행기 PID를 확인하고 SQLite 백업 후 정상 종료하여 검사했다. finally에서 정상 실행기로 복구하고 HTTP 200·worker ready·기존 CPU 16 설정·등록 작업 없음으로 확인했다. 운영 DB에는 additive schema를 적용했으며 기존 원본/수정본/사전은 덮어쓰지 않는다. 백업은 .state/backups/에 보관하고 Git에서 제외한다.
 - 적용 범위는 Windows 실행/배포 소스다. Linux/Rocky 실제 배포 검증(S10), 긴 cue atom, 접점/종합 checkpoint, 실제 장시간 영상, 사람이 주석한 품질 게이트는 남아 있다. 중대 환각/부정 반전 0·필수 사실 95%·제목 대표성 90%를 통과했다고 선언하지 않는다.
@@ -572,3 +572,18 @@ FFmpeg/libass 부재에 따른 실제 MP4 렌더, 실제 영상 ASR·LLM 품질�
 UI 계산 제품 분리는 최종 파형 프레임 검사 실패로 되돌렸다. 원래 UI 바이트와 19개 계산 특성화를 유지한다. 기존 파형의 시각 경계 취약점·실패 시도·보류 근거는 [리팩토링 검증 기록](REFACTORING.md)을 따른다.
 
 최종 추적 소스(`b46a833`)에서 unittest 157 PASS/1 SKIP, Node 3 PASS, Chrome 분석·검수·파형 143개 PASS/JS 예외 0을 확인했다. frontend 전체는 시작 기준 바이트를 유지한다. 실제 실행본 소스 135개도 해시가 같으며 사용자 파일 2,483개의 크기·수정 시각과 DB·CSV 해시가 소스 갱신 전후 같다. 실제 모델 추론이나 서버 수명주기는 실행하지 않았다.
+
+## 13. 자막 분석 기본 모델 교체
+
+**확정 / 2026-10-23 사용자 지시:** 자막 텍스트를 분석해 요약·목차·제목을 만드는 기본 모델을 다운로드된 Qwen3-0.6B Q8_0으로 교체한다. 사용자가 말한 0.6B는 Qwen3 계열이며 Qwen3.5가 아니다. Whisper Turbo 음성 인식·UI·분석 JSON/ZIP 계약·프롬프트·근거 검증은 그대로 유지한다.
+
+- 구현: `DEFAULT_SPEC=QWEN06`을 추가하고 `LlamaTextModel`, `prepare_analysis.py`, Windows 최초 준비 확인과 smoke 기본 profile을 연결했다. 기존 `BASELINE` 4B의 revision·SHA·identity는 보존한다. 기본 준비 기록은 resource.json, 명시적 4B 준비 기록은 profile별 파일이다.
+- 선택 근거와 대안: 작은 모델을 사용하라는 사용자 요구를 적용한다. 기존 4B는 비교·복구용 명세로 남는다. 모델 선택을 한국어 품질이나 전체 속도 우위의 실험 결론으로 해석하지 않는다. 기존 0.6B profile의 temperature .7·top_p .8·top_k 20·presence_penalty 1.5·seed 42와 비사고·CPU 설정을 사용한다.
+- 상태 계약: 모델 fingerprint가 달라진 과거 결과는 stale, 이전 pending 요청은 CONFIG_CHANGED로 보존된다. 명시적 갱신 시 새 요청/분석 revision을 만들며 4B 결과·원본 자막을 삭제하거나 0.6B 결과인 것처럼 바꾸지 않는다. 이전 모델 checkpoint를 혼합하지 않는다.
+- 실행 전 검사 기준: 고정 가중치 크기·SHA, 기본 spec/설치 경로 일치, 이전 결과 불변·명시 갱신, 기존 전체 회귀, 실제 합성 분석 completed·available, native schema_version=1·km101 local 1개/10필드·ZIP HTTP 200. 이 기준은 구조·실행 검사이며 의미 품질 자동 합격은 없다.
+- 가중치 확인: 639,446,688 bytes와 SHA256 `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`이 실제 로컬 파일과 일치한다. 가중치·도구·DB·사용자 데이터는 Git에 추가하지 않는다.
+- 회귀: 변경 전 unittest 158개 중 157 PASS/1 SKIP. 변경 후 기본 선택·설치·샘플링·4B 저장 결과 보존/갱신 4개를 포함한 **162개 중 161 PASS/1 SKIP**, 실패 0. FFmpeg 부재로 실제 MP4 렌더 1개는 계속 SKIP다. 새 테스트 첫 실행의 1개 실패는 mock fetch가 임시 모델 폴더를 만들지 않은 fixture 문제였으며 제품 코드는 바꾸지 않고 fixture를 보완했다.
+- 실모델 관측: 기존 synthetic-korean-safety-v1, 합성 원문 5구간·가상 180초, i7-1360P·CPU 4 threads·llama.cpp b11789, pipeline topics-v2-compact-claims-owned-spans-6. **59.88초 completed**, 목차 5개, 생성 2회, prompt 1774·completion 1290 tokens, 생성 합계 56.362초, 실행기 peak RSS 1,874,534,400 bytes. native JSON·km101·ZIP 검사를 모두 통과했다. 로그와 합성 결과는 Git 제외 작업 폴더에 보관한다.
+- 한계: 단일 합성 자료의 1회 관측이다. 임시 segment UUID·모델 설정·과거 pipeline 차이가 있어 이전 4B 수치로 일반화한 개선율을 계산하지 않는다. 실제 영상·사람 평가·장시간 자원·전체 새 PC 다운로드·다른 운영체제는 미검증이다. 구조 검사 통과가 의미 품질 합격을 뜻하지 않는다.
+
+분석 Chrome 검사는 두 시도 모두 화면 단언 38개 PASS·JavaScript 예외 0 이후 검사 전용 Chrome 종료 대기 시간이 초과되어 임시 서버 정리에서 종료 코드 1이었다. 이를 스크립트 전체 통과로 집계하지 않는다. 해당 격리 프로세스만 회수했으며 제품 UI·검사 기준은 바꾸지 않았다. 모델 교체의 전체 unittest와 실제 모델 분석/내보내기 검사는 별도로 통과했다.

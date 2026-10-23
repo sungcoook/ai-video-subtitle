@@ -12,10 +12,10 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 from fastapi.testclient import TestClient
 from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import BASELINE,MODEL_SPECS
+from backend.app.analysis_model_spec import BASELINE,DEFAULT_SPEC,MODEL_SPECS
 
 
-def run(profile=BASELINE.spec_id,seconds=600,output=None):
+def run(profile=DEFAULT_SPEC.spec_id,seconds=600,output=None):
     with tempfile.TemporaryDirectory() as folder:
         settings = Settings(root=Path(folder))
         started = time.perf_counter()
@@ -86,7 +86,7 @@ def run(profile=BASELINE.spec_id,seconds=600,output=None):
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile',choices=tuple(MODEL_SPECS),default=BASELINE.spec_id)
+    parser.add_argument('--profile',choices=tuple(MODEL_SPECS),default=DEFAULT_SPEC.spec_id)
     parser.add_argument('--seconds',type=int,default=600)
     args=parser.parse_args()
     if not 1<=args.seconds<=900:parser.error('--seconds must be between 1 and 900')

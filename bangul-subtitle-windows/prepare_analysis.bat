@@ -12,7 +12,7 @@ if not defined BANGUL_ANALYSIS_PYTHON (
   if errorlevel 1 exit /b 1
   set "BANGUL_ANALYSIS_PYTHON=%CD%\.venv\Scripts\python.exe"
 )
-echo 요약·목차 CPU 모델과 실행기를 준비합니다. 최초 준비에는 인터넷과 약 3GB의 여유 공간이 필요합니다.
+echo 요약·목차 CPU 모델과 실행기를 준비합니다. 최초 준비에는 인터넷과 약 1GB의 여유 공간이 필요합니다.
 "%BANGUL_ANALYSIS_PYTHON%" -u -B windows_environment.py --prepare-analysis
 if errorlevel 1 (
   echo 요약 모델 준비에 실패했습니다. 인터넷과 디스크 여유 공간을 확인해주세요.

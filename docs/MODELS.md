@@ -15,7 +15,18 @@
 
 ## 텍스트 분석
 
-기본 요약·목차 모델은 Qwen3.5-4B Q4_K_M이며 고정 llama.cpp CPU 실행기를 사용한다. 명세와 다운로드 검증은 `analysis_model_spec.py`와 `prepare_analysis.py`가 담당한다. Qwen ASR와는 별개다. 0.6B 후보는 운영 기본 모델로 채택하지 않았다.
+기본 요약·목차·제목 모델은 사용자 지시에 따라 **Qwen3-0.6B Q8_0**으로 지정한다. Qwen3.5 계열이나 Qwen ASR가 아니다. 고정 llama.cpp CPU 실행기와 기존 비사고 설정을 사용한다.
+
+- 기본 profile: `qwen3-06b-q8`, `Qwen/Qwen3-0.6B-GGUF`.
+- 파일: `Qwen3-0.6B-Q8_0.gguf`, 639,446,688바이트.
+- revision: `23749fefcc72300e3a2ad315e1317431b06b590a`.
+- SHA256: `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`.
+- `DEFAULT_SPEC`이 앱·준비 도구·smoke 기본값을 결정한다. 실행 배치도 이 파일을 확인한다. 누락·불일치 시 4B로 자동 대체하지 않는다.
+- `BASELINE`은 기존 Qwen3.5-4B Q4_K_M의 고정 명세로 보존하며 명시적 비교에 사용한다. 가중치·기존 저장 결과는 삭제하지 않는다.
+- 준비 도구는 기본 0.6B의 `resource.json`을 기록하며, 명시적 4B 준비는 `resource-qwen35-4b-q4.json`으로 분리한다.
+- 모델 변경으로 이전 분석/대기 요청의 fingerprint가 다르면 갱신 필요 또는 `CONFIG_CHANGED`로 표시한다. 사용자가 생성·갱신하면 새 모델 결과를 별도 revision으로 저장하며 이전 결과를 덮어쓰지 않는다.
+
+명세와 다운로드 검증은 `analysis_model_spec.py`와 `prepare_analysis.py`가 담당한다. 선택은 사용자 요구이며 정식 품질 우위 판정이 아니다. 실제 검증과 한계는 [ENGINEERING 13절](ENGINEERING.md#13-자막-분석-기본-모델-교체)을 따른다.
 
 ## 과거 작업 호환성
 

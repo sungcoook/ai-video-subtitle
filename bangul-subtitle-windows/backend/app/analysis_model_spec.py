@@ -1,4 +1,4 @@
-"""Pinned CPU model specifications; candidates never replace the active baseline."""
+"""Pinned CPU profiles; the active default is separate from the preserved 4B baseline."""
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -58,5 +58,8 @@ QWEN06 = AnalysisModelSpec(
     '23749fefcc72300e3a2ad315e1317431b06b590a', 'Qwen3-0.6B-Q8_0.gguf', 639446688,
     '9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031', 'Q8_0',
     temperature=.7, top_k=20, presence_penalty=1.5)
+
+# User-selected analysis default; BASELINE remains stable for stored identities and comparison.
+DEFAULT_SPEC = QWEN06
 
 MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (BASELINE, QWEN06)})
