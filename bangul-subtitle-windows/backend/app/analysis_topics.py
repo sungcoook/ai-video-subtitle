@@ -6,7 +6,7 @@ import re
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import (Topic, TopicBatch, SeamDecision, closed,
     partition, validate_coverage, validate_summary, deduplicate, normalized, fail)
-from .store import DomainError
+from .errors import DomainError
 from .analysis_wire import WireBatch,WireSummary,expand_wire
 
 

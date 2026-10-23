@@ -14,7 +14,8 @@ def current_segments(db, job_id):
 
 
 def normalize_structure(db, job, items):
-    from .store import DomainError, normalize_changes, timestamp
+    from .errors import DomainError
+    from .store import normalize_changes, timestamp
     baseline = {r['id']: dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=?', (job['id'],))}
     current = {r['id']: r for r in current_segments(db, job['id'])}
     if not items or len(items) > 100000:

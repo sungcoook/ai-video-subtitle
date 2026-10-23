@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import OrderedDict
 
-from .store import DomainError
+from .errors import DomainError
 from .term_dictionary import TermDictionary
 
 

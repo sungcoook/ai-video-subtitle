@@ -5,7 +5,7 @@ from difflib import SequenceMatcher
 import json
 
 from .korean_review import comparison_text
-from .store import DomainError
+from .errors import DomainError
 
 SUFFIXES = ('입니다','이었다','에서는','에게서','으로는','에서','에게','으로','부터','까지','처럼','보다','하고','이며','이고',
             '은','는','이','가','을','를','의','에','도','와','과','로','만')

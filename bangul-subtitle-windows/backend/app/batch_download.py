@@ -11,7 +11,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from .store import DomainError, export_text
+from .errors import DomainError
+from .store import export_text
 from .download_names import download_filename
 
 FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'analysis')

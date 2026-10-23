@@ -6,7 +6,7 @@ from .analysis import current
 from .analysis_exports import export_files, safe_stem, single_zip
 from .analysis_compat import saved_km101
 from .analysis_topics import fingerprint
-from .store import DomainError
+from .errors import DomainError
 
 
 def register_analysis_routes(app):

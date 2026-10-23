@@ -8,7 +8,7 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
-from .store import DomainError
+from .errors import DomainError
 
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / 'dictionaries' / 'korean_terms.csv'
 PARTICLES = '(?:에서|에게|으로|부터|까지|처럼|보다|이라|라고|하고|이며|이고|이다|입니다|은|는|이|가|을|를|의|에|도|와|과|로|만)'

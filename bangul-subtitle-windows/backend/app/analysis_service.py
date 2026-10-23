@@ -9,7 +9,7 @@ from .analysis_schema import ensure_request_schema, validate_source, snapshot_ha
 from .analysis_requests import register_source
 from .analysis_topics import analyze, fingerprint, PIPELINE_V2
 from .analysis_compat import assemble
-from .store import DomainError
+from .errors import DomainError
 
 
 class Analyses(LegacyAnalyses):

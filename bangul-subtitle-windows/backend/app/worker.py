@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from .store import DomainError, JobStopped
+from .errors import DomainError, JobStopped
 from .media_probe import require_audio_track
 
 

@@ -9,7 +9,7 @@ import uuid
 
 from .analysis_model import LlamaTextModel
 from .segment_edits import current_segments
-from .store import DomainError
+from .errors import DomainError
 
 PIPELINE = 'chapters-v5-evidence-batched45s-window5000-token2800'
 

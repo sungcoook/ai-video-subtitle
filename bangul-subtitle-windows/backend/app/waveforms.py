@@ -9,7 +9,7 @@ import numpy as np
 
 from .file_safety import regular_media_file
 from .media_probe import NO_AUDIO_MESSAGE
-from .store import DomainError
+from .errors import DomainError
 
 RATE, BINS, CACHE_SIZE = 8000, 8192, 16
 MAX_DURATION = 3 * 3600

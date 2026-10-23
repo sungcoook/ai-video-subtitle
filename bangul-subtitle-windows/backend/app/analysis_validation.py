@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from .analysis_schema import FrozenContract, Nonempty
-from .store import DomainError
+from .errors import DomainError
 
 
 Ids = Annotated[tuple[Nonempty, ...], Field(min_length=1)]

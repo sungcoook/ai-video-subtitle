@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from .checkpoints import packed, safe_directory
-from .store import DomainError
+from .errors import DomainError
 from .upload_storage import validate_upload_name
 
 

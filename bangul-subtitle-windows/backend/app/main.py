@@ -23,7 +23,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.background import BackgroundTask
 
 from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL
-from .store import DomainError, Store, export_text, safe_relative, preview_labels
+from .errors import DomainError
+from .store import Store, export_text, safe_relative, preview_labels
 from .worker import Worker
 from .batch_download import BatchDownloads
 from .korean_review import KoreanReview

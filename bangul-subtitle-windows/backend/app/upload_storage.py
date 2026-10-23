@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from .checkpoints import safe_directory
-from .store import DomainError
+from .errors import DomainError
 
 
 def validate_upload_name(name):

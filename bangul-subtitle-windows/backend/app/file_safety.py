@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def regular_media_file(path):
-    from .store import DomainError
+    from .errors import DomainError
     path = Path(path).absolute()
     try:
         for part in (path, *path.parents):

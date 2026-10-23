@@ -6,7 +6,7 @@ import uuid
 from importlib.metadata import version
 
 from .checkpoints import Checkpoints, digest_file, safe_directory
-from .store import DomainError
+from .errors import DomainError
 
 
 def aligned_cues(text, timestamps, offset, duration):

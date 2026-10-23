@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 
 from .config import ROOT
-from .store import DomainError
+from .errors import DomainError
 from .analysis_model_spec import BASELINE
 from .analysis_schema import _unique_object
 

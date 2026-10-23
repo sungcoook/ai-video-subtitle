@@ -5,7 +5,7 @@ from pathlib import Path
 import av
 
 from .file_safety import regular_media_file
-from .store import DomainError
+from .errors import DomainError
 
 
 NO_AUDIO_MESSAGE = (
