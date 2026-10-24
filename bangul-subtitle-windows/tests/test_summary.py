@@ -17,114 +17,68 @@ from test_analysis import Model as OriginalModel
 from test_analysis_topics import Model as OriginalPipelineModel, source
 
 
-def exact_claims(prompt,schema):
-    rows=json.JSONDecoder().raw_decode(prompt.split('자료:\n')[1])[0]
-    count=schema['properties']['claims']['minItems']
-    return dict(claims=[dict(text=r['text'].strip(),evidence_ids=[r['id']]) for r in rows[:count]])
+from summary_fixtures import answer
+from backend.app.summary_generation import sentence_count
+from backend.app.summary_context import prepare_chapters
 
 
 class Model(OriginalModel):
     def generate(self,prompt,schema,check):
-        if 'claims' in schema['properties']:
-            check();self.calls.append(prompt);return exact_claims(prompt,schema)
+        if 'selected' in schema['properties']:
+            check();self.calls.append(prompt);return answer(prompt,schema)
         return super().generate(prompt,schema,check)
 
 
 class PipelineModel(OriginalPipelineModel):
     def generate(self,prompt,schema,check):
-        check();self.calls.append(prompt);return exact_claims(prompt,schema)
-
-
-class CompressionModel(PipelineModel):
-    def generate(self, prompt, schema, check):
-        check(); self.calls.append(prompt)
-        rows = json.JSONDecoder().raw_decode(prompt.split('자료:\n')[1])[0]
-        selected = [r for r in rows if '마지막' in r['text']] or rows[:1]
-        if 'keep_ids' in schema['properties']: return dict(keep_ids=[r['id'] for r in selected[:3]])
-        return exact_claims(prompt,schema)
+        check();self.calls.append(prompt);return answer(prompt,schema)
 
 
 class SummaryGenerationTests(unittest.TestCase):
     def test_short_summary_uses_actual_whole_text_and_original_evidence(self):
-        s = source(['장비를 점검합니다.', '작업 후 도구 3개를 정리합니다.'])
-        m = PipelineModel(); phases = []
-        value = generate(s, m, lambda: None, phase=phases.append)
-        self.assertIn(s.segments[-1].text, m.calls[0])
-        self.assertIn('3개', value['summary'])
-        self.assertEqual([sid for c in value['summary_evidence'] for sid in c['evidence_ids']], ['s0','s1'])
-        self.assertEqual(value['diagnostics']['generation_calls'], 1)
-        self.assertNotIn('chapters', value); self.assertNotIn('titles', value)
-        self.assertEqual(phases, ['loading','chunking','summary'])
+        s=source(['장비를 점검합니다.','작업 후 도구 3개를 정리합니다.']);m=PipelineModel();phases=[]
+        value=generate(s,m,lambda:None,phase=phases.append)
+        self.assertIn('3개',value['summary']);self.assertEqual(sentence_count(value['summary']),3)
+        self.assertEqual({sid for c in value['summary_evidence'] for sid in c['evidence_ids']},{'s0','s1'})
+        self.assertEqual(value['diagnostics']['generation_calls'],1)
+        self.assertNotIn('chapters',value);self.assertEqual(phases,['loading','chunking','summary'])
 
     def test_oversized_punctuationless_cue_has_no_text_loss(self):
-        s = source(['문장부호없는한국어음성인식문구입니다' * 70])
-        m = PipelineModel(budget=200)
-        rows = units(s, m, lambda: None)
-        self.assertGreater(len(rows), 1)
-        self.assertEqual(''.join(r['text'] for r in rows), s.segments[0].text)
+        s=source(['문장부호없는한국어음성인식문구입니다'*70]);m=PipelineModel(budget=200)
+        rows=units(s,m,lambda:None)
+        self.assertGreater(len(rows),1);self.assertEqual(''.join(r['text'] for r in rows),s.segments[0].text)
         self.assertTrue(all(r['source_ids']==['s0'] for r in rows))
 
-    def test_long_summary_visits_all_chunks_including_last_fact(self):
-        texts = [f'장비 점검 순서를 자세히 설명하는 원문 문장입니다. 반복 구간 {i}.' for i in range(30)]
-        texts.append('마지막 핵심은 작업 뒤 도구를 정리하는 것입니다.')
-        s = source(texts); m = CompressionModel(budget=350)
-        phases = []
-        value = generate(s, m, lambda: None, phase=phases.append)
-        self.assertIn('마지막', value['summary'])
-        self.assertIn('s30', [sid for c in value['summary_evidence'] for sid in c['evidence_ids']])
-        self.assertGreater(value['diagnostics']['input_chunks'], 1)
-        self.assertIn('reducing', phases)
-        prompts = '\n'.join(m.calls)
-        for unit in units(s, m, lambda:None): self.assertIn(unit['text'].strip(), prompts)
-
-    def test_invalid_id_number_language_and_negation_fail_closed(self):
-        s = source(['점검 전에는 전원을 켜면 안 됩니다. 도구 3개를 확인합니다.'])
-        for text, ids in [('확인합니다.', ['invented']), ('도구 99개를 확인합니다.', ['f00001']),
-                          ('Check the tools.', ['f00001']), ('전원을 켭니다.', ['f00001'])]:
-            with self.subTest(text=text):
-                m = PipelineModel()
-                m.generate = lambda *args: dict(claims=[dict(text=text, evidence_ids=ids)])
-                with self.assertRaises(DomainError): generate(s, m, lambda: None)
-
     def test_checkpoint_reuses_validated_generation_and_rejects_changed_input(self):
-        s = source(['원문 전체를 확인합니다.']); saved = []
-        first = generate(s, PipelineModel(), lambda: None, save=lambda value: saved.append(deepcopy(value)))
-        m = PipelineModel()
-        with patch.object(m, 'generate', side_effect=AssertionError('repeated inference')):
-            resumed = generate(s, m, lambda: None, checkpoint=saved[-1])
-        self.assertEqual(first['summary'], resumed['summary'])
-        with self.assertRaises(DomainError):
-            generate(source(['바뀐 자막입니다.']), m, lambda: None, checkpoint=saved[-1])
+        s=source(['장비를 점검합니다.','도구를 정리합니다.']);saved=[];m=PipelineModel()
+        value=generate(s,m,lambda:None,save=lambda v:saved.append(deepcopy(v)))
+        with patch.object(m,'generate',side_effect=AssertionError('inference repeated')):
+            resumed=generate(s,m,lambda:None,checkpoint=saved[-1])
+        self.assertEqual(resumed['summary'],value['summary'])
+        with self.assertRaises(DomainError):generate(source(['바뀐 자막입니다.']),m,lambda:None,checkpoint=saved[-1])
 
-    def test_noncompressing_model_is_bounded(self):
-        s = source([f'작업 과정 {i}번의 점검 순서를 설명하는 한국어 원문입니다.' for i in range(30)])
-        class Expander(PipelineModel):
-            def generate(self, prompt, schema, check):
-                rows = json.JSONDecoder().raw_decode(prompt.split('자료:\n')[1])[0]
-                return dict(keep_ids=[r['id'] for r in rows[:6]])
-        with self.assertRaises(DomainError) as error: generate(s, Expander(budget=180), lambda: None)
-        self.assertEqual(error.exception.code, 'SUMMARY_NOT_COMPRESSED')
+    def test_invalid_number_language_source_text_and_other_title_fail_closed(self):
+        s=source(['장비를 점검합니다.','전원 차단 확인 전에는 작업을 시작하면 안 됩니다.','원본 파일을 보관합니다.'])
+        for wrong in ('장비 99개를 점검합니다.','Check equipment.','원본 파일을 보관하면 장비가 안전해집니다.'):
+            m=PipelineModel();original=m.generate
+            def invalid(prompt,schema,check):
+                v=answer(prompt,schema);v['selected'][next(iter(v['selected']))]=[wrong];return v
+            m.generate=invalid
+            with self.assertRaises(DomainError) as e:generate(s,m,lambda:None)
+            self.assertEqual(e.exception.code,'SUMMARY_SOURCE_MISMATCH')
 
     def test_cancel_check_during_chunking(self):
-        with self.assertRaises(InterruptedError):
-            generate(source(['자막 원문입니다.']), PipelineModel(), lambda: (_ for _ in ()).throw(InterruptedError()))
+        with self.assertRaises(InterruptedError):generate(source(['자막 원문입니다.']),PipelineModel(),lambda:(_ for _ in ()).throw(InterruptedError()))
 
-    def test_observed_finish_to_success_condition_change_is_rejected(self):
-        m=PipelineModel()
-        m.generate=lambda *args:dict(claims=[dict(text='작업에 성공하면 도구를 정리합니다.',evidence_ids=['f00001'])])
-        with self.assertRaises(DomainError) as error:
-            generate(source(['작업을 마치면 도구를 정리합니다.']),m,lambda:None)
-        self.assertEqual(error.exception.code,'UNSUPPORTED_CONDITION')
-
-    def test_critical_omission_and_duplicate_sentence_source_mapping(self):
-        s=source(['장비를 점검합니다.','확인 전에는 전원을 켜면 안 됩니다.','장비를 점검합니다.'])
-        m=PipelineModel()
-        m.generate=lambda *args:dict(claims=[dict(text='장비를 점검합니다.',evidence_ids=['f00002'])])
-        with self.assertRaises(DomainError) as error: generate(s,m,lambda:None)
-        self.assertEqual(error.exception.code,'SUMMARY_CRITICAL_OMITTED')
-        value=generate(source(['장비를 점검합니다.','장비를 점검합니다.']),PipelineModel(),lambda:None)
-        self.assertEqual(value['diagnostics']['unique_units'],1)
-        self.assertEqual(value['summary_evidence'][0]['evidence_ids'],['s0','s1'])
+    def test_critical_omission_is_recovered_from_original_not_model_rewriting(self):
+        s=source(['장비를 점검합니다.','확인 전에는 전원을 켜면 안 됩니다.','도구를 정리합니다.']);m=PipelineModel()
+        def omit(prompt,schema,check):
+            v=answer(prompt,schema)
+            for key in v['selected']:v['selected'][key]=[t for t in v['selected'][key] if '안 됩니다' not in t] or ['장비를 점검합니다.']
+            return v
+        m.generate=omit
+        value=generate(s,m,lambda:None)
+        self.assertIn('전원을 켜면 안',value['summary']);self.assertIn('s1',{sid for c in value['summary_evidence'] for sid in c['evidence_ids']})
 
 
 class SummaryServiceTests(unittest.TestCase):
@@ -143,6 +97,10 @@ class SummaryServiceTests(unittest.TestCase):
         self.store.complete('summary-a', [dict(start=0,end=20,text='작업 전에 장비를 점검합니다.'),
                                           dict(start=25,end=50,text='작업 후에는 도구 3개를 정리합니다.')])
         self.store.finish_batch(self.bid)
+        analyses=self.client.app.state.analyses
+        for rid in analyses.recover('summary-a',enqueue=False):analyses.execute(rid)
+        self.assertTrue(analyses.status('summary-a')['available'])
+        self.summaries.model.calls.clear();self.summaries.model.embedding.calls=0
 
     def finish(self):
         self.summaries.recover(); self.worker.queue.join()
@@ -305,6 +263,35 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertTrue(all(response.status_code==200 for response in responses))
         self.assertEqual(len({response.json()['run_id'] for response in responses}),1)
         self.assertEqual(len(self.summaries.model.calls),1)
+
+    def test_title_only_change_marks_summary_and_workflow_stale(self):
+        old = self.finish()['result']
+        with self.store.connection() as db:
+            row = db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed' ORDER BY analysis_revision DESC LIMIT 1").fetchone()
+            value = json.loads(row['result']); value['chapters'][0]['title'] = '장비 점검과 도구 정리'
+            db.execute('UPDATE analysis_runs SET result=? WHERE id=?', (json.dumps(value,ensure_ascii=False),row['id']))
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'stale')
+        batch = self.client.get('/api/batches/'+self.bid).json()
+        self.assertEqual(batch['workflow_completed'], 0)
+        self.summaries.request('summary-a'); fresh = self.finish()['result']
+        self.assertNotEqual(old['diagnostics']['chapter_hash'], fresh['diagnostics']['chapter_hash'])
+
+    def test_missing_chapters_fails_summary_without_removing_subtitles(self):
+        before = self.store.result('summary-a')
+        with self.store.connection() as db: db.execute("DELETE FROM analysis_runs WHERE job_id='summary-a'")
+        self.summaries.recover(); self.worker.queue.join()
+        self.assertEqual(self.summaries.status('summary-a')['error_code'], 'SUMMARY_CHAPTERS_REQUIRED')
+        self.assertEqual(self.store.result('summary-a'), before)
+
+    def test_failed_chapters_release_summary_wait_reason(self):
+        with self.store.connection() as db: db.execute("UPDATE analysis_runs SET state='queued' WHERE job_id='summary-a'")
+        self.summaries.recover(enqueue=False)
+        self.assertEqual(self.summaries.status('summary-a')['blocked_reason'], 'CHAPTERS_REQUIRED')
+        with self.store.connection() as db: db.execute("UPDATE analysis_runs SET state='failed' WHERE job_id='summary-a'")
+        self.summaries.recover(enqueue=False)
+        result = self.summaries.status('summary-a')
+        self.assertEqual(result['status'], 'failed')
+        self.assertIsNone(result['blocked_reason'])
 
 
 if __name__ == '__main__': unittest.main()

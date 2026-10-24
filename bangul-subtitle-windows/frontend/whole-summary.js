@@ -10,13 +10,14 @@ window.WholeSummaryUI=(()=>{
   const legacy=!ready&&data?.freshness!=='stale'?window.AnalysisUI?.legacySummary():null;
   const summary=ready?data.result.summary:legacy;
   const stale=data?.freshness==='stale'||Boolean(data?.available&&!ready);
-  const labels={unavailable:'아직 작성된 전체 요약이 없습니다.',queued:'전체 요약 대기 중입니다. 다른 영상의 자막 처리를 먼저 마칩니다.',running:'전체 요약을 작성하고 있습니다.',completed:'전체 요약이 준비됐습니다.',failed:'전체 요약을 작성하지 못했습니다. 다시 시도해주세요.',cancelled:'전체 요약 생성을 취소했습니다.',stale:'저장 자막이 바뀌었습니다. 전체 요약을 갱신해주세요.'};
+  const labels={unavailable:'아직 작성된 전체 요약이 없습니다.',queued:'전체 요약을 작성할 차례를 기다리고 있습니다.',running:'전체 요약을 작성하고 있습니다.',completed:'전체 요약이 준비됐습니다.',failed:'전체 요약을 작성하지 못했습니다. 다시 시도해주세요.',cancelled:'전체 요약 생성을 취소했습니다.',stale:'저장 자막이나 목차가 바뀌었습니다. 전체 요약을 갱신해주세요.'};
   const phases={waiting_resource:'전체 요약 모델을 준비하면 자동으로 이어서 작성합니다.',loading:'전체 요약 모델을 불러오고 있습니다.',chunking:'전체 자막을 읽고 있습니다.',reducing:'긴 영상의 주요 내용을 정리하고 있습니다.',summary:'주요 내용을 모아 전체 요약을 작성하고 있습니다.'};
   el('whole-summary-state').textContent=data?.status==='queued'?'대기 중':busy()?'작성 중':stale?'갱신 필요':summary?(dirty()?'저장본 기준 · 미저장 수정 있음':'준비 완료'):data?.status==='failed'?'작성 실패':data?.status==='cancelled'?'취소됨':'준비 전';
   let status=error||data?.error||(busy()?phases[data?.phase]:null)||labels[data?.status]||'전체 요약 상태를 확인하고 있습니다.';
   if(stale)status+=' · 현재 저장본으로 갱신이 필요합니다.';
   if(dirty())status+=' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
   if(data?.blocked_reason==='CONFIG_CHANGED')status='요약 설정이 바뀌었습니다. 진행 중인 요약을 취소한 뒤 다시 요청해주세요.';
+  if(data?.blocked_reason==='CHAPTERS_REQUIRED')status='목차와 제목이 준비되면 전체 요약을 작성합니다.';
   if(data?.resource&&!data.resource.available)status+=' · '+data.resource.reason;
   el('whole-summary-status').textContent=status;
   el('whole-summary-status').classList.toggle('error',Boolean(error||data?.error));

@@ -7,6 +7,7 @@ import uuid
 from .analysis_schema import capture_source, snapshot_hash, validate_source, SourceContractError
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
+from .summary_context import capture_chapters, chapter_digest
 
 
 def register(db, job_id, token):
@@ -52,10 +53,17 @@ class Summaries:
             saved = db.execute("SELECT * FROM summary_runs WHERE job_id=? AND state='completed' ORDER BY summary_revision DESC LIMIT 1", (job_id,)).fetchone()
             digest = None
             if saved and saved['source_revision'] == job['revision']:
-                try: digest = snapshot_hash(capture_source(db, job_id))
+                try:
+                    source = capture_source(db, job_id)
+                    digest = snapshot_hash(source)
                 except SourceContractError: pass
             ready = bool(saved and saved['source_revision'] == job['revision']
                 and saved['snapshot_hash'] == digest and saved['config_fingerprint'] == token)
+            if ready:
+                try:
+                    chapters=capture_chapters(db,source)
+                    ready=json.loads(saved['result'])['diagnostics'].get('chapter_hash')==chapter_digest(chapters)
+                except (DomainError,SourceContractError,ValueError,KeyError,TypeError): ready=False
             status = latest['state'] if latest else 'unavailable'
             if saved and not ready and status not in ('pending','queued','running','failed','cancelled'): status = 'stale'
             return dict(status='queued' if status=='pending' else status,
@@ -73,15 +81,18 @@ class Summaries:
             try: source = capture_source(db, job_id)
             except SourceContractError as exc: raise DomainError(str(exc), exc.status) from None
             digest, token = snapshot_hash(source), fingerprint(self.model)
+            try: binding=chapter_digest(capture_chapters(db,source))
+            except (DomainError,SourceContractError): binding=None
             previous = db.execute('SELECT * FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1', (job_id,)).fetchone()
             if previous:
                 same = previous['snapshot_hash'] == digest and previous['config_fingerprint'] == token
                 if previous['state'] in ('pending','queued','running'):
                     if not same: raise DomainError('진행 중인 전체 요약을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409)
                     return self.status(job_id)
-                if same and previous['state'] == 'completed': return self.status(job_id)
+                if same and previous['state'] == 'completed' and binding==json.loads(previous['result']).get('diagnostics',{}).get('chapter_hash'):
+                    return self.status(job_id)
             rid = register(db, job_id, token)
-            if previous and previous['state']=='failed' and same:
+            if previous and previous['state']=='failed' and same and binding==json.loads(previous['checkpoint']).get('chapter_hash'):
                 db.execute('UPDATE summary_runs SET checkpoint=? WHERE id=?', (previous['checkpoint'], rid))
         self.recover()
         return self.status(job_id)
@@ -101,6 +112,15 @@ class Summaries:
             notify = []
             for row in rows:
                 reason = 'CONFIG_CHANGED' if row['config_fingerprint'] != token else 'MODEL_MISSING' if not available else None
+                if reason is None:
+                    try: capture_chapters(db,validate_source(row['source_snapshot'],require_text=True))
+                    except (DomainError,SourceContractError):
+                        active=db.execute("SELECT 1 FROM analysis_runs WHERE job_id=? AND state IN ('queued','running') UNION ALL SELECT 1 FROM analysis_requests WHERE job_id=? AND state='pending'",(row['job_id'],row['job_id'])).fetchone()
+                        if not active:
+                            db.execute("UPDATE summary_runs SET state='failed',phase='failed',blocked_reason=NULL,error_code='SUMMARY_CHAPTERS_REQUIRED',error=?,finished=? WHERE id=?",
+                                ('현재 자막과 대응하는 목차·제목을 먼저 준비한 뒤 전체 요약을 다시 요청해주세요.',time.time(),row['id']))
+                            continue
+                        reason='CHAPTERS_REQUIRED'
                 db.execute('UPDATE summary_runs SET blocked_reason=?,phase=? WHERE id=?',
                     (reason, 'waiting_resource' if reason else 'waiting_worker', row['id']))
                 if reason or row['id'] in self.notified: continue
@@ -140,10 +160,12 @@ class Summaries:
             source = validate_source(run['source_snapshot'], require_text=True)
             if snapshot_hash(source) != run['snapshot_hash'] or fingerprint(self.model) != run['config_fingerprint']:
                 raise DomainError('전체 요약의 고정 입력이나 모델 설정이 변경됐습니다. 다시 요청해주세요.', 409)
+            with self.store.connection() as db:
+                chapters=capture_chapters(db,source)
             before = dict(getattr(self.model, 'metrics', {}))
             payload = generate(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
                 save=lambda value: self.update(rid, checkpoint=json.dumps(value, ensure_ascii=False)),
-                phase=lambda value: self.update(rid, phase=value))
+                phase=lambda value: self.update(rid, phase=value),chapters=chapters)
             check()
             metrics = dict(getattr(self.model, 'metrics', {}))
             for key in ('calls','load_seconds','generation_seconds','prompt_tokens','completion_tokens'):

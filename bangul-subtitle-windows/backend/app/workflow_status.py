@@ -1,6 +1,8 @@
 """Read-only workflow metadata. Subtitle readiness remains jobs.state=completed."""
+import json
 from .analysis_topics import fingerprint as chapter_fingerprint
 from .summary_generation import fingerprint as summary_fingerprint
+from .summary_context import chapter_digest
 
 
 def snapshot(store, batch, analyses, summaries):
@@ -11,15 +13,21 @@ def snapshot(store, batch, analyses, summaries):
         db.execute('BEGIN')
         for job in batch['jobs']:
             stages = []
+            chapters=None
             if analyses:
-                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,progress
+                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,progress,result
                     FROM analysis_runs WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1''', (job['id'],)).fetchone()
                 pending = db.execute("SELECT blocked_reason FROM analysis_requests WHERE job_id=? AND state='pending' ORDER BY created DESC LIMIT 1", (job['id'],)).fetchone()
                 stages.append(stage(run, pending, job, chapter_token, 'chapter'))
+                if run and run['state']=='completed': chapters=json.loads(run['result']).get('chapters')
             if summaries:
-                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished
+                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished,result
                     FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''', (job['id'],)).fetchone()
                 stages.append(stage(run, None, job, summary_token, 'summary'))
+                if run and stages[-1]['state']=='completed':
+                    binding=json.loads(run['result']).get('diagnostics',{}).get('chapter_hash')
+                    if not chapters or binding!=chapter_digest(chapters):
+                        stages[-1].update(state='stale',phase='summary_stale')
             state, phase, error, finished = job['state'], job.get('processing_phase'), job.get('error'), None
             if job['state'] == 'completed':
                 active = next((s for s in stages if s['state'] == 'running'), None)

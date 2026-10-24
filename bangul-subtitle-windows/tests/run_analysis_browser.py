@@ -33,10 +33,10 @@ def serve(folder,port):
             super().__init__(settings);self.embedding=Embedding([[1.,0.],[0.,1.]])
         def generate(self,prompt,schema,check):
             model_calls.append(1)
-            result=super().generate(prompt,schema,check)
-            if 'claims' in schema['properties']:
-                rows=json.JSONDecoder().raw_decode(prompt.split('자료:\n')[1])[0]
-                result=dict(claims=[dict(text=r['text'].strip(),evidence_ids=[r['id']]) for r in rows[:schema['properties']['claims']['minItems']]])
+            result={} if "selected" in schema["properties"] else super().generate(prompt,schema,check)
+            if 'selected' in schema['properties']:
+                from summary_fixtures import answer
+                result=answer(prompt,schema)
             if 'titles' in result:
                 for i,item in enumerate(result['titles'],1):item['title']='작업 준비' if i==1 else '작업 후 정리'
             return result
