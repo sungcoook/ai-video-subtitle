@@ -117,8 +117,9 @@ function renderResult(){
  const body=$('subtitle-body'),rows=$('subtitle-rows'),scroll=body.scrollTop;rows.replaceChildren();rows.dataset.chaptersKey='';body.dataset.gapKey='';
  const segments=state.result?.segments||[];$('segment-count').textContent=`${segments.length}개 구간${job?.segmentation_mode==='adaptive'?' · 가독성 실험':job?.segmentation_note?(job.segmentation_timing==='original-fallback'?' · 원구간 유지':' · 일부 긴 구간 유지'):''}`;$('segment-count').title=job?.segmentation_note||'';
  // Segmentation diagnostics remain in the response; no auxiliary split UI.
- if(!job||!state.result||job.state!=='completed'||!segments.length){
-  const empty=node('div','empty-state');let title='검수할 자막을 기다리고 있습니다',text='왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요. 완료된 영상은 처리 중에도 검수할 수 있습니다.';
+ const emptyResult=!job||!state.result||job.state!=='completed'||!segments.length;body.classList.toggle('has-empty-state',emptyResult);
+ if(emptyResult){
+  const empty=node('div','empty-state');let title='검토할 자막을 기다리고 있습니다',text='왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요. 완료된 영상은 처리 중에도 검토할 수 있습니다.';
   if(job){title=job.state==='completed'?'인식된 자막이 없습니다':job.state==='failed'?'영상 처리에 실패했습니다':job.state==='processing'?'방울이가 영상을 보면서 자막을 만드는 중이에요':'자막 생성 대기 중';text=job.error||(job.state==='completed'?'무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다.':job.state==='processing'?'왼쪽 처리 현황에서 실제 진행 상태를 확인할 수 있습니다.':'작업을 시작하면 이름순으로 처리됩니다.');}
   if(job?.state==='stop_requested'){title='일시중지 처리 중입니다';text=state.batch.stop_notice||'일시중지되었습니다.';}
   if(job?.state==='stopped'){title='자막 생성을 일시중지했습니다';text=state.batch.restart_notice||'재시작하면 마지막 확정 체크포인트부터 이어서 생성합니다.';}

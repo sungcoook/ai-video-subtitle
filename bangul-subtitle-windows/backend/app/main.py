@@ -484,7 +484,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     def review(job_id: str, body: ReviewBody):
         job = app.state.store.job(job_id)
         if job['state'] != 'completed' or job['revision'] != body.revision:
-            raise DomainError('최신 저장 결과를 불러온 후 검수해주세요.', 409)
+            raise DomainError('최신 저장 결과를 불러온 후 검토해주세요.', 409)
         requested = [s.id for s in body.segments]
         ids = {row['id'] for row in app.state.store.segments(job_id)}
         # New unsaved draft segments contain text only; review never persists it.
@@ -492,7 +492,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         if (sum(len(s.text) for s in body.segments) > 2000
                 or len({s.id for s in body.segments}) != len(body.segments)
                 or any(s.id not in ids for s in body.segments)):
-            raise DomainError('검수 요청의 구간 또는 분량이 올바르지 않습니다.')
+            raise DomainError('검토 요청의 구간 또는 분량이 올바르지 않습니다.')
         return korean_review.review(body.segments)
 
     @app.get('/api/videos/{job_id}/download')

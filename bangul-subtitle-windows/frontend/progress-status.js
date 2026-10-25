@@ -74,7 +74,7 @@
     const workflowPhases={chapter_boundaries:'목차 생성 중',chapter_titles:'목차별 제목 생성 중',summary_generation:'전체 요약 생성 중',chapter_waiting:'목차 생성 대기',summary_waiting:'전체 요약 생성 대기',chapter_blocked:'목차 모델 준비를 기다리는 중',summary_blocked:'요약 모델 준비를 기다리는 중',chapter_titles_failed:'목차별 제목 생성 실패',chapter_titles_cancelled:'목차별 제목 생성 취소',chapter_failed:'목차 생성 실패 · 재시도 필요',summary_failed:'전체 요약 생성 실패 · 재시도 필요',chapter_cancelled:'목차 생성 취소됨',summary_cancelled:'전체 요약 생성 취소됨',chapter_stale:'목차 갱신 필요',summary_stale:'전체 요약 갱신 필요'};
     if (current?.state==='completed' && current.workflow_state!=='completed' && workflowPhases[current.workflow_phase]) {
       label=workflowPhases[current.workflow_phase];
-      description=current.workflow_error||'자막은 검수할 수 있습니다. 목차·제목·전체 요약이 모두 저장되면 처리완료로 표시합니다.';
+      description=current.workflow_error||'자막은 검토할 수 있습니다. 목차·제목·전체 요약이 모두 저장되면 처리완료로 표시합니다.';
     } else if (processing && phases[processing.processing_phase]) {
       [label, description] = phases[processing.processing_phase];
     } else if (processing && processing.progress > 0) {

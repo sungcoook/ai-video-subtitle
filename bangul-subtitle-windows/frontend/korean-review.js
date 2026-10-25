@@ -36,7 +36,7 @@ window.KoreanReview = (() => {
   if(!state.editing||!input.isConnected||wrappers.get(id)?.input!==input||input.dataset.composing)return;
   const before=input.value, old=cache.get(id), c=issue.change;
   if(before!==reviewedText||state.draft.get(id)!==before||!validIssue(before,issue)){
-   changed(id);appliedMessage('문구가 바뀌어 다시 검수합니다.');return;
+   changed(id);appliedMessage('문구가 바뀌어 다시 검토합니다.');return;
   }
   const expected=before.slice(0,c.start)+c.replacement+before.slice(c.end);
   if(expected.length>input.maxLength){appliedMessage('자막 최대 글자 수를 초과하여 적용하지 않았습니다.');return;}
@@ -93,12 +93,12 @@ window.KoreanReview = (() => {
      if(segments.length===8||length+text.length>2000)break;
      segments.push({id:s.id,text});length+=text.length;
     }
-    if(!segments.length){const count=[...cache.values()].reduce((n,item)=>n+item.issues.length,0);message='검수 완료 · '+(count?`검토 후보 ${count}개`:'검토할 후보 없음')+(skipped?` · 긴 구간 ${skipped}개는 수동 확인`:'');notice();break;}
-    message='검수 중 · 입력과 저장은 계속 가능합니다.';notice();
+    if(!segments.length){const count=[...cache.values()].reduce((n,item)=>n+item.issues.length,0);message='검토 완료 · '+(count?`검토 후보 ${count}개`:'검토할 후보 없음')+(skipped?` · 긴 구간 ${skipped}개는 수동 확인`:'');notice();break;}
+    message='검토 중 · 입력과 저장은 계속 가능합니다.';notice();
     controller=new AbortController();
     const response=await fetch(appURL(`/api/videos/${state.selected}/review`),{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Token':state.config.token},body:JSON.stringify({revision:state.result.job.revision,segments}),signal:controller.signal});
     if(response.status===429&&retries++<2){await new Promise(r=>setTimeout(r,1200));continue;}
-    if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'검수 불가 · 편집과 저장은 계속 가능합니다.');}retries=0;
+    if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'검토 불가 · 편집과 저장은 계속 가능합니다.');}retries=0;
     const result=await response.json();if(version!==generation||!key)break;
     if(dictionaryVersion&&result.dictionary_version!==dictionaryVersion){cache.clear();for(const id of wrappers.keys())paint(id);}dictionaryVersion=result.dictionary_version;
     for(const item of result.items){if(state.draft.get(item.id)===item.text&&!wrappers.get(item.id)?.input.dataset.composing){item.issues=item.issues.filter(i=>validIssue(item.text,i));cache.set(item.id,item);pending.delete(item.id);paint(item.id);}}

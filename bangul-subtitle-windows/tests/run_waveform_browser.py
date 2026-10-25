@@ -117,6 +117,18 @@ def run():
             """)
             wait("document.getElementById('current-waveform').dataset.ready==='true'&&__waves.filter(w=>!w.__gone).length===1")
             time.sleep(.2)
+            wait("Boolean(document.querySelector('#subtitle-rows .processing-mascot')?.complete&&document.querySelector('#subtitle-rows .processing-mascot')?.naturalWidth)")
+            for width,height in ((1366,768),(1024,600),(390,844),(1024,480)):
+                cdp.call('Emulation.setDeviceMetricsOverride', {'width':width,'height':height,'deviceScaleFactor':1,'mobile':False})
+                cdp.evaluate("document.querySelector('.results').scrollIntoView({block:'start'});document.getElementById('subtitle-body').scrollTop=0;document.fonts.ready")
+                time.sleep(.1)
+                layout=cdp.evaluate("(()=>{const b=document.getElementById('subtitle-body'),r=b.getBoundingClientRect(),s=getComputedStyle(b),items=[...document.querySelector('.empty-state').children].map(n=>n.getBoundingClientRect());return {width:innerWidth,top:r.top,bottom:r.bottom,height:r.height,clientHeight:b.clientHeight,scrollHeight:b.scrollHeight,scrollTop:b.scrollTop,paddingTop:s.paddingTop,paddingBottom:s.paddingBottom,contentTop:Math.min(...items.map(r=>r.top)),contentBottom:Math.max(...items.map(r=>r.bottom))}})()")
+                print('PROCESSING_NOTICE_LAYOUT',json.dumps(layout),flush=True)
+                shot(f'processing-centered-{width}x{height}.png')
+                check(f'processing_notice_centered_{width}x{height}', "(()=>{const body=document.getElementById('subtitle-body'),box=body.getBoundingClientRect(),items=[...document.querySelector('.empty-state').children].map(n=>n.getBoundingClientRect()),top=Math.min(...items.map(r=>r.top)),bottom=Math.max(...items.map(r=>r.bottom));const style=getComputedStyle(body),available=body.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);return bottom-top<=available?Math.abs((top+bottom)/2-(box.top+box.bottom)/2)<3&&top>=box.top&&bottom<=box.bottom:body.scrollHeight>body.clientHeight&&top>=box.top&&bottom<=box.top+body.scrollHeight})()")
+                check(f'processing_notice_no_horizontal_overflow_{width}x{height}', "document.documentElement.scrollWidth<=innerWidth+1&&document.getElementById('subtitle-body').scrollWidth<=document.getElementById('subtitle-body').clientWidth+1")
+            cdp.call('Emulation.setDeviceMetricsOverride', {'width':1440,'height':1000,'deviceScaleFactor':1,'mobile':False})
+            time.sleep(.4)  # Finish the resize redraw before measuring progress-only redraws.
             check('real_nonuniform_audio_peaks', "__waves.filter(w=>!w.__gone).every(w=>new Set(w.getDecodedData().getChannelData(0)).size>100)")
             check('light_lime_base_vivid_lime_progress_no_cursor', "__waves.filter(w=>!w.__gone).every(w=>w.options.waveColor==='#D9F99D'&&w.options.progressColor==='#84CC16'&&w.options.cursorWidth===0&&getComputedStyle(w.getWrapper().querySelector('[part=cursor]')).width==='0px')")
             check('shadow_styles_applied_and_wave_layers_overlap', "__waves.filter(w=>!w.__gone).every(w=>getComputedStyle(w.getWrapper().querySelector('[part=progress]')).position==='absolute'&&Math.abs(w.getWrapper().querySelector('[part=progress]').getBoundingClientRect().top-w.getWrapper().querySelector('[part=canvases]').getBoundingClientRect().top)<1&&w.getWrapper().getBoundingClientRect().height===(w.__host.closest('#current-waveform')?52:38))")

@@ -49,7 +49,7 @@ window.DictionaryLearning=(()=>{
    const result=await api(`/api/videos/${current.job}/dictionary-register`,{method:'POST',body:JSON.stringify({revision:current.revision,dictionary_version:current.result.dictionary_version,pairs,excluded_pairs:current.excluded})});
    if(request!==version||context!==current)return;
    shell();panel.querySelector('strong').textContent=result.added?`사전에 ${result.added}개 추가했습니다.`:'이미 사전에 등록된 표현입니다.';
-   panel.querySelector('.learning-heading button').textContent='닫기';status('다음 자막 검수부터 적용됩니다.');
+   panel.querySelector('.learning-heading button').textContent='닫기';status('다음 자막 검토부터 적용됩니다.');
   }catch(error){if(request===version&&context===current){panel.querySelector('.learning-heading button').disabled=false;status('사전에는 추가하지 못했습니다. 자막 저장은 유지됩니다. '+error.message,true);const row=actions();row.append(button('다시 확인',load));panel.append(row);}}
  }
  function afterSave(job,revision,excluded){context={job,revision,excluded};load();}

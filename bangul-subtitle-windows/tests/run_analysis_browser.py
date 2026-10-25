@@ -128,7 +128,7 @@ def run():
                 check(f'{width}: no page horizontal overflow',"document.documentElement.scrollWidth<=innerWidth+1")
                 check(f'{width}: one scroll area',"['analysis-panel','whole-summary','chapter-navigation','chapter-list','whole-summary-content','subtitle-rows'].every(id=>!['auto','scroll'].includes(getComputedStyle(document.getElementById(id)).overflowY))")
                 check(f'{width}: summary collapsed by default',"!document.getElementById('whole-summary').open&&document.getElementById('summary-toggle').getAttribute('aria-expanded')==='false'")
-                check(f'{width}: no analysis tab',"!document.getElementById('view-analysis')&&!document.querySelector('.analysis-view-tabs')&&document.querySelector('.result-top h2').textContent==='자막 검수'")
+                check(f'{width}: no analysis tab',"!document.getElementById('view-analysis')&&!document.querySelector('.analysis-view-tabs')&&document.querySelector('.result-top h2').textContent==='자막 검토'")
                 check(f'{width}: chapter headings map to owned cues',"(()=>{let headings=[...document.querySelectorAll('.transcript-chapter')];return headings.length===2&&headings.every(h=>h.nextElementSibling.dataset.segment===h.dataset.firstCue)&&headings[0].textContent.includes('작업 준비')&&headings[1].textContent.includes('작업 후 정리')})()")
                 cdp.evaluate("document.getElementById('review-video').pause();document.querySelectorAll('#chapter-list button')[1].click()")
                 wait("!document.getElementById('review-video').seeking&&Math.abs(document.getElementById('review-video').currentTime-25)<.2")

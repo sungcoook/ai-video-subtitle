@@ -23,7 +23,7 @@ class KoreanReview:
 
     def review(self, items):
         if not self.lock.acquire(blocking=False):
-            raise DomainError('다른 자막을 검수 중입니다. 잠시 후 다시 시도해주세요.', 429)
+            raise DomainError('다른 자막을 검토 중입니다. 잠시 후 다시 시도해주세요.', 429)
         try:
             version = self.dictionary.load()
             if version != self.dictionary_version:
@@ -41,7 +41,7 @@ class KoreanReview:
         except DomainError:
             raise
         except Exception:
-            raise DomainError('용어 사전 검수를 사용할 수 없습니다. 편집·저장은 계속 가능합니다.', 503) from None
+            raise DomainError('용어 사전 검토를 사용할 수 없습니다. 편집·저장은 계속 가능합니다.', 503) from None
         finally:
             self.lock.release()
 
