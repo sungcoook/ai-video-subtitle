@@ -10,6 +10,7 @@ import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'tests'))
 from backend.app.analysis_model import LlamaTextModel
+from backend.app.analysis_model_spec import SUMMARY_SPEC
 from backend.app.config import Settings
 from backend.app.summary_generation import generate
 from test_analysis_topics import source
@@ -42,6 +43,7 @@ def cases():
         noisy=dataset([('자료 검수',['강의 주제 자료 검수 자료 항목 누락 있는지 확인 표의 열 이름 서로 맞춰 비교']),
                        ('결과 보관',['원본 파일 따로 보관 수정한 부분 기록 결과 공유 전에 접근 권한 확인'])]),
         long=dataset([(t,[r+f' 이 내용은 자료 항목 {i}번에도 적용합니다.' for i in range(20) for r in rows]) for t,rows in few]),
+        over_context=dataset([(t,[r+f' 이 내용은 자료 항목 {i}번에도 적용합니다.' for i in range(40) for r in rows]) for t,rows in few]),
         unpunctuated=dataset([(t,[' '.join(r.rstrip('.') for r in rows)]) for t,rows in few]))
 
 
@@ -49,7 +51,7 @@ def run():
     parser=argparse.ArgumentParser()
     parser.add_argument('--case',default='few',choices=['all',*cases()])
     parser.add_argument('--output',type=Path,default=ROOT/'.state/summary-quality.json')
-    args=parser.parse_args();model=LlamaTextModel(Settings(root=ROOT))
+    args=parser.parse_args();model=LlamaTextModel(Settings(root=ROOT),spec=SUMMARY_SPEC,model_env='SUBTITLE_SUMMARY_MODEL')
     database=ROOT/'workspace/data/workspace.sqlite3'
     if database.exists():
         with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
@@ -64,16 +66,17 @@ def run():
     try:
         for name,(snapshot,chapters) in cases().items():
             if args.case not in ('all',name):continue
-            before=dict(model.metrics);started=time.monotonic();model.deadline=started+300;output_start=len(outputs)
+            before=dict(model.metrics);started=time.monotonic();model.deadline=started+600;output_start=len(outputs)
             row=dict(case=name,chapters=len(chapters),source_segments=len(snapshot.segments))
             def check():
                 if time.monotonic()>model.deadline:raise TimeoutError('evaluation deadline')
             try:row.update(status='completed',result=generate(snapshot,model,check,chapters=chapters))
             except Exception as exc:
                 code=getattr(exc,'code',type(exc).__name__)
-                # The original hard fragment case remains in the report. Its
-                # grammar experiment failed; safe rejection is the shipped contract.
-                rejected=name=='noisy' and code=='SUMMARY_SENTENCE_INVALID'
+                # Keep fragmentary input failures visible, never count rejection
+                # as successful summary quality. Meta leakage is now caught after
+                # the bounded 4B retry rather than published as lecture content.
+                rejected=name=='noisy' and code in ('SUMMARY_SENTENCE_INVALID','SUMMARY_META_INVALID')
                 row.update(status='rejected' if rejected else 'failed',error=str(exc),code=code,
                            summary_quality_pass=False,expected_rejection=rejected)
             row.update(seconds=time.monotonic()-started,metrics={k:v-before.get(k,0) if k in

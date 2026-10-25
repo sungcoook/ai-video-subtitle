@@ -33,8 +33,9 @@ def serve(folder,port):
             super().__init__(settings);self.embedding=Embedding([[1.,0.],[0.,1.]])
         def generate(self,prompt,schema,check):
             model_calls.append(1)
-            result={} if "selected" in schema["properties"] else super().generate(prompt,schema,check)
-            if 'selected' in schema['properties']:
+            summary=bool({'selected','summary','note'} & set(schema['properties']))
+            result={} if summary else super().generate(prompt,schema,check)
+            if summary:
                 from summary_fixtures import answer
                 result=answer(prompt,schema)
             if 'titles' in result:
@@ -47,7 +48,8 @@ def serve(folder,port):
             frame=av.VideoFrame.from_ndarray(np.zeros((90,160,3),dtype=np.uint8),format='rgb24')
             for packet in stream.encode(frame):output.mux(packet)
         for packet in stream.encode():output.mux(packet)
-    app=create_app(Settings(root=folder),model_factory=lambda _:None,analysis_factory=BrowserModel,summary_auto_enabled=True)
+    app=create_app(Settings(root=folder),model_factory=lambda _:None,analysis_factory=BrowserModel,
+                   summary_factory=BrowserModel,summary_auto_enabled=True)
     original=app.router.lifespan_context
     @asynccontextmanager
     async def bootstrap(application):

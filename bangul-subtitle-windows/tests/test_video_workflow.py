@@ -21,26 +21,32 @@ class VideoWorkflowTests(unittest.TestCase):
         self.store=Store(self.settings.data/'workspace.sqlite3')
         self.worker=Worker(self.store,self.settings)
         self.analyses=Analyses(self.store,self.settings,self.worker,Model)
-        self.summaries=Summaries(self.store,self.worker,self.analyses.model,auto_enabled=True)
+        self.summaries=Summaries(self.store,self.worker,Model(self.settings),auto_enabled=True)
         self.worker.analyses,self.worker.summaries=self.analyses,self.summaries
         self.events=[];self.snapshots=[];self.current=None;self.hook=lambda phase:None
         source=Path(self.temp.name)/'fixture.mp4';source.write_bytes(b'never decoded')
         self.bid=self.store.register([dict(id=jid,name=jid+'.mp4',relative_path=jid+'.mp4',path=source,digest=jid*64,duration=60) for jid in ('a','b')])
         self.store.start(self.bid,'turbo')
-        generate=self.analyses.model.generate
-        def model_generate(prompt,schema,check):
-            phase='titles' if 'titles' in schema['properties'] else 'summary'
-            self.events.append((self.current,phase))
-            self.snapshots.append(self.snapshot())
-            self.hook(phase)
-            return generate(prompt,schema,check)
-        self.analyses.model.generate=model_generate
+        self.resident=set()
+        for label,model in (('titles',self.analyses.model),('summary',self.summaries.model)):
+            generate=model.generate
+            def model_generate(prompt,schema,check,original=generate):
+                phase='titles' if 'titles' in schema['properties'] else 'summary'
+                self.events.append((self.current,phase));self.snapshots.append(self.snapshot())
+                self.hook(phase)
+                return original(prompt,schema,check)
+            model.generate=model_generate
+            def start(check,key=label):
+                check();self.resident.add(key);self.assertEqual(len(self.resident),1)
+            def close(key=label):self.resident.discard(key)
+            model.start=start;model.close=close
         encode=self.analyses.model.embedding.encode
         def embed(texts,check):
             self.events.append((self.current,'boundaries'));self.snapshots.append(self.snapshot())
             return encode(texts,check)
         self.analyses.model.embedding.encode=embed
         def stt(job):
+            self.assertFalse(self.resident,'A text model must be released before the next STT')
             self.current=job['id'];self.events.append((self.current,'stt'))
             self.store.complete(job['id'],[dict(start=0,end=20,text='작업 전에 안전 점검을 합니다.'),dict(start=25,end=50,text='작업 후 도구를 정리합니다.')])
             self.snapshots.append(self.snapshot())
@@ -53,6 +59,7 @@ class VideoWorkflowTests(unittest.TestCase):
         self.worker.batch(self.bid)
         self.assertEqual(self.events,[(j,p) for j in ('a','b') for p in ('stt','boundaries','titles','summary')])
         self.assertEqual(self.snapshot()['workflow_completed'],2)
+        self.assertFalse(self.resident)
         self.assertTrue(self.worker.queue.empty(),'Inline execution must not enqueue duplicate work')
         self.assertEqual(self.snapshots[0]['completed'],1) # subtitle contract preserved
         self.assertEqual(self.snapshots[0]['workflow_completed'],0)

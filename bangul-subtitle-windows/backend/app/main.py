@@ -143,7 +143,8 @@ def ffmpeg_status(settings):
         return {'available': False, 'reason': 'FFmpeg 실행에 실패했습니다. 설정 경로를 확인해주세요.'}
 
 
-def create_app(settings=None, model_factory=None, analysis_factory=None, shutdown_callback=None, summary_auto_enabled=None):
+def create_app(settings=None, model_factory=None, analysis_factory=None, shutdown_callback=None, summary_auto_enabled=None,
+               summary_factory=None):
     settings = settings or Settings()
     if settings.root_path and (not re.fullmatch(r'(?:/[A-Za-z0-9._~-]+)+', settings.root_path)
                                or any(p in ('.', '..') for p in settings.root_path.split('/'))):
@@ -193,7 +194,11 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                                 auto_enabled=model_factory is None or analysis_factory is not None)
             app.state.analyses = worker.analyses = analyses
             from .summary_service import Summaries
-            app.state.summaries = worker.summaries = Summaries(store, worker, analyses.model,
+            from .analysis_model import LlamaTextModel
+            from .analysis_model_spec import SUMMARY_SPEC
+            summary_model = (summary_factory(settings) if summary_factory else
+                             LlamaTextModel(settings, spec=SUMMARY_SPEC, model_env='SUBTITLE_SUMMARY_MODEL'))
+            app.state.summaries = worker.summaries = Summaries(store, worker, summary_model,
                 auto_enabled=model_factory is None if summary_auto_enabled is None else summary_auto_enabled)
             app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
             worker.start()

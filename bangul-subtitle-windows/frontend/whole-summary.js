@@ -14,6 +14,7 @@ window.WholeSummaryUI=(()=>{
   const phases={waiting_resource:'전체 요약 모델을 준비하면 자동으로 이어서 작성합니다.',loading:'전체 요약 모델을 불러오고 있습니다.',chunking:'전체 자막을 읽고 있습니다.',reducing:'긴 영상의 주요 내용을 정리하고 있습니다.',summary:'주요 내용을 모아 전체 요약을 작성하고 있습니다.'};
   el('whole-summary-state').textContent=data?.status==='queued'?'대기 중':busy()?'작성 중':stale?'갱신 필요':summary?(dirty()?'저장본 기준 · 미저장 수정 있음':'준비 완료'):data?.status==='failed'?'작성 실패':data?.status==='cancelled'?'취소됨':'준비 전';
   let status=error||data?.error||(busy()?phases[data?.phase]:null)||labels[data?.status]||'전체 요약 상태를 확인하고 있습니다.';
+  if(data?.status==='failed'&&data?.request_config_current===false&&!error)status='이전 요약 방식에서 실패했습니다. 새 전체 요약 방식으로 다시 생성해주세요.';
   if(stale)status+=' · 현재 저장본으로 갱신이 필요합니다.';
   if(dirty())status+=' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
   if(data?.blocked_reason==='CONFIG_CHANGED')status='요약 설정이 바뀌었습니다. 진행 중인 요약을 취소한 뒤 다시 요청해주세요.';

@@ -148,6 +148,24 @@ class Worker:
         self.ensure_available()
         self.queue.put(('summary', run_id))
 
+    def release_text_models(self, keep=None):
+        """Only the serial worker switches stages; never keep two LLMs resident."""
+        seen = set()
+        for service in (self.analyses, self.summaries):
+            if service and service.model is not keep and id(service.model) not in seen:
+                seen.add(id(service.model))
+                try:
+                    service.model.close()
+                except Exception as exc:
+                    with self.activity_lock:
+                        self.fault = {'message': '이전 분석 모델을 해제하지 못해 새 추론을 중단했습니다. 서버를 정상 재시작해주세요.'}
+                    raise DomainError(self.fault['message'], 503) from exc
+
+    def prepare_text_model(self, service):
+        self.model = self.model_name = self.model_key = None
+        gc.collect()
+        self.release_text_models(keep=service.model)
+
     def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
         self.ensure_available()
         self.queue.put(('render', render_id, srt, cancel_event, max_bytes, reserve_bytes))
@@ -209,18 +227,14 @@ class Worker:
                     # No more model/file writes after unrecoverable state loss.
                     continue
                 if item[0] in ('analysis','summary'):
-                    self.model = self.model_name = self.model_key = None
-                    gc.collect()
-                    (self.analyses if item[0]=='analysis' else self.summaries).execute(item[1])
-                    if self.queue.empty():
-                        self.analyses.model.close()
+                    service = self.analyses if item[0]=='analysis' else self.summaries
+                    self.prepare_text_model(service)
+                    service.execute(item[1])
                 elif item[0] == 'batch':
-                    if self.analyses:
-                        self.analyses.model.close()
+                    self.release_text_models()
                     self.batch(item[1])
                 else:
-                    if self.analyses:
-                        self.analyses.model.close()
+                    self.release_text_models()
                     self.render(*item[1:])
             except Exception as exc:
                 # No media paths or subtitle content in logs.
@@ -228,6 +242,13 @@ class Worker:
                 if item:
                     self._recover_safely(item, exc)
             finally:
+                if self.queue.empty():
+                    try:
+                        self.release_text_models()
+                    except Exception as cleanup:
+                        # release_text_models already blocks future inference.
+                        # Keep recovery/queue accounting alive after close failure.
+                        logging.error('Text model cleanup failed (%s)', type(cleanup).__name__)
                 if item and item[0] == 'batch':
                     # Terminal progress is derived from the Store snapshot; do
                     # not retain one activity entry for every historical job.
@@ -249,14 +270,14 @@ class Worker:
                 break
             if not self._batch_running(batch_id): break
             if public['state'] == 'queued' and self.store.claim_job(public['id']):
-                if self.analyses: self.analyses.model.close()
+                self.release_text_models()
                 self._process_job(self.store.job(public['id']))
             if self.store.job(public['id'])['state'] == 'completed':
                 if not self._finish_video(public['id'], batch_id):
-                    if self.analyses: self.analyses.model.close()
+                    self.release_text_models()
                     return  # Pending resource: keep the batch active, never skip ahead.
         self.store.finish_batch(batch_id)
-        if self.analyses: self.analyses.model.close()
+        self.release_text_models()
 
     def _batch_running(self, batch_id):
         # Do not reload every video's metadata on every stage/idle retry.
@@ -271,10 +292,9 @@ class Worker:
             # Pausing waits for the current native stage to finish, then keeps
             # unstarted stages and all later videos intact for restart.
             if not self._batch_running(batch_id): return True
-            self.model = self.model_name = self.model_key = None
-            gc.collect()
             for rid in service.recover(job_id, enqueue=False) or []:
                 self.inline_operation = ('analysis' if service is self.analyses else 'summary', rid)
+                self.prepare_text_model(service)
                 service.execute(rid)
                 self.inline_operation = None
             status = service.status(job_id)

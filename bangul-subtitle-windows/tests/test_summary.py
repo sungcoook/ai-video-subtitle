@@ -24,7 +24,7 @@ from backend.app.summary_context import prepare_chapters
 
 class Model(OriginalModel):
     def generate(self,prompt,schema,check):
-        if 'selected' in schema['properties']:
+        if 'selected' in schema['properties'] or 'summary' in schema['properties'] or 'note' in schema['properties']:
             check();self.calls.append(prompt);return answer(prompt,schema)
         return super().generate(prompt,schema,check)
 
@@ -57,28 +57,32 @@ class SummaryGenerationTests(unittest.TestCase):
         self.assertEqual(resumed['summary'],value['summary'])
         with self.assertRaises(DomainError):generate(source(['바뀐 자막입니다.']),m,lambda:None,checkpoint=saved[-1])
 
-    def test_invalid_number_language_source_text_and_other_title_fail_closed(self):
+    def test_invalid_number_language_and_format_fail_closed(self):
         s=source(['장비를 점검합니다.','전원 차단 확인 전에는 작업을 시작하면 안 됩니다.','원본 파일을 보관합니다.'])
-        for wrong in ('장비 99개를 점검합니다.','Check equipment.','원본 파일을 보관하면 장비가 안전해집니다.'):
+        for wrong in ('장비 99개를 점검합니다. 전원을 켜면 안 됩니다. 원본 파일을 보관합니다.',
+                      'Check equipment. Keep the original file. Do not start work.',
+                      '장비를 점검합니다. 원본 파일을 보관합니다.'):
             m=PipelineModel();original=m.generate
             def invalid(prompt,schema,check):
-                v=answer(prompt,schema);v['selected'][next(iter(v['selected']))]=[wrong];return v
+                return dict(summary=wrong)
             m.generate=invalid
             with self.assertRaises(DomainError) as e:generate(s,m,lambda:None)
-            self.assertEqual(e.exception.code,'SUMMARY_SOURCE_MISMATCH')
+            self.assertIn(e.exception.code,('UNSUPPORTED_NUMBER','LANGUAGE_INVALID','SUMMARY_INCOMPLETE'))
 
     def test_cancel_check_during_chunking(self):
         with self.assertRaises(InterruptedError):generate(source(['자막 원문입니다.']),PipelineModel(),lambda:(_ for _ in ()).throw(InterruptedError()))
 
-    def test_critical_omission_is_recovered_from_original_not_model_rewriting(self):
+    def test_critical_omission_gets_one_bounded_repair_without_changing_source(self):
         s=source(['장비를 점검합니다.','확인 전에는 전원을 켜면 안 됩니다.','도구를 정리합니다.']);m=PipelineModel()
+        attempts=[]
         def omit(prompt,schema,check):
-            v=answer(prompt,schema)
-            for key in v['selected']:v['selected'][key]=[t for t in v['selected'][key] if '안 됩니다' not in t] or ['장비를 점검합니다.']
-            return v
+            attempts.append(prompt)
+            if len(attempts)==1:return dict(summary='이 강의는 장비 점검을 다룹니다. 장비를 점검합니다. 도구를 정리합니다.')
+            return answer(prompt,schema)
         m.generate=omit
         value=generate(s,m,lambda:None)
         self.assertIn('전원을 켜면 안',value['summary']);self.assertIn('s1',{sid for c in value['summary_evidence'] for sid in c['evidence_ids']})
+        self.assertEqual(len(attempts),2)
 
 
 class SummaryServiceTests(unittest.TestCase):
@@ -86,7 +90,7 @@ class SummaryServiceTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
         self.client = TestClient(create_app(self.settings, model_factory=lambda _: None,
-                                           analysis_factory=Model, summary_auto_enabled=True))
+                                           analysis_factory=Model, summary_factory=Model, summary_auto_enabled=True))
         self.client.__enter__(); self.addCleanup(lambda: self.client.__exit__(None,None,None))
         self.store, self.worker = self.client.app.state.store, self.client.app.state.worker
         self.summaries = self.client.app.state.summaries
@@ -108,11 +112,11 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertTrue(value['available'], value)
         return value
 
-    def test_stt_registers_atomically_and_uses_shared_worker_model(self):
+    def test_stt_registers_atomically_and_uses_distinct_summary_model(self):
         with self.store.connection() as db:
             rows = db.execute('SELECT * FROM summary_runs').fetchall()
         self.assertEqual(len(rows),1); self.assertEqual(rows[0]['source_revision'],0)
-        self.assertIs(self.summaries.model, self.client.app.state.analyses.model)
+        self.assertIsNot(self.summaries.model, self.client.app.state.analyses.model)
         result = self.finish()['result']
         self.assertIn('정리', result['summary'])
         self.assertEqual(result['source_revision'],0)

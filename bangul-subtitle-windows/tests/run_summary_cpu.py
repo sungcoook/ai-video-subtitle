@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT/'tests'))
 
 from backend.app.analysis_model import LlamaTextModel
+from backend.app.analysis_model_spec import SUMMARY_SPEC
 from backend.app.config import Settings
 from backend.app.summary_generation import generate, SAMPLING
 from test_analysis_topics import source
@@ -27,7 +28,7 @@ def run():
     args = parser.parse_args()
     settings = Settings()
     if args.threads: settings.cpu_threads = args.threads
-    model = LlamaTextModel(settings)
+    model = LlamaTextModel(settings,spec=SUMMARY_SPEC,model_env='SUBTITLE_SUMMARY_MODEL')
     observed = []
     actual_generate = model.generate
     def observe(*values, **options):

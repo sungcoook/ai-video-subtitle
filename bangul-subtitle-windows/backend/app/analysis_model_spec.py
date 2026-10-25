@@ -1,5 +1,5 @@
 """Pinned CPU profiles; the active default is separate from the preserved 4B baseline."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 from types import MappingProxyType
@@ -67,5 +67,8 @@ QWEN08 = AnalysisModelSpec(
 
 # Q8 keeps quantization error modest for the small Korean generator; quality is measured separately.
 DEFAULT_SPEC = QWEN08
+
+# User-selected 4b-initial/synthesis/v1: keep chapter/title sampling unchanged.
+SUMMARY_SPEC = replace(BASELINE, top_k=20, presence_penalty=.2)
 
 MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (BASELINE, QWEN06, QWEN08)})

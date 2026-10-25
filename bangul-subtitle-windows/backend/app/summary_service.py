@@ -1,4 +1,4 @@
-"""Independent revision-bound summaries sharing the existing serial text model."""
+"""Independent revision-bound 4B summaries on the existing serial worker."""
 import json
 import threading
 import time
@@ -40,7 +40,18 @@ class Summaries:
                 CREATE INDEX IF NOT EXISTS summary_pending ON summary_runs(state,created);
                 CREATE UNIQUE INDEX IF NOT EXISTS summary_active_video ON summary_runs(job_id)
                     WHERE state IN ('pending','queued','running');""")
+            db.execute('BEGIN IMMEDIATE')
             db.execute("UPDATE summary_runs SET state='queued',phase='waiting_worker' WHERE state='running'")
+            # Upgrade only unfinished requests, retaining their frozen input and
+            # old row. Never reuse a checkpoint from another model/prompt.
+            token = fingerprint(model)
+            old = db.execute("SELECT * FROM summary_runs WHERE state IN ('pending','queued') AND config_fingerprint<>?", (token,)).fetchall()
+            for row in old:
+                db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',finished=? WHERE id=?", (time.time(),row['id']))
+                revision = db.execute('SELECT max(summary_revision)+1 FROM summary_runs WHERE job_id=?',(row['job_id'],)).fetchone()[0]
+                db.execute("""INSERT INTO summary_runs(id,job_id,summary_revision,source_revision,snapshot_hash,
+                    source_snapshot,config_fingerprint,state,phase,created) VALUES (?,?,?,?,?,?,?,'pending','waiting_worker',?)""",
+                    (uuid.uuid4().hex,row['job_id'],revision,row['source_revision'],row['snapshot_hash'],row['source_snapshot'],token,time.time()))
         if auto_enabled: store.summary_registration = lambda: fingerprint(model)
 
     def status(self, job_id):
@@ -67,6 +78,8 @@ class Summaries:
             status = latest['state'] if latest else 'unavailable'
             if saved and not ready and status not in ('pending','queued','running','failed','cancelled'): status = 'stale'
             return dict(status='queued' if status=='pending' else status,
+                pipeline=PIPELINE, model=self.model.identity,
+                request_config_current=bool(latest and latest['config_fingerprint']==token),
                 available=ready, source_revision=job['revision'], requested_source_revision=latest['source_revision'] if latest else None,
                 freshness='current' if ready else 'stale' if saved or (latest and latest['source_revision']!=job['revision']) else 'none',
                 result=json.loads(saved['result']) if ready else None,
@@ -202,4 +215,4 @@ class Summaries:
 
     def close(self):
         self.stopping.set()
-        if self.active: self.model.close()
+        self.model.close()
