@@ -7,14 +7,14 @@ import re
 import time
 from types import SimpleNamespace
 
-from .analysis_generation import encoded, korean, summary_conditions
+from .analysis_generation import encoded, korean, summary_instruction_conditions
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import fail, numbers
 from .errors import DomainError
 from .summary_context import prepare_chapters, chapter_digest
 from .summary_source import content, CRITICAL
 
-PIPELINE = 'qwen35-4b-initial-synthesis-v5'
+PIPELINE = 'qwen35-4b-initial-synthesis-v6'
 SAMPLING = dict(temperature=.2, top_p=.8, presence_penalty=.2)
 # Byte-for-byte v1 instruction from the user-selected 4b-initial experiment.
 INSTRUCTION = ('영상을 보지 않은 사람이 강의의 주제와 학습 내용을 이해하도록 전체 요약을 쓴다. '
@@ -197,7 +197,7 @@ def generate(source, model, check, *, checkpoint=None, save=None, phase=None, ch
                       for cid,words in chapter_terms]
     def validate(value):
         text = validate_text(value, 'summary', source.segments, final=True)
-        summary_conditions(text, source.segments)
+        summary_instruction_conditions(text, source.segments)
         terms = content(text)
         missing = [cid for cid, words in chapter_terms if words and not words & terms]
         if missing:

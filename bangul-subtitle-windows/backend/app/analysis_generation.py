@@ -42,8 +42,48 @@ RETRYABLE = {'OUTPUT_INVALID', 'OUTPUT_INVALID_JSON', 'OUTPUT_TRUNCATED', 'TITLE
              'SUMMARY_INCOMPLETE', 'UNSUPPORTED_CONDITION'}
 
 
+# A descriptive negation (including 머지않다) is not an instruction.
+_PROHIBITION = re.compile(r'금지|지\s*(?:말|마(?:세요|십시오|라|요))|(?:면|서는)\s*안\s*(?:됩|되|돼)|지\s*않(?:아야|도록)')
+_STOP_INSTRUCTION = re.compile(r'(?:중단|중지|정지)(?:해야|하여야|하세요|하십시오|합니다|하고|해(?:야|주세요))|멈(?:춰(?:야|주세요)|추(?:어야|세요|십시오)|춥니다)')
+_STOP_ACTION = re.compile(r'(?:중단|중지|정지)(?!하지\s*(?:않|말|마)|해서는\s*안)|멈(?:추(?!지\s*(?:않|말|마))|춰(?!서는\s*안)|춤|춥)')
+_NEGATIVE_ACTION = re.compile(_PROHIBITION.pattern+r'|지\s*않|안\s*(?:됩|되|돼|하|넣)|불가')
+_BEFORE_CHECK = re.compile(r'확인.{0,20}전(?:에는|까지|에)')
+_CHECK_ORDER = re.compile(r'전에는|전까지|확인.{0,12}(?:전|후|뒤)|확인하고|확인해야')
+_AFTER_ONLY = re.compile(r'확인.{0,12}(?:후|뒤).{0,3}만|확인해야만')
+_CONDITION_FILLER = {'안','않','하','되','말','수','있','전','후','확인','금지','중단','중지','정지','멈추'}
+
+
+def summary_instruction_conditions(text, evidence):
+    """Bounded lexical instruction guard; not a general semantic entailment test."""
+    source = ' '.join(s.text for s in evidence)
+    constraints = [(clause, kind) for clause in re.split(r'(?<=[.!?。！？])\s*', source)
+                   for kind, pattern in (('prohibition', _PROHIBITION), ('stop', _STOP_INSTRUCTION))
+                   if pattern.search(clause)]
+    if not constraints:
+        return
+    # Reuse the existing Korean tokenizer, already used by summary coverage.
+    # Match each instruction to a relevant sentence, never arbitrary negation
+    # somewhere else in the video/summary.
+    from .summary_source import content
+    sentences = [(s, content(s)-_CONDITION_FILLER) for s in re.split(r'(?<=[.!?。！？])\s*', text) if s.strip()]
+    missing = []
+    for clause, kind in constraints:
+        anchors = content(clause)-_CONDITION_FILLER
+        candidates = [s for s, words in sentences if not anchors or anchors & words]
+        before = bool(_BEFORE_CHECK.search(clause))
+        if kind == 'stop':
+            preserved = [s for s in candidates if _STOP_ACTION.search(s)]
+        else:
+            preserved = [s for s in candidates if _NEGATIVE_ACTION.search(s) or (before and _AFTER_ONLY.search(s))]
+        if not preserved or (before and not any(_CHECK_ORDER.search(s) for s in preserved)):
+            missing.append(clause.strip())
+    if missing:
+        hint = ' / '.join(dict.fromkeys(missing))[:160]
+        fail('UNSUPPORTED_CONDITION', '전체 요약에서 실제 금지·중단 또는 선행 확인 조건을 보존하지 못했습니다. 원문 조건: '+hint)
+
+
 def summary_conditions(text, evidence):
-    """Conservative legacy guard, also used by the independent whole summary."""
+    """Historical v3 result-reading guard; keep the stored-data contract stable."""
     negative = r'않|안\s*(?:됩|되|넣|하|시작)|금지|중단|중지|말아|불가'
     source = ' '.join(s.text for s in evidence)
     if re.search(negative, source) and not re.search(negative, text):
