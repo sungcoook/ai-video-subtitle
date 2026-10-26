@@ -125,7 +125,7 @@
     button.type = 'button';
     button.className = 'cue-jump';
     button.dataset.cue = segment.id;
-    button.textContent = `▶ ${timecode(segment.start).replace(',', '.')}`;
+    button.textContent = `▶ ${timecode(Math.round(segment.start)).slice(0, -4)}`;
     button.setAttribute('aria-label', `${segment.sequence}번 자막 구간 재생`);
     button.title = '이 시점으로 이동하여 재생';
     return button;
