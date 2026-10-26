@@ -14,7 +14,7 @@ import urllib.error
 from pydantic import ValidationError
 
 from backend.app.analysis_model import LlamaTextModel, IDENTITY
-from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, QWEN08, MODEL_SPECS
+from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, SUMMARY_SPEC, QWEN06, QWEN08, MODEL_SPECS
 from backend.app.analysis_schema import snapshot_hash, validate_source
 from backend.app.store import DomainError
 from run_analysis_quality import EvaluationManifest, evaluate, load_manifest, own_workspace
@@ -54,12 +54,14 @@ class ModelContractTests(unittest.TestCase):
     def settings(self):
         return SimpleNamespace(cpu_threads=3)
 
-    def test_default_uses_qwen08_and_legacy_baseline_is_pinned(self):
+    def test_default_uses_shared_4b_and_comparison_profiles_remain_pinned(self):
         model = LlamaTextModel(self.settings())
         self.assertEqual(model.identity, IDENTITY)
         self.assertIs(model.spec, DEFAULT_SPEC)
-        self.assertIs(DEFAULT_SPEC, QWEN08)
-        self.assertEqual(model.model.name, QWEN08.filename)
+        self.assertIs(DEFAULT_SPEC, SUMMARY_SPEC)
+        self.assertEqual(model.model.name, DEFAULT_SPEC.filename)
+        self.assertEqual(DEFAULT_SPEC.base_model, 'Qwen/Qwen3.5-4B')
+        self.assertEqual(DEFAULT_SPEC.identity, BASELINE.identity)
         self.assertEqual(LlamaTextModel(self.settings(), spec=BASELINE).identity, BASELINE.identity)
         self.assertEqual(QWEN06.expected_bytes, 639446688)
         self.assertEqual(QWEN06.artifact_repo, 'Qwen/Qwen3-0.6B-GGUF')
@@ -156,10 +158,10 @@ class ModelContractTests(unittest.TestCase):
             root=Path(folder);model_dir=root/'models/text-analysis';model_dir.mkdir(parents=True)
             (model_dir/'resource.json').write_text('active default untouched',encoding='utf-8')
             with patch.object(prepare_analysis,'ROOT',root), patch.object(prepare_analysis,'fetch') as fetch, patch.object(prepare_analysis.zipfile,'ZipFile'):
-                prepare_analysis.prepare(BASELINE.spec_id)
+                prepare_analysis.prepare(QWEN08.spec_id)
             self.assertEqual((model_dir/'resource.json').read_text(encoding='utf-8'),'active default untouched')
-            legacy=json.loads((model_dir/('resource-'+BASELINE.spec_id+'.json')).read_text())
-            self.assertEqual(legacy['model_sha256'],BASELINE.sha256)
+            legacy=json.loads((model_dir/('resource-'+QWEN08.spec_id+'.json')).read_text())
+            self.assertEqual(legacy['model_sha256'],QWEN08.sha256)
             self.assertIn(BASELINE.revision,fetch.call_args_list[-1].args[0])
 
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):

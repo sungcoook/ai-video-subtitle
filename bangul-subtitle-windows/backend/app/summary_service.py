@@ -8,6 +8,7 @@ from .analysis_schema import capture_source, snapshot_hash, validate_source, Sou
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
 from .summary_context import capture_chapters, chapter_digest
+from .summary_diagnostics import SummaryErrorLog, exception_frames
 
 
 def register(db, job_id, token):
@@ -23,8 +24,9 @@ def register(db, job_id, token):
 
 
 class Summaries:
-    def __init__(self, store, worker, model, *, auto_enabled):
+    def __init__(self, store, worker, model, *, auto_enabled, diagnostic_path=None):
         self.store, self.worker, self.model = store, worker, model
+        self.diagnostic_log = SummaryErrorLog(diagnostic_path) if diagnostic_path else None
         self.lock = threading.RLock()
         self.events, self.notified = {}, set()
         self.stopping = threading.Event()
@@ -151,7 +153,14 @@ class Summaries:
             columns = ','.join(f'{key}=?' for key in values)
             db.execute(f"UPDATE summary_runs SET {columns} WHERE id=? AND state='running'", (*values.values(), rid))
 
-    def storage_failed(self, rid):
+    def storage_failed(self, rid, *, cause=None, recovery_attempt=None):
+        if self.diagnostic_log:
+            self.diagnostic_log.write(dict(event='summary_failed', run_id=rid,
+                stage='state_persistence', attempt=recovery_attempt, code='STORAGE_FAILED',
+                cause_type=type(cause).__name__ if cause is not None else None,
+                cause_code=getattr(cause, 'code', None),
+                exception_frames=exception_frames(cause) if cause is not None else [],
+                retryable=False, retrying=False))
         with self.store.connection() as db:
             db.execute("UPDATE summary_runs SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED' WHERE id=? AND state IN ('queued','running')",
                        ('전체 요약 상태를 저장하지 못했습니다. 다시 시도해주세요.', rid))
@@ -169,6 +178,20 @@ class Summaries:
             event = self.events.setdefault(rid, threading.Event())
         def check():
             if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set(): raise InterruptedError()
+        current_phase = 'loading'
+
+        def set_phase(value):
+            nonlocal current_phase
+            current_phase = value
+            self.update(rid, phase=value)
+
+        def write_diagnostic(details):
+            if self.diagnostic_log is None: return
+            record = dict(run_id=rid, job_id=run['job_id'], summary_revision=run['summary_revision'],
+                source_revision=run['source_revision'], snapshot_hash=run['snapshot_hash'])
+            record.update(details)
+            self.diagnostic_log.write(record)
+
         try:
             source = validate_source(run['source_snapshot'], require_text=True)
             if snapshot_hash(source) != run['snapshot_hash'] or fingerprint(self.model) != run['config_fingerprint']:
@@ -178,7 +201,7 @@ class Summaries:
             before = dict(getattr(self.model, 'metrics', {}))
             payload = generate(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
                 save=lambda value: self.update(rid, checkpoint=json.dumps(value, ensure_ascii=False)),
-                phase=lambda value: self.update(rid, phase=value),chapters=chapters)
+                phase=set_phase, chapters=chapters, diagnostic=write_diagnostic)
             check()
             metrics = dict(getattr(self.model, 'metrics', {}))
             for key in ('calls','load_seconds','generation_seconds','prompt_tokens','completion_tokens'):
@@ -196,6 +219,14 @@ class Summaries:
             if shutdown or event.is_set():
                 self.update(rid,state='queued' if shutdown else 'cancelled',phase='waiting_worker' if shutdown else 'cancelled')
             else:
+                if not getattr(exc, 'summary_diagnostic_logged', False):
+                    code = getattr(exc, 'code', 'SUMMARY_FAILED')
+                    write_diagnostic(dict(event='summary_failed', stage=current_phase, attempt=None,
+                        code=code, exception_type=type(exc).__name__, retryable=False, retrying=False,
+                        exception_frames=exception_frames(exc),
+                        error_message=(str(exc)[:240] if isinstance(exc, DomainError)
+                                       and code not in ('UNSUPPORTED_CONDITION', 'SUMMARY_CHAPTER_OMITTED') else None),
+                        diagnostics=getattr(exc, 'diagnostics', {})))
                 self.update(rid, state='failed', phase='failed', finished=time.time(),
                     error=str(exc) if isinstance(exc, (DomainError, SourceContractError)) else '전체 요약을 작성하지 못했습니다. 다시 시도해주세요.',
                     error_code=getattr(exc, 'code', 'SUMMARY_FAILED'))

@@ -54,6 +54,18 @@ class Settings:
     def outputs(self):
         return self.root / 'outputs'
 
+    @property
+    def state_dir(self):
+        # ROOT is derived from this source file, not the Codex/user-profile path.
+        # The Windows launcher uses ROOT/workspace, so logs stay beside the app.
+        # Explicit isolated Settings(root=...) instances keep state with that root.
+        app_workspace = (ROOT / 'workspace').resolve()
+        return ROOT / '.state' if self.root.resolve() == app_workspace else self.root / '.state'
+
+    @property
+    def summary_error_log(self):
+        return self.state_dir / 'summary-errors.jsonl'
+
     def model_path(self, name, repo_id=None):
         if name != DEFAULT_MODEL:
             return None

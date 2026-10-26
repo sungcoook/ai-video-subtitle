@@ -1,4 +1,4 @@
-"""Pinned CPU profiles; the active default is separate from the preserved 4B baseline."""
+"""Pinned CPU profiles for chapter titles and whole-video summaries."""
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
@@ -65,10 +65,9 @@ QWEN08 = AnalysisModelSpec(
     '37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f', 'Q8_0',
     temperature=1., top_p=1., top_k=20, presence_penalty=1.5)
 
-# Q8 keeps quantization error modest for the small Korean generator; quality is measured separately.
-DEFAULT_SPEC = QWEN08
+# Both stages share the same pinned 4B model and sampling profile. The old
+# 0.8B and original 4B profiles remain available for explicit comparisons.
+DEFAULT_SPEC = replace(BASELINE, top_k=20, presence_penalty=.2)
+SUMMARY_SPEC = DEFAULT_SPEC
 
-# User-selected 4b-initial/synthesis/v1: keep chapter/title sampling unchanged.
-SUMMARY_SPEC = replace(BASELINE, top_k=20, presence_penalty=.2)
-
-MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (BASELINE, QWEN06, QWEN08)})
+MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (DEFAULT_SPEC, QWEN06, QWEN08)})

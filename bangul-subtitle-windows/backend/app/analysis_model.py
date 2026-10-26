@@ -16,6 +16,17 @@ from .analysis_model_spec import DEFAULT_SPEC
 from .analysis_schema import _unique_object
 from .analysis_embedding import HarrierEmbedding
 
+TEXT_MODEL_ENVS = ('SUBTITLE_TEXT_MODEL', 'SUBTITLE_ANALYSIS_MODEL', 'SUBTITLE_SUMMARY_MODEL')
+
+
+def configured_model_path(spec, model_env):
+    env_names = (model_env,) if isinstance(model_env, str) else tuple(model_env)
+    configured = [(name, os.getenv(name)) for name in env_names if os.getenv(name)]
+    distinct_paths = {Path(value).resolve() for _, value in configured}
+    if len(distinct_paths) > 1:
+        raise ValueError('공유 제목·요약 모델 경로 설정이 서로 다릅니다. SUBTITLE_TEXT_MODEL 또는 기존 경로 변수들이 같은 GGUF 파일을 가리켜야 합니다.')
+    return Path(configured[0][1]) if configured else ROOT / 'models/text-analysis' / spec.filename
+
 MODEL_NAME, MODEL_SHA = DEFAULT_SPEC.filename, DEFAULT_SPEC.sha256
 IDENTITY = DEFAULT_SPEC.identity
 
@@ -23,14 +34,14 @@ IDENTITY = DEFAULT_SPEC.identity
 class LlamaTextModel:
     identity = IDENTITY
 
-    def __init__(self, settings, *, spec=DEFAULT_SPEC, model_env='SUBTITLE_ANALYSIS_MODEL'):
+    def __init__(self, settings, *, spec=DEFAULT_SPEC, model_env=TEXT_MODEL_ENVS):
         self.settings = settings
         self.spec = spec
         self.identity = spec.identity
         self.process = None
         self.port = None
         self.key = secrets.token_urlsafe(32)
-        self.model = Path(os.getenv(model_env, str(ROOT / 'models/text-analysis' / spec.filename)))
+        self.model = configured_model_path(spec, model_env)
         executable = 'llama-server.exe' if os.name == 'nt' else 'llama-server'
         self.binary = Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(ROOT / 'tools/llama' / executable)))
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

@@ -49,14 +49,14 @@ class Worker:
         if not self.health()['accepting']:
             raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.', 503)
 
-    def _recover_operation(self, item):
+    def _recover_operation(self, item, *, cause=None, recovery_attempt=None):
         if item[0] == 'analysis':
             self.analyses._update(item[1], state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
         elif item[0] == 'summary':
-            self.summaries.storage_failed(item[1])
+            self.summaries.storage_failed(item[1], cause=cause, recovery_attempt=recovery_attempt)
         elif item[0] == 'batch':
             if self.inline_operation:
-                self._recover_operation(self.inline_operation)
+                self._recover_operation(self.inline_operation, cause=cause, recovery_attempt=recovery_attempt)
                 self.inline_operation = None
             for job in self.store.batch(item[1])['jobs']:
                 if job['state'] in ('processing', 'queued'):
@@ -73,7 +73,7 @@ class Worker:
             self.recovering = True
         for attempt in range(2):
             try:
-                self._recover_operation(item)
+                self._recover_operation(item, cause=original, recovery_attempt=attempt+1)
                 with self.activity_lock:
                     self.recovering = False
                 return

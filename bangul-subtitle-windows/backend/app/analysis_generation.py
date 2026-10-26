@@ -79,7 +79,8 @@ def summary_instruction_conditions(text, evidence):
             missing.append(clause.strip())
     if missing:
         hint = ' / '.join(dict.fromkeys(missing))[:160]
-        fail('UNSUPPORTED_CONDITION', '전체 요약에서 실제 금지·중단 또는 선행 확인 조건을 보존하지 못했습니다. 원문 조건: '+hint)
+        fail('UNSUPPORTED_CONDITION', '전체 요약에서 실제 금지·중단 또는 선행 확인 조건을 보존하지 못했습니다. 원문 조건: '+hint,
+             details=dict(condition_count=len(constraints), missing_condition_count=len(missing)))
 
 
 def summary_conditions(text, evidence):

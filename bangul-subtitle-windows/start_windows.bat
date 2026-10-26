@@ -37,6 +37,7 @@ if not defined BANGUL_PYTHON (
 echo 패키지 확인 완료. 방울자막을 시작합니다...
 set "BANGUL_PREPARE_ANALYSIS="
 "%BANGUL_PYTHON%" -B prepare_analysis.py --check
+if errorlevel 2 goto :failed
 if errorlevel 1 set "BANGUL_PREPARE_ANALYSIS=1"
 if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
 if errorlevel 1 goto :failed

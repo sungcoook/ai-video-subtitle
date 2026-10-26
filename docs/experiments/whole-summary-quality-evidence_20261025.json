@@ -1,0 +1,53 @@
+{
+  "status": "rejected_quality_gate_not_deployed",
+  "baseline_commit": "8e71927",
+  "runtime_root_relative_to_repository": "윈도우방울자막/bangul-subtitle-windows",
+  "artifacts": [
+    {
+      "path": ".state/summary-candidate-unittest.log",
+      "scope": "final_candidate_unit_tests",
+      "size_bytes": 9466,
+      "sha256": "f907339bbcf7328f3fce18f6c403503b16e8d3a6fab6528b3eafef13c9a6b132",
+      "contains_private_source_or_output": false,
+      "committed": false
+    },
+    {
+      "path": ".state/summary-v2-real.json",
+      "scope": "final_candidate_resumed_real_video",
+      "size_bytes": 12312,
+      "sha256": "ca0d8aaa8233188b847b4863f81d0d2f2964c7c3e4eccf2d398b3649556f77fa",
+      "contains_private_source_or_output": true,
+      "committed": false
+    },
+    {
+      "path": ".state/summary-quality-final.json",
+      "scope": "earlier_development_variant_not_final_candidate",
+      "size_bytes": 19306,
+      "sha256": "f40ec267e0c504964d9d460fc3474e8d77384c2e01479fff6d85cb47032944b5",
+      "contains_private_source_or_output": true,
+      "committed": false
+    },
+    {
+      "path": ".state/grouped-probe.json",
+      "scope": "separate_grouped_output_experiment",
+      "size_bytes": 815,
+      "sha256": "9c42c9711fefba7937322baa960d2c538307dc78deaa55c6f6036993471adcdd",
+      "contains_private_source_or_output": true,
+      "committed": false
+    },
+    {
+      "path": ".state/chapter-notes-probe.json",
+      "scope": "separate_notes_experiment",
+      "size_bytes": 1554,
+      "sha256": "e3868346926afe6a49eece441e4db163b2e04fdeae9202269219da654833ad6d",
+      "contains_private_source_or_output": true,
+      "committed": false
+    }
+  ],
+  "candidate_patch": {
+    "path": "docs/experiments/whole-summary-quality-candidate_20261024.patch",
+    "size_bytes": 87103,
+    "sha256": "fa39ef4552b4cd7278775c0534b3198f7aea9160570d63c02f2464c213f047ba",
+    "approved_for_deployment": false
+  }
+}

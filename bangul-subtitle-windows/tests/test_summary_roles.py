@@ -10,7 +10,7 @@ from unittest.mock import patch, Mock
 
 from fastapi.testclient import TestClient
 from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC, QWEN08
+from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.summary_generation import fingerprint, PIPELINE
@@ -30,22 +30,22 @@ class SummaryRoleTests(unittest.TestCase):
         worker.summaries.execute.assert_not_called();recover.assert_called_once()
         self.assertTrue(worker.fault);self.assertEqual(worker.queue.unfinished_tasks,0)
 
-    def test_app_default_uses_separate_pinned_models_without_loading(self):
+    def test_app_default_shares_one_pinned_model_without_loading(self):
         with tempfile.TemporaryDirectory() as folder:
             with TestClient(create_app(Settings(root=Path(folder)),model_factory=lambda _:None)) as client:
                 titles=client.app.state.analyses.model;summaries=client.app.state.summaries.model
-                self.assertIsNot(titles,summaries)
-                self.assertIs(titles.spec,QWEN08);self.assertIs(summaries.spec,SUMMARY_SPEC)
+                self.assertIs(titles,summaries)
+                self.assertIs(titles.spec,DEFAULT_SPEC);self.assertIs(summaries.spec,SUMMARY_SPEC)
                 self.assertIsNone(titles.process);self.assertIsNone(summaries.process)
                 self.assertEqual((summaries.spec.top_k,summaries.spec.presence_penalty),(20,.2))
 
-    def test_summary_model_path_is_not_affected_by_title_override(self):
-        with patch.dict(os.environ,{'SUBTITLE_ANALYSIS_MODEL':'custom-title.gguf','SUBTITLE_SUMMARY_MODEL':'custom-summary.gguf'}):
+    def test_shared_model_path_accepts_legacy_aliases_only_when_they_match(self):
+        with patch.dict(os.environ,{'SUBTITLE_ANALYSIS_MODEL':'custom-shared.gguf','SUBTITLE_SUMMARY_MODEL':'custom-shared.gguf'},clear=True):
             settings=SimpleNamespace(cpu_threads=2)
-            title=LlamaTextModel(settings)
-            summary=LlamaTextModel(settings,spec=SUMMARY_SPEC,model_env='SUBTITLE_SUMMARY_MODEL')
-            self.assertEqual(title.model.name,'custom-title.gguf')
-            self.assertEqual(summary.model.name,'custom-summary.gguf')
+            model=LlamaTextModel(settings)
+            self.assertEqual(model.model.name,'custom-shared.gguf')
+        with patch.dict(os.environ,{'SUBTITLE_ANALYSIS_MODEL':'custom-title.gguf','SUBTITLE_SUMMARY_MODEL':'custom-summary.gguf'},clear=True):
+            with self.assertRaises(ValueError):LlamaTextModel(SimpleNamespace(cpu_threads=2))
 
     def test_linux_runtime_and_korean_summary_paths(self):
         env=SimpleNamespace(name='posix',getenv=lambda k,default=None:default)

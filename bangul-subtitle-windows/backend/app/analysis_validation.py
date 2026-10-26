@@ -60,9 +60,11 @@ class SeamDecision(FrozenContract):
     merge: bool
 
 
-def fail(code, message):
+def fail(code, message, *, details=None):
     error = DomainError(message, 409)
     error.code = code
+    if details is not None:
+        error.diagnostics = details
     raise error
 
 

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import prepare_analysis
 from backend.app.analysis import Analyses
 from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, SUMMARY_SPEC, QWEN06, QWEN08
+from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, QWEN08
 from backend.app.store import Store
 import test_analysis_model as model_fixture
 import test_analysis_requests as request_fixture
@@ -23,21 +23,19 @@ class AnalysisDefaultTests(unittest.TestCase):
             with patch.object(prepare_analysis,'ROOT',root), patch.object(prepare_analysis,'fetch') as fetch, patch.object(prepare_analysis.zipfile,'ZipFile'), patch.object(prepare_analysis,'prepare_embedding'):
                 prepare_analysis.prepare()
             resource=json.loads((root/'models/text-analysis/resource.json').read_text())
-            self.assertEqual(resource['model_file'],QWEN08.filename)
-            self.assertEqual(resource['model_sha256'],QWEN08.sha256)
-            self.assertEqual(resource['base_model'],'Qwen/Qwen3.5-0.8B')
+            self.assertEqual(resource['model_file'],DEFAULT_SPEC.filename)
+            self.assertEqual(resource['model_sha256'],DEFAULT_SPEC.sha256)
+            self.assertEqual(resource['base_model'],'Qwen/Qwen3.5-4B')
             urls=[call.args[0] for call in fetch.call_args_list]
-            self.assertTrue(any(QWEN08.revision in url for url in urls))
-            self.assertTrue(any(SUMMARY_SPEC.revision in url for url in urls))
-            summary=json.loads((root/'models/text-analysis/resource-summary.json').read_text())
-            self.assertEqual(summary['model_sha256'],SUMMARY_SPEC.sha256)
+            self.assertTrue(any(DEFAULT_SPEC.revision in url for url in urls))
+            self.assertFalse(any(QWEN08.revision in url for url in urls))
+            self.assertFalse((root/'models/text-analysis/resource-summary.json').exists())
             self.assertEqual(prepare_analysis.MODEL_FILE,DEFAULT_SPEC.filename)
         root=Path(__file__).resolve().parents[1]
         launcher=(root/'start_windows.bat').read_text(encoding='utf-8')
         self.assertIn('prepare_analysis.py --check',launcher)
-        self.assertNotIn(BASELINE.filename,launcher)
         model=LlamaTextModel(SimpleNamespace(cpu_threads=2))
-        self.assertEqual(model.identity,QWEN08.identity)
+        self.assertEqual(model.identity,DEFAULT_SPEC.identity)
         self.assertEqual(model.model.name,resource['model_file'])
 
     def test_generation_uses_the_selected_profile_sampling(self):
@@ -70,7 +68,7 @@ class AnalysisDefaultTests(unittest.TestCase):
         store.finish_batch(bid)
         return store,manager,old,worker
 
-    def test_4b_result_is_preserved_and_new_request_uses_08b(self):
+    def test_old_title_result_is_preserved_and_new_request_uses_shared_4b(self):
         store,manager,old,worker=self.setup_store()
         old.recover();old.execute(worker.ids[0])
         self.assertTrue(old.status('a')['available'])
@@ -86,7 +84,7 @@ class AnalysisDefaultTests(unittest.TestCase):
             previous=dict(db.execute('SELECT * FROM analysis_runs WHERE id=?',(saved['id'],)).fetchone())
             current=dict(db.execute('SELECT * FROM analysis_runs ORDER BY analysis_revision DESC LIMIT 1').fetchone())
         self.assertEqual(previous,saved)
-        self.assertEqual(json.loads(current['identity']),QWEN08.identity)
+        self.assertEqual(json.loads(current['identity']),DEFAULT_SPEC.identity)
         self.assertNotEqual(current['config_fingerprint'],saved['config_fingerprint'])
         self.assertEqual(current['analysis_revision'],saved['analysis_revision']+1)
         self.assertEqual(store.job('a')['model'],'turbo')

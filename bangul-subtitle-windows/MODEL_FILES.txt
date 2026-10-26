@@ -13,12 +13,12 @@ Weights: models/harrier/model.safetensors (536221640 bytes)
 SHA256: 90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a
 Pooling: last token, L2 normalized, CPU float32 Transformers
 
-Titles and whole-video summary: Qwen3.5-0.8B Q8_0 (Apache-2.0)
-Repository: ggml-org/Qwen3.5-0.8B-GGUF
-Revision: 807dfd9a6fadbf703207aac3bfb0b2b3040d077c
-Weights: models/text-analysis/Qwen3.5-0.8B-Q8_0.gguf (833592096 bytes)
-SHA256: 37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f
+Titles and whole-video summary: shared Qwen3.5-4B Q4_K_M (Apache-2.0)
+Repository: unsloth/Qwen3.5-4B-GGUF
+Revision: e87f176479d0855a907a41277aca2f8ee7a09523
+Weights: models/text-analysis/Qwen3.5-4B-Q4_K_M.gguf (2740937888 bytes)
+SHA256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
 Runtime: official llama.cpp b11789 Windows CPU x64, embedded Qwen3.5 Jinja non-thinking
 Preparation: automatic at startup, or prepare_analysis.bat
-No chapter summaries. Old weights and stored v1/v2 results are retained.
+The 0.8B profile remains available for explicit comparison but is not installed by default. No chapter summaries. Old weights and stored v1/v2 results are retained.
 Each video has independent results. Runtime files, weights and caches are excluded from Git.

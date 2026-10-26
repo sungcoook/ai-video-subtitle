@@ -190,16 +190,30 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             from .waveforms import Waveforms
             app.state.waveforms = Waveforms()
             from .analysis import Analyses
-            analyses = Analyses(store, settings, worker, analysis_factory,
+            from .analysis_model import LlamaTextModel
+            from .analysis_model_spec import SUMMARY_SPEC
+            shared_text_model = None
+            active_analysis_factory = analysis_factory
+            if analysis_factory is None and summary_factory is None:
+                shared_text_model = LlamaTextModel(settings)
+                active_analysis_factory = lambda _settings: shared_text_model
+            elif analysis_factory is None:
+                active_analysis_factory = lambda _settings: LlamaTextModel(
+                    settings, model_env='SUBTITLE_ANALYSIS_MODEL')
+            analyses = Analyses(store, settings, worker, active_analysis_factory,
                                 auto_enabled=model_factory is None or analysis_factory is not None)
             app.state.analyses = worker.analyses = analyses
             from .summary_service import Summaries
-            from .analysis_model import LlamaTextModel
-            from .analysis_model_spec import SUMMARY_SPEC
-            summary_model = (summary_factory(settings) if summary_factory else
-                             LlamaTextModel(settings, spec=SUMMARY_SPEC, model_env='SUBTITLE_SUMMARY_MODEL'))
+            if summary_factory:
+                summary_model = summary_factory(settings)
+            elif shared_text_model is not None:
+                summary_model = shared_text_model
+            else:
+                summary_model = LlamaTextModel(settings, spec=SUMMARY_SPEC,
+                                               model_env='SUBTITLE_SUMMARY_MODEL')
             app.state.summaries = worker.summaries = Summaries(store, worker, summary_model,
-                auto_enabled=model_factory is None if summary_auto_enabled is None else summary_auto_enabled)
+                auto_enabled=model_factory is None if summary_auto_enabled is None else summary_auto_enabled,
+                diagnostic_path=settings.summary_error_log)
             app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
             worker.start()
             analyses.recover()

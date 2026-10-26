@@ -7,7 +7,8 @@ import os
 import zipfile
 from backend.app.analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_HASHES, HARRIER_BYTES
 from download_models import transfer
-from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
+from backend.app.analysis_model import TEXT_MODEL_ENVS
+from backend.app.analysis_model_spec import DEFAULT_SPEC, MODEL_SPECS, RUNTIME_TAG, RUNTIME_FILE, RUNTIME_BYTES, RUNTIME_SHA
 
 ROOT = Path(__file__).resolve().parent
 MODEL_REPO, MODEL_REVISION = DEFAULT_SPEC.artifact_repo, DEFAULT_SPEC.revision
@@ -78,14 +79,6 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
                     base_model=spec.base_model, license=spec.license)
     metadata_name = 'resource.json' if spec == DEFAULT_SPEC else 'resource-' + spec.spec_id + '.json'
     (folder / metadata_name).write_text(json.dumps(metadata, indent=2), encoding='utf-8')
-    if spec == DEFAULT_SPEC:
-        summary = SUMMARY_SPEC
-        fetch(f'https://huggingface.co/{summary.artifact_repo}/resolve/{summary.revision}/{summary.filename}?download=true',
-              folder / summary.filename, summary.expected_bytes, summary.sha256)
-        (folder / 'resource-summary.json').write_text(json.dumps(dict(
-            base_model=summary.base_model, model_repo=summary.artifact_repo, model_revision=summary.revision,
-            model_file=summary.filename, model_bytes=summary.expected_bytes, model_sha256=summary.sha256,
-            quantization=summary.quantization, license=summary.license, runtime_tag=RUNTIME_TAG), indent=2), encoding='utf-8')
     if embedding and spec == DEFAULT_SPEC:
         prepare_embedding()
     print('CPU text-analysis model and runtime verified.', flush=True)
@@ -99,9 +92,12 @@ if __name__ == '__main__':
     if args.check:
         from types import SimpleNamespace
         from backend.app.analysis_model import LlamaTextModel
-        model=LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[args.profile])
+        try:
+            model=LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[args.profile],
+                model_env=TEXT_MODEL_ENVS)
+        except ValueError as exc:
+            print(str(exc), flush=True)
+            raise SystemExit(2)
         ready=model.readiness()
-        summary_ready = (LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=SUMMARY_SPEC,
-            model_env='SUBTITLE_SUMMARY_MODEL').readiness()['available'] if args.profile==DEFAULT_SPEC.spec_id else True)
-        raise SystemExit(0 if ready['available'] and ready['embedding']['available'] and summary_ready else 1)
+        raise SystemExit(0 if ready['available'] and ready['embedding']['available'] else 1)
     prepare(args.profile)
