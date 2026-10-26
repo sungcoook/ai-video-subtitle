@@ -18,11 +18,11 @@ window.AnalysisUI=(()=>{
   if(value.input?.isConnected)value.input.focus({preventScroll:true});
  }
  function overviewState(){
-  for(const [button,id] of panels){el(button).setAttribute('aria-expanded',String(el(id).open));if(el(id).open)el('follow-caption').checked=false;else restore(id);}
+  for(const [button,id] of panels){el(button).setAttribute('aria-expanded',String(el(id).open));if(!el(id).open)restore(id);}
  }
  function toggleOverview(id){
   const panel=el(id),body=el('subtitle-body');
-  if(!panel.open){returns.set(id,anchor());panel.open=true;el('follow-caption').checked=false;body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;}
+  if(!panel.open){returns.set(id,anchor());panel.open=true;body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;}
   else panel.open=false;
   overviewState();
  }
@@ -113,7 +113,7 @@ window.AnalysisUI=(()=>{
   const cueId=(chapter.owned_segment_ids||chapter.source_segment_ids||[])[0];
   const row=[...el('subtitle-rows').querySelectorAll('.segment')].find(r=>r.dataset.segment===cueId);
   const scrollToCue=()=>{if(id===selected&&row?.isConnected){const body=el('subtitle-body');body.scrollTop+=row.getBoundingClientRect().top-body.getBoundingClientRect().top;}};
-  returns.clear();el('follow-caption').checked=false;
+  returns.clear();
   scrollToCue();
   if(video.readyState<1&&!video.error){pending={ms,id,chapterId};el('analysis-status').textContent='영상을 불러온 뒤 선택한 목차로 이동합니다.';return;}
   pending=null;

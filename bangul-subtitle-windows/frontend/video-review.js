@@ -2,11 +2,11 @@
 (() => {
   const el = id => document.getElementById(id);
   const video = el('review-video');
+  const inlineCaptions = el('inline-captions');
   let jobId = null, sourceURL = '', generation = 0;
   let rows = new Map(), activeIds = new Set();
-  let wasEditing = false;
   let captionKey = null, captionRequest = 0, captionController = null, captionTrack = null;
-  let ccWanted = false, replacingTrack = false;
+  let ccWanted = true, replacingTrack = false, inlineCaptionKey = '';
   let captionTimer;
   const ownedTracks = new Map();
   function disposeTrack(track) {
@@ -22,12 +22,40 @@
     captionController = null;
     for (const track of ownedTracks.keys()) disposeTrack(track);
     captionTrack = null; captionKey = null; replacingTrack = false;
+    renderInlineCaptions();
     el('cc-toggle').disabled = true;
     el('cc-version').textContent = '자막은 생성 완료 후 연결됩니다.';
   }
   function ccButton() {
     el('cc-toggle').setAttribute('aria-pressed', String(ccWanted));
     el('cc-toggle').textContent = ccWanted ? '자막 끄기' : '자막 켜기';
+  }
+  function nativeCaptionDisplay() {
+    return document.fullscreenElement === video || video.webkitDisplayingFullscreen || document.pictureInPictureElement === video;
+  }
+  function renderInlineCaptions() {
+    // Use the browser's parsed VTT cues, including unsaved preview edits and exact cue timing.
+    const cues = ccWanted && captionTrack && !nativeCaptionDisplay() && !video.error
+      ? Array.from(captionTrack.track.activeCues || []) : [];
+    const texts = cues.map(cue => cue.getCueAsHTML().textContent);
+    const key = JSON.stringify(texts);
+    if (key !== inlineCaptionKey) {
+      inlineCaptionKey = key;
+      inlineCaptions.replaceChildren(...texts.map(text => {
+        const line = document.createElement('span');
+        line.className = 'inline-caption';
+        line.textContent = text;
+        return line;
+      }));
+    }
+    inlineCaptions.hidden = !texts.length;
+  }
+  function syncCaptionDisplay() {
+    // Native video fullscreen/PiP cannot display a sibling overlay. Keep its existing CC rendering.
+    video.classList.toggle('native-captions', Boolean(nativeCaptionDisplay()));
+    if (captionTrack) captionTrack.track.mode = ccWanted ? 'showing' : 'hidden';
+    renderInlineCaptions();
+    ccButton();
   }
   async function syncCaptions() {
     clearTimeout(captionTimer);
@@ -56,12 +84,11 @@
         if (request !== captionRequest || version !== generation) {disposeTrack(track);return;}
         const old = captionTrack;
         captionTrack = track;
-        track.track.mode = ccWanted ? 'showing' : 'hidden';
         if (old) disposeTrack(old);
         replacingTrack = false;
         el('cc-toggle').disabled = false;
         el('cc-version').textContent = dirty() ? `미저장 편집본 미리보기 · 다운로드는 저장본 r${revision} 기준` : `마지막 저장본 r${revision} · 한국어 VTT 미리보기`;
-        ccButton();
+        syncCaptionDisplay();
       }, {once: true});
       track.addEventListener('error', () => {
         disposeTrack(track);
@@ -70,6 +97,9 @@
         el('cc-version').textContent = 'CC 트랙을 읽지 못했습니다. 자막 탭을 다시 선택해 재시도하세요.';
       }, {once: true});
       video.append(track);
+      track.track.addEventListener('cuechange', () => {
+        if (captionTrack === track) renderInlineCaptions();
+      });
       track.track.mode = 'hidden';
     } catch (error) {
       if (request !== captionRequest || version !== generation || error.name === 'AbortError') return;
@@ -88,7 +118,7 @@
     captionTimer = setTimeout(syncCaptions, 300);
   }
   function follow(row) {
-    if (!row || !el('follow-caption').checked) return;
+    if (!row || !el('follow-caption').checked || state.editing || el('subtitle-body').querySelector('.review-overview[open]')) return;
     const body = el('subtitle-body'), bounds = body.getBoundingClientRect(), item = row.getBoundingClientRect();
     if (item.top < bounds.top + 8 || item.bottom > bounds.bottom - 8) body.scrollTop += item.top - bounds.top - 8;
   }
@@ -109,8 +139,6 @@
     if (changed || forceFollow) follow(rows.get(next.values().next().value));
   }
   function rendered() {
-    if (state.editing && !wasEditing) el('follow-caption').checked = false;
-    wasEditing = state.editing;
     rows = new Map([...el('subtitle-body').querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
     activeIds = new Set();
     highlight();
@@ -164,18 +192,17 @@
   el('cc-toggle').addEventListener('click', () => {
     if (!captionTrack || el('cc-toggle').disabled) return;
     ccWanted = !ccWanted;
-    captionTrack.track.mode = ccWanted ? 'showing' : 'hidden';
-    ccButton();
+    syncCaptionDisplay();
   });
   video.textTracks.addEventListener('change', () => {
     if (!captionTrack || replacingTrack) return;
     ccWanted = captionTrack.track.mode === 'showing';
+    renderInlineCaptions();
     ccButton();
   });
-  for (const event of ['wheel', 'touchmove']) el('subtitle-body').addEventListener(event, () => { el('follow-caption').checked = false; }, {passive: true});
-  el('subtitle-body').addEventListener('keydown', event => {
-    if (!event.target.matches('textarea,input,button,select') && ['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) el('follow-caption').checked = false;
-  });
+  document.addEventListener('fullscreenchange', syncCaptionDisplay);
+  for (const event of ['webkitbeginfullscreen', 'webkitendfullscreen', 'enterpictureinpicture', 'leavepictureinpicture']) video.addEventListener(event, syncCaptionDisplay);
+  for (const event of ['seeked', 'loadedmetadata', 'emptied', 'error']) video.addEventListener(event, renderInlineCaptions);
   function status(text, error = false) {
     el('player-status').textContent = text;
     el('player-status').classList.toggle('error', error);
@@ -188,6 +215,9 @@
     setExpanded(false);
     generation++;
     clearCaptions();
+    ccWanted = true;
+    ccButton();
+    el('follow-caption').checked = true;
     activeIds = new Set();
     video.pause();
     video.removeAttribute('src');

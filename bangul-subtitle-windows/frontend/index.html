@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css?v=20261026-summary-progress"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261026-header-cleanup">
   <link rel="stylesheet" href="assets/workspace-controls.css?v=20261026-model-tooltip">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
-  <link rel="stylesheet" href="assets/video-review.css?v=20261022-review">
+  <link rel="stylesheet" href="assets/video-review.css?v=20261026-caption-bottom">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261026-summary-progress">
   <link rel="stylesheet" href="assets/quality-review.css">
   <script src="assets/quality-analysis.js" defer></script>
@@ -21,11 +21,11 @@
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
   <script src="assets/progress-status.js?v=20261026-summary-progress" defer></script>
-  <script src="assets/video-review.js?v=20261026-review-seconds" defer></script>
+  <script src="assets/video-review.js?v=20261026-caption-bottom" defer></script>
   <script src="assets/app.js?v=20261026-model-tooltip" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261024-summary">
-  <script src="assets/analysis.js?v=20261024-summary" defer></script>
+  <script src="assets/analysis.js?v=20261026-follow-default" defer></script>
   <script src="assets/whole-summary.js?v=20261026-summary-progress" defer></script>
   <script src="assets/batch-download.js?v=20261022-shutdown" defer></script>
   <script src="assets/korean-review.js?v=20261022-shutdown" defer></script>
@@ -86,12 +86,15 @@
   <div id="review-player" class="review-player player-collapsed" hidden>
    <div class="review-heading"><h2>영상 재생</h2><div class="review-heading-actions"><button id="player-toggle" type="button" aria-expanded="false" aria-controls="player-content">영상 펼치기</button></div></div>
    <div id="player-content" class="player-content" hidden>
-    <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
+    <div class="review-media">
+     <video id="review-video" controls playsinline preload="metadata" aria-label="선택한 원본 영상"></video>
+     <div id="inline-captions" class="inline-captions" aria-hidden="true" hidden></div>
+    </div>
     <div class="player-tools">
      <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
-     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="false" disabled>자막 켜기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
+     <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="true" disabled>자막 끄기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
      <p id="cc-version" class="help">자막은 생성 완료 후 연결됩니다.</p>
-     <p class="help">자막의 시간 버튼을 누르면 해당 구간을 재생합니다. 편집을 시작하면 자동 따라가기를 끕니다.</p>
+     <p class="help">자막과 따라가기는 기본 켜짐입니다. 편집하거나 요약·목차를 보는 동안 자동 스크롤을 잠시 멈춥니다.</p>
     </div>
    </div>
   </div>

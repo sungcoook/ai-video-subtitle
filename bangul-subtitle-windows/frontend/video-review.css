@@ -5,7 +5,13 @@
 .review-heading h2 { font-size: 13px; line-height: 20px; color: var(--color-label); }
 .review-heading button { height: 28px; padding: 0 10px; font-size: 12px; }
 .player-content { display: grid; grid-template-columns: minmax(220px, 42%) minmax(0,1fr); align-items: center; gap: 16px; }
+.review-media { position: relative; min-width: 0; border-radius: 4px; overflow: hidden; }
 #review-video { display: block; width: 100%; height: clamp(130px,20vh,180px);height: clamp(130px,20dvh,180px); background: #111827; border-radius: 4px; object-fit: contain; }
+/* Inline captions stay at the bottom even when native controls move WebVTT cues upward. */
+#review-video:not(.native-captions)::cue { opacity: 0; }
+.inline-captions { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: #fff; font-size: 12px; line-height: 1.35; text-align: center; text-shadow: 0 1px 2px #000; }
+.inline-captions[hidden] { display: none; }
+.inline-caption { max-width: 100%; padding: 2px 5px; border-radius: 2px; background: rgb(0 0 0 / 75%); white-space: pre-wrap; overflow-wrap: anywhere; }
 .player-tools { min-width: 0; }
 #player-status { font-size: 13px; line-height: 20px; color: var(--color-label); overflow-wrap: anywhere; }
 #player-status.error { color: var(--color-danger); }
