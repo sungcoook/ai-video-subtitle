@@ -130,12 +130,12 @@ def run():
             cdp.call('Emulation.setDeviceMetricsOverride', {'width':1440,'height':1000,'deviceScaleFactor':1,'mobile':False})
             time.sleep(.4)  # Finish the resize redraw before measuring progress-only redraws.
             check('real_nonuniform_audio_peaks', "__waves.filter(w=>!w.__gone).every(w=>new Set(w.getDecodedData().getChannelData(0)).size>100)")
-            check('muted_lime_base_vivid_lime_progress_no_cursor', "__waves.filter(w=>!w.__gone).every(w=>w.options.waveColor==='#8BAF4A'&&w.options.progressColor==='#84CC16'&&w.options.cursorWidth===0&&getComputedStyle(w.getWrapper().querySelector('[part=cursor]')).width==='0px')")
+            check('waiting_gray_base_vivid_lime_progress_no_cursor', "__waves.filter(w=>!w.__gone).every(w=>w.options.waveColor==='#64748B'&&w.options.progressColor==='#84CC16'&&w.options.cursorWidth===0&&getComputedStyle(w.getWrapper().querySelector('[part=cursor]')).width==='0px')")
             check('shadow_styles_applied_and_wave_layers_overlap', "__waves.filter(w=>!w.__gone).every(w=>getComputedStyle(w.getWrapper().querySelector('[part=progress]')).position==='absolute'&&Math.abs(w.getWrapper().querySelector('[part=progress]').getBoundingClientRect().top-w.getWrapper().querySelector('[part=canvases]').getBoundingClientRect().top)<1&&w.getWrapper().getBoundingClientRect().height===(w.__host.closest('#current-waveform')?52:38))")
             check('real_canvas_pixel_colors_and_identical_alpha_shape', """__waves.filter(w=>!w.__gone).every(w=>{
               const a=w.getWrapper().querySelector('[part=canvases] canvas'),b=w.getWrapper().querySelector('[part=progress] canvas');
               const x=a.getContext('2d').getImageData(0,0,a.width,a.height).data,y=b.getContext('2d').getImageData(0,0,b.width,b.height).data;
-              let muted=0,lime=0;for(let i=0;i<x.length;i+=4){if(x[i+3]!==y[i+3])return false;if(x[i]===139&&x[i+1]===175&&x[i+2]===74&&x[i+3]===255)muted++;if(y[i]===132&&y[i+1]===204&&y[i+2]===22&&y[i+3]===255)lime++;}return muted>100&&lime>100;
+              let gray=0,lime=0;for(let i=0;i<x.length;i+=4){if(x[i+3]!==y[i+3])return false;if(x[i]===100&&x[i+1]===116&&x[i+2]===139&&x[i+3]===255)gray++;if(y[i]===132&&y[i+1]===204&&y[i+2]===22&&y[i+3]===255)lime++;}return gray>100&&lime>100;
             })""")
             check('only_processing_status_has_waveform', "document.getElementById('current-percent').textContent==='0%'&&document.querySelectorAll('#queue .file-waveform,#queue .queue-file-progress,#queue canvas,#queue progress').length===0&&[...document.querySelectorAll('#queue .queue-row')].every(e=>e.getBoundingClientRect().height<=64)")
             cdp.evaluate("window.__base={created:__waves.length,redraw:__redraw};window.__canvases=__waves.filter(w=>!w.__gone).flatMap(w=>[...w.getWrapper().querySelectorAll('canvas')].map(c=>c.toDataURL()));window.__row=document.querySelector('[data-job=wave-a]')")
