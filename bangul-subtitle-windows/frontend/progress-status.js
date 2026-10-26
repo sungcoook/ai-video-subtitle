@@ -46,7 +46,6 @@
     el('batch-state').textContent = statusLabels[batch?.state] || '대기';
     el('queue-completed').textContent = `${batch?.workflow_completed || 0}개 완료`;
     el('failed-count').textContent = `실패 ${batch?.workflow_failed ?? batch?.failed ?? 0}개`;
-    el('current-name').textContent = current?.name || '현재 영상';
     el('current-name').title = current?.relative_path || '';
     const target = current ? (current.state === 'completed' ? 100 : Math.min(99, percentage(current.progress))) : 0;
     if (window.FileWaveforms) FileWaveforms.current(current);
