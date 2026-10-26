@@ -60,5 +60,5 @@ window.WholeSummaryUI=(()=>{
  }
  el('summary-generate').onclick=()=>action();el('summary-cancel').onclick=()=>action(true);
  for(const event of ['pagehide','server-shutdown'])window.addEventListener(event,()=>{clearTimeout(timer);version++;});
- return {sync,refresh};
+ return {sync,refresh,progressFor:id=>id===selected?(error?null:data):undefined};
 })();

@@ -3,8 +3,39 @@
   const el = id => document.getElementById(id);
   let lastResponse = 0, connected = false;
   let observedJob = null, observedProgress = null, lastProgress = 0;
+  let summaryKey = null, summaryData = null, summaryNext = 0, summaryPending = false, summaryGeneration = 0;
   const channels = new Map();
   const percentage = value => Math.floor(Math.max(0, Math.min(1, Number(value) || 0)) * 100);
+  function summaryDetail(job, active) {
+    const key = active ? `${job.id}:${job.revision}` : null;
+    if (key !== summaryKey) {
+      summaryKey = key; summaryData = null; summaryNext = 0; summaryPending = false; summaryGeneration++;
+    }
+    if (!key) return '';
+    // Reuse the review panel's polling for its selected video, even when folded.
+    const shared = window.WholeSummaryUI?.progressFor?.(job.id);
+    if (shared === undefined && !summaryPending && Date.now() >= summaryNext && !window.ServerControl?.stoppingRequested()) {
+      const generation = summaryGeneration;
+      summaryPending = true; summaryNext = Date.now() + 2500;
+      api(`/api/videos/${encodeURIComponent(job.id)}/summary`).then(value => {
+        if (generation === summaryGeneration) summaryData = {
+          status: value.status, phase: value.phase, progress: value.progress,
+          requested_source_revision: value.requested_source_revision,
+        };
+      }).catch(() => { if (generation === summaryGeneration) summaryData = null; })
+        .finally(() => { if (generation === summaryGeneration) summaryPending = false; });
+    }
+    const value = shared === undefined ? summaryData : shared;
+    if (value?.status !== 'running' || value.requested_source_revision !== job.revision) return '';
+    if (['reducing', 'summary', 'saving'].includes(value.phase)) return '(목차별 요약 종합 중)';
+    const p = value.progress || {};
+    if (['chunking', 'chapter_summary', 'chapter_reducing'].includes(value.phase) &&
+        Number.isInteger(p.chapter_index) && Number.isInteger(p.chapter_count) &&
+        p.chapter_index > 0 && p.chapter_index <= p.chapter_count) {
+      return `(${p.chapter_index}/${p.chapter_count}번째 목차 요약중)`;
+    }
+    return '';
+  }
   function clock(seconds) {
     seconds = Math.max(0, Math.floor(seconds));
     const minutes = Math.floor(seconds / 60), remainder = seconds % 60;
@@ -97,9 +128,10 @@
       el('workflow-stages').hidden=!current||batch?.state==='draft';
       const phase=current?.workflow_phase||'',done=current?.workflow_state==='completed';
       const index=current?.state!=='completed'?0:phase.startsWith('summary')?3:phase.startsWith('chapter_titles')?2:1;
+      const detail=summaryDetail(current,Boolean(current&&phase==='summary_generation'&&current.workflow_state==='processing'&&batch?.state!=='stopped'));
       el('workflow-stages').querySelectorAll('li').forEach((node,i)=>{
         const status=done||i<index?'done':i>index?'waiting':['failed','cancelled','blocked','stale','unavailable','queued'].includes(current?.workflow_state)?current.workflow_state:current?.state==='failed'?'failed':current?.state==='stopped'?'waiting':'active';
-        node.dataset.state=status;node.querySelector('small').textContent={done:'완료',waiting:'대기',active:'진행 중',failed:'실패',cancelled:'취소',blocked:'모델 준비 필요',stale:'갱신 필요',unavailable:'대기',queued:'대기'}[status];
+        node.dataset.state=status;node.querySelector('small').textContent=i===3&&status==='active'&&detail?detail:{done:'완료',waiting:'대기',active:'진행 중',failed:'실패',cancelled:'취소',blocked:'모델 준비 필요',stale:'갱신 필요',unavailable:'대기',queued:'대기'}[status];
       });
     }
     const workerError=batch?.storage_error||(batch?.worker&&!batch.worker.accepting
