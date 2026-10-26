@@ -26,6 +26,9 @@
 .upload-guide summary { cursor: pointer; font-size: 12px; line-height: 18px; }
 .setup .model-field { margin-top: 6px; min-width: 0; }
 .model-hint { display: inline-block; margin-left: 2px; color: #FF0000; font-size: 16px; font-weight: 700; line-height: 20px; cursor: help; }
+.model-tooltip { position: fixed; z-index: 40; width: 300px; max-width: calc(100vw - 24px); padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-label); box-shadow: 0 4px 12px rgb(31 41 55 / 8%); font-size: 12px; font-weight: 400; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(2px); transition: opacity 120ms ease-out, transform 120ms ease-out, visibility 0s linear 120ms; }
+.model-tooltip.is-visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { .model-tooltip { transition: none; transform: none; } }
 .setup .model-field legend, .setup .interval-field legend { margin-bottom: 4px; }
 .setup .model-grid button { height: 32px; }
 .setup .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

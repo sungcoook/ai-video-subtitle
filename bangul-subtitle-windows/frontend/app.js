@@ -270,6 +270,33 @@ $('models').onkeydown=event=>{
  const next=buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(['ArrowLeft','ArrowUp'].includes(event.key)?-1:1)+buttons.length)%buttons.length];
  next.click();next.focus();
 };
+// Keep the hover card outside the settings scroller and inside the viewport.
+(()=>{
+ const trigger=$('model-hint'),tooltip=$('model-help'),positionStyle=node('style');
+ positionStyle.nonce=document.querySelector('meta[name=wave-style-nonce]')?.content||'';
+ positionStyle.textContent='#model-help { left: 12px; top: 12px; }';
+ document.head.append(positionStyle);
+ const position=positionStyle.sheet?.cssRules[0]?.style;
+ if(!position)return;
+ let hideTimer;
+ function close(){clearTimeout(hideTimer);tooltip.classList.remove('is-visible');}
+ function show(){
+  clearTimeout(hideTimer);
+  const rect=trigger.getBoundingClientRect(),width=tooltip.offsetWidth,height=tooltip.offsetHeight;
+  const viewport=document.documentElement,margin=12,gap=8;
+  const left=Math.max(margin,Math.min(rect.left-8,viewport.clientWidth-width-margin));
+  const below=rect.bottom+gap,top=below+height<=viewport.clientHeight-margin?below:rect.top-height-gap;
+  position.left=`${Math.round(left)}px`;
+  position.top=`${Math.round(Math.max(margin,Math.min(top,viewport.clientHeight-height-margin)))}px`;
+  tooltip.classList.add('is-visible');
+ }
+ function leave(){clearTimeout(hideTimer);hideTimer=setTimeout(()=>{if(!trigger.matches(':hover, :focus')&&!tooltip.matches(':hover'))close();},80);}
+ trigger.addEventListener('mouseenter',show);trigger.addEventListener('focus',show);
+ trigger.addEventListener('mouseleave',leave);trigger.addEventListener('blur',leave);
+ tooltip.addEventListener('mouseenter',()=>clearTimeout(hideTimer));tooltip.addEventListener('mouseleave',leave);
+ document.addEventListener('keydown',event=>{if(event.key==='Escape')close();});
+ document.addEventListener('scroll',close,true);window.addEventListener('resize',close);window.addEventListener('blur',close);
+})();
 function setUploadChooser(open,focus=false){
  const allowed=$('drop-zone').getAttribute('aria-disabled')!=='true';
  $('upload-choice-menu').hidden=!(open&&allowed);$('drop-zone').setAttribute('aria-expanded',String(open&&allowed));
