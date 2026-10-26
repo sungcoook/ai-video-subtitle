@@ -97,17 +97,6 @@
 .connection .server-shutdown:disabled { opacity: .5; cursor: default; }
 body.server-stopping main { pointer-events: none; }
 body.server-stopping .connection .dot { background: #ff0000; }
-.local-tag {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  padding-left: var(--space-4);
-  border-left: 1px solid var(--color-divider);
-  color: var(--color-muted);
-  white-space: nowrap;
-}
-.local-tag svg { width: 16px; height: 16px; }
 @media(max-width:1000px) {
   .app-header { padding-inline: var(--space-3); }
 }
@@ -117,7 +106,6 @@ body.server-stopping .connection .dot { background: #ff0000; }
   .brand-character { width: 54px; height: 58px; }
   .brand h1 { font-size: 17px; line-height: 24px; }
   .connection { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-  .local-tag { display: none; }
 }
 @media(max-width:420px) {
   .connection { max-width: 110px; row-gap: 4px; }
