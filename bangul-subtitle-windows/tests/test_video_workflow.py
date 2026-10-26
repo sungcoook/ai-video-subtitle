@@ -31,7 +31,7 @@ class VideoWorkflowTests(unittest.TestCase):
         for label,model in (('titles',self.analyses.model),('summary',self.summaries.model)):
             generate=model.generate
             def model_generate(prompt,schema,check,original=generate):
-                phase='titles' if 'titles' in schema['properties'] else 'summary'
+                phase='titles' if 'titles' in schema['properties'] else 'chapter_note' if 'note' in schema['properties'] else 'summary'
                 self.events.append((self.current,phase));self.snapshots.append(self.snapshot())
                 self.hook(phase)
                 return original(prompt,schema,check)
@@ -57,16 +57,16 @@ class VideoWorkflowTests(unittest.TestCase):
 
     def test_every_video_finishes_all_stages_before_next_stt(self):
         self.worker.batch(self.bid)
-        self.assertEqual(self.events,[(j,p) for j in ('a','b') for p in ('stt','boundaries','titles','summary')])
+        self.assertEqual(self.events,[(j,p) for j in ('a','b') for p in ('stt','boundaries','titles','chapter_note','summary')])
         self.assertEqual(self.snapshot()['workflow_completed'],2)
         self.assertFalse(self.resident)
         self.assertTrue(self.worker.queue.empty(),'Inline execution must not enqueue duplicate work')
         self.assertEqual(self.snapshots[0]['completed'],1) # subtitle contract preserved
         self.assertEqual(self.snapshots[0]['workflow_completed'],0)
-        self.assertEqual([s['jobs'][0]['workflow_phase'] for s in self.snapshots[:4]],
-                         ['chapter_waiting','chapter_boundaries','chapter_titles','summary_generation'])
-        self.assertTrue(all(s['workflow_completed']==0 for s in self.snapshots[:4]))
-        self.assertEqual(self.snapshots[4]['workflow_completed'],1)
+        self.assertEqual([s['jobs'][0]['workflow_phase'] for s in self.snapshots[:5]],
+                         ['chapter_waiting','chapter_boundaries','chapter_titles','summary_generation','summary_generation'])
+        self.assertTrue(all(s['workflow_completed']==0 for s in self.snapshots[:5]))
+        self.assertEqual(self.snapshots[5]['workflow_completed'],1)
         self.assertTrue(all(j['workflow_finished']>=j['finished'] for j in self.snapshot()['jobs']))
 
     def test_model_missing_holds_next_video_and_resumes_without_repeating_stt(self):

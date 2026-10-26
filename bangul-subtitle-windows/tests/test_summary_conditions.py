@@ -1,4 +1,4 @@
-"""Ordinary negation is not a prohibition; explicit instructions retain guards."""
+"""Historical condition guard, excluded from the current summary pipeline."""
 from types import SimpleNamespace
 import unittest
 
@@ -69,10 +69,10 @@ class SummaryConditionTests(unittest.TestCase):
         before=source.model_dump_json(); model=PipelineModel(); calls=[]
         def output(prompt,schema,check):
             calls.append(prompt)
-            return dict(summary='데이터에 구조를 추가하는 방법을 설명합니다. 인공지능 기술의 활용 사례를 소개합니다. 맞춤형 서비스의 발전 방향을 다룹니다.')
+            return {next(iter(schema['properties'])):'데이터에 구조를 추가하는 방법을 설명합니다. 인공지능 기술의 활용 사례를 소개합니다. 맞춤형 서비스의 발전 방향을 다룹니다.'}
         model.generate=output
         result=generate(source,model,lambda:None,chapters=chapters)
-        self.assertEqual(len(calls),1)
+        self.assertEqual(len(calls),3)
         self.assertEqual(result['diagnostics']['sentence_count'],3)
         self.assertEqual(source.model_dump_json(),before)
 

@@ -40,8 +40,8 @@ class SummaryGenerationTests(unittest.TestCase):
         value=generate(s,m,lambda:None,phase=phases.append)
         self.assertIn('3개',value['summary']);self.assertEqual(sentence_count(value['summary']),3)
         self.assertEqual({sid for c in value['summary_evidence'] for sid in c['evidence_ids']},{'s0','s1'})
-        self.assertEqual(value['diagnostics']['generation_calls'],1)
-        self.assertNotIn('chapters',value);self.assertEqual(phases,['loading','chunking','summary'])
+        self.assertEqual(value['diagnostics']['generation_calls'],2)
+        self.assertNotIn('chapters',value);self.assertEqual(phases,['loading','chunking','chunking','chapter_summary','summary'])
 
     def test_oversized_punctuationless_cue_has_no_text_loss(self):
         s=source(['문장부호없는한국어음성인식문구입니다'*70]);m=PipelineModel(budget=200)
@@ -57,31 +57,34 @@ class SummaryGenerationTests(unittest.TestCase):
         self.assertEqual(resumed['summary'],value['summary'])
         with self.assertRaises(DomainError):generate(source(['바뀐 자막입니다.']),m,lambda:None,checkpoint=saved[-1])
 
-    def test_invalid_number_language_and_format_fail_closed(self):
+    def test_content_checks_never_reject_a_nonempty_response_or_retry_it(self):
         s=source(['장비를 점검합니다.','전원 차단 확인 전에는 작업을 시작하면 안 됩니다.','원본 파일을 보관합니다.'])
         for wrong in ('장비 99개를 점검합니다. 전원을 켜면 안 됩니다. 원본 파일을 보관합니다.',
                       'Check equipment. Keep the original file. Do not start work.',
                       '장비를 점검합니다. 원본 파일을 보관합니다.'):
             m=PipelineModel();original=m.generate
             def invalid(prompt,schema,check):
-                return dict(summary=wrong)
+                m.calls.append(prompt)
+                return {next(iter(schema['properties'])):wrong}
             m.generate=invalid
-            with self.assertRaises(DomainError) as e:generate(s,m,lambda:None)
-            self.assertIn(e.exception.code,('UNSUPPORTED_NUMBER','LANGUAGE_INVALID','SUMMARY_INCOMPLETE'))
+            result=generate(s,m,lambda:None)
+            self.assertEqual(result['summary'],wrong)
+            self.assertEqual(len(m.calls),2)
 
     def test_cancel_check_during_chunking(self):
         with self.assertRaises(InterruptedError):generate(source(['자막 원문입니다.']),PipelineModel(),lambda:(_ for _ in ()).throw(InterruptedError()))
 
-    def test_critical_omission_gets_one_bounded_repair_without_changing_source(self):
+    def test_conditions_are_prompt_guidance_not_a_blocking_repair_loop(self):
         s=source(['장비를 점검합니다.','확인 전에는 전원을 켜면 안 됩니다.','도구를 정리합니다.']);m=PipelineModel()
         attempts=[]
         def omit(prompt,schema,check):
             attempts.append(prompt)
-            if len(attempts)==1:return dict(summary='이 강의는 장비 점검을 다룹니다. 장비를 점검합니다. 도구를 정리합니다.')
+            if 'note' in schema['properties']:return dict(note='장비를 점검하고 도구를 정리합니다.')
             return answer(prompt,schema)
         m.generate=omit
         value=generate(s,m,lambda:None)
-        self.assertIn('전원을 켜면 안',value['summary']);self.assertIn('s1',{sid for c in value['summary_evidence'] for sid in c['evidence_ids']})
+        self.assertIn('s1',{sid for c in value['summary_evidence'] for sid in c['evidence_ids']})
+        self.assertFalse(any('검증 보완:' in p for p in attempts))
         self.assertEqual(len(attempts),2)
 
 
@@ -179,6 +182,23 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertFalse(value['available']); self.assertEqual(value['freshness'],'stale')
         self.assertEqual(self.store.result('summary-a')['segments'][0]['saved_text'],'저장된 새로운 원문입니다.')
 
+    def test_cancelled_request_reuses_completed_chapter_notes_on_retry(self):
+        entered,release=threading.Event(),threading.Event()
+        original=self.summaries.model.generate
+        def held(prompt,schema,check):
+            if 'summary' in schema['properties']:
+                entered.set();release.wait(3)
+            return original(prompt,schema,check)
+        with patch.object(self.summaries.model,'generate',side_effect=held):
+            self.summaries.recover();self.assertTrue(entered.wait(3))
+            self.summaries.cancel('summary-a');release.set();self.worker.queue.join()
+        self.assertEqual(self.summaries.status('summary-a')['status'],'cancelled')
+        self.summaries.model.calls.clear()
+        self.summaries.request('summary-a');value=self.finish()['result']
+        self.assertGreater(value['diagnostics']['cache_hits'],0)
+        self.assertEqual(value['diagnostics']['generation_calls'],1)
+        self.assertEqual(len(self.summaries.model.calls),1)
+
     def test_missing_resources_keep_request_pending_without_touching_stt(self):
         with patch.object(self.summaries.model,'readiness',return_value=dict(available=False,reason='모델 없음')):
             self.summaries.recover()
@@ -222,6 +242,7 @@ class SummaryServiceTests(unittest.TestCase):
         with patch.object(self.summaries,'update',side_effect=fail_publish):
             self.summaries.recover();self.worker.queue.join()
         self.assertEqual(self.summaries.status('summary-a')['status'],'failed')
+        self.assertEqual(self.summaries.status('summary-a')['error_code'],'STORAGE_FAILED')
         with patch.object(self.summaries.model,'generate',side_effect=AssertionError('inference repeated')):
             self.summaries.request('summary-a');self.finish()
 
@@ -266,7 +287,7 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(len(responses),2)
         self.assertTrue(all(response.status_code==200 for response in responses))
         self.assertEqual(len({response.json()['run_id'] for response in responses}),1)
-        self.assertEqual(len(self.summaries.model.calls),1)
+        self.assertEqual(len(self.summaries.model.calls),2)
 
     def test_title_only_change_marks_summary_and_workflow_stale(self):
         old = self.finish()['result']
@@ -279,6 +300,32 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(batch['workflow_completed'], 0)
         self.summaries.request('summary-a'); fresh = self.finish()['result']
         self.assertNotEqual(old['diagnostics']['chapter_hash'], fresh['diagnostics']['chapter_hash'])
+
+    def test_request_freezes_titles_before_execution_and_detects_later_changes(self):
+        self.summaries.cancel('summary-a')
+        with patch.object(self.worker,'submit_summary'):
+            requested=self.summaries.request('summary-a')
+        with self.store.connection() as db:
+            row=db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed'").fetchone()
+            value=json.loads(row['result']);old_title=value['chapters'][0]['title']
+            value['chapters'][0]['title']='새로 바뀐 목차 제목'
+            db.execute('UPDATE analysis_runs SET result=? WHERE id=?',(json.dumps(value,ensure_ascii=False),row['id']))
+        self.summaries.execute(requested['run_id'])
+        self.assertIn(old_title,self.summaries.model.calls[0])
+        self.assertNotIn('새로 바뀐 목차 제목',self.summaries.model.calls[0])
+        self.assertFalse(self.summaries.status('summary-a')['available'])
+
+    def test_status_exposes_chapter_progress_without_internal_notes(self):
+        original=self.summaries.model.generate;seen=[]
+        def observe(*args):
+            seen.append(self.summaries.status('summary-a'))
+            return original(*args)
+        with patch.object(self.summaries.model,'generate',side_effect=observe):self.finish()
+        first=seen[0]
+        self.assertEqual(first['phase'],'chapter_summary')
+        self.assertEqual(first['progress']['chapter_index'],1)
+        self.assertGreater(first['progress']['chapter_count'],0)
+        self.assertNotIn('chapter_notes',json.dumps(first))
 
     def test_missing_chapters_fails_summary_without_removing_subtitles(self):
         before = self.store.result('summary-a')

@@ -5,7 +5,7 @@ import json
 def answer(prompt,schema):
     if 'summary' in schema['properties'] or 'note' in schema['properties']:
         from backend.app.summary_source import sentence_parts
-        marker='목차와 실제 자막:\n' if 'summary' in schema['properties'] else '자료:\n'
+        marker='목차별 내부 요약:\n' if 'summary' in schema['properties'] else '자료:\n'
         rows=json.JSONDecoder().raw_decode(prompt.split(marker)[1])[0]
         texts=list(dict.fromkeys(s.text.rstrip('. ') + '.' for row in rows for s in sentence_parts(row['text'])))
         if 'note' in schema['properties']:return dict(note=' '.join(texts[:4]))

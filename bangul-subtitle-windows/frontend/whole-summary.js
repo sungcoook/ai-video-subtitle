@@ -11,7 +11,11 @@ window.WholeSummaryUI=(()=>{
   const summary=ready?data.result.summary:legacy;
   const stale=data?.freshness==='stale'||Boolean(data?.available&&!ready);
   const labels={unavailable:'아직 작성된 전체 요약이 없습니다.',queued:'전체 요약을 작성할 차례를 기다리고 있습니다.',running:'전체 요약을 작성하고 있습니다.',completed:'전체 요약이 준비됐습니다.',failed:'전체 요약을 작성하지 못했습니다. 다시 시도해주세요.',cancelled:'전체 요약 생성을 취소했습니다.',stale:'저장 자막이나 목차가 바뀌었습니다. 전체 요약을 갱신해주세요.'};
-  const phases={waiting_resource:'전체 요약 모델을 준비하면 자동으로 이어서 작성합니다.',loading:'전체 요약 모델을 불러오고 있습니다.',chunking:'전체 자막을 읽고 있습니다.',reducing:'긴 영상의 주요 내용을 정리하고 있습니다.',summary:'주요 내용을 모아 전체 요약을 작성하고 있습니다.'};
+  const p=data?.progress||{};
+  const chapter=Number.isInteger(p.chapter_index)&&Number.isInteger(p.chapter_count)?`${p.chapter_index}/${p.chapter_count}번째 목차`:'목차';
+  const chunk=Number.isInteger(p.chunk_count)&&p.chunk_count>1?` (${p.chunk_index}/${p.chunk_count} 구간)`:'';
+  const group=Number.isInteger(p.group_count)?` (${p.group_index}/${p.group_count} 묶음)`:'';
+  const phases={waiting_resource:'전체 요약 모델을 준비하면 자동으로 이어서 작성합니다.',loading:'전체 요약 모델을 불러오고 있습니다.',chunking:'목차와 자막을 읽고 있습니다.',chapter_summary:`${chapter}를 요약하고 있습니다.${chunk}`,chapter_reducing:`${chapter}의 구간 요약을 합치고 있습니다.${group}`,reducing:`목차별 요약을 모으고 있습니다.${group}`,summary:'모든 목차의 내용을 종합해 전체 요약을 작성하고 있습니다.',saving:'전체 요약을 저장하고 있습니다.'};
   el('whole-summary-state').textContent=data?.status==='queued'?'대기 중':busy()?'작성 중':stale?'갱신 필요':summary?(dirty()?'저장본 기준 · 미저장 수정 있음':'준비 완료'):data?.status==='failed'?'작성 실패':data?.status==='cancelled'?'취소됨':'준비 전';
   let status=error||data?.error||(busy()?phases[data?.phase]:null)||labels[data?.status]||'전체 요약 상태를 확인하고 있습니다.';
   if(data?.status==='failed'&&data?.request_config_current===false&&!error)status='이전 요약 방식에서 실패했습니다. 새 전체 요약 방식으로 다시 생성해주세요.';

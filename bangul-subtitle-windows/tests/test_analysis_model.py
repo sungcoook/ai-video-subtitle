@@ -95,10 +95,15 @@ class ModelContractTests(unittest.TestCase):
         self.assertEqual(summary['temperature'],.2)
         self.assertEqual(summary['presence_penalty'],.2)
         self.assertFalse(summary['chat_template_kwargs']['enable_thinking'])
+        summary_system=summary['messages'][0]['content']
+        counted=next(body for path,body in model.requests if path=='/apply-template')
+        self.assertEqual(counted['messages'],summary['messages'])
+        self.assertIn('영상 종류를 미리 가정하지 않는다',summary_system)
         model.requests.clear();model.generate('목차 제목',SCHEMA,lambda:None)
         title=next(body for path,body in model.requests if path=='/v1/chat/completions')
         self.assertEqual(title['temperature'],model.spec.temperature)
         self.assertEqual(title['presence_penalty'],model.spec.presence_penalty)
+        self.assertIn('한국어 교육영상',title['messages'][0]['content'])
 
     def test_invalid_template_response_is_safe_and_no_inference_occurs(self):
         model = FakeModel(self.settings())
@@ -162,7 +167,7 @@ class ModelContractTests(unittest.TestCase):
             self.assertEqual((model_dir/'resource.json').read_text(encoding='utf-8'),'active default untouched')
             legacy=json.loads((model_dir/('resource-'+QWEN08.spec_id+'.json')).read_text())
             self.assertEqual(legacy['model_sha256'],QWEN08.sha256)
-            self.assertIn(BASELINE.revision,fetch.call_args_list[-1].args[0])
+            self.assertIn(QWEN08.revision,fetch.call_args_list[-1].args[0])
 
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
         model=LlamaTextModel(self.settings());model.deadline=time.monotonic()-1

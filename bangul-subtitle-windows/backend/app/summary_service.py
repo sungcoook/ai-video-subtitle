@@ -7,19 +7,21 @@ import uuid
 from .analysis_schema import capture_source, snapshot_hash, validate_source, SourceContractError
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
-from .summary_context import capture_chapters, chapter_digest
+from .summary_context import capture_chapters, chapter_digest, prepare_chapters
 from .summary_diagnostics import SummaryErrorLog, exception_frames
 
 
 def register(db, job_id, token):
     """Called in the STT commit transaction; no tokenizer/model/native work."""
     source = capture_source(db, job_id)
+    try: chapters = json.dumps(capture_chapters(db, source), ensure_ascii=False)
+    except (DomainError, SourceContractError): chapters = None
     rid = uuid.uuid4().hex
     revision = db.execute('SELECT coalesce(max(summary_revision),0)+1 FROM summary_runs WHERE job_id=?', (job_id,)).fetchone()[0]
     db.execute("""INSERT INTO summary_runs(id,job_id,summary_revision,source_revision,snapshot_hash,
-        source_snapshot,config_fingerprint,state,phase,created)
-        VALUES (?,?,?,?,?,?,?,'pending','waiting_worker',?)""",
-        (rid, job_id, revision, source.source_revision, snapshot_hash(source), source.model_dump_json(), token, time.time()))
+        source_snapshot,config_fingerprint,chapter_snapshot,state,phase,created)
+        VALUES (?,?,?,?,?,?,?,?,'pending','waiting_worker',?)""",
+        (rid, job_id, revision, source.source_revision, snapshot_hash(source), source.model_dump_json(), token, chapters, time.time()))
     return rid
 
 
@@ -42,6 +44,10 @@ class Summaries:
                 CREATE INDEX IF NOT EXISTS summary_pending ON summary_runs(state,created);
                 CREATE UNIQUE INDEX IF NOT EXISTS summary_active_video ON summary_runs(job_id)
                     WHERE state IN ('pending','queued','running');""")
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(summary_runs)')}
+            for name, definition in (('chapter_snapshot', 'TEXT'), ('progress', "TEXT NOT NULL DEFAULT '{}'")):
+                if name not in columns:
+                    db.execute(f'ALTER TABLE summary_runs ADD COLUMN {name} {definition}')
             db.execute('BEGIN IMMEDIATE')
             db.execute("UPDATE summary_runs SET state='queued',phase='waiting_worker' WHERE state='running'")
             # Upgrade only unfinished requests, retaining their frozen input and
@@ -52,8 +58,8 @@ class Summaries:
                 db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',finished=? WHERE id=?", (time.time(),row['id']))
                 revision = db.execute('SELECT max(summary_revision)+1 FROM summary_runs WHERE job_id=?',(row['job_id'],)).fetchone()[0]
                 db.execute("""INSERT INTO summary_runs(id,job_id,summary_revision,source_revision,snapshot_hash,
-                    source_snapshot,config_fingerprint,state,phase,created) VALUES (?,?,?,?,?,?,?,'pending','waiting_worker',?)""",
-                    (uuid.uuid4().hex,row['job_id'],revision,row['source_revision'],row['snapshot_hash'],row['source_snapshot'],token,time.time()))
+                    source_snapshot,config_fingerprint,chapter_snapshot,state,phase,created) VALUES (?,?,?,?,?,?,?,?,'pending','waiting_worker',?)""",
+                    (uuid.uuid4().hex,row['job_id'],revision,row['source_revision'],row['snapshot_hash'],row['source_snapshot'],token,row['chapter_snapshot'],time.time()))
         if auto_enabled: store.summary_registration = lambda: fingerprint(model)
 
     def status(self, job_id):
@@ -86,6 +92,7 @@ class Summaries:
                 freshness='current' if ready else 'stale' if saved or (latest and latest['source_revision']!=job['revision']) else 'none',
                 result=json.loads(saved['result']) if ready else None,
                 phase=latest['phase'] if latest else None, run_id=latest['id'] if latest else None,
+                progress=json.loads(latest['progress']) if latest else {},
                 error=latest['error'] if latest else None, error_code=latest['error_code'] if latest else None,
                 blocked_reason=latest['blocked_reason'] if latest else None, resource=self.model.readiness())
 
@@ -107,7 +114,7 @@ class Summaries:
                 if same and previous['state'] == 'completed' and binding==json.loads(previous['result']).get('diagnostics',{}).get('chapter_hash'):
                     return self.status(job_id)
             rid = register(db, job_id, token)
-            if previous and previous['state']=='failed' and same and binding==json.loads(previous['checkpoint']).get('chapter_hash'):
+            if previous and previous['state'] in ('failed','cancelled') and same and binding==json.loads(previous['checkpoint']).get('chapter_hash'):
                 db.execute('UPDATE summary_runs SET checkpoint=? WHERE id=?', (previous['checkpoint'], rid))
         self.recover()
         return self.status(job_id)
@@ -128,8 +135,13 @@ class Summaries:
             for row in rows:
                 reason = 'CONFIG_CHANGED' if row['config_fingerprint'] != token else 'MODEL_MISSING' if not available else None
                 if reason is None:
-                    try: capture_chapters(db,validate_source(row['source_snapshot'],require_text=True))
-                    except (DomainError,SourceContractError):
+                    try:
+                        source = validate_source(row['source_snapshot'], require_text=True)
+                        if row['chapter_snapshot']:
+                            prepare_chapters(source, json.loads(row['chapter_snapshot']))
+                        else:
+                            capture_chapters(db, source)
+                    except (DomainError,SourceContractError,ValueError,TypeError):
                         active=db.execute("SELECT 1 FROM analysis_runs WHERE job_id=? AND state IN ('queued','running') UNION ALL SELECT 1 FROM analysis_requests WHERE job_id=? AND state='pending'",(row['job_id'],row['job_id'])).fetchone()
                         if not active:
                             db.execute("UPDATE summary_runs SET state='failed',phase='failed',blocked_reason=NULL,error_code='SUMMARY_CHAPTERS_REQUIRED',error=?,finished=? WHERE id=?",
@@ -179,16 +191,23 @@ class Summaries:
         def check():
             if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set(): raise InterruptedError()
         current_phase = 'loading'
+        current_progress = {}
 
         def set_phase(value):
             nonlocal current_phase
             current_phase = value
             self.update(rid, phase=value)
 
+        def set_progress(value):
+            nonlocal current_progress
+            current_progress = value
+            self.update(rid, progress=json.dumps(value, ensure_ascii=False))
+
         def write_diagnostic(details):
             if self.diagnostic_log is None: return
             record = dict(run_id=rid, job_id=run['job_id'], summary_revision=run['summary_revision'],
                 source_revision=run['source_revision'], snapshot_hash=run['snapshot_hash'])
+            record.update(current_progress)
             record.update(details)
             self.diagnostic_log.write(record)
 
@@ -197,11 +216,15 @@ class Summaries:
             if snapshot_hash(source) != run['snapshot_hash'] or fingerprint(self.model) != run['config_fingerprint']:
                 raise DomainError('전체 요약의 고정 입력이나 모델 설정이 변경됐습니다. 다시 요청해주세요.', 409)
             with self.store.connection() as db:
-                chapters=capture_chapters(db,source)
+                chapters = (prepare_chapters(source, json.loads(run['chapter_snapshot']))
+                            if run['chapter_snapshot'] else capture_chapters(db, source))
+                if not run['chapter_snapshot']:
+                    db.execute("UPDATE summary_runs SET chapter_snapshot=? WHERE id=? AND state='running'",
+                               (json.dumps(chapters, ensure_ascii=False), rid))
             before = dict(getattr(self.model, 'metrics', {}))
             payload = generate(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
                 save=lambda value: self.update(rid, checkpoint=json.dumps(value, ensure_ascii=False)),
-                phase=set_phase, chapters=chapters, diagnostic=write_diagnostic)
+                phase=set_phase, chapters=chapters, diagnostic=write_diagnostic, progress=set_progress)
             check()
             metrics = dict(getattr(self.model, 'metrics', {}))
             for key in ('calls','load_seconds','generation_seconds','prompt_tokens','completion_tokens'):
@@ -209,8 +232,12 @@ class Summaries:
             result = dict(schema_version=1, summary_id=rid, summary_revision=run['summary_revision'],
                 source_revision=source.source_revision, snapshot_hash=run['snapshot_hash'],
                 pipeline=PIPELINE, model=self.model.identity, metrics=metrics, **payload)
-            self.update(rid, state='completed', phase='completed', result=json.dumps(result, ensure_ascii=False),
-                        error=None, error_code=None, finished=time.time())
+            set_phase('saving')
+            try:
+                self.update(rid, state='completed', phase='completed', result=json.dumps(result, ensure_ascii=False),
+                            error=None, error_code=None, finished=time.time())
+            except Exception as exc:
+                self.storage_failed(rid, cause=exc)
         except InterruptedError:
             shutdown = self.stopping.is_set() or self.worker.stop_event.is_set()
             self.update(rid, state='queued' if shutdown else 'cancelled', phase='waiting_worker' if shutdown else 'cancelled')

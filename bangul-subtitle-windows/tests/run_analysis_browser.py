@@ -155,7 +155,14 @@ def run():
             image=cdp.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
             (ROOT/'.state/whole-summary-completed.png').write_bytes(base64.b64decode(image['data']))
             cdp.evaluate("(async()=>{window.qaApi=api;window.qaStatus=await qaApi('/api/videos/'+state.selected+'/analysis');window.qaSummary=await qaApi('/api/videos/'+state.selected+'/summary');api=async(path,options)=>path.endsWith('/summary')&&!options?{...qaSummary,status:'running',phase:'reducing',available:false,result:null}:qaApi(path,options);await WholeSummaryUI.refresh()})()")
-            check('summary running status leaves chapters and draft usable',"document.getElementById('whole-summary-state').textContent==='작성 중'&&document.getElementById('whole-summary-status').textContent.includes('주요 내용')&&!document.getElementById('summary-cancel').hidden&&qaTextarea.isConnected&&document.querySelectorAll('.transcript-chapter').length===2&&!document.getElementById('download-analysis-km101').disabled")
+            check('summary running status leaves chapters and draft usable',"document.getElementById('whole-summary-state').textContent==='작성 중'&&document.getElementById('whole-summary-status').textContent.includes('목차별 요약')&&!document.getElementById('summary-cancel').hidden&&qaTextarea.isConnected&&document.querySelectorAll('.transcript-chapter').length===2&&!document.getElementById('download-analysis-km101').disabled")
+            for phase,progress,label in (
+                ('chapter_summary',dict(chapter_index=2,chapter_count=3,chunk_index=1,chunk_count=2),'2/3번째 목차'),
+                ('chapter_reducing',dict(chapter_index=2,chapter_count=3,group_index=1,group_count=2),'구간 요약을 합치'),
+                ('summary',{},'모든 목차의 내용')):
+                payload=json.dumps(dict(status='running',phase=phase,progress=progress,available=False,result=None),ensure_ascii=False)
+                cdp.evaluate("(async()=>{api=async(path,options)=>path.endsWith('/summary')&&!options?{...qaSummary,..."+payload+"}:qaApi(path,options);await WholeSummaryUI.refresh()})()")
+                check('hierarchy progress '+phase,"document.getElementById('whole-summary-status').textContent.includes("+json.dumps(label)+")&&qaTextarea.isConnected")
             cdp.evaluate("(async()=>{api=async(path,options)=>path.endsWith('/summary')&&!options?{...qaSummary,status:'failed',phase:'failed',available:false,result:null,error:'격리 요약 실패'}:qaApi(path,options);await WholeSummaryUI.refresh()})()")
             check('summary failure offers retry without blocking review',"document.getElementById('whole-summary-state').textContent==='작성 실패'&&!document.getElementById('summary-generate').disabled&&document.getElementById('summary-generate').textContent.includes('다시 시도')&&qaTextarea.isConnected&&document.querySelectorAll('#chapter-list button').length===2")
             cdp.evaluate("window.qaRetry=0;api=async(path,options)=>path.endsWith('/summary')&&options?.method==='POST'?(qaRetry++,qaSummary):qaApi(path,options);document.getElementById('summary-generate').click()")
@@ -201,8 +208,8 @@ def run():
             cdp.evaluate("document.getElementById('summary-generate').click()")
             wait("document.getElementById('whole-summary-version').textContent.includes('저장 자막 r1')&&document.getElementById('whole-summary-content').textContent.includes('수정된 점검 내용입니다')")
             check('summary refresh uses saved text and leaves stale chapters independent',"document.getElementById('whole-summary-version').textContent.includes('요약 r2')&&document.getElementById('download-analysis-km101').disabled&&document.querySelectorAll('.transcript-chapter').length===0")
-            assert cdp.evaluate("(async()=>await api('/api/qa/model-calls'))()")['count']==initial_calls+1
-            checks.append('explicit summary refresh invokes one generation only')
+            assert cdp.evaluate("(async()=>await api('/api/qa/model-calls'))()")['count']==initial_calls+3
+            checks.append('explicit summary refresh invokes two chapter notes and one final synthesis')
             exceptions=[e for e in cdp.events if e.get('method')=='Runtime.exceptionThrown']
             assert not exceptions,exceptions
             output=ROOT/'.state/analysis-browser.json';output.parent.mkdir(exist_ok=True)
