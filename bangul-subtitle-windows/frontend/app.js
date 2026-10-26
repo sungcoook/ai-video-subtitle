@@ -159,7 +159,7 @@ function updateGenerationControls(workerError){
  $('start-label').textContent=status==='running'?'자막 생성 중':status==='stop_requested'?'일시중지 처리 중':status==='stopped'?'재시작':status==='resetting'?'작업 초기화 중':'자막 생성 시작';
  const reset=status==='stopped'||status==='reset_failed';
  $('generation-control-label').textContent=status==='stop_requested'?'처리 중':status==='resetting'?'초기화 중':reset?'작업 초기화':'일시중지';
- $('generation-control-icon').setAttribute('href',reset?'#i-edit-undo':'#i-edit-time');
+ $('generation-control-icon').setAttribute('href',reset?'#i-edit-undo':'#i-pause-circle');
  $('generation-control').disabled=state.busy||!supported||!(status==='running'||reset)||Boolean(reset&&state.config?.capabilities?.batch_reset!==1);
  if(status==='stopped')$('start').disabled=state.busy||!supported||Boolean(workerError);
  if(status==='stop_requested'||status==='resetting'||status==='reset_failed')$('start').disabled=true;
