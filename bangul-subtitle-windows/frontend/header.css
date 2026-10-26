@@ -85,17 +85,18 @@
 .connection .server-shutdown {
   min-height: 32px;
   padding: 5px 10px;
-  border: 1px solid var(--color-divider);
+  border: 1px solid #ff0000;
   border-radius: 6px;
   background: var(--color-surface, #fff);
   color: var(--color-label);
   font-size: inherit;
   white-space: nowrap;
 }
-.connection .server-shutdown:hover:not(:disabled) { color: #b42318; border-color: #f3b4ad; background: #fff5f4; }
+.connection .server-shutdown:hover:not(:disabled) { color: #b42318; border-color: #ff0000; background: #fff5f4; }
 .connection .server-shutdown:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .connection .server-shutdown:disabled { opacity: .5; cursor: default; }
 body.server-stopping main { pointer-events: none; }
+body.server-stopping .connection .dot { background: #ff0000; }
 .local-tag {
   display: flex;
   align-items: center;
