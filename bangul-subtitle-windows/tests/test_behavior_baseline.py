@@ -91,6 +91,6 @@ class HistoricalModelBaselineTests(unittest.TestCase):
             self.assertIn('qwen_files',before['identity'])
             self.assertEqual(checkpoint_manager(store,settings,job).open(job,options),before)
             with self.assertRaises(DomainError) as caught:Worker(store,settings).load_model('qwen3-asr')
-            self.assertEqual((str(caught.exception),caught.exception.status),('이 버전은 Large-v3 Turbo만 지원합니다. 새 작업으로 시작해주세요.',409))
+            self.assertEqual((str(caught.exception),caught.exception.status),('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.',409))
 
 if __name__=='__main__':unittest.main()

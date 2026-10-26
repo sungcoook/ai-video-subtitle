@@ -7,7 +7,7 @@
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261026-header-cleanup">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261023-queue-completed">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261026-model-choice">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
   <link rel="stylesheet" href="assets/video-review.css?v=20261022-review">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261026-progress-green">
@@ -22,7 +22,7 @@
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
   <script src="assets/progress-status.js?v=20261026-wave-label" defer></script>
   <script src="assets/video-review.js?v=20261022-review" defer></script>
-  <script src="assets/app.js?v=20261026-pause-icon" defer></script>
+  <script src="assets/app.js?v=20261026-model-choice" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261024-summary">
   <script src="assets/analysis.js?v=20261024-summary" defer></script>
@@ -69,7 +69,11 @@
    <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
    <div id="upload-status" class="notice" hidden><span></span><progress max="100" value="0"></progress></div>
    <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
-   <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (모델 인식 기준)</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">Turbo 모델의 인식 구간과 정렬 시각을 사용합니다.</p></fieldset>
+    <fieldset class="model-field"><legend>모델 선택 <span class="model-hint" tabindex="0" aria-label="모델별 속도와 정확도 안내" aria-describedby="model-help" title="Small: 적은 메모리와 빠른 처리가 장점이지만, 잡음·전문 용어·빠른 발화의 인식 정확도는 낮아질 수 있습니다.&#10;Medium: 처리 속도·메모리 사용량·인식 정확도의 균형을 위한 선택입니다.&#10;Large: 현재의 Large-v3 Turbo를 사용하며, 인식 품질을 우선하는 기본 모델입니다. Small보다 많은 메모리가 필요합니다.&#10;일반적으로 큰 모델은 더 많은 처리 자원이 필요합니다. 다만 Large는 Turbo 최적화 모델이므로 처리 속도가 크기 순서와 같지는 않을 수 있습니다. 실제 속도와 정확도는 영상과 PC 환경에 따라 달라집니다.">*</span></legend>
+     <div id="models" class="model-grid" role="radiogroup" aria-label="음성 인식 모델 선택"><button type="button" role="radio" data-model="small" aria-checked="false" tabindex="-1" disabled>Small</button><button type="button" role="radio" data-model="medium" aria-checked="false" tabindex="-1" disabled>Medium</button><button type="button" role="radio" data-model="turbo" aria-checked="true" tabindex="0" disabled>Large</button></div>
+     <p id="model-help" class="sr-only">Small은 적은 메모리와 빠른 처리가 장점이지만 인식 정확도가 낮아질 수 있습니다. Medium은 속도와 정확도의 균형을 위한 선택입니다. Large는 Large-v3 Turbo로 인식 품질을 우선하는 기본 모델이며 더 많은 메모리가 필요합니다. 실제 속도와 정확도는 영상과 PC 환경에 따라 달라지며 Turbo 최적화로 처리 속도가 모델 크기 순서와 다를 수 있습니다.</p>
+    </fieldset>
+    <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><option value="auto" selected>자동 (모델 인식 기준)</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">선택한 모델의 인식 구간과 정렬 시각을 사용합니다.</p></fieldset>
    </div><div class="settings-action"><div class="generation-controls"><button id="start" class="primary start" disabled><svg aria-hidden="true"><use href="#i-play"/></svg><span id="start-label">자막 생성 시작</span></button><button id="generation-control" class="start" disabled><svg aria-hidden="true"><use id="generation-control-icon" href="#i-pause-circle"/></svg><span id="generation-control-label">일시중지</span></button></div><p id="start-reason" class="help">동영상을 먼저 등록해주세요.</p></div>
   </section>
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>

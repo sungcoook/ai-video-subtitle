@@ -24,7 +24,7 @@ from starlette.background import BackgroundTask
 
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
-from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL
+from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL, ACTIVE_MODELS
 from .errors import DomainError
 from .store import Store, export_text, safe_relative, preview_labels
 from .worker import Worker
@@ -53,7 +53,7 @@ class LocalStaticFiles(StaticFiles):
 
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    model: Literal['turbo'] = 'turbo'
+    model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
 
@@ -291,9 +291,9 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': label, 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
-                    for m, label in [(DEFAULT_MODEL, MODEL_LABELS[DEFAULT_MODEL])]], 'default_model': DEFAULT_MODEL,
+                    for m in ACTIVE_MODELS], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
                 'upload_max_bytes':settings.upload_max_bytes, 'upload_reserve_bytes':settings.upload_reserve_bytes,
@@ -389,10 +389,10 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @app.post('/api/batches/{batch_id}/start')
     def start(batch_id: str, body: StartBody):
-        if body.model not in MODEL_REPOS:
+        if body.model not in ACTIVE_MODELS:
             raise DomainError('모델 선택이 유효하지 않습니다.')
         if not model_factory and not settings.model_path(body.model):
-            location = 'models/turbo 또는 SUBTITLE_MODEL_TURBO' if body.model == 'turbo' else '승인된 로컬 모델 폴더'
+            location = f'models/{body.model} 또는 SUBTITLE_MODEL_{body.model.upper()}'
             raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
             app.state.worker.ensure_available()

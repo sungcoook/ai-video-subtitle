@@ -171,9 +171,9 @@ class Worker:
         self.queue.put(('render', render_id, srt, cancel_event, max_bytes, reserve_bytes))
 
     def load_model(self, name, repo_id=None):
-        if name != 'turbo':
-            raise DomainError('이 버전은 Large-v3 Turbo만 지원합니다. 새 작업으로 시작해주세요.', 409)
-        from .config import MODEL_REPOS
+        from .config import MODEL_REPOS, ACTIVE_MODELS
+        if name not in ACTIVE_MODELS:
+            raise DomainError('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409)
         repo_id = repo_id or MODEL_REPOS[name]
         path = self.settings.model_path(name, repo_id)
         weights = 'model.bin'

@@ -25,7 +25,7 @@
 | ID | 요구사항 | 구현 상태 |
 |---|---|---|
 | R-01 | GPU 없이 CPU에서 실행한다. 배포 후 로컬 처리 경로를 유지한다. | Windows 음성 인식·후처리 구현 |
-| R-02 | 음성 인식은 Faster Whisper Large-v3 Turbo 하나로 고정한다. | Windows 구현 |
+| R-02 | 음성 인식은 Small·Medium·Large 중 선택한다. 기본 Large는 현재 Faster Whisper Large-v3 Turbo이며 원래 Large-v3는 새 추론에서 사용하지 않는다. | 2026-10-26 사용자 확정·Windows 구현 |
 | R-03 | 영상별 자막 텍스트로 전체 내용 요약본을 작성한다. | Windows 구현·독립 상태/실패/재시도·저장 버전 검증 |
 | R-04 | 영상별 원문을 시간순 주제 구간으로 나누어 목차를 작성한다. | Windows 구현 |
 | R-05 | 각 목차에 구체적이고 간단한 제목을 작성한다. | Windows 구현 |
@@ -64,9 +64,9 @@
 
 ### 3.1 음성 인식과 자원 사용
 
-- 모델: `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 앱 ID `turbo`.
-- 실행: faster-whisper/CTranslate2, CPU, int8. 모델 파일은 `models/turbo/`에서 준비한다.
-- 새 추론의 API 기본값과 허용값은 `turbo`다. Worker도 해당 모델을 허용한다. 모델 다운로드 도구는 Turbo를 준비한다.
+- 모델 선택은 `Small → Medium → Large` 순서다. Small은 `Systran/faster-whisper-small`(ID `small`), Medium은 `Systran/faster-whisper-medium`(ID `medium`), Large는 기존 `mobiuslabsgmbh/faster-whisper-large-v3-turbo`(ID `turbo`)다. 새 작업 기본값은 `turbo`이며 원래 Large-v3는 과거 결과 읽기 식별자만 보존한다.
+- 실행: 세 모델 모두 faster-whisper/CTranslate2, 한국어, CPU, int8. 모델 파일은 앱의 `models/small/`, `models/medium/`, `models/turbo/`에서 준비한다. 실행기도 세 경로를 앱 내부로 지정한다.
+- API는 `small/medium/turbo`만 새 추론에 허용하며 기본값은 `turbo`다. `/api/config`와 Worker도 같은 순서·목록을 사용한다. 다운로드 도구는 Small revision `536b0662742c02347bc0e980a01041f333bce120`, Medium `08e178d48790749d25932bbc082711ddcfdfbc4f`, 기존 Turbo `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf`를 고정하고 크기/SHA256을 확인한다. `--only small/medium/turbo` 또는 기본 전체 준비를 지원한다. 모델 누락 시 다른 모델로 대체하거나 추론 도중 다운로드하지 않는다.
 - 단일 Worker가 영상 하나의 자막 추론 → 목차 생성 → 목차별 제목 생성 → 전체 요약 저장을 마친 뒤 다음 영상을 처리한다. MP4 렌더도 같은 큐를 사용한다.
 - CPU 스레드 기본값은 `os.cpu_count()`의 논리 프로세서 수 전체다. Windows 실행기도 같은 값을 전달하며 코어 1개를 제외하지 않는다. 운영자가 명시한 `SUBTITLE_CPU_THREADS`는 우선한다. 모델 내부 연산을 병렬화하며, 영상별 독립 추론을 동시에 실행하는 설정은 아니다.
 - `/api/config` 및 진행 상태 응답의 `worker.cpu`는 논리 프로세서 수, 설정 스레드 수, 현재 로드된 모델에 전달한 스레드 수를 구별한다. 스레드 설정이 달라지면 다음 모델 로딩에서 캐시를 재사용하지 않는다. 이미 실행 중인 네이티브 풀은 소스 파일 갱신으로 바뀌지 않는다.
@@ -86,6 +86,11 @@
 스레드 최적화 판단의 외부 근거: [CTranslate2 병렬 처리](https://opennmt.net/CTranslate2/parallel.html), [CPU 성능 권고](https://opennmt.net/CTranslate2/performance.html). 전체 논리 수를 허용하는 설정은 사용자의 코어 제한 제거 요구를 구현한 것이며, 이 하이브리드 CPU에서 가장 빠른 스레드 수라는 실험 결론은 아니다.
 
 ### 3.2 영상 등록 UI
+
+- **2026-10-26 사용자 확정·모델 선택 복원:** 작업 기록과 자막 분할 방식 사이에 `모델 선택` 제목과 동일 폭의 `Small`, `Medium`, `Large` 라디오 버튼을 둔다. 첫 글자만 대문자로 표시하며 기본 Large는 기존 Large-v3 Turbo에 연결한다. 제목 옆 순빨강 `*`의 네이티브 마우스오버 도움말에 각 모델의 속도·메모리·정확도 차이를 설명하고 스크린리더 설명을 제공한다. 네이티브 도움말은 왼쪽 설정 스크롤 영역에 잘리지 않는다. 모델은 생성 시작 전 선택하며 실행·중지·완료 작업에서는 잠근다. 새 작업은 Large로 초기화하고 과거 기록에서는 저장된 모델 ID/저장소로 해당 버튼을 표시한다. 키보드 방향키·Home/End로도 선택한다. 자동 분할 안내는 선택한 모델의 인식 구간을 사용한다고 표시한다.
+- **판단 근거·한계:** 원래 Large-v3를 복원하는 대신 현재 Turbo를 Large 표시로 재사용해 기존 결과·체크포인트의 `turbo` 식별자를 유지한다. 작은 모델의 낮은 자원 사용과 인식 품질 간 선택을 제공하되 정확도·속도 순위는 보장하지 않는다. Large-v3 Turbo는 디코더가 최적화되어 Medium보다 항상 느리다는 설명을 사용하지 않는다. 공식 근거는 [Whisper 모델 비교](https://github.com/openai/whisper#available-models-and-languages), [Small CTranslate2](https://huggingface.co/Systran/faster-whisper-small), [Medium CTranslate2](https://huggingface.co/Systran/faster-whisper-medium)다. 이 PC에서 세 모델의 동일 영상 속도·메모리·의미 품질 비교는 미실행이며 제목·전체 요약의 공용 Qwen 모델과 영상별 직렬 처리 순서는 유지한다.
+- **이번 변경의 확인 범위:** 변경 Python 8개를 AST로, JavaScript 1개를 `node --check`로 구문 확인했다. HTML의 세 버튼 순서·Large 기본 선택·중복 ID 없음·도움말과 소스의 새 작업 초기화/과거 작업 표시/지원 목록/다운로드 대상을 정적으로 확인했다. 배포 명세 162개가 실행본과 일치하며 실행 중 서버의 HTML·JS·CSS 제공도 확인했다. 기존 단일 모델 검사에서 바뀐 계약의 기대값만 갱신했고 자동 테스트·브라우저 시각 검사·실제 Small/Medium 자막 추론은 추가·실행하지 않았다. 모델 준비 결과는 실제 가중치의 크기/SHA256 검증으로 구분한다. 진행 중인 사용자 작업은 중단하지 않으며 백엔드 변경은 작업 완료 후 서버 재실행과 새로고침으로 적용한다.
+- **로컬 준비 관측:** 실행본의 `models/small`과 `models/medium`에 고정한 두 체크포인트를 준비했다. `model.bin`은 각각 483,546,902바이트와 1,527,906,378바이트이며 다운로드 도구가 원격 크기/SHA256 및 토크나이저·설정·어휘 파일을 확인하고 `source.json`을 기록했다. 첫 준비의 일시적인 DNS 실패 뒤 재시도하여 두 모델 모두 완료됐다. 기존 `models/turbo`는 교체하지 않았다. 가중치와 준비 메타데이터는 Git에 포함하지 않으며, 실제 모델 로딩·한국어 생성 품질·처리 속도 확인과 구분한다.
 
 - `영상/폴더 선택`에서 `영상 선택`과 `폴더 선택`을 같은 행에 표시한다.
 - 메뉴는 문서 흐름 안에서 공간을 차지한다. 열 때 가장 가까운 스크롤 영역 안으로 메뉴 전체를 표시한다.
@@ -239,7 +244,7 @@ Qwen3.5-4B Q4_K_M을 목차 제목과 전체 요약에 공용 기본값으로 �
 **현재 v7 실측(2026-10-26):** 기존에 내용 검증으로 실패한 246자막·3목차 영상에서 내부 요약 3회+최종 종합 1회가 같은 Qwen 프로세스로 완료됐다. 새 결과 저장/화면 표시까지 323.029초, 모델 로딩7.015초, 관측 최대 모델 RSS 약5.22GiB였다. 원본·목차·이전 실패 이력과 TXT/JSON 다운로드 해시는 보존됐다. 격리 Chrome70개·Node3개를 통과했고 실제 저장 결과도 1366/390px 화면에서 확인했다. 유휴 상태 정상 재시작 후 결과 유지와 Worker 준비를 확인했다. 전체 자동 검사 최종 집계와 재현 조건·남은 한계는 [현재 검증 보고서](CHAPTER_SUMMARY_20261026.md)를 따른다. 이전 0.8B 제목+4B 요약 측정은 당시 버전에 한정하며, 이번 실제 입력은 저장된 제목을 사용했으므로 제목부터의 연속 네이티브 실행이나 다양한 영상의 의미 품질을 검증한 것은 아니다.
 ## 7. 기존 기능·운영 검증 범위
 
-Turbo 고정·자막 revision·단일 Worker·네 자막 출력·다운로드·서버 종료·검토/파형 UI는3절과 소스 테스트를 따른다. 동작 보존 리팩토링의 구조와 당시 검증은 [REFACTORING](REFACTORING.md), 운영의 플랫폼/폐쇄망/접근 경계 gate는 [릴리스 감사](audit/RELEASE_6_5_20261020.md)를 참조한다. 이번 작업은 사용자 자료를 복원·초기화하거나 Windows 이외의 운영 승인 상태를 변경하지 않는다.
+Small·Medium·Large(Turbo 기본) 선택·자막 revision·단일 Worker·네 자막 출력·다운로드·서버 종료·검토/파형 UI는3절과 소스 테스트를 따른다. 동작 보존 리팩토링의 구조와 당시 검증은 [REFACTORING](REFACTORING.md), 운영의 플랫폼/폐쇄망/접근 경계 gate는 [릴리스 감사](audit/RELEASE_6_5_20261020.md)를 참조한다. 이번 작업은 사용자 자료를 복원·초기화하거나 Windows 이외의 운영 승인 상태를 변경하지 않는다.
 
 ### 7.1 동작 보존 리팩터링 검토·검증 (2026-10-26)
 

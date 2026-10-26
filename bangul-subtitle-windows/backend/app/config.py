@@ -6,14 +6,18 @@ import shutil
 import json
 
 ROOT = Path(__file__).resolve().parents[2]
-# Retain old aliases for persisted results; new inference only accepts DEFAULT_MODEL.
+# Retain historical aliases for persisted results; new inference uses ACTIVE_MODELS.
 MODEL_REPOS = {
+    'small': 'Systran/faster-whisper-small',
+    'medium': 'Systran/faster-whisper-medium',
     'komix-medium': 'seastar105/whisper-medium-komixv2',
     'turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
     'qwen3-asr': 'Qwen/Qwen3-ASR-0.6B-hf',
 }
 DEFAULT_MODEL = 'turbo'
-MODEL_LABELS = {'komix-medium': 'Komix v2', 'turbo': 'Large-v3 Turbo', 'qwen3-asr': 'Qwen3-ASR 0.6B'}
+ACTIVE_MODELS = ('small', 'medium', 'turbo')
+MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'komix-medium': 'Komix v2',
+    'turbo': 'Large', 'qwen3-asr': 'Qwen3-ASR 0.6B'}
 ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B-hf'
 # Keep repository identities only so historical results remain readable.
 LEGACY_MODEL_REPOS = {'small': 'Systran/faster-whisper-small',
@@ -23,8 +27,12 @@ KOREAN_TURBO_REPO = 'ghost613/faster-whisper-large-v3-turbo-korean'
 KNOWN_MODEL_REPOS = {name: (repo,) for name, repo in {**LEGACY_MODEL_REPOS, **MODEL_REPOS}.items()}
 KNOWN_MODEL_REPOS['turbo'] = (MODEL_REPOS['turbo'],)
 TURBO_DIRECTORY = 'whisper-large-v3-turbo-korean-ct2'
-MODEL_DESCRIPTIONS = {'komix-medium': 'seastar105 Whisper Medium Komix v2 · 한국어 특화',
-    'turbo': 'Whisper Large-v3 Turbo · 기본 모델', 'qwen3-asr': 'Qwen3-ASR-0.6B · 한국어 인식 및 단어 시각 정렬'}
+MODEL_DESCRIPTIONS = {
+    'small': 'Whisper Small · 적은 메모리와 빠른 처리를 우선',
+    'medium': 'Whisper Medium · 처리 속도와 인식 정확도의 균형',
+    'komix-medium': 'seastar105 Whisper Medium Komix v2 · 한국어 특화',
+    'turbo': 'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
+    'qwen3-asr': 'Qwen3-ASR-0.6B · 한국어 인식 및 단어 시각 정렬'}
 
 @dataclass
 class Settings:
@@ -67,7 +75,7 @@ class Settings:
         return self.state_dir / 'summary-errors.jsonl'
 
     def model_path(self, name, repo_id=None):
-        if name != DEFAULT_MODEL:
+        if name not in ACTIVE_MODELS:
             return None
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id not in KNOWN_MODEL_REPOS[name]:

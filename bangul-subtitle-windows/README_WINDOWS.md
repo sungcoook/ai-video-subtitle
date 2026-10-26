@@ -35,11 +35,11 @@ Python이 없다면 Python 3.12 x64를 설치하세요. Chrome을 찾지 못한 
 
 ## 모델과 기능
 
-인식 모델은 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`) 하나로 고정합니다. 모델 선택 UI는 없으며, CPU/CTranslate2 int8로 실행합니다.
+작업 기록과 자막 분할 방식 사이의 **모델 선택**에서 왼쪽부터 **Small · Medium · Large**를 선택합니다. 기본값은 **Large**이며, 현재의 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 내부 ID `turbo`)를 사용합니다. 원래 Large-v3는 새 작업에서 선택하거나 실행하지 않습니다. Small은 `Systran/faster-whisper-small`, Medium은 `Systran/faster-whisper-medium`입니다. 세 모델 모두 한국어·CPU/CTranslate2 int8로 실행합니다.
 
-저장된 자막은 조회·편집·다운로드할 수 있습니다. 새 추론은 Turbo로 실행합니다.
+`모델 선택` 옆 빨간 별표에 마우스를 올리면 모델별 속도·메모리·정확도 안내가 표시됩니다. 일반적으로 작은 모델은 적은 자원과 빠른 처리에 유리하지만 어려운 음성의 인식 정확도가 낮아질 수 있습니다. Large는 Turbo 최적화 모델이므로 실제 속도 순서는 모델 크기와 다를 수 있으며, 영상과 PC 환경에 따라 달라집니다. 생성 시작 전 모델을 선택하며, 시작한 작업·일시중지 후 재개·실패 재시도는 해당 작업에 저장된 모델을 유지합니다. 새 작업은 Large가 기본입니다. 과거 자막은 기존대로 조회·편집·다운로드합니다.
 
-GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 `setup_windows.bat`과 `download_models.bat`으로 환경과 Turbo·요약 모델을 한 번 준비하세요. 다운로드 도구는 고정한 revision과 SHA256을 검증합니다. 실행 중에는 모델을 내려받지 않습니다.
+GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 `setup_windows.bat`과 `download_models.bat`으로 환경과 Small·Medium·Large(Turbo)·요약 모델을 한 번 준비하세요. 가중치는 앱의 `models/small`, `models/medium`, `models/turbo`에 각각 저장합니다. 다운로드 도구는 고정한 revision과 SHA256을 검증하며 `.venv\Scripts\python.exe -B download_models.py --only small`처럼 한 모델만 준비할 수도 있습니다. 실행 중에는 모델을 내려받지 않으며, 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내합니다. 모델 선택 복원은 서버를 정상 종료한 뒤 다시 실행하고 화면을 새로고침하면 적용됩니다.
 
 현재 배포 폴더에는 FFmpeg 실행 파일이 없습니다. 자막 편집과 자막 파일 다운로드는 사용할 수 있지만, 자막을 영상에 입혀 MP4로 내보내는 기능은 `subtitles/libass` 필터가 포함된 Windows FFmpeg가 준비되기 전까지 사용할 수 없습니다. 기존 Windows용 FFmpeg가 PATH에 있으면 앱이 이를 확인합니다.
 

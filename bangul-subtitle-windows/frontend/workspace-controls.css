@@ -24,7 +24,8 @@
 .settings-section .section-heading { flex-wrap: wrap; }
 .settings-section .upload-guide[open] { order: 3; flex-basis: 100%; margin: 0; padding-bottom: 6px; }
 .upload-guide summary { cursor: pointer; font-size: 12px; line-height: 18px; }
-.setup .model-field { margin-top: 6px; }
+.setup .model-field { margin-top: 6px; min-width: 0; }
+.model-hint { display: inline-block; margin-left: 2px; color: #FF0000; font-size: 16px; font-weight: 700; line-height: 20px; cursor: help; }
 .setup .model-field legend, .setup .interval-field legend { margin-bottom: 4px; }
 .setup .model-grid button { height: 32px; }
 .setup .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

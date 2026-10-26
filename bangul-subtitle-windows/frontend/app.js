@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {config:null,batches:[],batch:null,selected:null,result:null,draft:new Map(),editing:false,source:null,busy:false,loading:false,version:0,render:null,changed:[],diffIndex:-1,remoteRevision:null};
+const state = {config:null,model:'turbo',batches:[],batch:null,selected:null,result:null,draft:new Map(),editing:false,source:null,busy:false,loading:false,version:0,render:null,changed:[],diffIndex:-1,remoteRevision:null};
 const statusLabels = {waiting:'대기',queued:'대기',processing:'처리 중',completed:'완료',failed:'실패',draft:'등록됨',running:'처리 중',partial:'일부 실패',interrupted:'중단됨',rendering:'렌더링 중',stop_requested:'일시중지 처리 중',stopped:'일시중지됨',resetting:'작업 초기화 중',reset_failed:'초기화 재시도 필요'};
 let toastTimer;
 function setDownloadMenu(open){$('download-menu').hidden=!open;$('download-toggle').setAttribute('aria-expanded',String(open));}
@@ -24,14 +24,32 @@ async function openBatch(id){
  try{
   if(id){
    state.batch=await api(`/api/batches/${id}`);
+   setModelChoice(state.batch.model);
    state.selected=state.batch.jobs[0]?.id||null;
    localStorage.setItem('subtitle-batch',id);
    setIntervalChoice(state.batch.interval_seconds,state.batch.segmentation_mode);
    connectEvents();
-  }else {localStorage.removeItem('subtitle-batch');setIntervalChoice(null,'auto');}
+  }else {localStorage.removeItem('subtitle-batch');setModelChoice(null);setIntervalChoice(null,'auto');}
   renderQueue();renderProgress();renderResult();
   if(state.selected)await loadResult(state.selected);
  }finally{state.busy=false;updateControls();}
+}
+function setModelChoice(model){
+ const match=state.config?.models.find(item=>item.id===model||item.repo_id===model);
+ state.model=match?.id||(model?null:state.config?.default_model||'turbo');
+}
+function updateModelControls(draft){
+ const buttons=[...$('models').querySelectorAll('[data-model]')];
+ for(const button of buttons){
+  const model=state.config?.models.find(item=>item.id===button.dataset.model),checked=button.dataset.model===state.model;
+  button.disabled=!draft||state.busy||!model;
+  button.setAttribute('aria-checked',String(checked));
+  button.tabIndex=checked?0:-1;
+  button.title=model?model.description+(model.available?'':' · 로컬 모델 파일을 준비해주세요.'):'모델 선택을 적용하려면 서버를 다시 시작해주세요.';
+ }
+ if(!buttons.some(button=>button.tabIndex===0&&!button.disabled)){
+  const first=buttons.find(button=>!button.disabled);if(first)first.tabIndex=0;
+ }
 }
 function intervalValue(){
  if(['auto','adaptive','sentence'].includes($('interval-select').value))return null;
@@ -50,13 +68,14 @@ function setIntervalChoice(value,mode){
 }
 function updateIntervalHelp(){
  const value=intervalValue();
- $('interval-help').textContent=intervalMode()==='adaptive'?'의심 구간만 검토합니다. 안전한 시간·발화 근거가 없으면 원구간 유지 · 시청 가독성 개선 검증 전':intervalMode()==='sentence'?'이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.':Number.isNaN(value)?'분할 방식을 선택해주세요.':value===null?'Turbo 모델의 인식 구간과 정렬 시각을 사용합니다.':`약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
+ $('interval-help').textContent=intervalMode()==='adaptive'?'의심 구간만 검토합니다. 안전한 시간·발화 근거가 없으면 원구간 유지 · 시청 가독성 개선 검증 전':intervalMode()==='sentence'?'이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.':Number.isNaN(value)?'분할 방식을 선택해주세요.':value===null?'선택한 모델의 인식 구간과 정렬 시각을 사용합니다.':`약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
 }
-function updateControls(){const resetting=['resetting','reset_failed'].includes(state.batch?.state);const active=['running','stop_requested','resetting'].includes(state.batch?.state);const draft=!state.batch||state.batch.state==='draft';const available=state.config?.models.find(m=>m.id==='turbo')?.available;const ready=state.result?.job.state==='completed'&&!state.loading&&!resetting;const blocked=state.busy||state.loading||resetting;for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
+function updateControls(){const resetting=['resetting','reset_failed'].includes(state.batch?.state);const active=['running','stop_requested','resetting'].includes(state.batch?.state);const draft=!state.batch||state.batch.state==='draft';const selectedModel=state.config?.models.find(m=>m.id===state.model),available=selectedModel?.available;const ready=state.result?.job.state==='completed'&&!state.loading&&!resetting;const blocked=state.busy||state.loading||resetting;for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
+ updateModelControls(draft);
  $('interval-select').disabled=!draft||state.busy;
  const interval=intervalValue();updateIntervalHelp();
  const worker=state.batch?.worker||state.config?.worker, workerError=state.batch?.storage_error||(worker&&!worker.accepting?(worker.error||'작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.'):null);
- $('start').disabled=Boolean(workerError)||state.busy||!draft||!state.batch?.jobs.length||!available||Number.isNaN(interval);$('start-reason').textContent=workerError||(active?'현재 작업이 끝난 후 새 작업을 시작할 수 있습니다.':!draft?'새 영상을 처리하려면 새 작업을 만들어주세요.':!available?'Turbo 모델의 로컬 파일을 준비해주세요.':Number.isNaN(interval)?'자막 구간 단위를 1~60초로 입력해주세요.':!state.batch?.jobs.length?'동영상을 먼저 등록해주세요.':`${state.batch.jobs.length}개 · ${intervalLabel(interval,intervalMode())} · 이름순으로 한 번에 하나씩 처리합니다.`);
+ $('start').disabled=Boolean(workerError)||state.busy||!draft||!state.batch?.jobs.length||!available||Number.isNaN(interval);$('start-reason').textContent=workerError||(active?'현재 작업이 끝난 후 새 작업을 시작할 수 있습니다.':!draft?'새 영상을 처리하려면 새 작업을 만들어주세요.':!selectedModel?'모델을 선택해주세요.':!available?`${selectedModel.label} 모델의 로컬 파일이 없습니다. download_models.bat으로 준비해주세요.`:Number.isNaN(interval)?'자막 구간 단위를 1~60초로 입력해주세요.':!state.batch?.jobs.length?'동영상을 먼저 등록해주세요.':`${state.batch.jobs.length}개 · ${selectedModel.label} · ${intervalLabel(interval,intervalMode())} · 이름순으로 한 번에 하나씩 처리합니다.`);
  updateGenerationControls(workerError);
  const index=state.batch?.jobs.findIndex(j=>j.id===state.selected)??-1;$('previous').disabled=blocked||index<=0;$('next').disabled=blocked||index<0||index>=state.batch.jobs.length-1;
  $('edit').hidden=state.editing;$('compare').hidden=state.editing;$('save').hidden=!state.editing;$('cancel').hidden=!state.editing;$('edit').disabled=!ready||blocked;$('compare').disabled=!ready||blocked;$('save').disabled=!dirty()||state.busy;$('cancel').disabled=state.busy;$('download-toggle').disabled=!ready||blocked;$('download-mp4').disabled=!state.config?.ffmpeg.available||state.render?.pending||state.editing;
@@ -152,7 +171,7 @@ async function retryJob(id){if(state.busy)return;state.busy=true;updateControls(
 async function uploadFiles(items){if(state.busy||state.batch&&state.batch.state!=='draft')return;const max=state.config.max_files;if(items.length>max){toast(`한 번에 최대 ${max}개까지 등록할 수 있습니다.`,true);return;}if(!items.length){toast('선택한 폴더에 파일이 없습니다.');return;}const form=new FormData();for(const item of items)form.append('files',item.file,item.file.name);form.append('relative_paths',JSON.stringify(items.map(i=>i.path)));if(state.batch)form.append('batch_id',state.batch.id);state.busy=true;updateControls();$('upload-status').hidden=false;$('upload-status').querySelector('span').textContent='서버로 파일 전송 중';const progress=$('upload-status').querySelector('progress');progress.value=0;
  try{const result=await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',appURL('/api/uploads'));xhr.setRequestHeader('X-Workspace-Token',state.config.token);xhr.upload.onprogress=e=>{if(e.lengthComputable){progress.value=e.loaded/e.total*100;if(e.loaded===e.total)$('upload-status').querySelector('span').textContent='영상 형식 검증 및 대기열 등록 중';}};xhr.onload=()=>{let data;try{data=JSON.parse(xhr.responseText);}catch{return reject(new Error('서버 응답을 확인할 수 없습니다.'));}xhr.status>=200&&xhr.status<300?resolve(data):reject(new Error(typeof data.detail==='string'?data.detail:'등록에 실패했습니다.'));};xhr.onerror=()=>reject(new Error('전송 연결이 끊겼습니다. 작업 기록을 확인한 뒤 다시 등록해주세요.'));xhr.send(form);});const rejected=$('upload-rejections');rejected.hidden=!result.rejected.length;rejected.querySelector('summary').textContent=`등록 제외 ${result.rejected.length}개`;rejected.querySelector('ul').replaceChildren(...result.rejected.map(r=>node('li','',`${r.name}: ${r.reason}`)));if(result.batch){state.batch=result.batch;localStorage.setItem('subtitle-batch',result.batch.id);connectEvents();if(!state.selected){state.selected=result.batch.jobs[0]?.id;await loadResult(state.selected);}await refreshHistory();}renderQueue();renderProgress();toast(`${result.accepted}개 영상 등록${result.rejected.length?` · ${result.rejected.length}개 제외`:''}`);}catch(e){toast(e.message,true);}finally{state.busy=false;$('upload-status').hidden=true;updateControls();$('files-input').value='';$('folder-input').value='';}}
 async function droppedFiles(dataTransfer){const result=[];async function walk(entry,parent=''){if(entry.isFile){const file=await new Promise((resolve,reject)=>entry.file(resolve,reject));result.push({file,path:parent+entry.name});if(result.length>state.config.max_files)throw new Error(`최대 ${state.config.max_files}개까지 등록할 수 있습니다.`);}else if(entry.isDirectory){const reader=entry.createReader();let batch;while((batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject))).length)for(const child of batch)await walk(child,parent+entry.name+'/');}}const entries=[...dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);if(entries.length){for(const entry of entries)await walk(entry);}else for(const file of dataTransfer.files)result.push({file,path:file.name});return result;}
-async function start(){if(state.busy)return;if(state.batch?.state==='stopped')return restartGeneration();const interval=intervalValue();if(Number.isNaN(interval)){toast('자막 구간 단위를 1~60초로 입력해주세요.',true);return;}state.busy=true;updateControls();try{state.batch=await api(`/api/batches/${state.batch.id}/start`,{method:'POST',body:JSON.stringify({model:'turbo',interval_seconds:interval,segmentation_mode:intervalMode()})});renderQueue();renderProgress();toast('자막 생성을 시작했습니다.');}catch(e){toast(e.message,true);}finally{state.busy=false;updateControls();}}
+async function start(){if(state.busy)return;if(state.batch?.state==='stopped')return restartGeneration();const interval=intervalValue();if(Number.isNaN(interval)){toast('자막 구간 단위를 1~60초로 입력해주세요.',true);return;}state.busy=true;updateControls();try{state.batch=await api(`/api/batches/${state.batch.id}/start`,{method:'POST',body:JSON.stringify({model:state.model,interval_seconds:interval,segmentation_mode:intervalMode()})});renderQueue();renderProgress();toast('자막 생성을 시작했습니다.');}catch(e){toast(e.message,true);}finally{state.busy=false;updateControls();}}
 
 function updateGenerationControls(workerError){
  const status=state.batch?.state, supported=state.config?.capabilities?.checkpoint_control===1;
@@ -242,6 +261,15 @@ function showRecognition(){const body=$('recognition-body');body.replaceChildren
 function moveDiff(step){if(!state.changed.length)return;state.changed[state.diffIndex]?.classList.remove('target');state.diffIndex=(state.diffIndex+step+state.changed.length)%state.changed.length;const row=state.changed[state.diffIndex];row.classList.add('target');row.scrollIntoView({block:'center'});}
 async function init(){try{state.config=await api('/api/config');setConnected(true);$('limits').textContent=`MP4 · MOV · MKV · AVI · WEBM / 파일당 ${state.config.max_file_bytes/1024/1024}MiB · 1회 합계 ${state.config.upload_max_bytes/1024/1024}MiB · 작업당 ${state.config.max_files}개`;$('ffmpeg-help').textContent=state.config.ffmpeg.available?'마지막 저장본을 영상에 삽입합니다.':state.config.ffmpeg.reason;await refreshHistory();let bid=localStorage.getItem('subtitle-batch');if(!state.batches.some(b=>b.id===bid))bid=state.batches[0]?.id;await openBatch(bid||'');try{state.render=JSON.parse(localStorage.getItem('subtitle-render'));}catch{localStorage.removeItem('subtitle-render');}if(state.render?.pending)pollRender();}catch(e){setConnected(false);toast(e.message,true);}}
 $('interval-select').onchange=()=>{updateIntervalHelp();updateControls();};$('view-recognition').onclick=showRecognition;$('close-recognition').onclick=()=>$('recognition-dialog').close();
+for(const button of $('models').querySelectorAll('[data-model]'))button.onclick=()=>{setModelChoice(button.dataset.model);updateControls();};
+$('models').onkeydown=event=>{
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+ const buttons=[...$('models').querySelectorAll('[data-model]')].filter(button=>!button.disabled),index=buttons.indexOf(document.activeElement);
+ if(index<0||!buttons.length)return;
+ event.preventDefault();
+ const next=buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(['ArrowLeft','ArrowUp'].includes(event.key)?-1:1)+buttons.length)%buttons.length];
+ next.click();next.focus();
+};
 function setUploadChooser(open,focus=false){
  const allowed=$('drop-zone').getAttribute('aria-disabled')!=='true';
  $('upload-choice-menu').hidden=!(open&&allowed);$('drop-zone').setAttribute('aria-expanded',String(open&&allowed));

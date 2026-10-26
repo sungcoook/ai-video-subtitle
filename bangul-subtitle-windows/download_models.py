@@ -1,4 +1,4 @@
-"""Prepare the pinned Large-v3 Turbo checkpoint for offline inference."""
+"""Prepare pinned Small, Medium and Large-v3 Turbo checkpoints for offline inference."""
 import hashlib
 import json
 import time
@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = {
+    'small': ('Systran/faster-whisper-small', '536b0662742c02347bc0e980a01041f333bce120'),
+    'medium': ('Systran/faster-whisper-medium', '08e178d48790749d25932bbc082711ddcfdfbc4f'),
     'turbo': ('mobiuslabsgmbh/faster-whisper-large-v3-turbo', '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'),
 }
 
@@ -71,6 +73,7 @@ def transfer(url, partial, size):
 
 def download(only='all'):
     for directory, (repo, revision) in SOURCES.items():
+        if only not in ('all', directory): continue
         if only == 'komix' and 'komix' not in directory: continue
         if only == 'qwen' and not directory.startswith('qwen'): continue
         converted = ROOT / 'models/komix-medium'
@@ -146,5 +149,5 @@ def convert_komix(source, repo, revision):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', choices=('all', 'turbo'), default='all')
+    parser.add_argument('--only', choices=('all', 'small', 'medium', 'turbo'), default='all')
     download(parser.parse_args().only)

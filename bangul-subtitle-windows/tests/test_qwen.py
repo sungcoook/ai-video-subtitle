@@ -98,15 +98,13 @@ class QwenTests(unittest.TestCase):
                 return iter([segment]), SimpleNamespace(duration=1.0)
         with TestClient(create_app(self.settings, model_factory=lambda _: Model())) as client:
             config = client.get('/api/config').json()
-            self.assertEqual([m['id'] for m in config['models']], ['turbo'])
+            self.assertEqual([m['id'] for m in config['models']], ['small', 'medium', 'turbo'])
             self.assertEqual(config['default_model'], 'turbo')
-            self.assertEqual(config['models'][0]['repo_id'], MODEL_REPOS['turbo'])
-            self.assertIsNone(self.settings.model_path('small'))
-            self.assertIsNone(self.settings.model_path('medium'))
+            self.assertEqual(config['models'][2]['repo_id'], MODEL_REPOS['turbo'])
             self.assertIsNone(self.settings.model_path('large-v3'))
             store = client.app.state.store; bid = self.register(store)
             headers = {'X-Workspace-Token': config['token']}
-            removed = client.post(f'/api/batches/{bid}/start', headers=headers, json={'model': 'small'})
+            removed = client.post(f'/api/batches/{bid}/start', headers=headers, json={'model': 'large-v3'})
             self.assertEqual(removed.status_code, 422)
             with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
                 response = client.post(f'/api/batches/{bid}/start', headers=headers,

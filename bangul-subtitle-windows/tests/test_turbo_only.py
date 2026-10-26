@@ -17,17 +17,17 @@ with tempfile.TemporaryDirectory() as temp:
     assert settings.model_path('komix-medium') is None
     with TestClient(create_app(settings,model_factory=lambda _:None)) as client:
         config=client.get('/api/config').json()
-        assert [m['id'] for m in config['models']]==['turbo']
+        assert [m['id'] for m in config['models']]==['small','medium','turbo']
         headers={'X-Workspace-Token':config['token']}
-        for model in ('komix-medium','qwen3-asr','small'):
+        for model in ('komix-medium','qwen3-asr','large-v3'):
             response=client.post('/api/batches/unused/start',headers=headers,json={'model':model})
             assert response.status_code==422,(model,response.text)
-        assert 'id="models"' not in client.get('/').text
+        assert 'id="models"' in client.get('/').text
         for model in ('komix-medium','qwen3-asr'):
             try:
                 client.app.state.worker.load_model(model)
             except DomainError:
                 pass
             else:
-                raise AssertionError('Non-Turbo worker allowed')
-print('PASS: Turbo default, single-model config, non-Turbo API/worker rejection, model UI removed')
+                raise AssertionError('Unsupported worker model allowed')
+print('PASS: Turbo default, Small/Medium/Large config, legacy API/worker rejection, model UI restored')
