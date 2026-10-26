@@ -1,4 +1,4 @@
-/* Manual structural draft operations. No inference, automatic correction or save. */
+/* Structural drafts, including conservative reflow preview. No automatic save. */
 'use strict';
 window.SegmentEditor=(()=>{
  let baseline=null,history=[],dialog=null,revision=0,timer,analysisKey=null,analysis=null;
@@ -41,7 +41,7 @@ window.SegmentEditor=(()=>{
  }
  function draftRows(){return rows().map(s=>({...clone(s),saved_text:text(s),source_ids:sources(s)}));}
  function ensure(){if(!active()||state.busy)throw Error('수정 모드에서 저장이 끝난 후 사용해주세요.');if($('subtitle-body').querySelector('[data-composing]'))throw Error('한글 입력을 완료한 뒤 사용해주세요.');}
- function button(label,kind,handler){const b=node('button','segment-action');b.type='button';b.setAttribute('aria-label',label);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('aria-hidden','true');const use=document.createElementNS(svg.namespaceURI,'use');use.setAttribute('href','#i-edit-'+kind);svg.append(use);b.append(svg,document.createTextNode(label));b.onclick=()=>{try{handler();}catch(e){toast(e.message,true);}};return b;}
+ function button(label,kind,handler){const b=node('button','segment-action');b.type='button';b.setAttribute('aria-label',label);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('aria-hidden','true');const use=document.createElementNS(svg.namespaceURI,'use');use.setAttribute('href','#i-edit-'+kind);svg.append(use);b.append(svg,document.createTextNode(label));b.onclick=()=>{try{Promise.resolve(handler()).catch(e=>toast(e.message,true));}catch(e){toast(e.message,true);}};return b;}
  function show(title){
   ensure();dialog?.remove();dialog=node('dialog','segment-dialog');dialog.setAttribute('aria-label',title);
   dialog.append(node('h3','',title));const close=node('button','','닫기');close.type='button';close.onclick=()=>dialog.close();dialog.append(close);
@@ -110,7 +110,26 @@ window.SegmentEditor=(()=>{
   actions.dataset.editId=s.id;actions.append(warning,suggested,menu);
   const hints=content.querySelector('.review-hints');if(hints)hints.before(actions);else content.append(actions);
  }
- function toolbar(root){if(!active())return;const b=button('구간 편집 실행 취소','undo',undo);b.disabled=!history.length||state.busy;root.append(b);}
+ async function reflow(){
+  const root=show('자막 자동 정리'),before=JSON.stringify(serialize()),token=revision,id=state.selected;
+  root.append(node('p','','현재 문구와 시각을 보존하면서 짧게 끊긴 자막과 긴 자막을 정리합니다. 영상은 다시 인식하지 않습니다.'));
+  const message=node('p','','자막 구간을 정리하고 있습니다.');message.setAttribute('role','status');root.append(message);
+  try{
+   const result=await api(`/api/videos/${encodeURIComponent(id)}/reflow`,{method:'POST',body:JSON.stringify({revision:state.result.job.revision,mode:'adaptive',segments:serialize()})});
+   if(!active()||id!==state.selected||token!==revision||before!==JSON.stringify(serialize())||!root.isConnected||!root.open)return;
+   message.textContent=result.note;
+   if(!result.report.applied)return;
+   preview(root,result.segments,result.report.needs_review?'일부 구간은 정리가 어려워 원래 시각을 유지했습니다. 적용 전 내용을 확인해주세요.':'적용 후에도 문구·화자 경계를 원문과 대조해주세요.');
+  }catch(error){if(root.isConnected&&root.open)message.textContent=error.message;}
+ }
+ function toolbar(root){
+  if(!active())return;
+  const b=button('구간 편집 실행 취소','undo',undo);b.disabled=!history.length||state.busy;
+  if(state.config?.capabilities?.subtitle_reflow===1){
+   const tidy=button('자막 자동 정리','merge',()=>reflow());tidy.disabled=state.busy||!rows().length;root.append(tidy);
+  }
+  root.append(b);
+ }
  function refresh(){
   clearTimeout(timer);if(!active())return;
   const items=draftRows(),key=JSON.stringify([state.selected,items.map(s=>[s.id,s.start,s.end,s.saved_text])]);

@@ -53,6 +53,8 @@ class Checkpoints:
 
     def identity(self, job, options):
         from .file_safety import regular_media_file
+        from .recognition_model import PROMPT_POLICY
+        from .subtitle_reflow import POLICY
         source = regular_media_file(job['path'])
         if not source.is_file():
             raise DomainError('원본 입력 영상이 없습니다. 체크포인트 재개를 중단했습니다.', 409)
@@ -69,7 +71,8 @@ class Checkpoints:
                     model=job.get('model_repo', job['model']), model_revision=job.get('model_revision'),
                     model_files=files, faster_whisper=version('faster-whisper'),
                     ctranslate2=version('ctranslate2'),
-                    options=options, segmentation=[job.get('segmentation_mode'), job['interval_seconds']])
+                    options=options, segmentation=[job.get('segmentation_mode'), job['interval_seconds']],
+                    prompt_policy=PROMPT_POLICY,segmentation_policy=POLICY)
 
     def read(self, job_id):
         with self.store.connection() as db:
@@ -193,6 +196,7 @@ class Checkpoints:
                             raw.append(self.absolute(old, cursor / 16000, payload['chunks'], restore_speech_timestamps))
                             prompt.extend(old.tokens)
                         if pending and pending[-1].temperature > .5: prompt = []
+                        if hasattr(model,'prompt_context'):prompt=model.prompt_context(prompt)
                         # get_prompt uses only the last half-context tokens.
                         prompt = prompt[-(model.max_length // 2 - 1):]
                         payload.update(cursor=seek, raw=raw, prompt=prompt,

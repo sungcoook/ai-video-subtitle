@@ -189,8 +189,8 @@ class Worker:
             else:
                 if not path:
                     raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
-                from faster_whisper import WhisperModel
-                self.model = WhisperModel(str(path), device='cpu', compute_type='int8',
+                from .recognition_model import create_whisper_model
+                self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
                                          local_files_only=True, cpu_threads=self.settings.cpu_threads)
             self.model_name = name
             self.model_key = key
@@ -389,9 +389,8 @@ class Worker:
         if job['model'] == 'qwen3-asr':
             return {'language': 'Korean', 'chunk_seconds': 20, 'max_new_tokens': 512,
                     'engine': 'transformers-qwen3-asr-v1', 'compute_type': 'dynamic-int8'}
-        options = {'language':'ko', 'task':'transcribe', 'beam_size':5, 'vad_filter':True}
-        if job['interval_seconds'] is not None or job.get('segmentation_mode') in ('sentence','adaptive'):
-            options['word_timestamps'] = True
+        options = {'language':'ko', 'task':'transcribe', 'beam_size':5, 'vad_filter':True,
+                   'word_timestamps':True}
         return options
 
     def render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):

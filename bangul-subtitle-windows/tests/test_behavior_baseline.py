@@ -60,7 +60,8 @@ class OutputBaselineTests(unittest.TestCase):
         routes=[dict(path=r.path,methods=sorted(getattr(r,'methods',[]) or [])) for r in create_app().routes]
         additions=[dict(path='/api/videos/{job_id}/summary',methods=['GET']),
                    dict(path='/api/videos/{job_id}/summary',methods=['POST']),
-                   dict(path='/api/videos/{job_id}/summary/cancel',methods=['POST'])]
+                   dict(path='/api/videos/{job_id}/summary/cancel',methods=['POST']),
+                   dict(path='/api/videos/{job_id}/reflow',methods=['POST'])]
         self.assertEqual([r for r in routes if r['path'] in {x['path'] for x in additions}],additions)
         self.assertEqual([r for r in routes if r not in additions],FIXTURE['routes'])
         self.assertEqual(StartBody.model_json_schema(),FIXTURE['schemas']['start'])

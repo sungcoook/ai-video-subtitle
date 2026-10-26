@@ -26,3 +26,11 @@ const normalize=value=>JSON.parse(JSON.stringify(value,(_key,item)=>item===undef
 test('elapsed labels preserve finite checks and minute formatting',()=>assert.deepEqual(normalize(fixture.jobs.map(values.processingTimeLabel)),fixture.expected.times));
 test('segmentation labels preserve legacy and numeric modes',()=>assert.deepEqual(normalize(fixture.intervals.map(args=>values.intervalLabel(...args))),fixture.expected.labels));
 test('control flags preserve loading reset availability and undefined values',()=>assert.deepEqual(normalize(fixture.states.map(values.controlState)),fixture.expected.controls));
+test('availability follows the selected Small Medium or Large model',()=>{
+ for(const model of ['small','medium','turbo']){
+  const state={...fixture.states[1],model,config:{models:['small','medium','turbo'].map(id=>({id,available:id!==model}))}};
+  assert.equal(values.controlState(state).available,false);
+  state.config.models.find(m=>m.id===model).available=true;
+  assert.equal(values.controlState(state).available,true);
+ }
+});

@@ -15,7 +15,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         },
         true
       ],
@@ -87,7 +88,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         },
         true
       ],
@@ -199,7 +201,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         },
         true
       ],
@@ -279,7 +282,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         },
         true
       ],
@@ -326,7 +330,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         },
         true
       ],
@@ -353,7 +358,8 @@
           "language": "ko",
           "task": "transcribe",
           "beam_size": 5,
-          "vad_filter": true
+          "vad_filter": true,
+          "word_timestamps": true
         }
       ],
       [

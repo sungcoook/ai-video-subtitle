@@ -27,6 +27,9 @@ def segment_subtitles(segments, seconds, mode=None, duration=None, report=None):
     if mode == 'sentence':
         from .sentence_segmentation import sentence_regroup
         return sentence_regroup(segments)
+    if mode == 'auto':
+        from .subtitle_reflow import readable_regroup
+        return readable_regroup(segments,duration,report,mode='auto')
     result, timing = regroup(segments, seconds)
     return result, timing, None
 

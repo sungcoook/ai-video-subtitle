@@ -93,6 +93,13 @@ class RenderBody(BaseModel):
     revision: int = Field(ge=0)
 
 
+class ReflowBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    mode: Literal['auto','adaptive'] = 'adaptive'
+    segments: list[SegmentEdit] = Field(min_length=1,max_length=100000)
+
+
 class ReviewChange(Change):
     text: str = Field(max_length=1000)
 
@@ -291,7 +298,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m in ACTIVE_MODELS], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
@@ -493,6 +500,12 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         with control:
             return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
                                         [s.model_dump() for s in body.segments] if body.segments is not None else None)
+
+    @app.post('/api/videos/{job_id}/reflow')
+    def reflow(job_id: str, body: ReflowBody):
+        from .subtitle_reflow_preview import preview_reflow
+        return preview_reflow(app.state.store,job_id,body.revision,
+                              [s.model_dump() for s in body.segments],body.mode)
 
     @app.post('/api/videos/{job_id}/review')
     def review(job_id: str, body: ReviewBody):

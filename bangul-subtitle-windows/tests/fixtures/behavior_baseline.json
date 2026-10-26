@@ -502,7 +502,7 @@
       "additionalProperties": false,
       "properties": {
         "model": {
-          "const": "turbo",
+          "enum": ["small", "medium", "turbo"],
           "default": "turbo",
           "title": "Model",
           "type": "string"

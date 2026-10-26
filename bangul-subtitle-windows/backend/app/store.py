@@ -278,15 +278,22 @@ class Store:
         result = {'job': self.public_job(dict(row)), 'segments': segments,
                   'recognition_original': recognition, 'original_segments': baseline,
                   'structure_edited': any('source_ids' in s for s in segments)}
-        if row['segmentation_mode'] == 'adaptive':
+        if row['segmentation_mode'] in ('auto','adaptive'):
+            from .subtitle_reflow import quality, fragmented_indices
+            current=[dict(start=s['start'],end=s['end'],text=s['saved_text']) for s in segments]
+            measures=quality(current)
+            measures['fragmented_cues']=len(fragmented_indices(current,row['segmentation_mode']))
+            measures['needs_review']=bool(measures['fragmented_cues'] or measures['long_over_8s'] or measures['long_over_48chars'] or measures['high_reading_speed'])
+            result['segmentation_quality']=measures
+        if row['segmentation_mode'] in ('auto','adaptive'):
             audit = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
             try:
                 from .adaptive_segmentation import source_digest
                 details = json.loads(audit.read_text(encoding='utf-8'))
-                if (details.get('version') != 1 or details.get('source_digest') != source_digest(recognition)
-                        or (row['segmentation_timing']=='adaptive-original' and details.get('applied'))):
+                if (details.get('version') not in (1,2) or details.get('source_digest') != source_digest(recognition)
+                        or (row['segmentation_timing'] in ('adaptive-original','auto-original') and details.get('applied'))):
                     raise ValueError('Segmentation audit mismatch')
-                result['segmentation_report'] = details
+                result['segmentation_report'] = {**details,'basis_revision':0,'scope':'initial_generation'}
             except (OSError, ValueError, TypeError, AttributeError):
                 result['segmentation_report'] = {'status':'unavailable', 'viewing_quality':'unverified'}
         return result
@@ -438,7 +445,7 @@ class Store:
                 raise JobStopped()
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
                 raise DomainError('기존 원본 자막을 덮어쓸 수 없습니다.', 409)
-            if mode == 'adaptive':
+            if mode in ('auto','adaptive'):
                 target = self.path.parent.parent / 'outputs/segmentation_metadata' / (job_id+'.json')
                 partial = target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
                 try:
@@ -448,10 +455,10 @@ class Store:
                         raise OSError('Existing segmentation audit')
                     partial.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
                     partial.rename(target)
-                except OSError:
+                except (OSError, TypeError, ValueError):
                     # A transformation without its audit is not accepted.
-                    canonical, timing = segments, 'adaptive-original'
-                    note = '분할 판단 내역을 보존하지 못해 Whisper 원구간을 유지했습니다. 시청 가독성 개선 검증 전.'
+                    canonical, timing = segments, mode+'-original'
+                    note = '분할 판단 내역을 보존하지 못해 원구간을 유지했습니다. 자막 구간을 확인해주세요.'
                 finally:
                     try:
                         if partial.exists(): partial.unlink()
