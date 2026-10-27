@@ -10,7 +10,7 @@ from .analysis_boundaries import BoundarySettings, boundary_fingerprint, detect_
 from .analysis_generation import encoded, title_chapters, korean
 from .analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_SHA
 
-PIPELINE_V2 = 'harrier270m-global-dp-qwen35-4b-chapter-titles-v5'
+PIPELINE_V2 = 'harrier270m-cue-refinement-qwen35-4b-chapter-titles-v6'
 
 
 def fingerprint(model):
@@ -123,14 +123,17 @@ def analyze(source, model, check, *, checkpoint=None, save=None, phase=None):
         if phase: phase('loading')
         model.start(check)
         if phase: phase('chapters')
-        chapters = title_chapters(boundaries, source, model, check)
+        title_diagnostics = []
+        chapters = title_chapters(boundaries, source, model, check, report=title_diagnostics)
         validate_new_chapters(chapters, source)
         state['chapters'] = chapters
+        state['title_diagnostics'] = title_diagnostics
         persist(.9)
     title_seconds = time.perf_counter()-title_began
     check()
     return dict(analysis_kind='chapters_only',
-        chapters=chapters, diagnostics=[dict(code='semantic_boundaries', **diagnostics)],
+        chapters=chapters, diagnostics=[dict(code='semantic_boundaries', **diagnostics),
+            dict(code='title_scope', chapters=state.get('title_diagnostics', []))],
         embedding_provenance=dict(model=HARRIER_REPO, revision=HARRIER_REVISION, sha256=HARRIER_SHA),
         analysis_timings=dict(title_seconds=title_seconds),
         pipeline_fingerprint=token, snapshot_hash=digest)

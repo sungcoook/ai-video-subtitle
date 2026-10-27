@@ -28,9 +28,18 @@ window.AnalysisUI=(()=>{
  }
  const busy=()=>['queued','running'].includes(data?.status);
  const ready=()=>Boolean(data?.available&&data.result&&selected===state.selected&&state.result?.job.id===selected&&data.source_revision===state.result.job.revision&&data.source_revision===state.batch?.jobs.find(j=>j.id===selected)?.revision);
+ function reviewNotes(chapterId){
+  const notes=[];
+  for(const diagnostic of data?.result?.diagnostics||[]){
+   if(diagnostic.code==='semantic_boundaries'&&(diagnostic.refinement?.adjustments||[]).some(a=>a.boundary===Number(chapterId.slice(-3))-1&&a.status==='needs_review'))notes.push('목차 시작 지점을 원문과 확인해주세요.');
+   if(diagnostic.code==='title_scope'&&(diagnostic.chapters||[]).some(c=>c.chapter_id===chapterId&&c.needs_review))notes.push('제목이 구간 전체를 대표하는지 확인해주세요.');
+  }
+  return notes;
+ }
  function chapterButton(chapter){
   const button=node('button','chapter-jump');button.type='button';button.dataset.chapter=chapter.id;button.dataset.ms=String(chapter.start_ms);
   button.disabled=Boolean(window.SegmentEditor?.structureChanged());
+  const notes=reviewNotes(chapter.id);if(notes.length){button.title=notes.join(' ');button.setAttribute('aria-label',`${chapter.title} · ${notes.join(' ')}`);}
   button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).replace(',','.')),node('span','',chapter.title));return button;
  }
  function rendered(){
@@ -76,7 +85,8 @@ window.AnalysisUI=(()=>{
     const row=node('li','chapter-item');row.append(chapterButton(chapter));list.append(row);
    }
   }
-  el('analysis-version').textContent=available?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.`:'';
+  const reviewCount=available?data.result.chapters.filter(c=>reviewNotes(c.id).length).length:0;
+  el('analysis-version').textContent=available?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.${reviewCount?` · ${reviewCount}개 목차 시작·제목 검토 필요`:''}`:'';
   el('chapter-count').textContent=available?`${data.result.chapters.length}개 · ${structureChanged?'저장 후 갱신 필요':'준비 완료'}`:busy()?'준비 중':data?.status==='stale'?'갱신 필요':data?.status==='failed'?'생성 실패':'준비 전';
   window.WholeSummaryUI?.sync();rendered();
  }

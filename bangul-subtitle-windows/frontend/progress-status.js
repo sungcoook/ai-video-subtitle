@@ -2,7 +2,6 @@
 (() => {
   const el = id => document.getElementById(id);
   let lastResponse = 0, connected = false;
-  let observedJob = null, observedProgress = null, lastProgress = 0;
   let summaryKey = null, summaryData = null, summaryNext = 0, summaryPending = false, summaryGeneration = 0;
   const channels = new Map();
   const percentage = value => Math.floor(Math.max(0, Math.min(1, Number(value) || 0)) * 100);
@@ -137,29 +136,7 @@
     const workerError=batch?.storage_error||(batch?.worker&&!batch.worker.accepting
       ?batch.worker.error||'작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.':null);
     if(workerError){stage.hidden=false;stage.dataset.error='true';stage.dataset.active='false';el('processing-stage-text').textContent='작업 처리 중단 · 상태 확인 필요';}
-    stage.title = description;
-    if (processing) {
-      const key = `${processing.id}:${processing.started || 0}`;
-      if (observedJob !== key || observedProgress !== processing.progress) {
-        observedJob = key; observedProgress = processing.progress; lastProgress = Date.now();
-      }
-    } else {observedJob = null; observedProgress = null; lastProgress = 0;}
-    const health = el('progress-health');
-    health.hidden = !running;
-    if (running) {
-      const responding = connected && Date.now() - lastResponse < 5000;
-      health.classList.toggle('disconnected', !responding);
-      const updateTime = processing?.progress_updated ? processing.progress_updated * 1000 : lastProgress;
-      const since = updateTime ? clock((Date.now() - updateTime) / 1000) : null;
-      const phaseElapsed = processing?.state==='processing'&&processing?.phase_started ? ` · 단계 ${clock(Date.now() / 1000 - processing.phase_started)}` : '';
-      const progressDetail = processing?.state==='completed'?' · 자막 추론 완료':processing && !processing.progress && !processing.progress_updated
-        ? ' · 첫 구간 결과 대기' : since ? ` · 진행률 갱신 ${since} 전` : '';
-      health.textContent = responding
-        ? `서버 응답 유지${phaseElapsed}${progressDetail}`
-        : '서버 연결 확인 중 · 추론 상태를 단정할 수 없습니다.';
-      health.title = '서버 응답은 추론 스레드의 진행을 보장하지 않습니다. 자막 구간이 반환될 때 실제 진행률이 갱신됩니다.';
-    }
-    if(workerError){health.hidden=false;health.textContent=workerError;health.classList.add('disconnected');health.title=workerError;}
+    stage.title = workerError || description;
   }
   window.ProgressStatus = {render, connection};
 })();

@@ -156,6 +156,10 @@ def run():
             (ROOT/'.state/whole-summary-completed.png').write_bytes(base64.b64decode(image['data']))
             cdp.evaluate("(async()=>{window.qaApi=api;window.qaStatus=await qaApi('/api/videos/'+state.selected+'/analysis');window.qaSummary=await qaApi('/api/videos/'+state.selected+'/summary');api=async(path,options)=>path.endsWith('/summary')&&!options?{...qaSummary,status:'running',phase:'reducing',available:false,result:null}:qaApi(path,options);await WholeSummaryUI.refresh()})()")
             check('summary running status leaves chapters and draft usable',"document.getElementById('whole-summary-state').textContent==='작성 중'&&document.getElementById('whole-summary-status').textContent.includes('목차별 요약')&&!document.getElementById('summary-cancel').hidden&&qaTextarea.isConnected&&document.querySelectorAll('.transcript-chapter').length===2&&!document.getElementById('download-analysis-km101').disabled")
+            cdp.evaluate("(async()=>{api=async(path,options)=>path.endsWith('/analysis')&&!options?{...qaStatus,result:{...qaStatus.result,analysis_id:'qa-review-warning',diagnostics:[{code:'semantic_boundaries',refinement:{adjustments:[{boundary:1,status:'needs_review'}]}},{code:'title_scope',chapters:[{chapter_id:'chapter-002',needs_review:true}]}]}}:qaApi(path,options);await AnalysisUI.refresh()})()")
+            check('chapter review warning is visible and accessible',"document.getElementById('analysis-version').textContent.includes('1개 목차 시작·제목 검토 필요')&&document.querySelectorAll('#chapter-list button')[1].title.includes('시작 지점')&&document.querySelectorAll('#chapter-list button')[1].getAttribute('aria-label').includes('대표')")
+            check('quality warning preserves successful analysis and downloads',"!document.getElementById('analysis-status').classList.contains('error')&&!document.getElementById('download-analysis-txt').disabled&&document.querySelectorAll('.transcript-chapter').length===2&&qaTextarea.isConnected")
+            cdp.evaluate("(async()=>{api=qaApi;await AnalysisUI.refresh()})()")
             for phase,progress,label in (
                 ('chapter_summary',dict(chapter_index=2,chapter_count=3,chunk_index=1,chunk_count=2),'2/3번째 목차'),
                 ('chapter_reducing',dict(chapter_index=2,chapter_count=3,group_index=1,group_count=2),'구간 요약을 합치'),
@@ -216,16 +220,25 @@ def run():
             output.write_text(json.dumps({'checks':checks,'javascript_exceptions':len(exceptions)},ensure_ascii=False,indent=2),encoding='utf-8')
             print(f'PASS: {len(checks)} browser checks; no JavaScript exceptions',flush=True)
         finally:
-            if cdp:cdp.close()
-            if browser and browser.poll() is None:browser.terminate();browser.wait(timeout=10)
-            if server.poll() is None:
+            if cdp:
+                try:cdp.call('Browser.close')
+                except (OSError,EOFError,RuntimeError):pass
+                finally:cdp.close()
+            try:
+                if browser and browser.poll() is None:
+                    try:browser.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        browser.kill();browser.wait(timeout=10)
+            finally:
                 try:
-                    config=json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/api/config',timeout=2))
-                    request=urllib.request.Request(f'http://127.0.0.1:{port}/api/qa/shutdown',data=b'',headers={'X-Workspace-Token':config['token']})
-                    urllib.request.urlopen(request,timeout=2).close()
-                    server.wait(timeout=10)
-                except (OSError,subprocess.TimeoutExpired):server.terminate();server.wait(timeout=5)
-            log.close()
+                    if server.poll() is None:
+                        try:
+                            config=json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/api/config',timeout=2))
+                            request=urllib.request.Request(f'http://127.0.0.1:{port}/api/qa/shutdown',data=b'',headers={'X-Workspace-Token':config['token']})
+                            urllib.request.urlopen(request,timeout=2).close()
+                            server.wait(timeout=10)
+                        except (OSError,subprocess.TimeoutExpired):server.terminate();server.wait(timeout=5)
+                finally:log.close()
 
 
 if __name__=='__main__':

@@ -128,6 +128,16 @@ async function loadResult(id){const version=++state.version;state.loading=true;u
 const DOWNLOAD_FORMATS=['txt','srt','vtt','smi'];
 function draftChanges(){return (state.result?.segments||[]).filter(s=>state.draft.get(s.id)!==s.saved_text).map(s=>({id:s.id,text:state.draft.get(s.id)}));}
 function formatEncoding(fmt){return fmt==='smi'?$('smi-encoding').value:'utf-8';}
+function reviewCaptionText(value){
+ const content=node('div','segment-text');let cursor=0;
+ // Hide line-leading spacing only in the reading view; retain exact DOM/source text.
+ for(const match of value.matchAll(/^[^\S\r\n\u2028\u2029]+/gm)){
+  content.append(document.createTextNode(value.slice(cursor,match.index)));
+  const space=node('span','review-leading-space',match[0]);space.hidden=true;space.setAttribute('aria-hidden','true');content.append(space);
+  cursor=match.index+match[0].length;
+ }
+ content.append(document.createTextNode(value.slice(cursor)));return content;
+}
 function renderResult(){
  ReviewPlayer.sync();
  const job=state.batch?.jobs.find(j=>j.id===state.selected);
@@ -161,7 +171,7 @@ function renderResult(){
     content.append(node('div','edit-segment-time',`${timecode(s.start).replace(',','.')} ~ ${timecode(s.end).replace(',','.')}`));
     window.SegmentEditor?.attach(content,s,index);
    }else{
-    content.append(node('div','segment-text',s.saved_text));
+    content.append(reviewCaptionText(s.saved_text));
    }
    row.append(content);fragment.append(row);
   }

@@ -45,6 +45,10 @@ class BoundarySettings:
     continuation_weight: float = 1.0
     agenda_count_weight: float = .22
     agenda_alignment_weight: float = .20
+    refine_radius_ms: int = 30000
+    refine_max_candidates: int = 8
+    refine_context_chars: int = 180
+    refine_min_gain: float = .30
 
     def __post_init__(self):
         for key in ('unit_chars', 'unit_max_chars', 'unit_max_ms', 'context_units',
@@ -70,6 +74,11 @@ class BoundarySettings:
         if (self.complexity_penalty is not None
                 and (not math.isfinite(self.complexity_penalty) or self.complexity_penalty < 0)):
             raise ValueError('invalid complexity penalty')
+        if (type(self.refine_radius_ms) is not int or not 0 <= self.refine_radius_ms <= 120000
+                or type(self.refine_max_candidates) is not int or not 2 <= self.refine_max_candidates <= 16
+                or type(self.refine_context_chars) is not int or not 32 <= self.refine_context_chars <= 1000
+                or not math.isfinite(self.refine_min_gain) or self.refine_min_gain < 0):
+            raise ValueError('invalid boundary refinement setting')
 
     @classmethod
     def from_environment(cls):
@@ -453,15 +462,21 @@ def detect_boundaries(source, embedding, check, settings=None):
     bounds, optimization = segment_dp(
         units, texts, unit_vectors, features, hint_vectors, hints, settings)
 
+    from .analysis_refinement import refine_boundaries
+    cue_bounds, refinement = refine_boundaries(rows, units, bounds, embedding, check, settings)
+
     chapters, begin = [], 0
-    for number, end in enumerate(bounds[1:], 1):
-        owned = [segment for unit in units[begin:end] for segment in unit]
+    for number, end in enumerate(cue_bounds[1:], 1):
+        owned = rows[begin:end]
         chapters.append(dict(id=f'chapter-{number:03}',
                              owned_segment_ids=[segment.id for segment in owned],
                              start_ms=owned[0].start_ms, end_ms=owned[-1].end_ms))
         begin = end
     validate_coverage(chapters, source.segments)
-    diagnostics = dict(unit_count=len(units), embedding_inputs=len(encoded_texts),
+    diagnostics = dict(unit_count=len(units),
+                       embedding_inputs=len(encoded_texts) + refinement['embedding_inputs'],
+                       coarse_embedding_inputs=len(encoded_texts),
                        selected_unit_offsets=bounds[1:-1], agenda_hints=hints,
+                       selected_cue_offsets=cue_bounds[1:-1], refinement=refinement,
                        settings=asdict(settings), optimization=optimization, **feature_diagnostics)
     return chapters, diagnostics

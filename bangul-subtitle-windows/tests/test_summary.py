@@ -315,6 +315,22 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertNotIn('새로 바뀐 목차 제목',self.summaries.model.calls[0])
         self.assertFalse(self.summaries.status('summary-a')['available'])
 
+    def test_changed_chapter_ownership_marks_completed_summary_stale(self):
+        old=self.finish()['result']
+        with self.store.connection() as db:
+            row=db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed' ORDER BY analysis_revision DESC LIMIT 1").fetchone()
+            value=json.loads(row['result']);original=value['chapters'][0]
+            ids=original['owned_segment_ids']
+            self.assertEqual(len(ids),2)
+            value['chapters']=[dict(original,owned_segment_ids=ids[:1],source_segment_ids=ids[:1],end_ms=20000),
+                dict(original,id='chapter-002',owned_segment_ids=ids[1:],source_segment_ids=ids[1:],start_ms=25000)]
+            db.execute('UPDATE analysis_runs SET result=? WHERE id=?',(json.dumps(value,ensure_ascii=False),row['id']))
+        self.assertEqual(self.summaries.status('summary-a')['status'],'stale')
+        self.assertEqual(self.client.get('/api/batches/'+self.bid).json()['workflow_completed'],0)
+        self.summaries.request('summary-a');fresh=self.finish()['result']
+        self.assertNotEqual(old['diagnostics']['chapter_hash'],fresh['diagnostics']['chapter_hash'])
+        self.assertEqual(fresh['source_revision'],old['source_revision'])
+
     def test_status_exposes_chapter_progress_without_internal_notes(self):
         original=self.summaries.model.generate;seen=[]
         def observe(*args):
