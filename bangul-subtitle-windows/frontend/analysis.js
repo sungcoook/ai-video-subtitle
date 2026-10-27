@@ -18,13 +18,22 @@ window.AnalysisUI=(()=>{
   if(value.input?.isConnected)value.input.focus({preventScroll:true});
  }
  function overviewState(){
-  for(const [button,id] of panels){el(button).setAttribute('aria-expanded',String(el(id).open));if(!el(id).open)restore(id);}
+  for(const [button,id] of panels){
+   const open=!el(id).hidden;el(button).setAttribute('aria-expanded',String(open));el(button).classList.toggle('overview-active',open);
+  }
+ }
+ function closeOverview(id){
+  if(el(id).hidden)return;
+  el(id).hidden=true;overviewState();restore(id);
  }
  function toggleOverview(id){
   const panel=el(id),body=el('subtitle-body');
-  if(!panel.open){returns.set(id,anchor());panel.open=true;body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;}
-  else panel.open=false;
-  overviewState();
+  if(!panel.hidden){closeOverview(id);return;}
+  const previous=panels.find(([,other])=>!el(other).hidden)?.[1];
+  const origin=previous?returns.get(previous):anchor();
+  if(previous){el(previous).hidden=true;returns.delete(previous);}
+  returns.set(id,origin||anchor());panel.hidden=false;overviewState();
+  body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;
  }
  const busy=()=>['queued','running'].includes(data?.status);
  const ready=()=>Boolean(data?.available&&data.result&&selected===state.selected&&state.result?.job.id===selected&&data.source_revision===state.result.job.revision&&data.source_revision===state.batch?.jobs.find(j=>j.id===selected)?.revision);
@@ -86,7 +95,7 @@ window.AnalysisUI=(()=>{
    }
   }
   const reviewCount=available?data.result.chapters.filter(c=>reviewNotes(c.id).length).length:0;
-  el('analysis-version').textContent=available?`자막 r${data.result.source_revision} · 분석 r${data.result.analysis_revision} · 자동 생성 초안: 원문과 대조해주세요.${reviewCount?` · ${reviewCount}개 목차 시작·제목 검토 필요`:''}`:'';
+  el('analysis-version').textContent=available?`자동 생성 초안: 원문과 대조해주세요.${reviewCount?` · ${reviewCount}개 목차 시작·제목 검토 필요`:''}`:'';
   el('chapter-count').textContent=available?`${data.result.chapters.length}개 · ${structureChanged?'저장 후 갱신 필요':'준비 완료'}`:busy()?'준비 중':data?.status==='stale'?'갱신 필요':data?.status==='failed'?'생성 실패':'준비 전';
   window.WholeSummaryUI?.sync();rendered();
  }
@@ -109,7 +118,7 @@ window.AnalysisUI=(()=>{
  }
  function sync(){
   const id=state.selected||null,rev=state.result?.job.id===id?state.result.job.revision:null;
-  if(id!==selected||rev!==revision){selected=id;revision=rev;data=null;pending=null;requestVersion++;clearTimeout(timer);returns.clear();for(const [,panel] of panels)el(panel).open=false;overviewState();el('chapter-list').replaceChildren();el('chapter-list').dataset.analysis='';if(id)refresh();}
+  if(id!==selected||rev!==revision){selected=id;revision=rev;data=null;pending=null;requestVersion++;clearTimeout(timer);returns.clear();for(const [,panel] of panels)el(panel).hidden=true;overviewState();el('chapter-list').replaceChildren();el('chapter-list').dataset.analysis='';if(id)refresh();}
   paint();
  }
  async function generate(){
@@ -130,7 +139,13 @@ window.AnalysisUI=(()=>{
   await ReviewPlayer.seek(ms/1000,{autoplay:false,expectedJob:id,strict:true});
   scrollToCue();
  }
- for(const [button,id] of panels){el(button).onclick=()=>toggleOverview(id);el(id).addEventListener('toggle',overviewState);}
+ for(const [button,id] of panels){
+  el(button).onclick=()=>toggleOverview(id);
+  el(id).querySelector('.overview-close').onclick=()=>closeOverview(id);
+  el(id).addEventListener('keydown',event=>{
+   if(event.key==='Escape'){event.preventDefault();closeOverview(id);el(button).focus({preventScroll:true});}
+  });
+ }
  el('analysis-generate').onclick=generate;
  el('analysis-cancel').onclick=async()=>{if(!selected)return;const id=selected;try{const value=await api(`/api/videos/${encodeURIComponent(id)}/analysis/cancel`,{method:'POST'});if(id===selected){data=value;paint();}}catch(error){toast(error.message,true);}};
  el('subtitle-body').addEventListener('click',event=>{const button=event.target.closest('.chapter-jump');if(button&&!button.disabled)jump(Number(button.dataset.ms),selected,button.dataset.chapter);});

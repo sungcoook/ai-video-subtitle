@@ -79,10 +79,10 @@ function updateControls(){const resetting=['resetting','reset_failed'].includes(
  updateGenerationControls(workerError);
  const index=state.batch?.jobs.findIndex(j=>j.id===state.selected)??-1;$('previous').disabled=blocked||index<=0;$('next').disabled=blocked||index<0||index>=state.batch.jobs.length-1;
  $('edit').hidden=state.editing;$('compare').hidden=state.editing;$('save').hidden=!state.editing;$('cancel').hidden=!state.editing;$('edit').disabled=!ready||blocked;$('compare').disabled=!ready||blocked;$('save').disabled=!dirty()||state.busy;$('cancel').disabled=state.busy;$('download-toggle').disabled=!ready||blocked;$('download-mp4').disabled=!state.config?.ffmpeg.available||state.render?.pending||state.editing;
- $('download-version').textContent=dirty()?`미저장 변경은 제외 · 마지막 저장본 r${state.result.job.revision} 다운로드`:`모든 형식은 마지막 저장본 r${state.result?.job.revision||0} 기준`;
+ $('download-version').textContent=dirty()?'미저장 변경은 제외 · 마지막 저장본 다운로드':'모든 형식은 마지막 저장본 기준';
  for(const fmt of ['txt','srt','vtt','smi'])$('download-'+fmt).disabled=!ready||blocked;
  $('smi-encoding').disabled=!ready||blocked;if(!ready||blocked)setDownloadMenu(false);updateRenderLabel();window.BatchDownloadUI?.update();window.AnalysisUI?.sync();}
-function updateRenderLabel(){const render=state.render;if(!render){$('render-state').textContent='';return;}if(render.job!==state.selected){$('render-state').textContent=render.pending?'다른 영상 MP4 처리 중':'';return;}$('render-state').textContent=render.state==='queued'?'MP4 생성 대기':render.state==='rendering'?'MP4 렌더링 중':render.state==='completed'?`MP4 준비 완료 · 저장본 r${render.revision}`:render.state==='failed'?'MP4 생성 실패':render.pending?'MP4 상태 확인 중':'';}
+function updateRenderLabel(){const render=state.render;if(!render){$('render-state').textContent='';return;}if(render.job!==state.selected){$('render-state').textContent=render.pending?'다른 영상 MP4 처리 중':'';return;}$('render-state').textContent=render.state==='queued'?'MP4 생성 대기':render.state==='rendering'?'MP4 렌더링 중':render.state==='completed'?'MP4 준비 완료 · 마지막 저장본':render.state==='failed'?'MP4 생성 실패':render.pending?'MP4 상태 확인 중':'';}
 function processingTimeLabel(job){
  if(job.state!=='completed'||!Number.isFinite(job.started)||!Number.isFinite(job.finished)||job.finished<job.started)return '—';
  const seconds=Math.floor(job.finished-job.started);
@@ -172,6 +172,14 @@ function renderResult(){
     window.SegmentEditor?.attach(content,s,index);
    }else{
     content.append(reviewCaptionText(s.saved_text));
+    const issue=window.SubtitleQuality?.suspicious(s.saved_text);
+    if(issue){
+     const replacement=s.saved_text.includes('\uFFFD');
+     const matches=(state.result.recognition_original||[]).some(original=>original.start<s.end&&original.end>s.start&&
+      (replacement?original.text.includes('\uFFFD'):/[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ff]{2}/u.test(original.text)));
+     const note=node('p','segment-warning','문자 확인 필요');
+     note.title=issue+' '+(matches?'겹치는 인식 원본에도 같은 종류의 문자가 있습니다.':'겹치는 인식 원본과 저장 자막을 비교해주세요.');content.append(note);
+    }
    }
    row.append(content);fragment.append(row);
   }

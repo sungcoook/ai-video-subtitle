@@ -100,6 +100,12 @@ class ReflowBody(BaseModel):
     segments: list[SegmentEdit] = Field(min_length=1,max_length=100000)
 
 
+class ClipRetryBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0, strict=True)
+    segment_id: str = Field(min_length=1, max_length=128)
+
+
 class ReviewChange(Change):
     text: str = Field(max_length=1000)
 
@@ -194,6 +200,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             store.recover()
             worker = Worker(store, settings, model_factory)
             app.state.store, app.state.worker = store, worker
+            from .clip_retry import ClipRetries
+            app.state.clip_retries = worker.clip_retries = ClipRetries(store, worker, settings.state_dir/'clip-retry-errors.jsonl')
             from .waveforms import Waveforms
             app.state.waveforms = Waveforms()
             from .analysis import Analyses
@@ -298,7 +306,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m in ACTIVE_MODELS], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
@@ -500,6 +508,18 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         with control:
             return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
                                         [s.model_dump() for s in body.segments] if body.segments is not None else None)
+
+    @app.post('/api/videos/{job_id}/clip-retry')
+    def clip_retry(job_id: str, body: ClipRetryBody):
+        return app.state.clip_retries.request(job_id,body.revision,body.segment_id)
+
+    @app.get('/api/clip-retries/{retry_id}')
+    def clip_retry_status(retry_id: str):
+        return app.state.clip_retries.status(retry_id)
+
+    @app.post('/api/clip-retries/{retry_id}/cancel')
+    def clip_retry_cancel(retry_id: str):
+        return app.state.clip_retries.cancel(retry_id)
 
     @app.post('/api/videos/{job_id}/reflow')
     def reflow(job_id: str, body: ReflowBody):

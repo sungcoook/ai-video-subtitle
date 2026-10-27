@@ -5,8 +5,14 @@ window.SubtitleQuality = (() => {
   minCpsCharacters:10,minRepeatCharacters:8,unspacedRepeatCharacters:16,
   repeatGapSeconds:2,overlapToleranceSeconds:.1,gapLeadSeconds:.5});
  const TYPES=Object.freeze({gap:'자막 공백 확인 필요',short:'표시 시간이 짧은 자막',
-  long:'표시 시간이 긴 자막',cps:'읽기 부담이 높은 자막',repeat:'동일 문구 반복 확인 필요',time:'시간 정보 확인 필요'});
+  long:'표시 시간이 긴 자막',cps:'읽기 부담이 높은 자막',repeat:'동일 문구 반복 확인 필요',time:'시간 정보 확인 필요',garbled:'문자 확인 필요'});
  function normalized(text){return String(text??'').normalize('NFC').replace(/\s+/gu,' ').trim();}
+ function suspicious(text){
+  const value=String(text??'');
+  if(value.includes('\uFFFD'))return '표시할 수 없는 문자가 있습니다. 원문과 음성을 확인해주세요.';
+  if(/[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ff]{2}/u.test(value))return '다른 문자 체계가 포함되어 있습니다. 정상 외국어일 수도 있습니다.';
+  return '';
+ }
  function analyze(segments,videoDuration){
   const candidates=[],counts=Object.fromEntries(Object.keys(TYPES).map(type=>[type,0]));
   let previous=null,frontier=null;
@@ -17,6 +23,7 @@ window.SubtitleQuality = (() => {
    const valid=finite&&start>=0&&duration>0;
    const reasons=[];
    const add=(type,detail)=>{if(!reasons.some(r=>r.type===type))reasons.push({type,label:TYPES[type],detail});};
+   const issue=suspicious(text);if(issue)add('garbled',issue);
    if(!valid)add('time','시작·종료 시각 또는 0초 이하 구간을 확인해주세요.');
    if(valid){
     if(Number.isFinite(videoDuration)&&videoDuration>0&&end>videoDuration+LIMITS.overlapToleranceSeconds)
@@ -48,5 +55,5 @@ window.SubtitleQuality = (() => {
   }
   return {total:segments.length,candidates,counts};
  }
- return {LIMITS,TYPES,analyze};
+ return {LIMITS,TYPES,analyze,suspicious};
 })();

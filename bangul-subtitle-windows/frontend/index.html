@@ -9,11 +9,11 @@
   <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/style.css?v=20261026-summary-progress"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261026-header-cleanup">
   <link rel="stylesheet" href="assets/workspace-controls.css?v=20261026-model-tooltip">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
-  <link rel="stylesheet" href="assets/video-review.css?v=20261027-caption-alignment">
+  <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261027-progress-footer">
   <link rel="stylesheet" href="assets/quality-review.css">
-  <script src="assets/quality-analysis.js" defer></script>
-  <script src="assets/segment-editor.js?v=20261026-reflow" defer></script>
+  <script src="assets/quality-analysis.js?v=20261027-clip-retry" defer></script>
+  <script src="assets/segment-editor.js?v=20261027-clip-retry" defer></script>
   <link rel="stylesheet" href="assets/segment-editor.css">
   <link rel="stylesheet" href="assets/batch-download.css">
   <link rel="stylesheet" href="assets/korean-review.css?v=20261015-wrap">
@@ -21,13 +21,13 @@
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
   <script src="assets/progress-status.js?v=20261027-progress-footer" defer></script>
-  <script src="assets/video-review.js?v=20261026-caption-bottom" defer></script>
-  <script src="assets/app.js?v=20261027-caption-alignment" defer></script>
+  <script src="assets/video-review.js?v=20261027-overview-panels" defer></script>
+  <script src="assets/app.js?v=20261027-clip-retry" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
-  <link rel="stylesheet" href="assets/analysis.css?v=20261024-summary">
-  <script src="assets/analysis.js?v=20261027-chapter-alignment" defer></script>
-  <script src="assets/whole-summary.js?v=20261026-summary-progress" defer></script>
-  <script src="assets/batch-download.js?v=20261022-shutdown" defer></script>
+  <link rel="stylesheet" href="assets/analysis.css?v=20261027-overview-panels">
+  <script src="assets/analysis.js?v=20261027-overview-panels" defer></script>
+  <script src="assets/whole-summary.js?v=20261027-hide-revisions" defer></script>
+  <script src="assets/batch-download.js?v=20261027-hide-revisions" defer></script>
   <script src="assets/korean-review.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css">
   <script src="assets/dictionary-learning.js" defer></script>
@@ -93,8 +93,7 @@
     <div class="player-tools">
      <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
      <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="true" disabled>자막 끄기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
-     <p id="cc-version" class="help">자막은 생성 완료 후 연결됩니다.</p>
-     <p class="help">자막과 따라가기는 기본 켜짐입니다. 편집하거나 요약·목차를 보는 동안 자동 스크롤을 잠시 멈춥니다.</p>
+     <p id="cc-version" class="help" role="status" aria-live="polite"></p>
     </div>
    </div>
   </div>
@@ -103,13 +102,13 @@
   </div>
   <div id="subtitle-body" class="subtitle-body has-empty-state" role="region" aria-label="요약·목차·자막 검토" tabindex="0">
   <section id="analysis-panel" class="analysis-panel" aria-label="영상 요약과 목차" hidden>
-   <details id="whole-summary" class="review-overview"><summary>영상 전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></summary><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div><p id="whole-summary-version" class="help"></p></details>
-   <details id="chapter-navigation" class="review-overview"><summary>목차 <span id="chapter-count" class="overview-state"></span></summary>
+   <section id="whole-summary" class="review-overview" aria-labelledby="whole-summary-title" hidden><div class="overview-head"><h3 id="whole-summary-title">영상 전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></h3><button type="button" class="overview-close" aria-label="전체 요약 닫기">닫기</button></div><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div><p id="whole-summary-version" class="help"></p></section>
+   <section id="chapter-navigation" class="review-overview" aria-labelledby="chapter-navigation-title" hidden><div class="overview-head"><h3 id="chapter-navigation-title">목차 <span id="chapter-count" class="overview-state"></span></h3><button type="button" class="overview-close" aria-label="목차 닫기">닫기</button></div>
    <p id="analysis-status" role="status" aria-live="polite"></p><p id="analysis-resource" class="help"></p>
    <progress id="analysis-progress" max="1" value="0" hidden aria-label="완료된 분석 창 비율"></progress>
    <div class="analysis-actions"><button id="analysis-generate" type="button" disabled>목차 생성</button><button id="analysis-cancel" type="button" hidden>생성 취소</button></div>
    <p id="analysis-version" class="help"></p><ol id="chapter-list" aria-label="시간순 목차"></ol>
-   </details>
+   </section>
   </section>
   <div id="subtitle-rows"><div class="empty-state"><svg><use href="#i-file"/></svg><h3>검토할 자막을 기다리고 있습니다</h3><p>왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요.<br>완료된 영상은 처리 중에도 검토할 수 있습니다.</p></div></div>
   </div>

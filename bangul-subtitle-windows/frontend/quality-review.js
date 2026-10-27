@@ -56,7 +56,7 @@ window.QualityReview=(()=>{
   }
   filter.disabled=false;
   summary.textContent=`전체 자막 ${result.total}개 · 검토 필요 ${result.candidates.length}개`;
-  basis.textContent=`마지막 저장본 r${data.job.revision} 기준 · 편집 중인 초안은 저장 후 점검합니다. 공백은 인식 누락을 의미하지 않습니다.`;
+  basis.textContent='마지막 저장본 기준 · 편집 중인 초안은 저장 후 점검합니다. 공백은 인식 누락을 의미하지 않습니다.';
   filter.replaceChildren(new Option(`전체 (${result.candidates.length})`,'all'));
   for(const [type,label] of Object.entries(SubtitleQuality.TYPES))filter.add(new Option(`${label} (${result.counts[type]})`,type));
   paintList();

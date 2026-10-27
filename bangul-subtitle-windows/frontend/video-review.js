@@ -24,7 +24,7 @@
     captionTrack = null; captionKey = null; replacingTrack = false;
     renderInlineCaptions();
     el('cc-toggle').disabled = true;
-    el('cc-version').textContent = '자막은 생성 완료 후 연결됩니다.';
+    el('cc-version').textContent = '';
   }
   function ccButton() {
     el('cc-toggle').setAttribute('aria-pressed', String(ccWanted));
@@ -70,7 +70,7 @@
     for (const track of ownedTracks.keys()) if (track !== captionTrack) disposeTrack(track);
     const request = ++captionRequest, version = generation, id = jobId;
     replacingTrack = true;
-    el('cc-version').textContent = dirty() ? '미저장 편집본 · CC 갱신 중 · 다운로드는 마지막 저장본 기준' : '저장본 VTT 미리보기를 준비하고 있습니다.';
+    el('cc-version').textContent = '';
     try {
       const result = await api(`/api/videos/${encodeURIComponent(id)}/preview?format=vtt`, {
         method: 'POST', signal: captionController.signal, body: JSON.stringify({revision, ...editPayload()})
@@ -87,7 +87,7 @@
         if (old) disposeTrack(old);
         replacingTrack = false;
         el('cc-toggle').disabled = false;
-        el('cc-version').textContent = dirty() ? `미저장 편집본 미리보기 · 다운로드는 저장본 r${revision} 기준` : `마지막 저장본 r${revision} · 한국어 VTT 미리보기`;
+        el('cc-version').textContent = '';
         syncCaptionDisplay();
       }, {once: true});
       track.addEventListener('error', () => {
@@ -114,11 +114,11 @@
     for (const track of ownedTracks.keys()) if (track !== captionTrack) disposeTrack(track);
     captionKey = null;
     replacingTrack = true;
-    el('cc-version').textContent = dirty() ? '미저장 편집본 · CC 갱신 중 · 다운로드는 마지막 저장본 기준' : '저장본 CC를 갱신하고 있습니다.';
+    el('cc-version').textContent = '';
     captionTimer = setTimeout(syncCaptions, 300);
   }
   function follow(row) {
-    if (!row || !el('follow-caption').checked || state.editing || el('subtitle-body').querySelector('.review-overview[open]')) return;
+    if (!row || !el('follow-caption').checked || state.editing || el('subtitle-body').querySelector('.review-overview:not([hidden])')) return;
     const body = el('subtitle-body'), bounds = body.getBoundingClientRect(), item = row.getBoundingClientRect();
     if (item.top < bounds.top + 8 || item.bottom > bounds.bottom - 8) body.scrollTop += item.top - bounds.top - 8;
   }

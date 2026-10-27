@@ -1,13 +1,14 @@
 .review-heading-actions {display:flex;gap:6px;align-items:center}
 .result-top .review-heading-actions button {height:30px;padding:0 10px;font-size:12px}
-.analysis-panel {margin:0 0 12px;padding:0;border:1px solid var(--color-border);border-radius:6px;background:var(--color-surface);overflow:visible}
-.analysis-panel[hidden] {display:none}
-.review-overview {margin:0;padding:10px 12px;color:var(--text);font-size:13px;overflow:visible}
-.review-overview + .review-overview {border-top:1px solid var(--color-divider)}
-.review-overview > summary::after {content:'펼치기';float:right;margin-left:8px;color:var(--muted);font-size:11px}
-.review-overview[open] > summary::after {content:'접기'}
-#chapter-navigation:not([open]) {display:none}
-.review-overview > summary {cursor:pointer;line-height:1.7;overflow-wrap:anywhere}
+.analysis-panel {margin:0;padding:0;overflow:visible}
+.analysis-panel[hidden], .review-overview[hidden] {display:none}
+.review-overview {margin:0 0 14px;padding:16px 18px;color:var(--text);font-size:13px;overflow:visible;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);box-shadow:0 2px 9px rgb(20 30 45 / .06)}
+.overview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--color-divider)}
+.overview-head h3 {margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.overview-close {flex:none;height:28px;padding:0 10px;border:1px solid var(--color-border);border-radius:5px;background:var(--color-surface);color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.overview-close:hover {background:var(--color-surface-subtle);color:var(--text)}
+.overview-close:focus-visible, .result-top .overview-active:focus-visible {outline:2px solid var(--color-primary);outline-offset:2px}
+.result-top .overview-active {border-color:var(--color-primary);color:var(--color-primary);background:var(--color-selected)}
 .overview-state {margin-left:8px;font-size:11px;font-weight:400;color:var(--muted)}
 .whole-summary-content {padding:12px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9}
 .analysis-actions {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
@@ -25,4 +26,4 @@
 .transcript-chapter .chapter-jump {font-weight:700;background:var(--color-surface-subtle)}
 .transcript-chapter .chapter-jump.active {background:var(--color-selected)}
 .download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:480px){.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}.result-top .section-heading{gap:6px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:8px}}
+@media(max-width:480px){.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}.result-top .section-heading{gap:6px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:12px}.overview-head{gap:8px}}

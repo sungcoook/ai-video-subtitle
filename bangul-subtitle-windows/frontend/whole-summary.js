@@ -32,7 +32,7 @@ window.WholeSummaryUI=(()=>{
   generate.disabled=loading||busy()||job?.state!=='completed'||state.result?.job.id!==selected||state.busy||Boolean(data?.resource&&!data.resource.available)||(ready&&data?.status==='completed');
   generate.textContent=stale?'전체 요약 갱신':data?.status==='failed'||data?.status==='cancelled'?'전체 요약 다시 시도':ready?'전체 요약 준비됨':'전체 요약 생성';
   el('summary-cancel').hidden=!busy();el('summary-cancel').disabled=loading;
-  el('whole-summary-version').textContent=ready?`저장 자막 r${data.result.source_revision} · 요약 r${data.result.summary_revision} · 자동 생성 초안: 원문과 대조해주세요.`:legacy?'과거 저장 요약 · 현재 저장 자막 기준':'';
+  el('whole-summary-version').textContent=ready?'자동 생성 초안: 원문과 대조해주세요.':legacy?'과거 저장 요약 · 현재 저장 자막 기준':'';
  }
  function schedule(){
   clearTimeout(timer);

@@ -106,9 +106,44 @@ window.SegmentEditor=(()=>{
   if(!active())return;
   const actions=node('div','segment-actions'),menu=node('details','segment-menu'),summary=node('summary','','구간 편집');menu.append(summary);
   const list=rows();menu.append(button('이전과 병합','merge',()=>merge(s.id,-1)),button('다음과 병합','merge',()=>merge(s.id,1)),button('자막 분할','split',()=>split(s.id)),button('시간 수정','time',()=>timeEdit(s.id)),button('앞에 추가','add',()=>add(index?list[index-1].end:0,s.start)),button('뒤에 추가','add',()=>add(s.end,list[index+1]?.start??state.result.job.duration)));
+  if(state.config?.capabilities?.clip_retry===1)menu.append(button('구간 다시 인식','time',()=>retryClip(s.id)));
   const warning=node('p','segment-warning');warning.hidden=true;const suggested=node('div','segment-suggested');
   actions.dataset.editId=s.id;actions.append(warning,suggested,menu);
   const hints=content.querySelector('.review-hints');if(hints)hints.before(actions);else content.append(actions);
+ }
+ async function retryClip(segmentId){
+  ensure();if(structureChanged()||segmentId.startsWith('draft:'))throw Error('구간 구조 변경을 저장한 뒤 다시 인식해주세요.');
+  const root=show('구간 다시 인식'),id=state.selected,before=JSON.stringify(serialize()),token=revision;
+  const current=rows().find(s=>s.id===segmentId);if(!current)throw Error('자막 구간을 찾지 못했습니다.');
+  root.append(node('p','','앞뒤 음성을 함께 다시 인식합니다. 후보는 틀릴 수 있으므로 음성과 대조한 뒤 적용해주세요.'));
+  root.append(node('h4','','현재 자막'));describe(root,[{...current,saved_text:text(current)}]);
+  const status=node('p','','다른 작업이 끝나면 다시 인식합니다.');status.setAttribute('role','status');root.append(status);
+  let rid=null,finished=false;
+  root.addEventListener('close',()=>{if(rid&&!finished)api(`/api/clip-retries/${encodeURIComponent(rid)}/cancel`,{method:'POST'}).catch(()=>{});},{once:true});
+  try{
+   let result=await api(`/api/videos/${encodeURIComponent(id)}/clip-retry`,{method:'POST',body:JSON.stringify({revision:state.result.job.revision,segment_id:segmentId})});
+   rid=result.id;
+   if(!root.open){await api(`/api/clip-retries/${encodeURIComponent(rid)}/cancel`,{method:'POST'});return;}
+   while(root.open&&['queued','running'].includes(result.status)){
+    status.textContent=result.status==='queued'?'다른 작업이 끝나면 다시 인식합니다.':'선택 구간과 앞뒤 음성을 다시 인식하고 있습니다.';
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    if(!root.open)return;
+    result=await api(`/api/clip-retries/${encodeURIComponent(rid)}`);
+   }
+   finished=true;
+   if(!root.open)return;
+   if(result.status!=='completed')throw Error(result.error||'구간 다시 인식이 취소되었습니다.');
+   if(!active()||id!==state.selected||token!==revision||before!==JSON.stringify(serialize()))throw Error('편집 내용이 바뀌었습니다. 다시 선택해주세요.');
+   status.textContent='후보를 확인하거나 수정한 뒤 초안에 적용할 수 있습니다.';
+   const label=node('label','edit-field','다시 인식한 후보'),input=node('textarea');input.setAttribute('aria-label','다시 인식한 후보');input.value=result.result.candidate;label.append(input);root.append(label);
+   if(!input.value)root.append(node('p','segment-warning','선택한 시간 안에 정렬된 단어가 없습니다. 앞뒤 인식 내용을 참고해 직접 입력해주세요.'));
+   root.append(node('h4','','앞뒤 음성의 인식 내용'),node('p','',result.result.context||'인식된 문구가 없습니다.'));
+   root.append(button('후보 미리보기','check',()=>{
+    ensure();if(id!==state.selected||token!==revision||before!==JSON.stringify(serialize()))throw Error('편집 내용이 바뀌었습니다. 다시 선택해주세요.');
+    const items=draftRows(),row=items.find(s=>s.id===segmentId);if(!row)throw Error('자막 구간을 찾지 못했습니다.');
+    row.saved_text=input.value;row._changed=true;preview(root,items,'후보가 음성과 일치하는지 확인해주세요.');
+   }));
+  }catch(error){if(root.open)status.textContent=error.message;}
  }
  async function reflow(){
   const root=show('자막 자동 정리'),before=JSON.stringify(serialize()),token=revision,id=state.selected;

@@ -20,6 +20,7 @@ class Worker:
         self.queue = queue.Queue()
         self.analyses = None
         self.summaries = None
+        self.clip_retries = None
         self.stop_event = threading.Event()
         self.thread = None
         self.model = None
@@ -50,7 +51,9 @@ class Worker:
             raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.', 503)
 
     def _recover_operation(self, item, *, cause=None, recovery_attempt=None):
-        if item[0] == 'analysis':
+        if item[0] == 'clip_retry':
+            self.clip_retries.failed(item[1])
+        elif item[0] == 'analysis':
             self.analyses._update(item[1], state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
         elif item[0] == 'summary':
             self.summaries.storage_failed(item[1], cause=cause, recovery_attempt=recovery_attempt)
@@ -148,6 +151,10 @@ class Worker:
         self.ensure_available()
         self.queue.put(('summary', run_id))
 
+    def submit_clip_retry(self, run_id):
+        self.ensure_available()
+        self.queue.put(('clip_retry', run_id))
+
     def release_text_models(self, keep=None):
         """Only the serial worker switches stages; never keep two LLMs resident."""
         seen = set()
@@ -230,6 +237,13 @@ class Worker:
                     service = self.analyses if item[0]=='analysis' else self.summaries
                     self.prepare_text_model(service)
                     service.execute(item[1])
+                elif item[0] == 'clip_retry':
+                    self.release_text_models()
+                    try:self.clip_retries.execute(item[1])
+                    finally:
+                        self.model = self.model_name = self.model_key = None
+                        self.model_cpu_threads = None
+                        gc.collect()
                 elif item[0] == 'batch':
                     self.release_text_models()
                     self.batch(item[1])

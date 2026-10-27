@@ -21,6 +21,7 @@
 .player-options label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-label); }
 .player-options input { margin: 0; accent-color: var(--color-primary); width: 15px; height: 15px; }
 #cc-version { color: var(--color-primary-active); }
+#cc-version:empty { display: none; }
 #review-player.player-collapsed { padding-bottom: 8px; }
 #review-player.player-collapsed .review-heading { margin-bottom: 0; }
 .segment.active-caption { background: var(--color-selected); box-shadow: inset 3px 0 var(--color-primary); }
