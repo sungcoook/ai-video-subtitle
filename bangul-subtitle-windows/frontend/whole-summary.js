@@ -10,6 +10,7 @@ window.WholeSummaryUI=(()=>{
   const legacy=!ready&&data?.freshness!=='stale'?window.AnalysisUI?.legacySummary():null;
   const summary=ready?data.result.summary:legacy;
   const stale=data?.freshness==='stale'||Boolean(data?.available&&!ready);
+  el('whole-summary').dataset.ready=String(ready&&!stale&&!dirty()&&!error&&!data?.error&&data?.status==='completed'&&!data?.blocked_reason);
   const labels={unavailable:'아직 작성된 전체 요약이 없습니다.',queued:'전체 요약을 작성할 차례를 기다리고 있습니다.',running:'전체 요약을 작성하고 있습니다.',completed:'전체 요약이 준비됐습니다.',failed:'전체 요약을 작성하지 못했습니다. 다시 시도해주세요.',cancelled:'전체 요약 생성을 취소했습니다.',stale:'저장 자막이나 목차가 바뀌었습니다. 전체 요약을 갱신해주세요.'};
   const p=data?.progress||{};
   const chapter=Number.isInteger(p.chapter_index)&&Number.isInteger(p.chapter_count)?`${p.chapter_index}/${p.chapter_count}번째 목차`:'목차';

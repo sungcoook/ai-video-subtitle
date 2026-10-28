@@ -24,15 +24,15 @@ window.AnalysisUI=(()=>{
  }
  function closeOverview(id){
   if(el(id).hidden)return;
+  const focused=el(id).contains(document.activeElement),retainInput=returns.get(id)?.input?.isConnected;
   el(id).hidden=true;overviewState();restore(id);
+  if(focused&&!retainInput)el(panels.find(([,panel])=>panel===id)[0]).focus({preventScroll:true});
  }
  function toggleOverview(id){
   const panel=el(id),body=el('subtitle-body');
   if(!panel.hidden){closeOverview(id);return;}
   const previous=panels.find(([,other])=>!el(other).hidden)?.[1];
-  const origin=previous?returns.get(previous):anchor();
-  if(previous){el(previous).hidden=true;returns.delete(previous);}
-  returns.set(id,origin||anchor());panel.hidden=false;overviewState();
+  returns.set(id,(previous&&returns.get(previous))||anchor());panel.hidden=false;overviewState();
   body.scrollTop+=panel.getBoundingClientRect().top-body.getBoundingClientRect().top;
  }
  const busy=()=>['queued','running'].includes(data?.status);
@@ -69,6 +69,7 @@ window.AnalysisUI=(()=>{
  const labels={unavailable:'자막 생성 후 목차를 준비할 수 있습니다.',queued:'목차 생성 대기 중 · 다른 영상의 자막 처리를 먼저 마칩니다.',running:'영상 내용을 분석하고 있습니다.',completed:'목차 준비 완료',failed:'목차 생성 실패',cancelled:'목차 생성이 취소됐습니다.',stale:'자막이나 분석 설정이 변경됐습니다. 목차를 갱신해주세요.'};
  function paint(){
   const job=state.batch?.jobs.find(j=>j.id===selected),available=ready(),structureChanged=Boolean(window.SegmentEditor?.structureChanged());
+  el('chapter-navigation').dataset.ready=String(available&&data?.status==='completed'&&data?.km101_ready&&!dirty()&&!structureChanged&&!data?.error&&data?.freshness!=='stale');
   el('analysis-panel').hidden=job?.state!=='completed'||state.result?.job.id!==selected;
   for(const [button] of panels)el(button).disabled=el('analysis-panel').hidden;
   const phases={waiting_resource:'목차 제목 모델 준비를 기다리고 있습니다. 요청한 자막은 보존됩니다.',embedding:'의미 임베딩으로 목차 경계를 찾고 있습니다.',loading:'목차 제목 모델을 불러오고 있습니다.',chunking:'자막의 분석 범위를 나누고 있습니다.',chapters:'각 목차의 제목을 작성하고 있습니다.',validating:'분석 결과를 검증하고 있습니다.'};
