@@ -129,7 +129,6 @@
 .setup .workflow-stages li { color: var(--color-sidebar-muted); }
 .setup .workflow-stages [data-state=active],.setup .workflow-stages [data-state=done] { color: var(--color-success); }
 .setup .workflow-stages [data-state=failed],.setup .workflow-stages [data-state=blocked] { color: var(--color-warning); }
-.setup .wave-canvas { background: var(--color-sidebar); border-radius: 6px; }
 
 /* Keep fixed progress and actions clear at standard laptop heights. */
 .setup-scroll { overflow-y: auto; }

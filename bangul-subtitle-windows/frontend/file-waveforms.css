@@ -1,6 +1,6 @@
-/* Scoped to file progress. Overall progress retains its existing styling. */
+/* Keep the real audio detail on the surrounding progress surface. */
 .file-waveform { position: relative; min-width: 0; pointer-events: none; }
-.wave-canvas { width: 100%; overflow: hidden; border-radius: 5px; background: linear-gradient(180deg, #f8fcff, #fff); }
+.wave-canvas { width: 100%; overflow: hidden; border: 0; border-radius: 0; background: transparent; }
 .wave-canvas::part(cursor) { display: none; }
 .wave-hint { display: block; font-size: 10px; line-height: 14px; color: var(--color-muted); }
 .file-waveform[data-ready=true] .wave-hint { display: none; }
