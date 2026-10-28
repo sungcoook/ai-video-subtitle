@@ -1,12 +1,12 @@
 /* Workspace composition and review surfaces. Palette lives in tokens.css. */
 body { background:var(--color-canvas); }
-::selection { background:#c4deef; color:var(--color-ink); }
+::selection { background:var(--color-selected); color:var(--color-ink); }
 textarea,input { caret-color:var(--color-primary); }
-* { scrollbar-width:thin; scrollbar-color:#809bad transparent; }
+* { scrollbar-width:thin; scrollbar-color:var(--color-scrollbar) transparent; }
 ::-webkit-scrollbar { width:8px; height:8px; }
 ::-webkit-scrollbar-track { background:transparent; }
-::-webkit-scrollbar-thumb { border:2px solid transparent; border-radius:8px; background:#809bad; background-clip:padding-box; }
-.setup ::-webkit-scrollbar-thumb { background-color:var(--color-sidebar-border); }
+::-webkit-scrollbar-thumb { border:2px solid transparent; border-radius:8px; background:var(--color-scrollbar); background-clip:padding-box; }
+.setup ::-webkit-scrollbar-thumb { background-color:var(--color-sidebar-scrollbar); }
 .workspace {
  display:grid; grid-template-columns:clamp(304px,26vw,368px) minmax(0,1fr);
  height:calc(100vh - 64px); padding:20px 24px; gap:20px; max-width:1800px; margin:0 auto;
@@ -75,7 +75,7 @@ textarea,input { caret-color:var(--color-primary); }
 .actions #download-toggle:not(:disabled),.actions #save:not(:disabled) { color:#fff; background:var(--color-primary); border-color:var(--color-primary); }
 .actions #download-toggle:hover:not(:disabled),.actions #save:hover:not(:disabled) { background:var(--color-primary-hover); border-color:var(--color-primary-hover); }
 .actions .download-wrap { flex-shrink:0; }
-.download-menu { width:280px; max-width:calc(100vw - 48px); max-height:min(560px,calc(100vh - 160px)); overflow-y:auto; overscroll-behavior:contain; padding:6px 6px 10px; border-radius:12px; background:var(--color-control); border-color:var(--color-border); box-shadow:var(--shadow-menu); }
+.download-menu { width:280px; max-width:calc(100vw - 48px); max-height:min(560px,calc(100vh - 160px)); overflow-y:auto; overscroll-behavior:contain; padding:6px 6px 10px; border-radius:12px; background:var(--color-menu-surface); border-color:var(--color-border); box-shadow:var(--shadow-menu); }
 .download-menu button { height:36px; justify-content:flex-start; border:0; border-radius:7px; background:transparent; color:var(--color-label); }
 .download-menu button:hover:not(:disabled) { background:var(--color-selected); }
 .results button:disabled { opacity:1; color:var(--color-disabled-text); border-color:var(--color-disabled-border); background:var(--color-disabled-bg); }

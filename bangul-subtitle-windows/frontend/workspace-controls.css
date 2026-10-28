@@ -1,4 +1,4 @@
-/* Navy control surface. Tooltip stays in the light document layer. */
+/* Clear-blue operator surface. Geometry is unchanged from the verified workspace. */
 .setup {
   --color-surface: var(--color-sidebar-surface);
   --color-surface-subtle: var(--color-sidebar);
@@ -8,14 +8,14 @@
   --color-border: var(--color-sidebar-border);
   --color-divider: var(--color-sidebar-divider);
   --color-selected: var(--color-sidebar-selected);
-  --color-primary: #b7daf5;
-  --color-primary-hover: #d5e9fa;
-  --color-primary-active: #d5e9fa;
-  --color-success: #b3dfbc;
-  --color-warning: #f1d29b;
-  --color-danger: #ffb5ad;
-  --color-disabled-bg: #1b3043;
-  --color-disabled-text: #9bb0c3;
+  --color-primary: var(--color-sidebar-accent);
+  --color-primary-hover: var(--color-sidebar-accent);
+  --color-primary-active: var(--color-sidebar-accent);
+  --color-success: var(--color-sidebar-success);
+  --color-warning: var(--color-sidebar-warning);
+  --color-danger: var(--color-sidebar-danger);
+  --color-disabled-bg: var(--color-sidebar-disabled-bg);
+  --color-disabled-text: var(--color-sidebar-disabled-text);
   --text: var(--color-ink);
   --muted: var(--color-muted);
   --border: var(--color-border);
@@ -28,7 +28,7 @@
   color: var(--color-ink);
   border-color: var(--color-sidebar);
   display: flex; flex-direction: column; overflow: hidden;
-  color-scheme: dark;
+  color-scheme: light;
 }
 .setup-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .setup section { border: 0; }
@@ -39,11 +39,11 @@
 .setup .section-heading button { height: 28px; font-size: 12px; padding: 0 10px; }
 .setup button { background: transparent; color: var(--color-ink); border-color: var(--color-border); }
 .setup button:hover:not(:disabled) { background: var(--color-selected); color: var(--color-ink); border-color: var(--color-primary); }
-.setup button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-sidebar-divider); }
+.setup button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-sidebar-disabled-border); }
 .setup .queue-name:disabled { background: transparent; border: 0; }
 .setup select { color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; }
 .setup select:disabled { color: var(--color-sidebar-muted); background: var(--color-sidebar-surface); opacity: 1; }
-.setup option { color: var(--color-ink); background: var(--color-sidebar-surface); }
+.setup option { color: var(--color-option-ink); background: var(--color-option-surface); }
 .setup .batch-row { align-items: center; margin-bottom: 12px; gap: 12px; }
 .setup .batch-row .field-label { margin: 0; flex-shrink: 0; font-size: 12px; color: var(--color-sidebar-muted); }
 .setup .batch-row select { height: 34px; padding: 0 9px; }
@@ -66,7 +66,7 @@
 .setup .model-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .setup .model-grid button { min-height: 36px; height: auto; padding: 5px; white-space: normal; font-size: 12px; line-height: 1.3; }
 .setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-primary); color: var(--color-primary); }
-.setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: #365570; color: var(--color-ink); }
+.setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-sidebar-selected-hover); color: var(--color-ink); }
 .model-hint { display: inline-block; margin-left: 2px; color: #ff0000; font-size: 16px; font-weight: 700; line-height: 20px; cursor: help; }
 .model-tooltip { position: fixed; z-index: 40; width: 300px; max-width: calc(100vw - 24px); padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-label); box-shadow: 0 4px 12px rgb(31 41 55 / 8%); font-size: 12px; font-weight: 400; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(2px); transition: opacity 120ms ease-out,transform 120ms ease-out,visibility 0s linear 120ms; }
 .model-tooltip.is-visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); transition-delay: 0s; }
@@ -95,26 +95,26 @@
 .queue-row .status::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .queue-row .retry { height: 28px; padding: 0 6px; font-size: 11px; }
 .queue-empty { padding: 18px 20px; text-align: left; }
-.setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-surface); }
+.setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-progress); }
 .progress-section .section-heading { margin-bottom: 6px; }
 .progress-section .progress-label { margin: 8px 0 4px; line-height: 18px; }
 .progress-section .progress-foot { margin-top: 6px; }
 .progress-section #batch-state { color: var(--color-primary); font-weight: 500; }
 .progress-section #current-progress { height: 4px; }
-.setup .processing-stage { background: var(--color-selected); color: var(--color-ink); border-radius: 6px; }
-.setup .processing-stage[data-active=true] { background: #294b43; color: #c3e6b3; }
-.setup .processing-stage[data-error=true] { background: #543c44; color: var(--color-danger); border: 0; }
+.setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); border-radius: 6px; }
+.setup .processing-stage[data-active=true] { background: var(--color-sidebar-active-surface); color: var(--color-sidebar-active-ink); }
+.setup .processing-stage[data-error=true] { background: var(--color-sidebar-error-surface); color: var(--color-sidebar-error-ink); border: 0; }
 .setup .workflow-stages { margin: 8px 0; }
 .setup .workflow-stages li { font-size: 11px; }
 .setup .settings-action { flex: none; padding: 14px 20px 16px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar); }
 .settings-action .generation-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; }
 .settings-action .generation-controls>button { width: 100%; min-width: 0; margin: 0; padding: 0 6px; min-height: 40px; height: auto; white-space: normal; font-size: 12px; line-height: 1.3; }
-.setup .settings-action button.primary:not(:disabled) { background: #c9e3f7; color: #17364d; border-color: #c9e3f7; }
-.setup .settings-action button.primary:hover:not(:disabled) { background: #e0f0fc; border-color: #e0f0fc; }
+.setup .settings-action button.primary:not(:disabled) { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); border-color: var(--color-sidebar-action-surface); }
+.setup .settings-action button.primary:hover:not(:disabled) { background: var(--color-sidebar-action-hover); border-color: var(--color-sidebar-action-hover); }
 .setup #start-reason { margin-top: 7px; font-size: 11px; line-height: 17px; }
 .setup #upload-rejections { background: var(--color-sidebar-surface); border-left-width: 1px; font-size: 12px; }
-.setup ::selection { background: #c9e3f7; color: #172b3d; }
-.setup :focus-visible { outline-color: #c9e3f7; outline-offset: 2px; }
+.setup ::selection { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); }
+.setup :focus-visible { outline-color: var(--color-sidebar-action-surface); outline-offset: 2px; }
 @media (max-height: 760px) and (min-width: 761px) {
   .setup-scroll { display: block; overflow-y: auto; overscroll-behavior: contain; }
   .setup .queue-section { height: 174px; min-height: 174px; }
@@ -125,7 +125,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .model-tooltip { transition: none; transform: none; } }
 
-/* Stage states use the same high-contrast palette as the dark control surface. */
+/* State wording and markers remain independent from the green waveform token. */
 .setup .workflow-stages li { color: var(--color-sidebar-muted); }
 .setup .workflow-stages [data-state=active],.setup .workflow-stages [data-state=done] { color: var(--color-success); }
 .setup .workflow-stages [data-state=failed],.setup .workflow-stages [data-state=blocked] { color: var(--color-warning); }
@@ -143,3 +143,6 @@
 .setup .settings-action { padding-top: 12px; padding-bottom: 12px; }
 @media (max-height:760px) and (min-width:761px) { .setup .queue-section { min-height: 174px; } }
 @media (max-width:760px) { .setup-scroll { overflow: visible; } }
+
+.setup .processing-stage[data-active=true] .activity-pulse,
+.setup .processing-stage[data-error=true] .activity-pulse { background: currentColor; }
