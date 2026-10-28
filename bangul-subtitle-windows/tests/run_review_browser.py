@@ -119,7 +119,7 @@ def run(measure_only=False):
                 assert measurements[-1]['fully_visible'] >= minimum, measurements[-1]
                 checks.append(f'{width}: at least {minimum} full cues visible')
                 check(f'{width}: format and text tool controls removed', "!document.querySelector('#tab-txt,#tab-srt,#tab-vtt,#tab-smi,[data-review-tool],#review-tool-popover')")
-                check(f'{width}: entire toolbar and metadata rows removed', "!document.querySelector('.result-toolbar,.result-meta,#result-model,#edit-state')&&document.querySelector('.result-top').children.length===2")
+                check(f'{width}: entire toolbar and metadata rows removed', "!document.querySelector('.result-toolbar,.result-meta,#result-model,#edit-state')&&document.querySelector('.result-top .view-controls')?.children.length===3&&document.querySelector('.result-top .file-navigation')!==null")
                 check(f'{width}: default collapsed and accessible', "document.getElementById('player-content').hidden&&getComputedStyle(document.getElementById('player-content')).display==='none'&&document.getElementById('player-toggle').getAttribute('aria-expanded')==='false'&&document.getElementById('player-toggle').textContent==='영상 펼치기'")
                 check(f'{width}: time left, text right', aligned)
                 check(f'{width}: no horizontal overflow', no_overflow)

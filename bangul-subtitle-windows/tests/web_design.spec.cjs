@@ -9,8 +9,8 @@ const { test } = require('playwright/test');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const python = process.env.BANGUL_TEST_PYTHON || 'python';
-const label = process.argv[2] || 'after';
-const out = path.join(root, '.state/web-redesign', label);
+const label = process.env.BANGUL_DESIGN_CAPTURE || 'after';
+const out = process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/web-redesign', label);
 fs.mkdirSync(out, { recursive: true });
 const failures = [], checks = [], measurements = [], errors = [], httpErrors = [], contrastFindings = [];
 function check(name, value) { (value ? checks : failures).push(name); }
@@ -26,7 +26,7 @@ async function serve(name, port) {
   }
   throw new Error('Fixture server did not start');
 }
-test('navy workspace visual and interaction contracts', async () => {
+test('blue workspace visual and interaction contracts', async () => {
   const servers = []; let browser;
   try {
     servers.push(await serve('run_review_browser', await freePort()));
@@ -76,17 +76,27 @@ test('navy workspace visual and interaction contracts', async () => {
           if(ratio<(large?3:4.5))failures.push({text:text.slice(0,70),ratio:Number(ratio.toFixed(2)),color:c.color,background:bg});
         }return failures;
       });contrastFindings.push({width,failures:contrast});check(width+': visible enabled text meets contrast target',contrast.length===0);
-      if(label!=='before') { const minimum={1366:8,1024:5,390:7}[width]; if(minimum)check(width+': baseline cue density',metric.fullCues>=minimum); check(width+': navy panel',metric.sideBackground==='rgb(23, 43, 61)'); }
+      if(label!=='before') { const minimum={1440:12,1366:9,1024:6,390:8}[width]; if(minimum)check(width+': baseline cue density',metric.fullCues>=minimum); check(width+': navy panel',metric.sideBackground==='rgb(24, 56, 79)'); }
       await screenshot('completed-'+width);
       await page.locator('#download-toggle').click();
-      const menu=await page.locator('#download-menu').boundingBox();check(width+': download menu remains inside viewport',menu.x>=0&&menu.x+menu.width<=width+1);await page.keyboard.press('Escape');
+      const menu=await page.locator('#download-menu').boundingBox();check(width+': download menu remains inside viewport',menu.x>=0&&menu.x+menu.width<=width+1&&menu.y>=0&&menu.y+menu.height<=height+1);await page.keyboard.press('Escape');
       if(width===1440){
+        check('video, summary and chapters share the ordered view group',await page.locator('.view-controls button').evaluateAll(elements=>elements.map(e=>e.id).join(',')==='player-toggle,summary-toggle,chapters-toggle'));
+        check('collapsed video consumes no separate header space',!(await page.locator('#review-player').isVisible()));
+        await page.locator('#player-toggle').click();check('grouped video control expands media',await page.locator('#review-player').isVisible()&&await page.locator('#player-toggle').getAttribute('aria-expanded')==='true');await page.locator('#player-toggle').click();
         await page.locator('#edit').click(); await screenshot('editing');
+        check('editing leaves save as the sole primary action',await page.locator('#download-toggle').evaluate(e=>getComputedStyle(e).backgroundColor===getComputedStyle(document.querySelector('#cancel')).backgroundColor));
         await page.locator('#cancel').click();
         await page.locator('#download-toggle').click(); await screenshot('download');
         await page.keyboard.press('Escape');
         await page.locator('#compare').click(); await screenshot('compare'); await page.locator('#close-compare').click();
       }
+    }
+    await page.setViewportSize({width:1440,height:900}); await open(servers[1].url);
+    for(const [width,height] of [[759,600],[761,600],[1200,768],[1201,768],[1024,480]]) {
+      await page.setViewportSize({width,height}); await open(servers[0].url);
+      const edge=await page.evaluate(()=>{const name=document.querySelector('#file-name');name.textContent='가'.repeat(180)+'.mp4';const s=getComputedStyle(name);const body=document.querySelector('#subtitle-body');return {overflow:document.documentElement.scrollWidth>innerWidth+1,nameHeight:name.getBoundingClientRect().height,lineHeight:parseFloat(s.lineHeight),bodyHeight:body.clientHeight};});
+      check(width+'x'+height+': long filename stays within two lines and leaves transcript room',!edge.overflow&&edge.nameHeight<=edge.lineHeight*2+1&&edge.bodyHeight>=160);
     }
     await page.setViewportSize({width:1440,height:900}); await open(servers[1].url);
     const restoration=await page.evaluate(()=>{
@@ -112,6 +122,7 @@ test('navy workspace visual and interaction contracts', async () => {
     const visualBatch=await page.evaluate(()=>JSON.parse(JSON.stringify(state.batch)));
     await page.setViewportSize({width:1440,height:900}); await page.locator('#new-batch').click();
     await page.waitForFunction(()=>state.batch===null); await screenshot('empty-1440');
+    check('empty workspace disables grouped video control',await page.locator('#player-toggle').isDisabled());
     await page.locator('#model-hint').focus(); await page.waitForFunction(()=>document.querySelector('#model-help').classList.contains('is-visible')); await screenshot('tooltip'); await page.keyboard.press('Escape');
     check('tooltip dismisses with Escape',!(await page.locator('#model-help').evaluate(e=>e.classList.contains('is-visible'))));
     await page.locator('#new-batch').focus();await page.keyboard.press('Tab');check('Tab reaches work history after new task',await page.evaluate(()=>document.activeElement.id==='batch-select'));

@@ -1,10 +1,10 @@
-/* Stage 2: a compact brand/service header, aligned with workspace gutters. */
+/* Product and institution share the blue workspace frame. */
 .app-header {
   height: 64px;
   padding-inline: var(--space-6);
-  background: var(--color-surface);
-  border-top: 2px solid var(--color-primary);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--color-header);
+  border-top: 0;
+  border-bottom: 0;
 }
 .header-inner {
   width: 100%;
@@ -23,8 +23,8 @@
   min-width: 0;
 }
 .brand-character {
-  width: 64px;
-  height: 62px;
+  width: 48px;
+  height: 54px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -55,7 +55,7 @@
   font-weight: var(--weight-bold);
   line-height: 28px;
   letter-spacing: -.3px;
-  color: var(--color-primary-active);
+  color: #f0f7fc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -65,7 +65,7 @@
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
   line-height: 18px;
-  color: var(--color-muted);
+  color: #bfd4e3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -77,7 +77,7 @@
   flex-shrink: 0;
   font-size: var(--text-caption);
   line-height: 18px;
-  color: var(--color-label);
+  color: #cfdfeb;
 }
 .connection-status { display: flex; align-items: center; gap: 6px; }
 .connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
@@ -85,18 +85,19 @@
 .connection .server-shutdown {
   min-height: 32px;
   padding: 5px 10px;
-  border: 1px solid #ff0000;
-  border-radius: 6px;
-  background: var(--color-surface, #fff);
-  color: var(--color-label);
+  border: 1px solid #6f8da4;
+  border-radius: 8px;
+  background: transparent;
+  color: #cfdfeb;
   font-size: inherit;
   white-space: nowrap;
 }
-.connection .server-shutdown:hover:not(:disabled) { color: #b42318; border-color: #ff0000; background: #fff5f4; }
-.connection .server-shutdown:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.connection .server-shutdown:disabled { opacity: .5; cursor: default; }
+.connection .server-shutdown:hover:not(:disabled) { color: #fff; border-color: #ff0000; background: #65424e; }
+.connection .server-shutdown:focus-visible { outline: 2px solid #b7ddfa; outline-offset: 3px; }
+.connection .server-shutdown:disabled { opacity: 1; color: #a9c2d4; cursor: default; }
 body.server-stopping main { pointer-events: none; }
 body.server-stopping .connection .dot { background: #ff0000; }
+body.server-stopping .connection .server-shutdown { border-color: #ff0000; color: #ffb5ad; }
 @media(max-width:1000px) {
   .app-header { padding-inline: var(--space-3); }
 }
@@ -113,3 +114,6 @@ body.server-stopping .connection .dot { background: #ff0000; }
   .brand h1 { font-size: 16px; }
   .brand .subtitle { white-space: normal; font-size: 10px; line-height: 14px; }
 }
+
+.connection .dot.connected { background: #8cdab4; }
+.app-header :focus-visible { outline-color: #b7ddfa; }

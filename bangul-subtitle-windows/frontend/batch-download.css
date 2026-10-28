@@ -11,7 +11,7 @@
 #batch-download-dialog { width: min(640px,94vw); height: auto; max-height: 85vh;max-height: 85dvh; }
 .batch-confirm-body { padding: 16px 24px; overflow: auto; min-height: 0; font-size: var(--text-label); }
 .batch-confirm-body > p { margin-bottom: 12px; line-height: 1.6; }
-.batch-dirty-warning { color: var(--color-warning); border-left: 3px solid var(--color-warning); padding: 8px 12px; background: var(--color-surface-subtle); }
+.batch-dirty-warning { color: var(--color-warning); border-left: 1px solid var(--color-warning); padding: 8px 12px; background: var(--color-surface-subtle); }
 .batch-confirm-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-divider); }
 .batch-confirm-file span { min-width: 0; overflow-wrap: anywhere; }
 .batch-confirm-file small { white-space: nowrap; color: var(--color-muted); }

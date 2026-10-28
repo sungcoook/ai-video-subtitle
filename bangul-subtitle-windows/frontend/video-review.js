@@ -211,6 +211,7 @@
   function sync() {
     const job = state.batch?.jobs.find(j => j.id === state.selected);
     el('review-player').hidden = !job;
+    el('player-toggle').disabled = !job;
     if ((job?.id || null) === jobId) return;
     setExpanded(false);
     generation++;
