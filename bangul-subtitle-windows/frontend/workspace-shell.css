@@ -42,8 +42,9 @@ textarea,input { caret-color:var(--color-primary); }
 .player-options button { background:var(--color-control); border-color:var(--color-control-border); }
 
 /* Readable rows, precise time alignment, and independent overview surfaces. */
-.subtitle-body { min-height:0; padding:8px 20px; background:var(--color-surface); --review-time-width:108px; }
-#subtitle-body .segment { padding:7px 0; gap:10px; border-color:var(--color-divider); }
+.subtitle-body { min-height:0; --subtitle-gutter:20px; padding:8px var(--subtitle-gutter); background:var(--color-surface); --review-time-width:108px; }
+/* Extend row backgrounds to the scrollport; one shared inset owns cue spacing. */
+#subtitle-body .segment { margin-inline:calc(0px - var(--subtitle-gutter)); padding:7px var(--subtitle-gutter); gap:10px; border-color:var(--color-divider); }
 #subtitle-body .segment:hover { background:var(--color-surface-subtle); }
 #subtitle-body .cue-jump { color:var(--color-primary-active); background:var(--color-surface-subtle); border-color:transparent; border-radius:7px; font-family:var(--font-ui); font-variant-numeric:tabular-nums; }
 #subtitle-body .cue-jump:hover:not(:disabled) { background:var(--color-selected); border-color:var(--color-control-border); }
@@ -118,7 +119,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .result-top { flex-wrap:wrap; padding:12px 16px; gap:10px; }
  .file-navigation { flex-basis:100%; }
  .view-controls { margin-left:auto; }
- .subtitle-body { padding-inline:16px; }
+ .subtitle-body { --subtitle-gutter:16px; }
  .result-bottom { padding-inline:16px; }
  .actions { gap:6px; }
  .actions>button,.actions .download-wrap>button { padding-inline:9px; }
@@ -133,8 +134,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .view-controls button { flex:1; padding:0 7px; }
  .review-player { padding:12px; }
  .player-content { grid-template-columns:minmax(0,1fr); }
- .subtitle-body { padding-inline:12px; --review-time-width:100px; }
- #subtitle-body .segment { gap:6px; padding:6px 0; }
+ .subtitle-body { --subtitle-gutter:12px; --review-time-width:100px; }
+ #subtitle-body .segment { gap:6px; padding-block:6px; }
  .review-overview { padding:14px 12px; }
  .result-bottom { padding:8px 12px 12px; }
  .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }

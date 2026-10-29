@@ -26,7 +26,6 @@
 #review-player.player-collapsed .review-heading { margin-bottom: 0; }
 .segment.active-caption { background: var(--color-selected); box-shadow: inset 3px 0 var(--color-primary); }
 .segment.active-caption .segment-number { color: var(--color-primary); font-weight: 600; }
-.segment.active-caption > :last-child { padding-right: 8px; }
 .cue-jump { height: 26px; font-size: 11px; padding: 0 7px; margin-bottom: 6px; color: var(--color-primary); border-color: var(--color-divider); background: var(--color-surface-subtle); }
 .cue-jump:disabled { background: var(--color-surface-subtle); }
 /* Keep review time and text beside each other, including wrapped text and editors. */

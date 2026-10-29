@@ -29,7 +29,6 @@
   flex-shrink: 0;
 }
 .brand-copy { min-width: 0; }
-.brand-description { white-space: nowrap; }
 .brand-character { user-select: none; }
 .brand-character-dancing {
   transform-origin: center;
@@ -68,7 +67,8 @@
   line-height: 16px;
   color: var(--color-muted);
   white-space: normal;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .connection {
   display: flex;
@@ -78,14 +78,6 @@
   font-size: var(--text-caption);
   line-height: 18px;
   color: var(--color-label);
-}
-.brand .brand-credit {
-  display: inline;
-  font-size: 10px;
-  line-height: 14px;
-  font-weight: 400;
-  color: var(--color-muted);
-  white-space: nowrap;
 }
 .connection-status { display: flex; align-items: center; gap: 6px; }
 .connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
