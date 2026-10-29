@@ -63,6 +63,7 @@
   --color-workflow-done: #4d7c0f;
   --color-processing-active-surface: #f3f9e9;
   --color-progress: #84CC16;
+  --color-stage-pulse: #84cc16;
   --color-warning: #946200;
   --color-danger: #b42318;
   --color-disabled-bg: #eff3f8;
@@ -178,6 +179,7 @@
   --color-border: #363636;
   --color-divider: #303030;
   --color-success: #78afff;
+  --color-stage-pulse: #78afff;
   --color-workflow-done: var(--color-success);
   --color-processing-active-surface: #1b2f47;
   --color-warning: #efd091;

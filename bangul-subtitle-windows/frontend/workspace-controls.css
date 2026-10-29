@@ -91,7 +91,7 @@
 .queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .setup .queue-row { min-height: 48px; padding: 8px 14px; gap: 8px; border: 0; border-bottom: 1px solid var(--color-divider); box-shadow: none; }
 .setup .queue-row:hover { background: var(--color-sidebar-surface); }
-.setup .queue-row.selected,.setup .queue-row.selected:hover { background: var(--color-selected); border-left: 1px solid var(--color-sidebar-selected-border); padding-left: 13px; }
+.setup .queue-row.selected,.setup .queue-row.selected:hover { background: var(--color-selected); border-left: 0; padding-left: 14px; }
 .queue-row .queue-number { min-width: 18px; text-align: center; }
 .setup .queue-name { padding: 0; height: auto; border: 0; background: transparent; color: var(--color-ink); }
 .setup .queue-name:hover:not(:disabled) { background: transparent; }
@@ -99,7 +99,7 @@
 .setup .queue-row.selected .queue-name span { color: var(--color-ink); font-weight: 600; }
 .queue-row .queue-name small { font-size: 11px; }
 .queue-row .status { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 0; font-size: 11px; white-space: nowrap; background: transparent; }
-.queue-row .status::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.queue-row .status::before { content: none; }
 .queue-row .retry { height: 28px; padding: 0 6px; font-size: 11px; }
 .queue-empty { padding: 18px 20px; text-align: left; }
 .setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-progress); }
@@ -171,13 +171,13 @@
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup #interval-select:hover:not(:disabled) { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-disabled-border); }
 :root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-disabled-text); border-color:var(--color-sidebar-ink); }
-:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border:1px solid var(--color-sidebar-ink); padding-left:14px; box-shadow:none; }
+:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border-left:0; padding-left:14px; box-shadow:none; }
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup #interval-select option:checked { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); }
 :root[data-theme=light] .setup .processing-stage { background:transparent; }
 :root[data-theme=light] .setup .processing-stage[data-active=true] { background:var(--color-sidebar-selected); color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .processing-stage[data-error=true] { background:var(--color-sidebar-error-surface); color:var(--color-sidebar-error-ink); }
-:root[data-theme=light] .setup .workflow-stages [data-state=active] { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); box-shadow:none; padding-inline:6px; border-radius:4px; }
+:root[data-theme=light] .setup .workflow-stages [data-state=active] { background:transparent; box-shadow:none; }
 
 /* Flat light-sidebar buttons; ordinary borders and keyboard outlines carry state. */
 :root[data-theme=light] .setup button { border-color:var(--color-sidebar-button-border,transparent); box-shadow:none; }
@@ -193,4 +193,11 @@
 
 /* Plain white outlines replace one-sided selection highlights. */
 :root[data-theme=light] .setup .model-grid,:root[data-theme=light] .setup #new-batch { --color-sidebar-button-border:var(--color-sidebar-ink); }
-:root[data-theme=light] .setup .queue-row { border:1px solid var(--color-sidebar-ink); box-shadow:none; }
+:root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid var(--color-sidebar-divider); box-shadow:none; }
+
+/* Uniform stage rows; only the status indicator animates, in either theme. */
+.setup .workflow-stages li,.setup .workflow-stages li small { font-size:12px; font-weight:400; }
+.setup .workflow-stages li { color:var(--color-sidebar-ink); background:transparent; }
+.setup .workflow-stages li small { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.setup .workflow-stages [data-pulsing=true] small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--color-stage-pulse); animation:processing-pulse 1.5s ease-in-out infinite; }
+@media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true] small::before { animation:none; } }

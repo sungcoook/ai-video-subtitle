@@ -1,0 +1,331 @@
+{
+  "date": "2026-10-29 Asia/Seoul",
+  "starting_commit": "7e47f460841ba9e1da9c8c6dcdc4197d5e2dee1c",
+  "browser": "156.0.8078.48",
+  "playwright": "1.62.1",
+  "synthetic_only": true,
+  "model_inference": false,
+  "suite": {
+    "editor": {
+      "checks": 74,
+      "failures": [],
+      "errors": []
+    },
+    "theme": {
+      "checks": 107,
+      "failures": [],
+      "errors": []
+    },
+    "workspace": {
+      "checks": 56,
+      "failures": [],
+      "errors": []
+    },
+    "sidebar": {
+      "checks": 103,
+      "failures": [],
+      "errors": []
+    }
+  },
+  "browser_checks": 340,
+  "playwright_tests": 4,
+  "playwright_exit_code": 0,
+  "node_checks": 7,
+  "screenshots": [
+    {
+      "file": "light-1440-completed.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-draft.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-options.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-hover.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-focus.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-processing.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1440-failed.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1024-completed.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1024-draft.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1024-processing.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-1024-failed.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-390-completed.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-390-draft.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-390-processing.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "light-390-failed.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1440-completed.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1440-draft.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1440-processing.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1440-failed.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1024-completed.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1024-draft.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1024-processing.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-1024-failed.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-390-completed.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "mode": "completed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-390-draft.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "mode": "draft",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-390-processing.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "mode": "processing",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    },
+    {
+      "file": "dark-390-failed.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "mode": "failed",
+      "dpr": 1,
+      "zoom": "100%",
+      "fixture": "two synthetic videos; local model availability injected true; no inference"
+    }
+  ],
+  "pulse": {
+    "light": "#84CC16",
+    "dark": "#78AFFF",
+    "duration": "1.5s",
+    "timing": "ease-in-out",
+    "stale_ms": 5000,
+    "reduced_motion": "static"
+  },
+  "labels": [
+    "대기",
+    "진행 중",
+    "완료"
+  ],
+  "waveform": {
+    "assertions": 56,
+    "javascript_errors": 0,
+    "runner_exit_code": 1,
+    "limitation": "All56 functional assertions passed; Chrome process teardown timeout and temporary instance.lock cleanup failed. Only this task synthetic fixture processes were cleaned up. Teardown experiment reverted."
+  },
+  "limitations": [
+    "Physical IME and assistive technology",
+    "Linux/Chrome94 hardware run",
+    "Long running real inference",
+    "Standalone waveform runner cleanup failure"
+  ]
+}

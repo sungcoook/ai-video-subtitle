@@ -8,11 +8,11 @@
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
   <script src="assets/theme.js?v=20261028-theme"></script>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/tokens.css?v=20261029-refine"><link rel="stylesheet" href="assets/style.css?v=20261029-refine"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261029-refine">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261029-outline">
+  <link rel="stylesheet" href="assets/tokens.css?v=20261029-stages"><link rel="stylesheet" href="assets/style.css?v=20261029-refine"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261029-refine">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261029-stages">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
-  <link rel="stylesheet" href="assets/progress-status.css?v=20261029-refine">
+  <link rel="stylesheet" href="assets/progress-status.css?v=20261029-stages">
   <link rel="stylesheet" href="assets/quality-review.css">
   <script src="assets/quality-analysis.js?v=20261027-clip-retry" defer></script>
   <script src="assets/segment-editor.js?v=20261027-clip-retry" defer></script>
@@ -22,10 +22,10 @@
   <link rel="stylesheet" href="assets/file-waveforms.css?v=20261028-open-waveform">
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
-  <script src="assets/progress-status.js?v=20261027-progress-footer" defer></script>
+  <script src="assets/progress-status.js?v=20261029-stages" defer></script>
   <script src="assets/video-review.js?v=20261028-theme" defer></script>
   <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
-  <script src="assets/app.js?v=20261029-editor" defer></script>
+  <script src="assets/app.js?v=20261029-stages" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261027-overview-panels">
   <script src="assets/analysis.js?v=20261028-overview-panels" defer></script>
@@ -81,7 +81,7 @@
    </div></section>
   <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2><span id="queue-completed" class="small-label queue-completed">0개 완료</span></div><div class="queue-header"><span>순서 · 파일명</span><span>처리 상태</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="batch-state" class="small-label">대기</span></div>
-   <div id="processing-stage" class="processing-stage" hidden><span class="activity-pulse" aria-hidden="true"></span><span id="processing-stage-text"></span></div>
+   <div id="processing-stage" class="processing-stage" role="status" hidden><span id="processing-stage-text"></span></div>
    <ol id="workflow-stages" class="workflow-stages" aria-label="영상 처리 단계" hidden><li>음성 인식 및 자막 생성<small>대기</small></li><li>자막 내용 분석 및 목차 구성<small>대기</small></li><li>목차별 제목 생성<small>대기</small></li><li>영상 전체 요약 생성<small>대기</small></li></ol><div class="progress-label"><span id="current-name">오디오 파형 및 진행률</span><strong id="current-percent">—</strong></div><div id="current-waveform" hidden></div><progress id="current-progress" max="1" value="0"></progress>
    <div class="progress-foot"><span id="elapsed">작업 시작 전</span><span id="failed-count">실패 0개</span></div><p class="sr-only">진행률 숫자와 파형은 자막 추론에만 해당합니다. 이후 목차·제목·전체 요약 단계는 상태 문구로 표시합니다. 확인된 진행률 범위 안에서 화면을 갱신하며 임의의 진행률을 만들지 않습니다.</p>
   </section>

@@ -135,11 +135,11 @@ function renderQueue(){
   button.querySelector('span').textContent=job.name;
   button.querySelector('small').textContent=job.relative_path!==job.name?job.relative_path:'';
   button.querySelector('small').hidden=job.relative_path===job.name;
-  const complete=job.workflow_state==='completed',timeLabel=complete?processingTimeLabel({...job,finished:job.workflow_finished}):'—',label=row.querySelector('.status');
-  const phaseLabels={chapter_boundaries:'목차 생성 중',chapter_titles:'목차별 제목 생성 중',summary_generation:'전체 요약 생성 중',chapter_waiting:'목차 생성 대기',summary_waiting:'전체 요약 대기',chapter_blocked:'목차 모델 준비 필요',summary_blocked:'요약 모델 준비 필요',chapter_titles_failed:'목차별 제목 생성 실패',chapter_titles_cancelled:'목차별 제목 생성 취소',chapter_failed:'목차 생성 실패',summary_failed:'요약 생성 실패',chapter_cancelled:'목차 생성 취소',summary_cancelled:'요약 생성 취소',chapter_stale:'목차 갱신 필요',summary_stale:'요약 갱신 필요'};
-  label.className=`status ${complete?'completed':job.state==='completed'?(job.workflow_state==='failed'?'failed':'processing'):job.state}`;
-  label.textContent=complete?(timeLabel==='—'?'처리완료':`처리완료(${timeLabel})`):job.state==='completed'?(phaseLabels[job.workflow_phase]||'분석 대기'):job.state==='processing'?'자막 추론 중':statusLabels[job.state];
-  label.title=job.workflow_error||job.error||(complete&&timeLabel!=='—'?'자막 추론 시작부터 전체 요약 저장까지의 소요 시간':'');
+  const complete=job.workflow_state==='completed',label=row.querySelector('.status');
+  const active=!['stopped','stop_requested','resetting','reset_failed'].includes(state.batch.state)&&(job.state==='processing'||job.workflow_state==='processing');
+  label.className=`status ${complete?'completed':active?'processing':'waiting'}`;
+  label.textContent=complete?'완료':active?'진행 중':'대기';
+  label.title=job.workflow_error||job.error||'';
   const retry=row.querySelector('.retry');retry.hidden=job.state!=='failed';retry.disabled=state.batch.state==='running'||state.busy;
  }
 }
