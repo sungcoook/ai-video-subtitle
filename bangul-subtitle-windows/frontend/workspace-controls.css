@@ -1,3 +1,4 @@
+.panel.setup { box-shadow: var(--shadow-sidebar); }
 /* Clear-blue operator surface. Geometry is unchanged from the verified workspace. */
 .setup {
   --color-surface: var(--color-sidebar-surface);
@@ -24,6 +25,7 @@
   --success: var(--color-success);
   --warning: var(--color-warning);
   --danger: var(--color-danger);
+
   background: var(--color-sidebar);
   color: var(--color-ink);
   border-color: var(--color-sidebar);
@@ -65,7 +67,7 @@
 .setup .model-field legend { margin-bottom: 7px; }
 .setup .model-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .setup .model-grid button { min-height: 36px; height: auto; padding: 5px; white-space: normal; font-size: 12px; line-height: 1.3; }
-.setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-primary); color: var(--color-primary); }
+.setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-sidebar-selected-border); color: var(--color-primary); }
 .setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-sidebar-selected-hover); color: var(--color-ink); }
 .model-hint { display: inline-block; margin-left: 2px; color: #ff0000; font-size: 16px; font-weight: 700; line-height: 20px; cursor: help; }
 .model-tooltip { position: fixed; z-index: 40; width: 300px; max-width: calc(100vw - 24px); padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-label); box-shadow: 0 4px 12px rgb(31 41 55 / 8%); font-size: 12px; font-weight: 400; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(2px); transition: opacity 120ms ease-out,transform 120ms ease-out,visibility 0s linear 120ms; }
@@ -84,7 +86,7 @@
 .queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .setup .queue-row { min-height: 48px; padding: 8px 14px; gap: 8px; border: 0; border-bottom: 1px solid var(--color-divider); box-shadow: none; }
 .setup .queue-row:hover { background: var(--color-sidebar-surface); }
-.setup .queue-row.selected,.setup .queue-row.selected:hover { background: var(--color-selected); border-left: 1px solid var(--color-primary); padding-left: 13px; }
+.setup .queue-row.selected,.setup .queue-row.selected:hover { background: var(--color-selected); border-left: 1px solid var(--color-sidebar-selected-border); padding-left: 13px; }
 .queue-row .queue-number { min-width: 18px; text-align: center; }
 .setup .queue-name { padding: 0; height: auto; border: 0; background: transparent; color: var(--color-ink); }
 .setup .queue-name:hover:not(:disabled) { background: transparent; }
@@ -100,7 +102,8 @@
 .progress-section .progress-label { margin: 8px 0 4px; line-height: 18px; }
 .progress-section .progress-foot { margin-top: 6px; }
 .progress-section #batch-state { color: var(--color-primary); font-weight: 500; }
-.progress-section #current-progress { height: 4px; }
+.progress-section #current-progress { height: 4px; accent-color: var(--color-sidebar-progress-fill); }
+.setup #current-progress::-webkit-progress-value { background: var(--color-sidebar-progress-fill); }
 .setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); border-radius: 6px; }
 .setup .processing-stage[data-active=true] { background: var(--color-sidebar-active-surface); color: var(--color-sidebar-active-ink); }
 .setup .processing-stage[data-error=true] { background: var(--color-sidebar-error-surface); color: var(--color-sidebar-error-ink); border: 0; }
@@ -114,7 +117,7 @@
 .setup #start-reason { margin-top: 7px; font-size: 11px; line-height: 17px; }
 .setup #upload-rejections { background: var(--color-sidebar-surface); border-left-width: 1px; font-size: 12px; }
 .setup ::selection { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); }
-.setup :focus-visible { outline-color: var(--color-sidebar-action-surface); outline-offset: 2px; }
+.setup :focus-visible { outline-color: var(--color-sidebar-focus); outline-offset: 2px; }
 @media (max-height: 760px) and (min-width: 761px) {
   .setup-scroll { display: block; overflow-y: auto; overscroll-behavior: contain; }
   .setup .queue-section { height: 174px; min-height: 174px; }

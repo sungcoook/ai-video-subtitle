@@ -1,0 +1,1212 @@
+{
+  "date": "2026-10-29 Asia/Seoul",
+  "playwright": "1.62.1",
+  "browser": "156.0.8078.48",
+  "viewport": [
+    {
+      "file": "light-read-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-read-1366.png",
+      "viewport": {
+        "width": 1366,
+        "height": 768
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-read-1024.png",
+      "viewport": {
+        "width": 1024,
+        "height": 600
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-read-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-summary.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": true,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-overview.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": true,
+        "chapters": true
+      }
+    },
+    {
+      "file": "light-chapters.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": true
+      }
+    },
+    {
+      "file": "light-video.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": true,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-edit.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-download.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-compare.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-confirm.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-empty.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-upload-menu.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-waiting.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-processing.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-stopped.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-failed.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "light-waveform.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "light",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-read-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-read-1366.png",
+      "viewport": {
+        "width": 1366,
+        "height": 768
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-read-1024.png",
+      "viewport": {
+        "width": 1024,
+        "height": 600
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-read-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-summary.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": true,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-overview.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": true,
+        "chapters": true
+      }
+    },
+    {
+      "file": "dark-chapters.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": true
+      }
+    },
+    {
+      "file": "dark-video.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": true,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-edit.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-download.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-compare.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-confirm.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-empty.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-upload-menu.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-waiting.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-processing.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-stopped.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-failed.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    },
+    {
+      "file": "dark-waveform.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "zoom": "100%",
+      "theme": "dark",
+      "panels": {
+        "video": false,
+        "summary": false,
+        "chapters": false
+      }
+    }
+  ],
+  "synthetic_only": true,
+  "operational_data_changed": false,
+  "theme_checks": [
+    "first: initial theme and button agree",
+    "first: theme applied before body and first animation frame",
+    "first: page remains usable after toggle",
+    "light: initial theme and button agree",
+    "light: theme applied before body and first animation frame",
+    "light: page remains usable after toggle",
+    "dark: initial theme and button agree",
+    "dark: theme applied before body and first animation frame",
+    "dark: page remains usable after toggle",
+    "invalid: initial theme and button agree",
+    "invalid: theme applied before body and first animation frame",
+    "invalid: page remains usable after toggle",
+    "read denied: initial theme and button agree",
+    "read denied: theme applied before body and first animation frame",
+    "read denied: page remains usable after toggle",
+    "write denied: initial theme and button agree",
+    "write denied: theme applied before body and first animation frame",
+    "write denied: page remains usable after toggle",
+    "all storage denied: initial theme and button agree",
+    "all storage denied: theme applied before body and first animation frame",
+    "all storage denied: page remains usable after toggle",
+    "Enter toggles with stable name and focus",
+    "refresh restores dark",
+    "new page in same browser origin restores dark",
+    "Space returns to light and keeps focus",
+    "OS change does not override explicit light",
+    "21 rapid clicks leave one coherent dark state and one icon",
+    "editing node, draft, cursor selection and synthetic composition survive",
+    "toggle sends no result requests or mutation requests",
+    "single download menu remains open through theme click",
+    "batch download menu remains open through theme click",
+    "upload choices remain open through theme click",
+    "playing video keeps same source/node, advances time and never reloads",
+    "light 1440x900: no horizontal overflow or hidden theme button",
+    "light 1440x900: read contrast",
+    "light 1366x768: no horizontal overflow or hidden theme button",
+    "light 1366x768: read contrast",
+    "light 1024x600: no horizontal overflow or hidden theme button",
+    "light 1024x600: read contrast",
+    "light 390x844: no horizontal overflow or hidden theme button",
+    "light 390x844: read contrast",
+    "light 759x600: no horizontal overflow or hidden theme button",
+    "light 759x600: read contrast",
+    "light 761x600: no horizontal overflow or hidden theme button",
+    "light 761x600: read contrast",
+    "light 1200x768: no horizontal overflow or hidden theme button",
+    "light 1200x768: read contrast",
+    "light 1201x768: no horizontal overflow or hidden theme button",
+    "light 1201x768: read contrast",
+    "light 1024x480: no horizontal overflow or hidden theme button",
+    "light 1024x480: read contrast",
+    {
+      "name": "light: both overview close orders restore reading position",
+      "detail": [
+        0,
+        0
+      ]
+    },
+    "light: overview close returns focus to its trigger",
+    "light: independent open panels and scroll survive theme click",
+    "light overview: contrast",
+    "light edit: contrast",
+    "light menu: contrast",
+    "light: diff includes actual deletion and insertion marks",
+    "light compare: contrast",
+    "light tooltip: contrast",
+    "light toast: contrast",
+    "light error-toast: contrast",
+    "dark 1440x900: no horizontal overflow or hidden theme button",
+    "dark 1440x900: read contrast",
+    "dark 1366x768: no horizontal overflow or hidden theme button",
+    "dark 1366x768: read contrast",
+    "dark 1024x600: no horizontal overflow or hidden theme button",
+    "dark 1024x600: read contrast",
+    "dark 390x844: no horizontal overflow or hidden theme button",
+    "dark 390x844: read contrast",
+    "dark 759x600: no horizontal overflow or hidden theme button",
+    "dark 759x600: read contrast",
+    "dark 761x600: no horizontal overflow or hidden theme button",
+    "dark 761x600: read contrast",
+    "dark 1200x768: no horizontal overflow or hidden theme button",
+    "dark 1200x768: read contrast",
+    "dark 1201x768: no horizontal overflow or hidden theme button",
+    "dark 1201x768: read contrast",
+    "dark 1024x480: no horizontal overflow or hidden theme button",
+    "dark 1024x480: read contrast",
+    {
+      "name": "dark: both overview close orders restore reading position",
+      "detail": [
+        0,
+        0
+      ]
+    },
+    "dark: overview close returns focus to its trigger",
+    "dark: independent open panels and scroll survive theme click",
+    "dark overview: contrast",
+    "dark edit: contrast",
+    "dark menu: contrast",
+    "dark: diff includes actual deletion and insertion marks",
+    "dark compare: contrast",
+    "dark tooltip: contrast",
+    "dark toast: contrast",
+    "dark error-toast: contrast",
+    "actual waveform/processing progress remain unchanged without re-extraction",
+    "light: sidebar has its own restrained shadow",
+    "light: next has a 36px target, circle, fixed name, tooltip and visible focus",
+    "light: circle distinguishes rest, hover and press without moving",
+    "light: Enter navigates next and disables the final edge",
+    "light: Space navigates previous and disables the first edge",
+    {
+      "name": "light: quick icon, fill and focus meet 3:1",
+      "detail": {
+        "icon": 5.492176156957499,
+        "focus": 4.996799676800498,
+        "fill": 4.996799676800498
+      }
+    },
+    "dark: sidebar has its own restrained shadow",
+    "dark structural surfaces are neutral RGB",
+    "dark: next has a 36px target, circle, fixed name, tooltip and visible focus",
+    "dark: circle distinguishes rest, hover and press without moving",
+    "dark: Enter navigates next and disables the final edge",
+    "dark: Space navigates previous and disables the first edge",
+    {
+      "name": "dark: quick icon, fill and focus meet 3:1",
+      "detail": {
+        "icon": 5.16074078281335,
+        "focus": 14.08597891610777,
+        "fill": 3.0828877289783256
+      }
+    },
+    "no JavaScript or CSP console errors",
+    "all application assets load"
+  ],
+  "web_checks": [
+    "1440: no horizontal overflow",
+    "1440: time aligned",
+    "1440: player collapsed",
+    "1440: generation footer stays inside its panel",
+    "1440: progress footer is clear of generation actions",
+    "1440: visible enabled text meets contrast target",
+    "1440: baseline cue density",
+    "1440: clear blue sidebar",
+    "1440: download menu remains inside viewport",
+    "video, summary and chapters share the ordered view group",
+    "collapsed video consumes no separate header space",
+    "grouped video control expands media",
+    "editing leaves save as the sole primary action",
+    "1366: no horizontal overflow",
+    "1366: time aligned",
+    "1366: player collapsed",
+    "1366: generation footer stays inside its panel",
+    "1366: progress footer is clear of generation actions",
+    "1366: visible enabled text meets contrast target",
+    "1366: baseline cue density",
+    "1366: clear blue sidebar",
+    "1366: download menu remains inside viewport",
+    "1024: no horizontal overflow",
+    "1024: time aligned",
+    "1024: player collapsed",
+    "1024: generation footer stays inside its panel",
+    "1024: visible enabled text meets contrast target",
+    "1024: baseline cue density",
+    "1024: clear blue sidebar",
+    "1024: download menu remains inside viewport",
+    "390: no horizontal overflow",
+    "390: time aligned",
+    "390: player collapsed",
+    "390: generation footer stays inside its panel",
+    "390: visible enabled text meets contrast target",
+    "390: baseline cue density",
+    "390: clear blue sidebar",
+    "390: download menu remains inside viewport",
+    "759x600: long filename stays within two lines and leaves transcript room",
+    "761x600: long filename stays within two lines and leaves transcript room",
+    "1200x768: long filename stays within two lines and leaves transcript room",
+    "1201x768: long filename stays within two lines and leaves transcript room",
+    "1024x480: long filename stays within two lines and leaves transcript room",
+    "both overview close orders restore transcript position",
+    "summary and chapters open together",
+    "empty workspace disables grouped video control",
+    "tooltip dismisses with Escape",
+    "Tab reaches work history after new task",
+    "keyboard opens upload choices",
+    "Escape closes upload choices",
+    "model radio keyboard arrow selects Medium",
+    "model radio End selects Large",
+    "200 percent equivalent layout viewport has no horizontal overflow",
+    "start updates selected review without switching files",
+    "no JavaScript or console errors",
+    "no failed application assets"
+  ],
+  "failures": [],
+  "javascript_errors": [],
+  "failed_assets": [],
+  "contrast": [
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 759,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 761,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 1200,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 1201,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "height": 480,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "overview",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "edit",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "menu",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "compare",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "tooltip",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "toast",
+      "failures": []
+    },
+    {
+      "theme": "light",
+      "state": "error-toast",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1366,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 759,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 761,
+      "height": 600,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1200,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1201,
+      "height": 768,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "height": 480,
+      "state": "read",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "overview",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "edit",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "menu",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "compare",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "tooltip",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "toast",
+      "failures": []
+    },
+    {
+      "theme": "dark",
+      "state": "error-toast",
+      "failures": []
+    }
+  ],
+  "light_variable_changes": [],
+  "geometry": [
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "before": {
+        "height": 634,
+        "rows": 14
+      },
+      "after": {
+        "height": 634,
+        "rows": 14
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "before": {
+        "height": 510,
+        "rows": 11
+      },
+      "after": {
+        "height": 510,
+        "rows": 11
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "height": 600,
+      "before": {
+        "height": 310,
+        "rows": 7
+      },
+      "after": {
+        "height": 310,
+        "rows": 7
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "before": {
+        "height": 604,
+        "rows": 8
+      },
+      "after": {
+        "height": 604,
+        "rows": 8
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "before": {
+        "height": 634,
+        "rows": 14
+      },
+      "after": {
+        "height": 634,
+        "rows": 14
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 1366,
+      "height": 768,
+      "before": {
+        "height": 510,
+        "rows": 11
+      },
+      "after": {
+        "height": 510,
+        "rows": 11
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "height": 600,
+      "before": {
+        "height": 310,
+        "rows": 7
+      },
+      "after": {
+        "height": 310,
+        "rows": 7
+      },
+      "geometry_differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "before": {
+        "height": 604,
+        "rows": 8
+      },
+      "after": {
+        "height": 604,
+        "rows": 8
+      },
+      "geometry_differences": []
+    }
+  ],
+  "comparison_sources": [
+    {
+      "commit": "a81dbca07f2217b7103e510c0f13f8d5b017afc9",
+      "name": "emil",
+      "repository": "emilkowalski/skills",
+      "files": [
+        {
+          "sha256": "4FF5BDB7887EC1435C9CAB0E8D1A7CAEE704D894D65C2A008CCC68B1CC2F260B",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "FFBE68E6007FB42CB8149F089B400A1CA007D59BA23E8948E2BE4476F3175939",
+          "path": "skills/emil-design-eng/SKILL.md"
+        }
+      ]
+    },
+    {
+      "commit": "5e745ace7e151feb2a93d360d0281fe39448b857",
+      "name": "impeccable",
+      "repository": "pbakaus/impeccable",
+      "files": [
+        {
+          "sha256": "02BB8C3B4E70190E3986C0404AD2FD8D639B4F534252D82379CC1B502B6D1812",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "F42ABB6C9F674EB4BDE7EE6E6BC6584A186987A87D0589420B5393B03EAF64E8",
+          "path": "README.md"
+        },
+        {
+          "sha256": "447836D46F39C5900FAF74AD6A6554B8E1FAFECA1F78DE0416D5F05C6E09A080",
+          "path": "ENGINE_VERSION"
+        }
+      ]
+    },
+    {
+      "commit": "12af471f627f866411b4bd785b19646d3672784c",
+      "name": "taste",
+      "repository": "Leonxlnx/taste-skill",
+      "files": [
+        {
+          "sha256": "4575A543AB88DAD12CCEA7D97E563D0BCE5B448B06072E65D3264497DAD326DF",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "3435ED963B15A1B6447746EC8844AB2CD38D8D2E8EAD3451937F42DF01E408C4",
+          "path": "skills/taste-skill/SKILL.md"
+        }
+      ]
+    },
+    {
+      "commit": "54cdbf8135195b9c6668272f774647934661d36c",
+      "name": "material",
+      "repository": "creativetimofficial/material-kit",
+      "files": [
+        {
+          "sha256": "BC112550955FEAC0F3B0721304B3A40839D2C7C5C0DBB7D4757769F014319A9E",
+          "path": "LICENSE.md"
+        },
+        {
+          "sha256": "CDC2432C25F045041B23BFBC4884D085E23D037AE2E4C289B7B4E913C53219AD",
+          "path": "package.json"
+        }
+      ]
+    }
+  ],
+  "other_browser_checks": {
+    "review_download": 69,
+    "analysis": 81,
+    "waveform": 56
+  },
+  "node_checks": 5,
+  "unverified": [
+    "Linux/Rocky",
+    "Chrome 94 real device",
+    "physical Korean IME",
+    "assistive technologies",
+    "long work sessions",
+    "real browser 200% zoom"
+  ],
+  "integrity": {
+    "files_synced": 13,
+    "manifest_files": 179,
+    "mismatches": []
+  },
+  "live_assets": {
+    "server": "existing localhost:8000; not restarted",
+    "assets": [
+      {
+        "file": "tokens.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "workspace-controls.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "workspace-shell.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "header.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "theme.js",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      }
+    ],
+    "html_status": 200,
+    "html_neutral_versions": true,
+    "html_cache_control": "no-store",
+    "csp_present": true
+  }
+}

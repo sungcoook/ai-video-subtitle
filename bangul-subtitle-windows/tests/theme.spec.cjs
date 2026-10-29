@@ -142,6 +142,28 @@ test('themes preserve workspace state and restore explicit preferences',async()=
   await page.evaluate(()=>{window.__waveNode=document.querySelector('#current-waveform');window.__waveHTML=window.__waveNode.innerHTML;window.__waveProgress=state.batch.jobs[0].progress;});
   const requestStart=requests.length;for(let i=0;i<4;i++)await page.locator('#theme-toggle').click();
   check('actual waveform/processing progress remain unchanged without re-extraction',await page.evaluate(()=>window.__waveNode===document.querySelector('#current-waveform')&&window.__waveHTML===window.__waveNode.innerHTML&&state.batch.jobs[0].progress===window.__waveProgress)&&!requests.slice(requestStart).some(r=>r.url.includes('/waveform')));
+  // Palette and quick navigation gates: real computed surfaces and live keyboard behavior.
+  await page.setViewportSize({width:1440,height:900});
+  for(const theme of ['light','dark']){
+   await ready(page,servers[0].url);
+   if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+   check(theme+': sidebar has its own restrained shadow',await page.evaluate(()=>{const s=getComputedStyle(document.querySelector('.setup')),r=getComputedStyle(document.querySelector('.results'));return s.boxShadow!=='none'&&s.boxShadow!==r.boxShadow;}));
+   if(theme==='dark')check('dark structural surfaces are neutral RGB',await page.evaluate(()=>['body','.app-header','.setup','.results','.result-top','.result-bottom','#subtitle-body','.progress-section'].every(selector=>{const c=getComputedStyle(document.querySelector(selector)).backgroundColor.match(/[\d.]+/g).map(Number);return c[0]===c[1]&&c[1]===c[2];})));
+   const initial=await page.evaluate(()=>state.selected);
+   await page.locator('#next').focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');
+   check(theme+': next has a 36px target, circle, fixed name, tooltip and visible focus',await page.locator('#next').evaluate(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return r.width===36&&r.height===36&&s.borderRadius==='50%'&&e.getAttribute('aria-label')==='다음 영상'&&e.title==='다음 영상'&&s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2;}));
+   const normal=await page.locator('#next').evaluate(e=>getComputedStyle(e).backgroundColor);
+   await page.locator('#next').hover();const hover=await page.locator('#next').evaluate(e=>getComputedStyle(e).backgroundColor);
+   await page.mouse.down();const pressed=await page.locator('#next').evaluate(e=>getComputedStyle(e).backgroundColor);await page.mouse.move(10,10);await page.mouse.up();
+   check(theme+': circle distinguishes rest, hover and press without moving',normal!==hover&&hover!==pressed&&await page.locator('#next').evaluate(e=>getComputedStyle(e).transform==='none'));
+   await page.locator('#next').focus();await page.keyboard.press('Enter');await page.waitForFunction(id=>state.selected!==id&&state.result?.segments?.length,initial);
+   check(theme+': Enter navigates next and disables the final edge',await page.locator('#next').isDisabled());
+   await page.locator('#previous').focus();await page.keyboard.press('Space');await page.waitForFunction(id=>state.selected===id&&state.result?.segments?.length,initial);
+   check(theme+': Space navigates previous and disables the first edge',await page.locator('#previous').isDisabled());
+   await page.locator('#next').focus();
+   const ratios=await page.evaluate(()=>{const rgb=s=>(s.match(/[\d.]+/g)||[]).slice(0,3).map(Number),lum=c=>c.map(n=>{n/=255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;}).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0),ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05),q=getComputedStyle(document.querySelector('#next')),bar=getComputedStyle(document.querySelector('.result-top'));return {icon:ratio(rgb(q.color),rgb(q.backgroundColor)),focus:ratio(rgb(q.outlineColor),rgb(bar.backgroundColor)),fill:ratio(rgb(q.backgroundColor),rgb(bar.backgroundColor))};});
+   check(theme+': quick icon, fill and focus meet 3:1',Object.values(ratios).every(v=>v>=3),ratios);
+  }
   check('no JavaScript or CSP console errors',errors.length===0,errors.length?errors:undefined);check('all application assets load',assets.length===0,assets.length?assets:undefined);
   await c.close();
  }finally{

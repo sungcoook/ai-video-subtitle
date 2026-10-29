@@ -1,6 +1,7 @@
 /* Workspace composition and review surfaces. Palette lives in tokens.css. */
 body { background:var(--color-canvas); }
 ::selection { background:var(--color-selected); color:var(--color-ink); }
+:root[data-theme=dark] ::selection,:root[data-theme=dark] .setup ::selection { background:var(--color-selection-bg); color:var(--color-selection-ink); }
 textarea,input { caret-color:var(--color-primary); }
 * { scrollbar-width:thin; scrollbar-color:var(--color-scrollbar) transparent; }
 ::-webkit-scrollbar { width:8px; height:8px; }
@@ -21,9 +22,11 @@ textarea,input { caret-color:var(--color-primary); }
 .file-title svg { color:var(--color-primary); width:18px; height:18px; }
 .file-title strong { font-size:17px; line-height:1.4; font-weight:650; letter-spacing:-.25px; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 #file-position { margin:0 2px 0 6px; color:var(--color-muted); }
-.file-navigation .icon-button { width:30px; height:30px; padding:5px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--color-label); }
-.file-navigation .icon-button:hover:not(:disabled) { background:var(--color-control-hover); border-color:var(--color-control-border); }
-.results .file-navigation .icon-button:disabled { background:transparent; border-color:transparent; }
+/* Existing previous/next actions: white line icons on a 32px circle in a 36px target. */
+.file-navigation .icon-button { width:36px; height:36px; margin-block:-3px; padding:9px; flex-shrink:0; border:2px solid transparent; border-radius:50%; background:var(--color-quick-action); background-clip:padding-box; color:var(--color-on-action); }
+.file-navigation .icon-button:hover:not(:disabled) { background-color:var(--color-quick-action-hover); border-color:transparent; }
+.file-navigation .icon-button:active:not(:disabled) { background-color:var(--color-quick-action-active); transform:none; }
+.results .file-navigation .icon-button:disabled { color:var(--color-disabled-text); background-color:var(--color-disabled-bg); border-color:transparent; }
 .view-controls { display:flex; align-items:center; flex-shrink:0; gap:2px; padding:4px; border-radius:10px; background:var(--color-tab-track); }
 .view-controls button { height:30px; padding:0 8px; gap:6px; border:1px solid var(--color-view-border); border-radius:7px; color:var(--color-view-ink); background:var(--color-view-surface); font-size:12px; font-weight:600; }
 .view-controls button svg { width:14px; height:14px; }
@@ -44,7 +47,7 @@ textarea,input { caret-color:var(--color-primary); }
 #subtitle-body .segment:hover { background:var(--color-surface-subtle); }
 #subtitle-body .cue-jump { color:var(--color-primary-active); background:var(--color-surface-subtle); border-color:transparent; border-radius:7px; font-family:var(--font-ui); font-variant-numeric:tabular-nums; }
 #subtitle-body .cue-jump:hover:not(:disabled) { background:var(--color-selected); border-color:var(--color-control-border); }
-#subtitle-body .segment.active-caption { background:var(--color-selected); box-shadow:inset 1px 0 var(--color-primary); }
+#subtitle-body .segment.active-caption { background:var(--color-selected); box-shadow:inset 1px 0 var(--color-selected-edge); }
 .segment-text,.segment textarea { line-height:1.8; }
 .segment textarea { min-height:72px; padding:8px 10px; background:var(--color-control); border-color:var(--color-control-border); border-radius:8px; }
 .transcript-chapter { margin:12px 0 3px; padding:5px 0; border-color:var(--color-border); }
@@ -103,7 +106,7 @@ dialog::backdrop { background:var(--backdrop-dialog); }
 button { transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease; }
 button:active:not(:disabled) { transform:translateY(1px); }
 .cue-jump:active:not(:disabled),.chapter-jump:active:not(:disabled),.queue-name:active:not(:disabled) { transform:none; }
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible,summary:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible,summary:focus-visible { outline:2px solid var(--color-focus); outline-offset:2px; }
 
 @media(max-width:1200px) and (min-width:761px) {
  .workspace { padding:16px; gap:16px; }

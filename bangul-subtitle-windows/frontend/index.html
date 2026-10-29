@@ -8,8 +8,8 @@
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
   <script src="assets/theme.js?v=20261028-theme"></script>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/tokens.css?v=20261028-theme"><link rel="stylesheet" href="assets/style.css?v=20261028-theme"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261028-theme">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261028-theme">
+  <link rel="stylesheet" href="assets/tokens.css?v=20261029-neutral"><link rel="stylesheet" href="assets/style.css?v=20261028-theme"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261029-neutral">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261029-neutral">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261027-progress-footer">
@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
   <script src="assets/brand-easter-egg.js?v=20261015-10s" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261028-theme">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261029-neutral">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true"><symbol id="i-edit-merge" viewBox="0 0 24 24"><path d="M3 4h5l4 8 4-8h5 M12 12v9 M8 17l4 4 4-4"/></symbol><symbol id="i-edit-split" viewBox="0 0 24 24"><path d="M5 4l14 16 M19 4L5 20 M3 4a2 2 0 104 0a2 2 0 10-4 0 M3 20a2 2 0 104 0a2 2 0 10-4 0"/></symbol><symbol id="i-edit-add" viewBox="0 0 24 24"><path d="M12 3v18 M3 12h18"/></symbol><symbol id="i-edit-time" viewBox="0 0 24 24"><path d="M12 8v5l4 2 M12 2a10 10 0 100 20a10 10 0 100-20"/></symbol><symbol id="i-edit-undo" viewBox="0 0 24 24"><path d="M8 4L3 9l5 5 M3 9h11a7 7 0 010 14"/></symbol><symbol id="i-edit-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol></svg>
@@ -90,7 +90,7 @@
  <section class="panel results" aria-label="자막 검토">
   <div class="result-top">
    <h2 class="sr-only">자막 검토</h2>
-   <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
+   <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" title="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" title="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
    <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="summary-toggle" type="button" aria-expanded="false" aria-controls="whole-summary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>전체 요약</span></button><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="chapter-navigation" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차</span></button></div>
   </div>
   <div id="review-player" class="review-player player-collapsed" hidden>
