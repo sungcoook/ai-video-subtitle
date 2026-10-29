@@ -103,20 +103,6 @@
 .queue-row .retry { height: 28px; padding: 0 6px; font-size: 11px; }
 .queue-empty { padding: 18px 20px; text-align: left; }
 .setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-progress); }
-/* The existing progress section keeps its footprint and the genuine waveform colors. */
-:root[data-theme=light] .setup .progress-section {
-  color:var(--color-progress-ink);
-  --color-ink:var(--color-progress-ink);
-  --color-label:var(--color-progress-ink);
-  --color-success:var(--color-progress-ink);
-  --color-muted:var(--color-progress-muted);
-  --color-primary:var(--color-progress-label);
-  --color-divider:var(--color-progress-divider);
-  --color-warning:var(--color-progress-warning);
-  --text:var(--color-ink);
-  --muted:var(--color-muted);
-}
-
 .progress-section .section-heading { margin-bottom: 6px; }
 .progress-section .progress-label { margin: 8px 0 4px; line-height: 18px; }
 .progress-section .progress-foot { margin-top: 6px; }
@@ -171,12 +157,12 @@
 .setup .processing-stage[data-error=true] .activity-pulse { background: currentColor; }
 
 /* Light sidebar color/state overrides. Shared geometry and type use the dark baseline. */
-:root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-selected-border); }
+:root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup #interval-select,
-:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-selected-border); box-shadow:none; }
+:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-ink); box-shadow:none; }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup #interval-select:hover:not(:disabled) { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-disabled-text); border-color:var(--color-sidebar-disabled-border); }
+:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-disabled-text); border-color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border-left:0; padding-left:14px; box-shadow:none; }
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup #interval-select option:checked { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); }
@@ -188,8 +174,8 @@
 /* Flat light-sidebar buttons; ordinary borders and keyboard outlines carry state. */
 :root[data-theme=light] .setup button { border-color:var(--color-sidebar-button-border,transparent); box-shadow:none; }
 :root[data-theme=light] .setup button:hover:not(:disabled),:root[data-theme=light] .setup button:disabled { border-color:var(--color-sidebar-button-border,transparent); }
-:root[data-theme=light] .setup .model-grid button[aria-checked=true] { border-color:var(--color-sidebar-selected-border); box-shadow:none; }
-:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { border-color:var(--color-sidebar-disabled-border); }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true] { border-color:var(--color-sidebar-button-border,transparent); box-shadow:none; }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { border-color:var(--color-sidebar-button-border,transparent); }
 :root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { border-color:var(--color-sidebar-button-border,transparent); }
 :root[data-theme=light] .setup button:active:not(:disabled) { background:var(--color-sidebar-action-active); }
 :root[data-theme=light] .setup ::selection { background:var(--color-sidebar-selected); color:var(--color-sidebar-ink); }
@@ -197,16 +183,13 @@
 :root[data-theme=light] .setup button:not(.primary):hover:not(:disabled) { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-button-border,transparent); }
 :root[data-theme=light] .setup button:active:hover:not(:disabled),:root[data-theme=light] .setup .settings-action button.primary:active:not(:disabled) { background:var(--color-sidebar-action-active); }
 
-/* Existing one-pixel form borders use distinct normal, selected and disabled colors. */
-:root[data-theme=light] .setup .model-grid,:root[data-theme=light] .setup #new-batch { --color-sidebar-button-border:var(--color-sidebar-border); }
+/* Plain white outlines replace one-sided selection highlights. */
+:root[data-theme=light] .setup .model-grid,:root[data-theme=light] .setup #new-batch { --color-sidebar-button-border:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid var(--color-sidebar-divider); box-shadow:none; }
 
 /* Uniform stage rows; only the status indicator animates, in either theme. */
 .setup .workflow-stages li,.setup .workflow-stages li small { font-size:12px; font-weight:400; }
-.setup .workflow-stages li { color:var(--color-ink); background:transparent; }
+.setup .workflow-stages li { color:var(--color-sidebar-ink); background:transparent; }
 .setup .workflow-stages li small { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
 .setup .workflow-stages [data-pulsing=true] small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--color-stage-pulse); animation:processing-pulse 1.5s ease-in-out infinite; }
 @media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true] small::before { animation:none; } }
-
-/* Current history control shares the existing input border role; no history behavior changes. */
-:root[data-theme=light] .setup #manage-history { border-color:var(--color-sidebar-border); }

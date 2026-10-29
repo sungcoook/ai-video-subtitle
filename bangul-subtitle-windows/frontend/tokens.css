@@ -162,59 +162,6 @@
   --color-sidebar-hover: #1b67d3;
 }
 
-/* Light-only palette: shared geometry, motion and all dark roles stay unchanged. */
-:root[data-theme="light"] {
-  --color-primary: #1464d6;
-  --color-action: #1464d6;
-  --color-action-hover: #1056be;
-  --color-action-active: #0d4ba9;
-  --color-ink: #17324d;
-  --color-label: #31516f;
-  --color-muted: #52677d;
-  --color-border: #d0deee;
-  --color-divider: #e1eaf5;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f6f9fe;
-  --color-panel-surface: #ffffff;
-  --color-panel-border: #d0deee;
-  --color-sidebar: #ffffff;
-  --color-sidebar-surface: #f4f8fe;
-  --color-sidebar-selected: #dfecfc;
-  --color-sidebar-ink: #17324d;
-  --color-sidebar-muted: #52677d;
-  --color-sidebar-border: #7896b5;
-  --color-sidebar-divider: #d7e3f1;
-  --color-sidebar-accent: #1464d6;
-  --color-sidebar-selected-hover: #d4e6fc;
-  --color-sidebar-hover: #eaf2fd;
-  --color-sidebar-disabled-bg: #edf2f8;
-  --color-sidebar-disabled-text: #566a82;
-  --color-sidebar-disabled-border: #afc1d5;
-  --color-sidebar-success: #157347;
-  --color-sidebar-warning: #946200;
-  --color-sidebar-danger: #b42318;
-  --color-sidebar-focus: #1464d6;
-  --color-sidebar-selected-border: #1464d6;
-  --color-sidebar-action-surface: #1464d6;
-  --color-sidebar-action-hover: #1056be;
-  --color-sidebar-action-active: #0d4ba9;
-  --color-sidebar-action-ink: #ffffff;
-  --color-sidebar-scrollbar: #91a6be;
-  --color-sidebar-progress: #11233f;
-  --color-sidebar-progress-fill: #a9cfff;
-  --color-summary-surface: #f0f6ff;
-  --color-chapters-surface: #f2f8fc;
-  --color-toolbar-surface: #edf4fd;
-  --color-tab-track: #e5eefb;
-  --color-progress-ink: #eff5ff;
-  --color-progress-muted: #c2d2e7;
-  --color-progress-label: #e7f1ff;
-  --color-progress-divider: #324c6c;
-  --color-progress-warning: #fff4ce;
-  --color-canvas: #e4eefb;
-  --color-header: #ffffff;
-}
-
 /* Colors change by role; geometry, typography and waveform colors stay shared. */
 :root[data-theme="dark"] {
   color-scheme: dark;
