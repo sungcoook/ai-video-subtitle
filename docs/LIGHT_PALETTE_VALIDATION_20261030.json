@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-30 Asia/Seoul",
+  "baseline_commit": "40972c51f7131c0bb6f9a2e02dfee61b7e19bf64",
+  "checks": 425,
+  "test_cases": 8,
+  "conditions": 232,
+  "compared_nodes": 57076,
+  "differences": 0,
+  "failures": 0,
+  "js_errors": 0,
+  "failed_assets": 0,
+  "node_tests": 5,
+  "browser": "156.0.8078.48",
+  "metrics": [
+    {
+      "variant": "light",
+      "width": 1440,
+      "height": 900,
+      "bodyHeight": 634,
+      "fullCues": 14,
+      "overflow": false
+    },
+    {
+      "variant": "light",
+      "width": 1366,
+      "height": 768,
+      "bodyHeight": 510,
+      "fullCues": 11,
+      "overflow": false
+    },
+    {
+      "variant": "light",
+      "width": 1024,
+      "height": 600,
+      "bodyHeight": 310,
+      "fullCues": 7,
+      "overflow": false
+    },
+    {
+      "variant": "light",
+      "width": 390,
+      "height": 844,
+      "bodyHeight": 604,
+      "fullCues": 8,
+      "overflow": false
+    },
+    {
+      "variant": "dark",
+      "width": 1440,
+      "height": 900,
+      "bodyHeight": 634,
+      "fullCues": 14,
+      "overflow": false
+    },
+    {
+      "variant": "dark",
+      "width": 1366,
+      "height": 768,
+      "bodyHeight": 510,
+      "fullCues": 11,
+      "overflow": false
+    },
+    {
+      "variant": "dark",
+      "width": 1024,
+      "height": 600,
+      "bodyHeight": 310,
+      "fullCues": 7,
+      "overflow": false
+    },
+    {
+      "variant": "dark",
+      "width": 390,
+      "height": 844,
+      "bodyHeight": 604,
+      "fullCues": 8,
+      "overflow": false
+    }
+  ],
+  "preexisting_js_unchanged": true
+}
