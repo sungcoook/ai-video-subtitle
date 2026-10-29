@@ -92,6 +92,7 @@ function updateIntervalHelp(){
  $('interval-help').textContent=intervalMode()==='adaptive'?'연속된 짧은 자막과 긴 자막을 문장·구절 단위로 정리합니다. 대화·긴 공백을 구분하며 확인이 필요한 구간은 표시합니다.':intervalMode()==='sentence'?'이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.':Number.isNaN(value)?'분할 방식을 선택해주세요.':value===null?'모델의 인식 구간을 바탕으로 과도하게 짧거나 긴 자막을 원문과 시각을 유지하며 정리합니다.':`약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
 }
 function updateControls(){const resetting=['resetting','reset_failed'].includes(state.batch?.state);const active=['running','stop_requested','resetting'].includes(state.batch?.state);const draft=!state.batch||state.batch.state==='draft';const selectedModel=state.config?.models.find(m=>m.id===state.model),available=selectedModel?.available;const ready=state.result?.job.state==='completed'&&!state.loading&&!resetting;const blocked=state.busy||state.loading||resetting;for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
+ updateQueueControls();
  updateModelControls(draft);
  $('interval-select').disabled=!draft||state.busy;
  const interval=intervalValue();updateIntervalHelp();
@@ -110,6 +111,12 @@ function processingTimeLabel(job){
  return `${String(Math.floor(seconds/60)).padStart(2,'0')}분 ${String(seconds%60).padStart(2,'0')}초`;
 }
 const queueRows = new Map();
+function updateQueueControls(){
+ for(const row of queueRows.values()){
+  row.querySelector('.queue-name').disabled=state.busy;
+  row.querySelector('.retry').disabled=state.batch?.state==='running'||state.busy;
+ }
+}
 function renderQueue(){
  const root=$('queue'), jobs=state.batch?.jobs||[], ids=new Set(jobs.map(job=>job.id));
  $('queue-count').textContent=jobs.length;
@@ -130,7 +137,7 @@ function renderQueue(){
   if(root.children[index]!==row)root.insertBefore(row,root.children[index]||null);
   row.classList.toggle('selected',job.id===state.selected);
   row.querySelector('.queue-number').textContent=String(job.position+1);
-  const button=row.querySelector('.queue-name');button.title=job.relative_path;button.disabled=state.busy;
+  const button=row.querySelector('.queue-name');button.title=job.relative_path;
   if(job.id===state.selected)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
   button.querySelector('span').textContent=job.name;
   button.querySelector('small').textContent=job.relative_path!==job.name?job.relative_path:'';
@@ -140,8 +147,9 @@ function renderQueue(){
   label.className=`status ${complete?'completed':active?'processing':'waiting'}`;
   label.textContent=complete?'완료':active?'진행 중':'대기';
   label.title=job.workflow_error||job.error||'';
-  const retry=row.querySelector('.retry');retry.hidden=job.state!=='failed';retry.disabled=state.batch.state==='running'||state.busy;
+  const retry=row.querySelector('.retry');retry.hidden=job.state!=='failed';
  }
+ updateQueueControls();
 }
 function renderProgress(){ProgressStatus.render(state.batch);}
 async function selectJob(id){if(state.busy||id===state.selected)return;if(!discard())return;state.selected=id;state.result=null;state.remoteRevision=null;renderQueue();renderResult();await loadResult(id);}
@@ -219,14 +227,16 @@ function updateGenerationControls(workerError){
  const status=state.batch?.state, supported=state.config?.capabilities?.checkpoint_control===1;
  $('start-label').textContent=status==='running'?'자막 생성 중':status==='stop_requested'?'일시중지 처리 중':status==='stopped'?'재시작':status==='resetting'?'작업 초기화 중':'자막 생성 시작';
  const reset=status==='stopped'||status==='reset_failed';
- $('generation-control-label').textContent=status==='stop_requested'?'처리 중':status==='resetting'?'초기화 중':reset?'작업 초기화':'일시중지';
+ $('generation-control-label').textContent=status==='stop_requested'?'일시중지 중':status==='resetting'?'초기화 중':reset?'작업 초기화':'일시중지';
  $('generation-control-icon').setAttribute('href',reset?'#i-edit-undo':'#i-pause-circle');
  $('generation-control').disabled=state.busy||!supported||!(status==='running'||reset)||Boolean(reset&&state.config?.capabilities?.batch_reset!==1);
  if(status==='stopped')$('start').disabled=state.busy||!supported||Boolean(workerError);
  if(status==='stop_requested'||status==='resetting'||status==='reset_failed')$('start').disabled=true;
- if(status==='stop_requested')$('start-reason').textContent=state.batch.stop_notice||'일시중지되었습니다.';
+ if(status==='stop_requested')$('start-reason').textContent=state.batch.stop_notice||'현재 처리 단계를 정리한 뒤 일시중지합니다.';
  if(status==='stopped')$('start-reason').textContent=workerError||state.batch.restart_notice||'확정된 체크포인트부터 재개합니다.';
  if(status==='reset_failed')$('start-reason').textContent='초기화가 완료되지 않았습니다. 디스크·권한을 확인한 뒤 작업 초기화를 재시도해주세요.';
+ // Emphasis follows the existing availability decision; reset stays secondary.
+ $('generation-control').classList.toggle('primary',status==='running'&&!$('generation-control').disabled);
 }
 async function restartGeneration(){
  const id=state.batch?.id;if(!id||state.busy)return;
@@ -245,7 +255,7 @@ async function controlGeneration(){
  try{
   if(status==='running'){
    const result=await api(`/api/batches/${id}/stop`,{method:'POST'});
-   if(state.batch?.id===id){state.batch=result;renderQueue();renderProgress();toast('일시중지되었습니다.');}
+   if(state.batch?.id===id){state.batch=result;renderQueue();renderProgress();toast(result.state==='stop_requested'?'일시중지를 요청했습니다. 현재 처리 단계가 정리되면 중지됩니다.':result.state==='stopped'?'일시중지되었습니다.':'현재 작업은 이미 종료되었습니다.');}
   }else if(status==='stopped'||status==='reset_failed'){
    const plan=await api(`/api/batches/${id}/reset-plan`);
    if(!confirm(plan.warning+'\n\n대상 영상:\n'+plan.names.join('\n')))return;

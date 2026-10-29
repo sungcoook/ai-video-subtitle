@@ -119,6 +119,7 @@
 .settings-action .generation-controls>button { width: 100%; min-width: 0; margin: 0; padding: 0 6px; min-height: 40px; height: auto; white-space: normal; font-size: 12px; line-height: 1.3; }
 .setup .settings-action button.primary:not(:disabled) { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); border-color: var(--color-sidebar-action-surface); }
 .setup .settings-action button.primary:hover:not(:disabled) { background: var(--color-sidebar-action-hover); border-color: var(--color-sidebar-action-hover); }
+.setup .settings-action button.primary:active:not(:disabled) { background: var(--color-sidebar-action-active); border-color: var(--color-sidebar-action-active); }
 .setup #start-reason { margin-top: 7px; font-size: 11px; line-height: 17px; }
 .setup #upload-rejections { background: var(--color-sidebar-surface); border-left-width: 1px; font-size: 12px; }
 .setup ::selection { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); }
