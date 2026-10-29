@@ -1,0 +1,179 @@
+{
+  "date": "2026-10-29 Asia/Seoul",
+  "starting_commit": "089ba87dd07d5c03a739d6087f987d0fe48b5d6c",
+  "browser": "156.0.8078.48",
+  "playwright": "1.62.1",
+  "synthetic_only": true,
+  "checks": {
+    "controls": 204,
+    "workspace": 56,
+    "total": 260
+  },
+  "failures": [],
+  "errors": [],
+  "runner_exit_code": 0,
+  "runner_tests": 2,
+  "parity": [
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "completed",
+      "nodes": 243,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "draft",
+      "nodes": 119,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "processing",
+      "nodes": 126,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "failed",
+      "nodes": 128,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "edit",
+      "nodes": 672,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "video",
+      "nodes": 253,
+      "differences": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "mode": "menu",
+      "nodes": 256,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "completed",
+      "nodes": 243,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "draft",
+      "nodes": 119,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "processing",
+      "nodes": 126,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "failed",
+      "nodes": 128,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "edit",
+      "nodes": 672,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "video",
+      "nodes": 253,
+      "differences": []
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "mode": "menu",
+      "nodes": 256,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "completed",
+      "nodes": 243,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "draft",
+      "nodes": 119,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "processing",
+      "nodes": 126,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "failed",
+      "nodes": 128,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "edit",
+      "nodes": 672,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "video",
+      "nodes": 253,
+      "differences": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "mode": "menu",
+      "nodes": 256,
+      "differences": []
+    }
+  ],
+  "properties": {
+    "export_height": 40,
+    "desktop_export_width": 152,
+    "compare_border": "same as edit in each theme",
+    "thumb": "#1965D3 in both themes",
+    "light_sidebar_text": "#FFFFFF",
+    "light_pulse": "var(--color-progress)",
+    "dark_pulse": "#78AFFF unchanged"
+  },
+  "limitations": [
+    "Physical IME/assistive technology",
+    "Linux/Chrome94 physical runtime",
+    "Long running real inference"
+  ]
+}

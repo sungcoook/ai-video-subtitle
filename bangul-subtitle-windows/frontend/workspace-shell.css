@@ -71,11 +71,12 @@ textarea,input { caret-color:var(--color-primary); }
 .result-info { margin-bottom:8px; color:var(--color-muted); font-size:12px; }
 .actions { align-items:center; gap:8px; }
 .actions>button,.actions .download-wrap>button { height:36px; border-radius:8px; border-color:var(--color-control-border); background:var(--color-control); color:var(--color-label); font-size:13px; }
-#compare { margin-right:auto; border-color:transparent; background:transparent; }
+#compare { margin-right:auto; }
 .actions #cancel { margin-right:auto; }
 .actions #save:not([hidden])~.download-wrap>#download-toggle:not(:disabled) { color:var(--color-label); background:var(--color-control); border-color:var(--color-control-border); }
 .actions #save:not([hidden])~.download-wrap>#download-toggle:hover:not(:disabled) { background:var(--color-control-hover); }
-.actions #download-toggle,.actions #save { height:40px; padding-inline:16px; }
+.actions #download-toggle,.actions #batch-download-start,.actions #save { height:40px; padding-inline:16px; }
+.actions #download-toggle,.actions #batch-download-start { width:152px; }
 .actions #download-toggle:not(:disabled),.actions #save:not(:disabled) { color:var(--color-on-action); background:var(--color-action); border-color:var(--color-action); }
 .actions #download-toggle:hover:not(:disabled),.actions #save:hover:not(:disabled) { background:var(--color-action-hover); border-color:var(--color-action-hover); }
 .actions .download-wrap { flex-shrink:0; }
@@ -138,6 +139,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .result-bottom { padding:8px 12px 12px; }
  .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
  .actions>.download-wrap { min-width:0; }
+ .actions #download-toggle,.actions #batch-download-start { width:100%; padding-inline:9px; }
  .actions>button,.actions .download-wrap>button { width:100%; padding-inline:9px; }
  #compare,.actions #cancel { margin-right:0; }
  #batch-download-menu { left:0; right:auto; }
@@ -176,3 +178,5 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .theme-changing .review-overview,.theme-changing .progress-section,.theme-changing .settings-action,
  .theme-changing .download-menu,.theme-changing dialog { transition:none; }
 }
+
+@media(max-width:360px) { .actions #download-toggle,.actions #batch-download-start { padding-inline:6px; gap:5px; } }
