@@ -190,12 +190,43 @@ window.SegmentEditor=(()=>{
  }
  function gapRow(start,end,target){const row=node('div','segment-gap');row.append(node('p','segment-warning',`${stamp(start)} ~ ${stamp(end)} · ${(end-start).toFixed(1)}초 동안 자막 없음 · 무음일 수 있습니다.`),button('자막 추가','add',()=>add(start,end)));if(target)target.before(row);else $('subtitle-rows').append(row);}
  function changed(){clearTimeout(timer);timer=setTimeout(refresh,350);}
+ // Connected provenance groups handle many-to-one merges, one-to-many splits,
+ // and their combinations without matching mutable sequence numbers or times.
+ function comparisonGroups(original,saved){
+  const parent=Array.from({length:original.length+saved.length},(_,i)=>i),byId=new Map(original.map((s,i)=>[s.id,i]));
+  function find(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  saved.forEach((s,i)=>{for(const id of sources(s)){const j=byId.get(id);if(j!==undefined)parent[find(original.length+i)]=find(j);}});
+  const groups=new Map();
+  for(const [list,side,offset] of [[original,'original',0],[saved,'saved',original.length]])list.forEach((s,i)=>{const key=find(offset+i);if(!groups.has(key))groups.set(key,{original:[],saved:[]});groups.get(key)[side].push(s);});
+  // Unlinked additions/deletions stay explicit instead of guessing a match.
+  return [...groups.values()].sort((a,b)=>(a.saved[0]?.start??a.original[0].start)-(b.saved[0]?.start??b.original[0].start));
+ }
+ function comparisonCell(list,side,parts){
+  const cell=node('div','diff-cell structural-comparison');let part=0,offset=0;
+  function consume(length,target){while(length>0&&part<parts.length){const p=parts[part],size=Math.min(length,p.text.length-offset);if(target)target.append(node(p.changed?(side?'ins':'del'):'span','',p.text.slice(offset,offset+size)));length-=size;offset+=size;if(offset===p.text.length){part++;offset=0;}}}
+  for(const [i,s] of list.entries()){
+   if(i)consume(1); // The separator belongs to the group diff, not a cue.
+   const cue=node('div');cue.dataset.segment=s.id;cue.append(node('div','diff-meta',`${s.sequence} · ${stamp(s.start)} → ${stamp(s.end)}`));
+   consume((side?s.saved_text:s.original_text).length,cue);cell.append(cue);
+  }
+  if(!list.length)cell.append(node('p','diff-meta',side?'저장본 구간 없음':'원본 구간 없음'));
+  return cell;
+ }
  function compare(root){
-  const data=active()?baseline:state.result;if(!data?.structure_edited&&!structureChanged())return false;
-  const row=node('div','diff-row changed');state.changed=[row];state.diffIndex=-1;
-  $('diff-basis').textContent='분할 후 AI 원본 전체 ↔ 마지막 저장본 전체 · 구조가 달라 행별 대응을 추정하지 않습니다.';
-  for(const [list,original] of [[data.original_segments||data.segments,true],[data.segments,false]]){const cell=node('div','diff-cell structural-comparison');for(const s of list)cell.append(node('p','',`${s.sequence} · ${stamp(s.start)} ~ ${stamp(s.end)}\n${original?s.original_text:s.saved_text}`));row.append(cell);}
-  root.append(row);$('diff-count').textContent='전체 구성 비교 · 행별 자동 대응은 생략';$('diff-prev').disabled=$('diff-next').disabled=true;$('compare-dialog').showModal();return true;
+  const data=active()?baseline:state.result;if(!data?.structure_edited)return false;
+  state.changed=[];state.diffIndex=-1;
+  $('diff-basis').textContent='AI 원본 ↔ 마지막 저장본 · 병합·분할은 원본 출처가 연결된 구간끼리 비교';
+  const groups=comparisonGroups(data.original_segments||[],data.segments);
+  for(const group of groups){
+   const signature=(list,side)=>JSON.stringify(list.map(s=>[s.start,s.end,side?s.saved_text:s.original_text]));
+   const changed=signature(group.original,0)!==signature(group.saved,1),row=node('div',`diff-row${changed?' changed':''}`);
+   row.dataset.originalIds=JSON.stringify(group.original.map(s=>s.id));row.dataset.savedIds=JSON.stringify(group.saved.map(s=>s.id));
+   const parts=inlineDiff(group.original.map(s=>s.original_text).join('\n'),group.saved.map(s=>s.saved_text).join('\n'));
+   row.append(comparisonCell(group.original,0,parts[0]),comparisonCell(group.saved,1,parts[1]));root.append(row);if(changed)state.changed.push(row);
+  }
+  if(!groups.length)root.append(node('p','diff-empty','인식된 자막 구간이 없습니다.'));
+  $('diff-count').textContent=`원본 ${(data.original_segments||[]).length}개 · 저장본 ${data.segments.length}개 · 비교 ${groups.length}개 묶음 · 변경 ${state.changed.length}개`;
+  $('diff-prev').disabled=$('diff-next').disabled=!state.changed.length;$('compare-dialog').showModal();return true;
  }
  return {begin,active,dirty,cancel,accepted,payload,structureChanged,serialize,attach,toolbar,merge,split,add,timeEdit,parse,undo,refresh,changed,compare};
 })();
