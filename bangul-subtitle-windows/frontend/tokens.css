@@ -50,6 +50,9 @@
   --color-accent: #0e8cb5;
   --color-canvas: #f4f8fd;
   --color-surface: #ffffff;
+  /* Resolve at the theme root, before sidebar controls remap surface/border. */
+  --color-panel-surface: var(--color-surface);
+  --color-panel-border: var(--color-border);
   --color-surface-subtle: #f7faff;
   --color-ink: #17324d;
   --color-label: #31516f;
@@ -180,7 +183,7 @@
   --color-diff-delete-text: #ffc1c0;
   --color-diff-insert-bg: #243e32;
   --color-diff-insert-text: #a5e8bf;
-  --color-sidebar: #181818;
+  --color-sidebar: var(--color-panel-surface);
   --color-sidebar-surface: #222222;
   --color-sidebar-selected: #292929;
   --color-sidebar-ink: #f1f1f1;
@@ -196,7 +199,7 @@
   --color-control-border: #767676;
   --color-tab-track: #181818;
   --color-tab-active: #292929;
-  --color-sidebar-progress: #141414;
+  --color-sidebar-progress: var(--color-panel-surface);
   --color-sidebar-progress-fill: var(--color-action);
   --color-sidebar-accent: #f1f1f1;
   --color-sidebar-selected-hover: #333333;

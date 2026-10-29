@@ -1,4 +1,9 @@
 .panel.setup { box-shadow: var(--shadow-sidebar); }
+:root[data-theme=dark] .panel.setup {
+  background: var(--color-panel-surface);
+  border-color: var(--color-panel-border);
+  box-shadow: var(--shadow-panel);
+}
 /* Clear-blue operator surface. Geometry is unchanged from the verified workspace. */
 .setup {
   --color-surface: var(--color-sidebar-surface);

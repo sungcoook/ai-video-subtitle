@@ -6,9 +6,9 @@
 |---|---|---|
 | 바탕 | #F4F8FD | #0F0F0F |
 | 헤더 | #FFFFFF | #141414 |
-| 사이드바 / 입력 | #1464D6 / #1B67D3 | #181818 / #222222 |
+| 사이드바 / 입력 | #1464D6 / #1B67D3 | #1B1B1B / #222222 |
 | 선택 영상 | #0F56BC | #292929 + #3F80E5 선 |
-| 처리 현황 | #073B8C | #141414 |
+| 처리 현황 | #073B8C | #1B1B1B |
 | 자막 | #FFFFFF | #1B1B1B |
 | 도구 | #EDF5FF | #222222 |
 | 메뉴 | #FFFFFF | #272727 |
@@ -20,14 +20,18 @@
 
 큰 다크 표면의 RGB 채널은 같다. 행동 채움/hover/pressed, 선택 면/선, 작은 글자, 초점과 성공/주의/실패를 별도 역할로 운영한다. 작은 파란 글자를 읽기 면 전체에 쓰지 않는다. [전체 토큰](docs/UI_THEME_TOKENS_20261029.json)은 CSS에서 추출한다. 기존 light 역할값의 변경은0개다.
 
-양 테마 사이드바는 전용 --shadow-sidebar를 사용한다. 라이트는 0 1px 3px rgba(0,0,0,.06) + 0 5px 14px -8px rgba(0,0,0,.16), 다크는 .28/.40 alpha의 같은 크기와 흰색2.5% 상단 내부광이다. .panel.setup 소유로 뒤쪽 공통 panel 그림자에 덮이지 않는다. 패널 이동·간격·폭·모서리·overflow를 바꾸거나 다른 패널의 그림자를 키우지 않는다.
+다크 좌우 패널은 같은 #1B1B1B 표면·#363636 외곽선·공통 --shadow-panel(0 3px 10px rgba(0,0,0,.12))을 사용한다. 진행/하단 실행 면도 같은 표면이다. 공용 --color-panel-surface/--color-panel-border는 테마 루트에서 해석해 .setup의 제어용 변수 재지정과 분리한다. 라이트의 파란 사이드바와 전용 미세 그림자는 유지한다. 패널 이동·간격·폭·모서리·overflow는 그대로다.
 
 이전/다음 영상만32px 파란 원·흰 로컬 선 아이콘, 36px target, 고정 aria-label/title, 구별되는 hover/pressed/focus/disabled를 사용한다. 세로 margin -3px은 기존30px 행 안에서 클릭 영역만 확장하며 헤더·자막 높이를 유지한다. 기존 탐색 이벤트·순서·disabled는 유지한다. 생성·저장·확인·다운로드 메뉴·보기 버튼과 테마 토글은 기존 레이블과 형태를 유지한다.
 
 왼쪽 설정→영상 목록→처리현황→실행, 오른쪽 파일·탐색/보기→검토→수정·비교/다운로드 구조를 유지한다. 요약·목차는 독립·동시에 열며 닫기 순서와 읽기 위치를 보존한다. 최대1800px, 왼쪽 clamp(304px,26vw,368px), 760px 이하 한 열, 모바일 하단2열, 패널18px·일반 조작8px·모델 도움말4px, 로컬 Pretendard·자막15px는 같다.
 
+수정 입력은 한 줄44px에서 내용·줄바꿈·편집 열 폭에 따라 자동으로 늘어나고 줄어든다. 15px 글자·줄높이1.8·세로6px 패딩, 기존 구간 시각·교정·구간 편집은 유지한다. 자막 내부 스크롤 대신 기존 검토 스크롤로 전체 문구를 읽는다. SubtitleInputSize는 같은 입력 노드의 height만 맞춰 초안·커서·IME를 보존한다.
+
+헤더 설명은 “AI 기반 자막 생성 프로그램”, 그 아래 작은 제작 표기는 “디지털러닝센터 제작”이다. 로고·이름·기존64px 헤더와 우측 조작을 유지한다.
+
 theme.js의 data-theme·브라우저 origin별 선택 저장·초기 light/명시 복원·오류 안전 저장소를 유지한다. 고정 이름 다크 모드와 aria-pressed, 현재 태양/달과 다음 행동 title, 최초 CSS/본문 전 self 초기화·CSP/nonce는 같다. 전환은 데이터/렌더/영상/파형/API를 호출하지 않는다. 기존140ms 색 전환과 reduced-motion을 유지한다.
 
 실제 파형52px, 미진행#64748B·진행#84CC16·투명 주변·피크/보간은 보존한다. 오디오 실패의 기본 진행 막대만 별도 채움 역할을 사용한다. 사용자 모델 도움말 문구·빨간 표식과 영상별 결과 단위도 유지한다.
 
-tokens.css는 역할, header.css는 헤더/테마, workspace-controls.css는 사이드바, 마지막 workspace-shell.css는 검토/탐색/반응형을 소유한다. [시안·전후 평가·검증·한계](docs/NEUTRAL_BLACK_BLUE_20261029.md)와 [측정 JSON](docs/NEUTRAL_BLACK_BLUE_VALIDATION_20261029.json)이 현재 근거다. 최신 Chrome의 격리 검사를 Linux/Chrome94 실기·실제200% 확대·물리 IME/보조기기·장시간 업무의 통과로 해석하지 않는다.
+tokens.css는 역할, header.css는 헤더/테마, workspace-controls.css는 사이드바, 마지막 workspace-shell.css는 검토/탐색/반응형을 소유한다. [이번 시안·설계·검증·한계](docs/UI_REFINEMENTS_20261029.md)와 [측정 JSON](docs/UI_REFINEMENTS_VALIDATION_20261029.json)이 현재 근거다. 최신 Chrome의 격리 검사를 Linux/Chrome94 실기·실제200% 확대·물리 IME/보조기기·장시간 업무의 통과로 해석하지 않는다.

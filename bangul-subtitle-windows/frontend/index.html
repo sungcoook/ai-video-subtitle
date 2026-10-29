@@ -8,8 +8,8 @@
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
   <script src="assets/theme.js?v=20261028-theme"></script>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/tokens.css?v=20261029-neutral"><link rel="stylesheet" href="assets/style.css?v=20261028-theme"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261029-neutral">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261029-neutral">
+  <link rel="stylesheet" href="assets/tokens.css?v=20261029-editor"><link rel="stylesheet" href="assets/style.css?v=20261028-theme"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261029-editor">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261029-editor">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261027-progress-footer">
@@ -24,7 +24,8 @@
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
   <script src="assets/progress-status.js?v=20261027-progress-footer" defer></script>
   <script src="assets/video-review.js?v=20261028-theme" defer></script>
-  <script src="assets/app.js?v=20261028-theme" defer></script>
+  <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
+  <script src="assets/app.js?v=20261029-editor" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261027-overview-panels">
   <script src="assets/analysis.js?v=20261028-overview-panels" defer></script>
@@ -34,7 +35,7 @@
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
   <script src="assets/brand-easter-egg.js?v=20261015-10s" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261029-neutral">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261029-editor">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true"><symbol id="i-edit-merge" viewBox="0 0 24 24"><path d="M3 4h5l4 8 4-8h5 M12 12v9 M8 17l4 4 4-4"/></symbol><symbol id="i-edit-split" viewBox="0 0 24 24"><path d="M5 4l14 16 M19 4L5 20 M3 4a2 2 0 104 0a2 2 0 10-4 0 M3 20a2 2 0 104 0a2 2 0 10-4 0"/></symbol><symbol id="i-edit-add" viewBox="0 0 24 24"><path d="M12 3v18 M3 12h18"/></symbol><symbol id="i-edit-time" viewBox="0 0 24 24"><path d="M12 8v5l4 2 M12 2a10 10 0 100 20a10 10 0 100-20"/></symbol><symbol id="i-edit-undo" viewBox="0 0 24 24"><path d="M8 4L3 9l5 5 M3 9h11a7 7 0 010 14"/></symbol><symbol id="i-edit-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol></svg>
@@ -53,7 +54,7 @@
  <div class="header-inner">
   <div class="brand">
    <img class="brand-character" src="assets/images/bangwooli_logo.png" alt="방울이" width="64" height="62">
-   <div class="brand-copy"><h1 title="방울자막">방울자막</h1><span class="subtitle">한국수자원공사 · 영상 자막 작업 공간</span></div>
+   <div class="brand-copy"><h1 title="방울자막">방울자막</h1><span class="subtitle">AI 기반 자막 생성 프로그램</span><span class="brand-credit">디지털러닝센터 제작</span></div>
   </div>
   <div class="connection">
    <span class="connection-status" role="status" aria-live="polite" aria-atomic="true"><span id="connection-dot" class="dot" aria-hidden="true"></span><span id="connection-text">연결 중</span></span>

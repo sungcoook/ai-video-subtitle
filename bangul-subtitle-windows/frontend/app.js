@@ -188,7 +188,7 @@ function renderResult(){
    row.append(ReviewPlayer.jumpButton(s));
    const content=node('div','segment-content');
    if(state.editing){
-    const input=node('textarea');input.value=state.draft.get(s.id)??s.saved_text;input.maxLength=10000;input.setAttribute('aria-label',`${s.sequence}번 자막 문구`);
+    const input=node('textarea');input.rows=1;input.value=state.draft.get(s.id)??s.saved_text;input.maxLength=10000;input.setAttribute('aria-label',`${s.sequence}번 자막 문구`);
     input.oninput=()=>{state.draft.set(s.id,input.value);window.KoreanReview?.changed(s.id);window.SegmentEditor?.changed();updateControls();ReviewPlayer.draftChanged();};content.append(window.KoreanReview?KoreanReview.attach(input,s):input);
     content.append(node('div','edit-segment-time',`${timecode(s.start).replace(',','.')} ~ ${timecode(s.end).replace(',','.')}`));
     window.SegmentEditor?.attach(content,s,index);
@@ -207,7 +207,7 @@ function renderResult(){
   }
   rows.append(fragment);
  }
- updateControls();window.AnalysisUI?.rendered();body.scrollTop=scroll;ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.SegmentEditor?.refresh();
+ updateControls();window.AnalysisUI?.rendered();body.scrollTop=scroll;ReviewPlayer.rendered();window.KoreanReview?.sync();window.DictionaryLearning?.sync();window.SegmentEditor?.refresh();window.SubtitleInputSize?.fitAll();
 }
 async function retryJob(id){if(state.busy)return;state.busy=true;updateControls();try{try{await api(`/api/videos/${id}/retry`,{method:'POST'});}catch(e){if(!e.message.includes('처음부터')||!confirm(`${e.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`))throw e;await api(`/api/videos/${id}/retry`,{method:'POST',body:JSON.stringify({allow_from_beginning:true})});}toast('실패한 영상을 다시 처리합니다.');}catch(e){toast(e.message,true);}finally{state.busy=false;updateControls();}}
 async function uploadFiles(items){if(state.busy||state.batch&&state.batch.state!=='draft')return;const max=state.config.max_files;if(items.length>max){toast(`한 번에 최대 ${max}개까지 등록할 수 있습니다.`,true);return;}if(!items.length){toast('선택한 폴더에 파일이 없습니다.');return;}const form=new FormData();for(const item of items)form.append('files',item.file,item.file.name);form.append('relative_paths',JSON.stringify(items.map(i=>i.path)));if(state.batch)form.append('batch_id',state.batch.id);state.busy=true;updateControls();$('upload-status').hidden=false;$('upload-status').querySelector('span').textContent='서버로 파일 전송 중';const progress=$('upload-status').querySelector('progress');progress.value=0;

@@ -53,7 +53,7 @@
   margin: 0;
   font-size: var(--text-title);
   font-weight: var(--weight-bold);
-  line-height: 28px;
+  line-height: 24px;
   letter-spacing: -.3px;
   color: var(--color-primary);
   white-space: nowrap;
@@ -64,7 +64,7 @@
   display: block;
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
-  line-height: 18px;
+  line-height: 16px;
   color: var(--color-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -78,6 +78,13 @@
   font-size: var(--text-caption);
   line-height: 18px;
   color: var(--color-label);
+}
+.brand .brand-credit {
+  display: block;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 400;
+  color: var(--color-muted);
 }
 .connection-status { display: flex; align-items: center; gap: 6px; }
 .connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
@@ -105,14 +112,14 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
   .header-inner { gap: var(--space-3); }
   .brand { gap: var(--space-2); }
   .brand-character { width: 54px; height: 58px; }
-  .brand h1 { font-size: 17px; line-height: 24px; }
+  .brand h1 { font-size: 17px; line-height: 22px; }
   .connection { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 }
 @media(max-width:420px) {
   .connection { max-width: 110px; row-gap: 4px; }
   .brand-character { width: 50px; height: 54px; }
-  .brand h1 { font-size: 16px; }
-  .brand .subtitle { white-space: normal; font-size: 10px; line-height: 14px; }
+  .brand h1 { font-size: 16px; line-height: 20px; }
+  .brand .subtitle { white-space: normal; font-size: 11px; line-height: 14px; }
 }
 
 .connection .dot.connected { background: var(--color-connection); }

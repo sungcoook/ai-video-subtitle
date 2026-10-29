@@ -147,7 +147,7 @@ test('themes preserve workspace state and restore explicit preferences',async()=
   for(const theme of ['light','dark']){
    await ready(page,servers[0].url);
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
-   check(theme+': sidebar has its own restrained shadow',await page.evaluate(()=>{const s=getComputedStyle(document.querySelector('.setup')),r=getComputedStyle(document.querySelector('.results'));return s.boxShadow!=='none'&&s.boxShadow!==r.boxShadow;}));
+   check(theme+': panels use the specified shadow',await page.evaluate(theme=>{const s=getComputedStyle(document.querySelector('.setup')),r=getComputedStyle(document.querySelector('.results'));return s.boxShadow!=='none'&&(theme==='dark'?s.boxShadow===r.boxShadow:s.boxShadow!==r.boxShadow);},theme));
    if(theme==='dark')check('dark structural surfaces are neutral RGB',await page.evaluate(()=>['body','.app-header','.setup','.results','.result-top','.result-bottom','#subtitle-body','.progress-section'].every(selector=>{const c=getComputedStyle(document.querySelector(selector)).backgroundColor.match(/[\d.]+/g).map(Number);return c[0]===c[1]&&c[1]===c[2];})));
    const initial=await page.evaluate(()=>state.selected);
    await page.locator('#next').focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');

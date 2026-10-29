@@ -1,0 +1,1679 @@
+{
+  "date": "2026-10-29 Asia/Seoul",
+  "baseline_commit": "c0c1945925bb58d04f6048340c44d79f92b13982",
+  "browser": "156.0.8078.48",
+  "playwright": "1.62.1",
+  "synthetic_only": true,
+  "capture_conditions": [
+    {
+      "file": "light-1440-read.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1440-edit.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1440-multiline.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1440-long.png",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1024-read.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1024-edit.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1024-multiline.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-1024-long.png",
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-390-read.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-390-edit.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-390-multiline.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "light-390-long.png",
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1440-read.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1440-edit.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1440-multiline.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1440-long.png",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1024-read.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1024-edit.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1024-multiline.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-1024-long.png",
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-390-read.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "read",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-390-edit.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "edit",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-390-multiline.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "multiline",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    },
+    {
+      "file": "dark-390-long.png",
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "zoom": "100%",
+      "dpr": 1,
+      "state": "long",
+      "fixture": "generated review.mp4, 24 distinct synthetic Korean cues, dictionary response fixed empty"
+    }
+  ],
+  "density": [
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "before": {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "state": "edit",
+        "bodyHeight": 597.8125,
+        "rows": 3,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "state": "edit",
+        "bodyHeight": 597.8125,
+        "rows": 4,
+        "firstInputHeight": 44
+      }
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "before": {
+        "theme": "light",
+        "width": 1024,
+        "height": 768,
+        "state": "edit",
+        "bodyHeight": 441.8125,
+        "rows": 2,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "light",
+        "width": 1024,
+        "height": 768,
+        "state": "edit",
+        "bodyHeight": 441.8125,
+        "rows": 3,
+        "firstInputHeight": 44
+      }
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "before": {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "state": "edit",
+        "bodyHeight": 544.625,
+        "rows": 3,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "state": "edit",
+        "bodyHeight": 544.625,
+        "rows": 3,
+        "firstInputHeight": 68
+      }
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "before": {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "state": "edit",
+        "bodyHeight": 597.8125,
+        "rows": 3,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "state": "edit",
+        "bodyHeight": 597.8125,
+        "rows": 4,
+        "firstInputHeight": 44
+      }
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "before": {
+        "theme": "dark",
+        "width": 1024,
+        "height": 768,
+        "state": "edit",
+        "bodyHeight": 441.8125,
+        "rows": 2,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "dark",
+        "width": 1024,
+        "height": 768,
+        "state": "edit",
+        "bodyHeight": 441.8125,
+        "rows": 3,
+        "firstInputHeight": 44
+      }
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "before": {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "state": "edit",
+        "bodyHeight": 544.625,
+        "rows": 3,
+        "firstInputHeight": 72
+      },
+      "after": {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "state": "edit",
+        "bodyHeight": 544.625,
+        "rows": 3,
+        "firstInputHeight": 68
+      }
+    }
+  ],
+  "geometry": [
+    {
+      "theme": "light",
+      "width": 1440,
+      "differences": []
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "differences": []
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "differences": []
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "differences": []
+    }
+  ],
+  "light_variable_changes": [],
+  "editor": {
+    "checks": [
+      "light 1440: original blue sidebar remains",
+      "light 1440: header labels fit within the 64px frame",
+      {
+        "name": "light 1440: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 597.8125,
+          "rows": 4,
+          "inputHeight": 44
+        }
+      },
+      "light 1440: short single line is 44px",
+      "light 1440: explicit newlines grow the same editor",
+      "light 1440: long Korean text fits without an internal scrollbar",
+      "light 1440: deleting text shrinks the editor",
+      "light 1440: bulk browser text input updates the existing draft",
+      "light 1440: synthetic multiline paste grows and updates the draft",
+      "light 1440: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "light 1440: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 120,
+          "layer": 120,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "light 1440: no horizontal page overflow",
+      "light 1024: original blue sidebar remains",
+      "light 1024: header labels fit within the 64px frame",
+      {
+        "name": "light 1024: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 441.8125,
+          "rows": 3,
+          "inputHeight": 44
+        }
+      },
+      "light 1024: short single line is 44px",
+      "light 1024: explicit newlines grow the same editor",
+      "light 1024: long Korean text fits without an internal scrollbar",
+      "light 1024: deleting text shrinks the editor",
+      "light 1024: bulk browser text input updates the existing draft",
+      "light 1024: synthetic multiline paste grows and updates the draft",
+      "light 1024: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "light 1024: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 120,
+          "layer": 120,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "light 1024: no horizontal page overflow",
+      "light 390: original blue sidebar remains",
+      "light 390: header labels fit within the 64px frame",
+      {
+        "name": "light 390: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 544.625,
+          "rows": 3,
+          "inputHeight": 68
+        }
+      },
+      "light 390: short single line is 44px",
+      "light 390: explicit newlines grow the same editor",
+      "light 390: long Korean text fits without an internal scrollbar",
+      "light 390: deleting text shrinks the editor",
+      "light 390: bulk browser text input updates the existing draft",
+      "light 390: synthetic multiline paste grows and updates the draft",
+      "light 390: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "light 390: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 120,
+          "layer": 120,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "light 390: no horizontal page overflow",
+      {
+        "name": "dark 1440: panel surface, border, radius and shadow match",
+        "detail": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "20px"
+        }
+      },
+      "dark 1440: header labels fit within the 64px frame",
+      {
+        "name": "dark 1440: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 597.8125,
+          "rows": 4,
+          "inputHeight": 44
+        }
+      },
+      "dark 1440: short single line is 44px",
+      "dark 1440: explicit newlines grow the same editor",
+      "dark 1440: long Korean text fits without an internal scrollbar",
+      "dark 1440: deleting text shrinks the editor",
+      "dark 1440: bulk browser text input updates the existing draft",
+      "dark 1440: synthetic multiline paste grows and updates the draft",
+      "dark 1440: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "dark 1440: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 93,
+          "layer": 93,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "dark 1440: no horizontal page overflow",
+      {
+        "name": "dark 1024: panel surface, border, radius and shadow match",
+        "detail": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "16px"
+        }
+      },
+      "dark 1024: header labels fit within the 64px frame",
+      {
+        "name": "dark 1024: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 441.8125,
+          "rows": 3,
+          "inputHeight": 44
+        }
+      },
+      "dark 1024: short single line is 44px",
+      "dark 1024: explicit newlines grow the same editor",
+      "dark 1024: long Korean text fits without an internal scrollbar",
+      "dark 1024: deleting text shrinks the editor",
+      "dark 1024: bulk browser text input updates the existing draft",
+      "dark 1024: synthetic multiline paste grows and updates the draft",
+      "dark 1024: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "dark 1024: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 93,
+          "layer": 93,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "dark 1024: no horizontal page overflow",
+      {
+        "name": "dark 390: panel surface, border, radius and shadow match",
+        "detail": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "16px",
+            "16px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "12px"
+        }
+      },
+      "dark 390: header labels fit within the 64px frame",
+      {
+        "name": "dark 390: desktop gains a full editing row; wrapped mobile rows remain visible",
+        "detail": {
+          "bodyHeight": 544.625,
+          "rows": 3,
+          "inputHeight": 68
+        }
+      },
+      "dark 390: short single line is 44px",
+      "dark 390: explicit newlines grow the same editor",
+      "dark 390: long Korean text fits without an internal scrollbar",
+      "dark 390: deleting text shrinks the editor",
+      "dark 390: bulk browser text input updates the existing draft",
+      "dark 390: synthetic multiline paste grows and updates the draft",
+      "dark 390: resize/theme preserve node, text, cursor, composition and draft",
+      {
+        "name": "dark 390: dictionary overlay tracks the resized textarea",
+        "detail": {
+          "input": 120,
+          "layer": 120,
+          "left": 1,
+          "top": 1
+        }
+      },
+      "dark 390: no horizontal page overflow",
+      {
+        "name": "no JavaScript or CSP errors",
+        "detail": []
+      },
+      {
+        "name": "all local assets load",
+        "detail": []
+      }
+    ],
+    "failures": [],
+    "errors": [],
+    "assets": [],
+    "measurements": [
+      {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "panels": {
+          "background": [
+            "rgb(20, 100, 214)",
+            "rgb(255, 255, 255)"
+          ],
+          "border": [
+            "rgb(20, 100, 214)",
+            "rgb(207, 222, 239)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.06) 0px 1px 3px 0px, rgba(0, 0, 0, 0.16) 0px 5px 14px -8px",
+            "rgba(0, 0, 0, 0.05) 0px 3px 10px 0px"
+          ],
+          "gap": "20px"
+        }
+      },
+      {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "density": {
+          "bodyHeight": 597.8125,
+          "rows": 4,
+          "inputHeight": 44
+        }
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 768,
+        "panels": {
+          "background": [
+            "rgb(20, 100, 214)",
+            "rgb(255, 255, 255)"
+          ],
+          "border": [
+            "rgb(20, 100, 214)",
+            "rgb(207, 222, 239)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.06) 0px 1px 3px 0px, rgba(0, 0, 0, 0.16) 0px 5px 14px -8px",
+            "rgba(0, 0, 0, 0.05) 0px 3px 10px 0px"
+          ],
+          "gap": "16px"
+        }
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 768,
+        "density": {
+          "bodyHeight": 441.8125,
+          "rows": 3,
+          "inputHeight": 44
+        }
+      },
+      {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "panels": {
+          "background": [
+            "rgb(20, 100, 214)",
+            "rgb(255, 255, 255)"
+          ],
+          "border": [
+            "rgb(20, 100, 214)",
+            "rgb(207, 222, 239)"
+          ],
+          "radius": [
+            "16px",
+            "16px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.06) 0px 1px 3px 0px, rgba(0, 0, 0, 0.16) 0px 5px 14px -8px",
+            "rgba(0, 0, 0, 0.05) 0px 3px 10px 0px"
+          ],
+          "gap": "12px"
+        }
+      },
+      {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "density": {
+          "bodyHeight": 544.625,
+          "rows": 3,
+          "inputHeight": 68
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "panels": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "20px"
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "density": {
+          "bodyHeight": 597.8125,
+          "rows": 4,
+          "inputHeight": 44
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 768,
+        "panels": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "18px",
+            "18px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "16px"
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 768,
+        "density": {
+          "bodyHeight": 441.8125,
+          "rows": 3,
+          "inputHeight": 44
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "panels": {
+          "background": [
+            "rgb(27, 27, 27)",
+            "rgb(27, 27, 27)"
+          ],
+          "border": [
+            "rgb(54, 54, 54)",
+            "rgb(54, 54, 54)"
+          ],
+          "radius": [
+            "16px",
+            "16px"
+          ],
+          "shadow": [
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px",
+            "rgba(0, 0, 0, 0.12) 0px 3px 10px 0px"
+          ],
+          "gap": "12px"
+        }
+      },
+      {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "density": {
+          "bodyHeight": 544.625,
+          "rows": 3,
+          "inputHeight": 68
+        }
+      }
+    ]
+  },
+  "theme": {
+    "checks": [
+      "first: initial theme and button agree",
+      "first: theme applied before body and first animation frame",
+      "first: page remains usable after toggle",
+      "light: initial theme and button agree",
+      "light: theme applied before body and first animation frame",
+      "light: page remains usable after toggle",
+      "dark: initial theme and button agree",
+      "dark: theme applied before body and first animation frame",
+      "dark: page remains usable after toggle",
+      "invalid: initial theme and button agree",
+      "invalid: theme applied before body and first animation frame",
+      "invalid: page remains usable after toggle",
+      "read denied: initial theme and button agree",
+      "read denied: theme applied before body and first animation frame",
+      "read denied: page remains usable after toggle",
+      "write denied: initial theme and button agree",
+      "write denied: theme applied before body and first animation frame",
+      "write denied: page remains usable after toggle",
+      "all storage denied: initial theme and button agree",
+      "all storage denied: theme applied before body and first animation frame",
+      "all storage denied: page remains usable after toggle",
+      "Enter toggles with stable name and focus",
+      "refresh restores dark",
+      "new page in same browser origin restores dark",
+      "Space returns to light and keeps focus",
+      "OS change does not override explicit light",
+      "21 rapid clicks leave one coherent dark state and one icon",
+      "editing node, draft, cursor selection and synthetic composition survive",
+      "toggle sends no result requests or mutation requests",
+      "single download menu remains open through theme click",
+      "batch download menu remains open through theme click",
+      "upload choices remain open through theme click",
+      "playing video keeps same source/node, advances time and never reloads",
+      "light 1440x900: no horizontal overflow or hidden theme button",
+      "light 1440x900: read contrast",
+      "light 1366x768: no horizontal overflow or hidden theme button",
+      "light 1366x768: read contrast",
+      "light 1024x600: no horizontal overflow or hidden theme button",
+      "light 1024x600: read contrast",
+      "light 390x844: no horizontal overflow or hidden theme button",
+      "light 390x844: read contrast",
+      "light 759x600: no horizontal overflow or hidden theme button",
+      "light 759x600: read contrast",
+      "light 761x600: no horizontal overflow or hidden theme button",
+      "light 761x600: read contrast",
+      "light 1200x768: no horizontal overflow or hidden theme button",
+      "light 1200x768: read contrast",
+      "light 1201x768: no horizontal overflow or hidden theme button",
+      "light 1201x768: read contrast",
+      "light 1024x480: no horizontal overflow or hidden theme button",
+      "light 1024x480: read contrast",
+      {
+        "name": "light: both overview close orders restore reading position",
+        "detail": [
+          0,
+          0
+        ]
+      },
+      "light: overview close returns focus to its trigger",
+      "light: independent open panels and scroll survive theme click",
+      "light overview: contrast",
+      "light edit: contrast",
+      "light menu: contrast",
+      "light: diff includes actual deletion and insertion marks",
+      "light compare: contrast",
+      "light tooltip: contrast",
+      "light toast: contrast",
+      "light error-toast: contrast",
+      "dark 1440x900: no horizontal overflow or hidden theme button",
+      "dark 1440x900: read contrast",
+      "dark 1366x768: no horizontal overflow or hidden theme button",
+      "dark 1366x768: read contrast",
+      "dark 1024x600: no horizontal overflow or hidden theme button",
+      "dark 1024x600: read contrast",
+      "dark 390x844: no horizontal overflow or hidden theme button",
+      "dark 390x844: read contrast",
+      "dark 759x600: no horizontal overflow or hidden theme button",
+      "dark 759x600: read contrast",
+      "dark 761x600: no horizontal overflow or hidden theme button",
+      "dark 761x600: read contrast",
+      "dark 1200x768: no horizontal overflow or hidden theme button",
+      "dark 1200x768: read contrast",
+      "dark 1201x768: no horizontal overflow or hidden theme button",
+      "dark 1201x768: read contrast",
+      "dark 1024x480: no horizontal overflow or hidden theme button",
+      "dark 1024x480: read contrast",
+      {
+        "name": "dark: both overview close orders restore reading position",
+        "detail": [
+          0,
+          0
+        ]
+      },
+      "dark: overview close returns focus to its trigger",
+      "dark: independent open panels and scroll survive theme click",
+      "dark overview: contrast",
+      "dark edit: contrast",
+      "dark menu: contrast",
+      "dark: diff includes actual deletion and insertion marks",
+      "dark compare: contrast",
+      "dark tooltip: contrast",
+      "dark toast: contrast",
+      "dark error-toast: contrast",
+      "actual waveform/processing progress remain unchanged without re-extraction",
+      "light: panels use the specified shadow",
+      "light: next has a 36px target, circle, fixed name, tooltip and visible focus",
+      "light: circle distinguishes rest, hover and press without moving",
+      "light: Enter navigates next and disables the final edge",
+      "light: Space navigates previous and disables the first edge",
+      {
+        "name": "light: quick icon, fill and focus meet 3:1",
+        "detail": {
+          "icon": 5.492176156957499,
+          "focus": 4.996799676800498,
+          "fill": 4.996799676800498
+        }
+      },
+      "dark: panels use the specified shadow",
+      "dark structural surfaces are neutral RGB",
+      "dark: next has a 36px target, circle, fixed name, tooltip and visible focus",
+      "dark: circle distinguishes rest, hover and press without moving",
+      "dark: Enter navigates next and disables the final edge",
+      "dark: Space navigates previous and disables the first edge",
+      {
+        "name": "dark: quick icon, fill and focus meet 3:1",
+        "detail": {
+          "icon": 5.16074078281335,
+          "focus": 14.08597891610777,
+          "fill": 3.0828877289783256
+        }
+      },
+      "no JavaScript or CSP console errors",
+      "all application assets load"
+    ],
+    "failures": [],
+    "errors": [],
+    "assets": [],
+    "contrast": [
+      {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 1366,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 759,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 761,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 1200,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 1201,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 480,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "overview",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "edit",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "menu",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "compare",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "tooltip",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "toast",
+        "failures": []
+      },
+      {
+        "theme": "light",
+        "state": "error-toast",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1366,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 759,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 761,
+        "height": 600,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1200,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1201,
+        "height": 768,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 480,
+        "state": "read",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "overview",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "edit",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "menu",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "compare",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "tooltip",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "toast",
+        "failures": []
+      },
+      {
+        "theme": "dark",
+        "state": "error-toast",
+        "failures": []
+      }
+    ],
+    "metrics": [
+      {
+        "theme": "light",
+        "width": 1440,
+        "height": 900,
+        "bodyHeight": 634,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 1366,
+        "height": 768,
+        "bodyHeight": 510,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 600,
+        "bodyHeight": 310,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 390,
+        "height": 844,
+        "bodyHeight": 604,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 759,
+        "height": 600,
+        "bodyHeight": 520,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 761,
+        "height": 600,
+        "bodyHeight": 268,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 1200,
+        "height": 768,
+        "bodyHeight": 478,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 1201,
+        "height": 768,
+        "bodyHeight": 510,
+        "rows": 2
+      },
+      {
+        "theme": "light",
+        "width": 1024,
+        "height": 480,
+        "bodyHeight": 190,
+        "rows": 1
+      },
+      {
+        "theme": "dark",
+        "width": 1440,
+        "height": 900,
+        "bodyHeight": 634,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 1366,
+        "height": 768,
+        "bodyHeight": 510,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 600,
+        "bodyHeight": 310,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 390,
+        "height": 844,
+        "bodyHeight": 604,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 759,
+        "height": 600,
+        "bodyHeight": 520,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 761,
+        "height": 600,
+        "bodyHeight": 268,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 1200,
+        "height": 768,
+        "bodyHeight": 478,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 1201,
+        "height": 768,
+        "bodyHeight": 510,
+        "rows": 2
+      },
+      {
+        "theme": "dark",
+        "width": 1024,
+        "height": 480,
+        "bodyHeight": 190,
+        "rows": 1
+      }
+    ],
+    "browser": "156.0.8078.48"
+  },
+  "web": {
+    "label": "after",
+    "checks": [
+      "1440: no horizontal overflow",
+      "1440: time aligned",
+      "1440: player collapsed",
+      "1440: generation footer stays inside its panel",
+      "1440: progress footer is clear of generation actions",
+      "1440: visible enabled text meets contrast target",
+      "1440: baseline cue density",
+      "1440: clear blue sidebar",
+      "1440: download menu remains inside viewport",
+      "video, summary and chapters share the ordered view group",
+      "collapsed video consumes no separate header space",
+      "grouped video control expands media",
+      "editing leaves save as the sole primary action",
+      "1366: no horizontal overflow",
+      "1366: time aligned",
+      "1366: player collapsed",
+      "1366: generation footer stays inside its panel",
+      "1366: progress footer is clear of generation actions",
+      "1366: visible enabled text meets contrast target",
+      "1366: baseline cue density",
+      "1366: clear blue sidebar",
+      "1366: download menu remains inside viewport",
+      "1024: no horizontal overflow",
+      "1024: time aligned",
+      "1024: player collapsed",
+      "1024: generation footer stays inside its panel",
+      "1024: visible enabled text meets contrast target",
+      "1024: baseline cue density",
+      "1024: clear blue sidebar",
+      "1024: download menu remains inside viewport",
+      "390: no horizontal overflow",
+      "390: time aligned",
+      "390: player collapsed",
+      "390: generation footer stays inside its panel",
+      "390: visible enabled text meets contrast target",
+      "390: baseline cue density",
+      "390: clear blue sidebar",
+      "390: download menu remains inside viewport",
+      "759x600: long filename stays within two lines and leaves transcript room",
+      "761x600: long filename stays within two lines and leaves transcript room",
+      "1200x768: long filename stays within two lines and leaves transcript room",
+      "1201x768: long filename stays within two lines and leaves transcript room",
+      "1024x480: long filename stays within two lines and leaves transcript room",
+      "both overview close orders restore transcript position",
+      "summary and chapters open together",
+      "empty workspace disables grouped video control",
+      "tooltip dismisses with Escape",
+      "Tab reaches work history after new task",
+      "keyboard opens upload choices",
+      "Escape closes upload choices",
+      "model radio keyboard arrow selects Medium",
+      "model radio End selects Large",
+      "200 percent equivalent layout viewport has no horizontal overflow",
+      "start updates selected review without switching files",
+      "no JavaScript or console errors",
+      "no failed application assets"
+    ],
+    "failures": [],
+    "measurements": [
+      {
+        "width": 1440,
+        "height": 900,
+        "bodyHeight": 634,
+        "fullCues": 14,
+        "overflow": false,
+        "aligned": true,
+        "collapsed": true,
+        "actionsInside": true,
+        "progressClear": true,
+        "sideHeights": [
+          {
+            "className": "settings-section",
+            "height": 216
+          },
+          {
+            "className": "queue-section",
+            "height": 244
+          },
+          {
+            "className": "progress-section",
+            "height": 245
+          }
+        ],
+        "font": "\"Pretendard Variable\", \"Malgun Gothic\", \"Segoe UI\", sans-serif",
+        "sideBackground": "rgb(20, 100, 214)"
+      },
+      {
+        "width": 1366,
+        "height": 768,
+        "bodyHeight": 510,
+        "fullCues": 11,
+        "overflow": false,
+        "aligned": true,
+        "collapsed": true,
+        "actionsInside": true,
+        "progressClear": true,
+        "sideHeights": [
+          {
+            "className": "settings-section",
+            "height": 202
+          },
+          {
+            "className": "queue-section",
+            "height": 123
+          },
+          {
+            "className": "progress-section",
+            "height": 256
+          }
+        ],
+        "font": "\"Pretendard Variable\", \"Malgun Gothic\", \"Segoe UI\", sans-serif",
+        "sideBackground": "rgb(20, 100, 214)"
+      },
+      {
+        "width": 1024,
+        "height": 600,
+        "bodyHeight": 310,
+        "fullCues": 7,
+        "overflow": false,
+        "aligned": true,
+        "collapsed": true,
+        "actionsInside": true,
+        "progressClear": false,
+        "sideHeights": [
+          {
+            "className": "settings-section",
+            "height": 202
+          },
+          {
+            "className": "queue-section",
+            "height": 174
+          },
+          {
+            "className": "progress-section",
+            "height": 229
+          }
+        ],
+        "font": "\"Pretendard Variable\", \"Malgun Gothic\", \"Segoe UI\", sans-serif",
+        "sideBackground": "rgb(20, 100, 214)"
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "bodyHeight": 604,
+        "fullCues": 8,
+        "overflow": false,
+        "aligned": true,
+        "collapsed": true,
+        "actionsInside": true,
+        "progressClear": true,
+        "sideHeights": [
+          {
+            "className": "settings-section",
+            "height": 216
+          },
+          {
+            "className": "queue-section",
+            "height": 240
+          },
+          {
+            "className": "progress-section",
+            "height": 272
+          }
+        ],
+        "font": "\"Pretendard Variable\", \"Malgun Gothic\", \"Segoe UI\", sans-serif",
+        "sideBackground": "rgb(20, 100, 214)"
+      }
+    ],
+    "errors": [],
+    "httpErrors": [
+      {
+        "status": 503,
+        "url": "http://127.0.0.1:63372/api/videos/review-a/review"
+      },
+      {
+        "status": 422,
+        "url": "http://127.0.0.1:63386/api/videos/browser-a/waveform"
+      },
+      {
+        "status": 422,
+        "url": "http://127.0.0.1:63386/api/videos/browser-b/waveform"
+      },
+      {
+        "status": 422,
+        "url": "http://127.0.0.1:63386/api/videos/browser-a/waveform"
+      },
+      {
+        "status": 422,
+        "url": "http://127.0.0.1:63386/api/videos/browser-b/waveform"
+      }
+    ],
+    "contrastFindings": [
+      {
+        "width": 1440,
+        "failures": []
+      },
+      {
+        "width": 1366,
+        "failures": []
+      },
+      {
+        "width": 1024,
+        "failures": []
+      },
+      {
+        "width": 390,
+        "failures": []
+      }
+    ],
+    "browser": "156.0.8078.48"
+  },
+  "review_download_checks": 69,
+  "node_checks": 5,
+  "reference_files": [
+    {
+      "commit": "a81dbca07f2217b7103e510c0f13f8d5b017afc9",
+      "name": "emil",
+      "repository": "emilkowalski/skills",
+      "files": [
+        {
+          "sha256": "4FF5BDB7887EC1435C9CAB0E8D1A7CAEE704D894D65C2A008CCC68B1CC2F260B",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "FFBE68E6007FB42CB8149F089B400A1CA007D59BA23E8948E2BE4476F3175939",
+          "path": "skills/emil-design-eng/SKILL.md"
+        }
+      ],
+      "local_files_unchanged": true
+    },
+    {
+      "commit": "5e745ace7e151feb2a93d360d0281fe39448b857",
+      "name": "impeccable",
+      "repository": "pbakaus/impeccable",
+      "files": [
+        {
+          "sha256": "02BB8C3B4E70190E3986C0404AD2FD8D639B4F534252D82379CC1B502B6D1812",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "F42ABB6C9F674EB4BDE7EE6E6BC6584A186987A87D0589420B5393B03EAF64E8",
+          "path": "README.md"
+        },
+        {
+          "sha256": "447836D46F39C5900FAF74AD6A6554B8E1FAFECA1F78DE0416D5F05C6E09A080",
+          "path": "ENGINE_VERSION"
+        }
+      ],
+      "local_files_unchanged": true
+    },
+    {
+      "commit": "12af471f627f866411b4bd785b19646d3672784c",
+      "name": "taste",
+      "repository": "Leonxlnx/taste-skill",
+      "files": [
+        {
+          "sha256": "4575A543AB88DAD12CCEA7D97E563D0BCE5B448B06072E65D3264497DAD326DF",
+          "path": "LICENSE"
+        },
+        {
+          "sha256": "3435ED963B15A1B6447746EC8844AB2CD38D8D2E8EAD3451937F42DF01E408C4",
+          "path": "skills/taste-skill/SKILL.md"
+        }
+      ],
+      "local_files_unchanged": true
+    },
+    {
+      "commit": "54cdbf8135195b9c6668272f774647934661d36c",
+      "name": "material",
+      "repository": "creativetimofficial/material-kit",
+      "files": [
+        {
+          "sha256": "BC112550955FEAC0F3B0721304B3A40839D2C7C5C0DBB7D4757769F014319A9E",
+          "path": "LICENSE.md"
+        },
+        {
+          "sha256": "CDC2432C25F045041B23BFBC4884D085E23D037AE2E4C289B7B4E913C53219AD",
+          "path": "package.json"
+        }
+      ],
+      "local_files_unchanged": true
+    }
+  ],
+  "unverified": [
+    "physical Korean IME",
+    "OS clipboard",
+    "screen reader",
+    "Linux/Chrome 94 real devices",
+    "long work sessions"
+  ],
+  "integrity": {
+    "files_synced": 17,
+    "manifest_files": 181,
+    "failures": []
+  },
+  "live_assets": {
+    "server": "existing localhost:8000; not restarted",
+    "assets": [
+      {
+        "file": "tokens.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "workspace-controls.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "workspace-shell.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "header.css",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "subtitle-input-size.js",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      },
+      {
+        "file": "app.js",
+        "status": 200,
+        "source_matches": true,
+        "cache_control": "no-cache"
+      }
+    ],
+    "html_status": 200,
+    "html_cache_control": "no-store",
+    "labels": true,
+    "helper": true,
+    "csp_present": true
+  }
+}

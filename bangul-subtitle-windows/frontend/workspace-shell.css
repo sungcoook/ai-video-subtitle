@@ -13,7 +13,7 @@ textarea,input { caret-color:var(--color-primary); }
  height:calc(100vh - 64px); padding:20px 24px; gap:20px; max-width:1800px; margin:0 auto;
 }
 .panel { min-width:0; min-height:0; border-radius:var(--radius-panel); box-shadow:var(--shadow-panel); }
-.results { display:flex; flex-direction:column; height:auto; min-height:0; overflow:hidden; background:var(--color-surface); border-color:var(--color-border); }
+.results { display:flex; flex-direction:column; height:auto; min-height:0; overflow:hidden; background:var(--color-panel-surface); border-color:var(--color-panel-border); }
 
 /* File identity, navigation, and the three independent views share one header. */
 .result-top { display:flex; align-items:center; flex-shrink:0; gap:16px; padding:16px 20px; background:var(--color-toolbar-surface); border-color:var(--color-divider); }
@@ -49,7 +49,7 @@ textarea,input { caret-color:var(--color-primary); }
 #subtitle-body .cue-jump:hover:not(:disabled) { background:var(--color-selected); border-color:var(--color-control-border); }
 #subtitle-body .segment.active-caption { background:var(--color-selected); box-shadow:inset 1px 0 var(--color-selected-edge); }
 .segment-text,.segment textarea { line-height:1.8; }
-.segment textarea { min-height:72px; padding:8px 10px; background:var(--color-control); border-color:var(--color-control-border); border-radius:8px; }
+.segment textarea { min-height:44px; padding:6px 10px; resize:none; overflow-y:hidden; background:var(--color-control); border-color:var(--color-control-border); border-radius:8px; }
 .transcript-chapter { margin:12px 0 3px; padding:5px 0; border-color:var(--color-border); }
 .transcript-chapter .chapter-jump { background:var(--color-chapters-surface); border-radius:8px; }
 .review-overview { padding:16px 18px; border-radius:12px; border-color:var(--color-border); box-shadow:none; }
