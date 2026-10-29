@@ -1,7 +1,7 @@
 {
   "date": "2026-10-29 Asia/Seoul",
   "source": "bangul-subtitle-windows/frontend/tokens.css",
-  "source_sha256": "030119bc6975d28d3a0b0ba706d86268120a2ae6d1629eafa3aa2fa2e63538aa",
+  "source_sha256": "017b8dd66d24f6b61656125f547b576d604d5000464c98fc79e41e5c3b4108d9",
   "official_toss_tokens": false,
   "official_k_water_ci_colors": false,
   "light": {
@@ -190,7 +190,7 @@
     "color-selected": "#1b2f47",
     "color-accent": "#b8b8b8",
     "color-canvas": "#0f0f0f",
-    "color-surface": "#1b1b1b",
+    "color-surface": "#202020",
     "color-panel-surface": "var(--color-surface)",
     "color-panel-border": "var(--color-border)",
     "color-surface-subtle": "#222222",

@@ -126,17 +126,29 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 .connection .dot.connected { background: var(--color-connection); }
 .app-header :focus-visible { outline-color: var(--color-focus); }
 
-/* Current-theme icon; native button retains a stable accessible name. */
-.connection .theme-toggle { width:36px; height:36px; padding:8px; flex-shrink:0; border:1px solid var(--color-border); border-radius:8px; background:var(--color-control); color:var(--color-label); }
-.theme-toggle svg { width:19px; height:19px; }
+/* Fixed-size track and translating thumb: theme state never changes header geometry. */
+.connection .theme-toggle { position:relative; width:56px; height:36px; padding:0; flex-shrink:0; border:0; border-radius:18px; background:transparent; color:var(--color-label); }
+.theme-toggle::before { content:''; position:absolute; inset:3px 0; border:1px solid var(--color-control-border); border-radius:16px; background:var(--color-control); }
+.theme-toggle .theme-thumb { position:absolute; left:3px; top:5px; width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:50%; background:var(--color-surface); color:var(--color-label); transition:transform 180ms cubic-bezier(.22,1,.36,1),background-color 140ms ease; }
+.theme-toggle svg { width:17px; height:17px; }
 .theme-toggle .theme-moon { display:none; }
 [data-theme=dark] .theme-toggle .theme-sun { display:none; }
 [data-theme=dark] .theme-toggle .theme-moon { display:block; }
-.connection .theme-toggle:hover { background:var(--color-control-hover); border-color:var(--color-control-border); color:var(--color-ink); }
+[data-theme=dark] .theme-toggle .theme-thumb { transform:translateX(24px); background:var(--color-action); color:var(--color-on-action); }
+.connection .theme-toggle:hover { background:transparent; }
+.connection .theme-toggle:hover::before { background:var(--color-control-hover); }
+.connection .theme-toggle:active:not(:disabled) { transform:none; }
+@media(prefers-reduced-motion:reduce) { .theme-toggle .theme-thumb { transition:none; } }
 @media(max-width:420px) {
- .connection { display:grid; grid-template-columns:36px auto; max-width:none; gap:2px 8px; }
+ .connection { display:grid; grid-template-columns:56px auto; max-width:none; gap:2px 8px; }
  .connection-status { grid-column:2; font-size:11px; }
  .connection .theme-toggle { grid-row:1 / 3; grid-column:1; }
  .connection .server-shutdown { grid-column:2; min-height:26px; height:26px; padding:2px 8px; }
  .brand .subtitle { max-width:100%; }
+}
+
+@media(max-width:360px) {
+ .app-header { padding-inline:8px; }
+ .header-inner { gap:8px; }
+ .brand-character { width:40px; height:46px; }
 }

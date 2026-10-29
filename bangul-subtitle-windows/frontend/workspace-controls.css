@@ -155,16 +155,7 @@
 .setup .processing-stage[data-active=true] .activity-pulse,
 .setup .processing-stage[data-error=true] .activity-pulse { background: currentColor; }
 
-/* Light sidebar only: typography and independent selection/hover/disabled roles. */
-
-:root[data-theme=light] .setup .settings-section .section-heading h2 { font-size:16px; font-weight:700; }
-:root[data-theme=light] .setup .batch-row .field-label,:root[data-theme=light] .setup .model-field legend,:root[data-theme=light] .setup .interval-field legend,
-:root[data-theme=light] .setup .queue-section .section-heading h2,:root[data-theme=light] .setup .progress-section .section-heading h2 { font-size:14px; font-weight:500; }
-:root[data-theme=light] .setup select,:root[data-theme=light] .setup .model-grid button,:root[data-theme=light] .setup .queue-name span,:root[data-theme=light] .setup .queue-row.selected .queue-name span,
-:root[data-theme=light] .setup .queue-row .status,:root[data-theme=light] .setup #batch-state,:root[data-theme=light] .setup .processing-stage,:root[data-theme=light] .setup .workflow-stages li,:root[data-theme=light] .setup .workflow-stages small,
-:root[data-theme=light] .setup .progress-label,:root[data-theme=light] .setup .progress-label strong { font-size:12px; font-weight:400; }
-:root[data-theme=light] .setup .help,:root[data-theme=light] .setup .count,:root[data-theme=light] .setup .queue-completed,:root[data-theme=light] .setup .queue-name small,:root[data-theme=light] .setup .queue-header,
-:root[data-theme=light] .setup .progress-foot,:root[data-theme=light] .setup .upload-guide summary,:root[data-theme=light] .setup .queue-number { font-size:11px; font-weight:400; }
+/* Light sidebar color/state overrides. Shared geometry and type use the dark baseline. */
 :root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup #interval-select,
 :root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-ink); box-shadow:none; }

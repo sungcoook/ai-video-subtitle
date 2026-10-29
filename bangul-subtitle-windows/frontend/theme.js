@@ -27,7 +27,7 @@
     const theme = normalize(value);
     root.setAttribute('data-theme', theme);
     if (button) {
-      button.setAttribute('aria-pressed', String(theme === 'dark'));
+      button.setAttribute('aria-checked', String(theme === 'dark'));
       button.title = theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환';
     }
     return theme;

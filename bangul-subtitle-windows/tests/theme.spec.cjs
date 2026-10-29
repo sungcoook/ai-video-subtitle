@@ -5,7 +5,8 @@ const {test}=require('playwright/test'),{chromium}=require('playwright');
 const root=process.env.BANGUL_APP_ROOT||path.resolve(__dirname,'..');
 const python=process.env.BANGUL_TEST_PYTHON||'python';
 const out=path.join(process.env.BANGUL_DESIGN_ARTIFACTS||path.join(root,'.state/light-dark'),'theme-regression');
-test.setTimeout(180000);
+// Allow bounded Windows Chrome profile shutdown after the interaction assertions.
+test.setTimeout(240000);
 const checks=[],failures=[],errors=[],assets=[],contrast=[],metrics=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function check(name,value,detail){(value?checks:failures).push(detail?{name,detail}:name);}
@@ -52,7 +53,7 @@ test('themes preserve workspace state and restore explicit preferences',async()=
    ['first',{os:'dark'},'light'],['light',{value:'light',os:'dark'},'light'],['dark',{value:'dark'},'dark'],['invalid',{value:'DARK'},'light'],
    ['read denied',{fail:'read'},'light'],['write denied',{fail:'write'},'light'],['all storage denied',{fail:'all'},'light']]){
    const {c,page}=await context(prefs);await ready(page,servers[0].url);
-   check(name+': initial theme and button agree',await page.evaluate(e=>document.documentElement.dataset.theme===e&&document.querySelector('#theme-toggle').getAttribute('aria-pressed')===String(e==='dark'),expected));
+   check(name+': initial theme and button agree',await page.evaluate(e=>document.documentElement.dataset.theme===e&&document.querySelector('#theme-toggle').getAttribute('aria-checked')===String(e==='dark'),expected));
    check(name+': theme applied before body and first animation frame',await page.evaluate(e=>Object.values(window.__themeFirst).length===3&&Object.values(window.__themeFirst).every(v=>v===e),expected));
    await page.locator('#theme-toggle').click();check(name+': page remains usable after toggle',await page.evaluate(e=>document.documentElement.dataset.theme!==e&&state.result?.segments?.length>0,expected));
    await c.close();
@@ -70,7 +71,7 @@ test('themes preserve workspace state and restore explicit preferences',async()=
   await page.emulateMedia({colorScheme:'dark'});check('OS change does not override explicit light',await page.locator('html').getAttribute('data-theme')==='light');
   for(let i=0;i<21;i++)await page.locator('#theme-toggle').click({delay:0});
   await sleep(200);
-  check('21 rapid clicks leave one coherent dark state and one icon',await page.evaluate(()=>document.documentElement.dataset.theme==='dark'&&localStorage.getItem('bangul-ui-theme')==='dark'&&document.querySelector('#theme-toggle').getAttribute('aria-pressed')==='true'&&getComputedStyle(document.querySelector('.theme-sun')).display==='none'&&getComputedStyle(document.querySelector('.theme-moon')).display!=='none'&&!document.documentElement.classList.contains('theme-changing')));
+  check('21 rapid clicks leave one coherent dark state and one icon',await page.evaluate(()=>document.documentElement.dataset.theme==='dark'&&localStorage.getItem('bangul-ui-theme')==='dark'&&document.querySelector('#theme-toggle').getAttribute('aria-checked')==='true'&&getComputedStyle(document.querySelector('.theme-sun')).display==='none'&&getComputedStyle(document.querySelector('.theme-moon')).display!=='none'&&!document.documentElement.classList.contains('theme-changing')));
   await page.evaluate(()=>state.source?.close());await sleep(500);await page.locator('#edit').click();
   await page.locator('.segment textarea').first().fill('테마를 전환해도 보존할 한국어 편집 초안입니다.');
   await page.evaluate(()=>{const e=document.querySelector('.segment textarea');e.focus();e.setSelectionRange(3,12);e.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'한'}));window.__editNode=e;window.__editBefore={value:e.value,start:e.selectionStart,end:e.selectionEnd,composing:e.dataset.composing,draft:JSON.stringify(Array.from(state.draft.entries())),dirty:dirty()};});
