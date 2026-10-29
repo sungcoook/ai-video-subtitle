@@ -1,9 +1,27 @@
 {
   "date": "2026-10-28 Asia/Seoul",
   "source": "bangul-subtitle-windows/frontend/tokens.css",
-  "source_sha256": "78714bfbbc0e481dccdba00c580baf203e7ffb1e9dd376e65b8de936976be727",
+  "source_sha256": "6e63efee8c15278a532a28f1baacd5e4bcd4b44821049f7ce17033c71fa19a49",
   "official_k_water_ci_colors": false,
   "color_tokens": {
+    "color-action": "#1464d6",
+    "color-action-hover": "#1056be",
+    "color-action-active": "#0d4ba9",
+    "color-on-action": "#ffffff",
+    "color-view-surface": "#ffffff",
+    "color-view-border": "#7896b5",
+    "color-view-ink": "#31516f",
+    "color-view-active-border": "#1464d6",
+    "color-warning-surface": "#fff8ee",
+    "color-warning-ink": "#9b5515",
+    "color-warning-border": "#f2ddbf",
+    "color-warning-mark": "#ffe2b8",
+    "color-warning-mark-border": "#d78c32",
+    "color-warning-pressed": "#f9cc90",
+    "color-toast-ink": "#ffffff",
+    "color-toast-surface": "#0d4ba9",
+    "color-toast-error": "#b42318",
+    "color-video-surface": "#132b3e",
     "color-primary": "#1464d6",
     "color-primary-hover": "#1056be",
     "color-primary-active": "#0d4ba9",
@@ -75,5 +93,6 @@
     "height_px": 52,
     "background": "transparent"
   },
-  "figma_sync": "blocked: Starter MCP tool call limit; previous Figma colors are not current"
+  "figma_sync": "blocked: Starter MCP tool call limit; previous Figma colors are not current",
+  "scope": "current light defaults before the dark override; see UI_THEME_TOKENS_20261028.json for both themes"
 }

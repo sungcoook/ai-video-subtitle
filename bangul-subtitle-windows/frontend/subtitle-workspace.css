@@ -95,8 +95,8 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
 .notice { background: var(--color-selected); border-color: var(--color-border); color: var(--color-primary-active); }
 #upload-rejections { padding: 8px 10px; border-left: 3px solid var(--color-warning); background: var(--color-surface-subtle); }
 #upload-rejections summary { cursor: pointer; font-weight: 600; }
-#toast { border-radius: 6px; background: var(--color-primary-active); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
-#toast.error { background: var(--color-danger); }
+#toast { border-radius: 6px; background: var(--color-toast-surface); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
+#toast.error { background: var(--color-toast-error); }
 @media (max-width: 1100px) {
   .result-toolbar { align-items: flex-start; }
   .result-meta { padding-bottom: 6px; flex-wrap: wrap; }

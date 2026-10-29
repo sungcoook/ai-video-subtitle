@@ -66,7 +66,7 @@
     planning=true;el('batch-confirm-submit').disabled=true;update();
     try {
       task=await api(`/api/batches/${plan.batch_id}/downloads`,{method:'POST',body:JSON.stringify({format:plan.format,encoding:plan.encoding,plan_key:plan.plan_key,allow_partial:plan.excluded_count>0})});
-      localStorage.setItem('subtitle-batch-download',task.id);attempted=null;
+      window.BangulStorage.setItem('subtitle-batch-download',task.id);attempted=null;
       el('batch-download-dialog').close();
       toast('마지막 저장본으로 ZIP을 준비합니다.');
       poll();
@@ -95,8 +95,8 @@
       if (task?.id!==id)return;
       task=result;update();
       if(task.state==='ready'&&attempted!==task.id)receive();
-      if(['failed','cancelled','downloaded','expired'].includes(task.state))localStorage.removeItem('subtitle-batch-download');
-    } catch(error){if(task?.id===id){task={...task,state:'failed',error:error.message};localStorage.removeItem('subtitle-batch-download');update();}}
+      if(['failed','cancelled','downloaded','expired'].includes(task.state))window.BangulStorage.removeItem('subtitle-batch-download');
+    } catch(error){if(task?.id===id){task={...task,state:'failed',error:error.message};window.BangulStorage.removeItem('subtitle-batch-download');update();}}
     finally{polling=false;}
   }
   el('batch-download-start').onclick=()=>{setDownloadMenu(false);menu(el('batch-download-menu').hidden);};
@@ -109,8 +109,8 @@
   el('batch-confirm-close').onclick=()=>el('batch-download-dialog').close();
   el('batch-confirm-submit').onclick=begin;
   el('batch-download-file').onclick=receive;
-  el('batch-download-cancel').onclick=async()=>{if(!task)return;try{task=await api(`/api/batch-downloads/${task.id}/cancel`,{method:'POST'});localStorage.removeItem('subtitle-batch-download');update();}catch(error){toast(error.message,true);}};
-  const remembered=localStorage.getItem('subtitle-batch-download');
+  el('batch-download-cancel').onclick=async()=>{if(!task)return;try{task=await api(`/api/batch-downloads/${task.id}/cancel`,{method:'POST'});window.BangulStorage.removeItem('subtitle-batch-download');update();}catch(error){toast(error.message,true);}};
+  const remembered=window.BangulStorage.getItem('subtitle-batch-download');
   if(remembered)task={id:remembered,state:'queued',format:'',available:0,completed:0};
   setInterval(()=>{if(window.ServerControl?.stoppingRequested())return;update();if(task&&(active(task)||task.state==='ready'))poll();},1000);
   window.BatchDownloadUI={update};

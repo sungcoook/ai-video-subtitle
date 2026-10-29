@@ -1,0 +1,356 @@
+{
+  "date": "2026-10-28 Asia/Seoul",
+  "baseline": "994c4b87bfb0c3645db708d93d57e4d17cd844ff",
+  "playwright": "1.62.1",
+  "browser": "156.0.8078.48",
+  "theme_checks": [
+    "first: initial theme and button agree",
+    "first: theme applied before body and first animation frame",
+    "first: page remains usable after toggle",
+    "light: initial theme and button agree",
+    "light: theme applied before body and first animation frame",
+    "light: page remains usable after toggle",
+    "dark: initial theme and button agree",
+    "dark: theme applied before body and first animation frame",
+    "dark: page remains usable after toggle",
+    "invalid: initial theme and button agree",
+    "invalid: theme applied before body and first animation frame",
+    "invalid: page remains usable after toggle",
+    "read denied: initial theme and button agree",
+    "read denied: theme applied before body and first animation frame",
+    "read denied: page remains usable after toggle",
+    "write denied: initial theme and button agree",
+    "write denied: theme applied before body and first animation frame",
+    "write denied: page remains usable after toggle",
+    "all storage denied: initial theme and button agree",
+    "all storage denied: theme applied before body and first animation frame",
+    "all storage denied: page remains usable after toggle",
+    "Enter toggles with stable name and focus",
+    "refresh restores dark",
+    "new page in same browser origin restores dark",
+    "Space returns to light and keeps focus",
+    "OS change does not override explicit light",
+    "21 rapid clicks leave one coherent dark state and one icon",
+    "editing node, draft, cursor selection and synthetic composition survive",
+    "toggle sends no result requests or mutation requests",
+    "single download menu remains open through theme click",
+    "batch download menu remains open through theme click",
+    "upload choices remain open through theme click",
+    "playing video keeps same source/node, advances time and never reloads",
+    "light 1440x900: no horizontal overflow or hidden theme button",
+    "light 1440x900: read contrast",
+    "light 1366x768: no horizontal overflow or hidden theme button",
+    "light 1366x768: read contrast",
+    "light 1024x600: no horizontal overflow or hidden theme button",
+    "light 1024x600: read contrast",
+    "light 390x844: no horizontal overflow or hidden theme button",
+    "light 390x844: read contrast",
+    "light 759x600: no horizontal overflow or hidden theme button",
+    "light 759x600: read contrast",
+    "light 761x600: no horizontal overflow or hidden theme button",
+    "light 761x600: read contrast",
+    "light 1200x768: no horizontal overflow or hidden theme button",
+    "light 1200x768: read contrast",
+    "light 1201x768: no horizontal overflow or hidden theme button",
+    "light 1201x768: read contrast",
+    "light 1024x480: no horizontal overflow or hidden theme button",
+    "light 1024x480: read contrast",
+    {
+      "name": "light: both overview close orders restore reading position",
+      "detail": [
+        0,
+        0
+      ]
+    },
+    "light: overview close returns focus to its trigger",
+    "light: independent open panels and scroll survive theme click",
+    "light overview: contrast",
+    "light edit: contrast",
+    "light menu: contrast",
+    "light: diff includes actual deletion and insertion marks",
+    "light compare: contrast",
+    "light tooltip: contrast",
+    "light toast: contrast",
+    "light error-toast: contrast",
+    "dark 1440x900: no horizontal overflow or hidden theme button",
+    "dark 1440x900: read contrast",
+    "dark 1366x768: no horizontal overflow or hidden theme button",
+    "dark 1366x768: read contrast",
+    "dark 1024x600: no horizontal overflow or hidden theme button",
+    "dark 1024x600: read contrast",
+    "dark 390x844: no horizontal overflow or hidden theme button",
+    "dark 390x844: read contrast",
+    "dark 759x600: no horizontal overflow or hidden theme button",
+    "dark 759x600: read contrast",
+    "dark 761x600: no horizontal overflow or hidden theme button",
+    "dark 761x600: read contrast",
+    "dark 1200x768: no horizontal overflow or hidden theme button",
+    "dark 1200x768: read contrast",
+    "dark 1201x768: no horizontal overflow or hidden theme button",
+    "dark 1201x768: read contrast",
+    "dark 1024x480: no horizontal overflow or hidden theme button",
+    "dark 1024x480: read contrast",
+    {
+      "name": "dark: both overview close orders restore reading position",
+      "detail": [
+        0,
+        0
+      ]
+    },
+    "dark: overview close returns focus to its trigger",
+    "dark: independent open panels and scroll survive theme click",
+    "dark overview: contrast",
+    "dark edit: contrast",
+    "dark menu: contrast",
+    "dark: diff includes actual deletion and insertion marks",
+    "dark compare: contrast",
+    "dark tooltip: contrast",
+    "dark toast: contrast",
+    "dark error-toast: contrast",
+    "actual waveform/processing progress remain unchanged without re-extraction",
+    "no JavaScript or CSP console errors",
+    "all application assets load"
+  ],
+  "theme_failures": [],
+  "javascript_errors": [],
+  "failed_assets": [],
+  "contrast_conditions": 32,
+  "contrast_failures": [],
+  "protected_geometry_conditions": 56,
+  "max_geometry_delta_px": 0,
+  "density": [
+    {
+      "concept": "light",
+      "width": 1440,
+      "height": 900,
+      "bodyHeight": 634,
+      "fullCues": 14,
+      "overflow": false
+    },
+    {
+      "concept": "light",
+      "width": 1366,
+      "height": 768,
+      "bodyHeight": 510,
+      "fullCues": 11,
+      "overflow": false
+    },
+    {
+      "concept": "light",
+      "width": 1024,
+      "height": 600,
+      "bodyHeight": 310,
+      "fullCues": 7,
+      "overflow": false
+    },
+    {
+      "concept": "light",
+      "width": 390,
+      "height": 844,
+      "bodyHeight": 604,
+      "fullCues": 8,
+      "overflow": false
+    },
+    {
+      "concept": "dark",
+      "width": 1440,
+      "height": 900,
+      "bodyHeight": 634,
+      "fullCues": 14,
+      "overflow": false
+    },
+    {
+      "concept": "dark",
+      "width": 1366,
+      "height": 768,
+      "bodyHeight": 510,
+      "fullCues": 11,
+      "overflow": false
+    },
+    {
+      "concept": "dark",
+      "width": 1024,
+      "height": 600,
+      "bodyHeight": 310,
+      "fullCues": 7,
+      "overflow": false
+    },
+    {
+      "concept": "dark",
+      "width": 390,
+      "height": 844,
+      "bodyHeight": 604,
+      "fullCues": 8,
+      "overflow": false
+    }
+  ],
+  "existing_browser_checks": {
+    "web_design": 56,
+    "review_download_edit": 69,
+    "analysis_overview": 81,
+    "waveform": 56
+  },
+  "total_browser_confirmation_items": 356,
+  "node_tests_passed": 5,
+  "prefix": {
+    "prefix": {
+      "base": "http://127.0.0.1:52856/subtitle/",
+      "theme": "dark",
+      "script": "http://127.0.0.1:52856/subtitle/assets/theme.js?v=20261028-theme",
+      "scheme": "dark"
+    },
+    "errors": [],
+    "zoom": {
+      "before": {
+        "dpr": 1,
+        "width": 1440,
+        "visualScale": 1
+      },
+      "after": {
+        "dpr": 1,
+        "width": 1440,
+        "visualScale": 1
+      },
+      "browserZoomVerified": false
+    }
+  },
+  "limitations": [
+    "Rocky Linux and Chrome 94 hardware not run",
+    "Actual browser 200% zoom not achieved; keyboard shortcut had no effect",
+    "Physical Korean IME and assistive technology not run",
+    "Figma Starter MCP limit blocked file/font inspection and writes",
+    "Long-duration real user evaluation and additional model inference not performed"
+  ],
+  "code_sha256": {
+    "frontend/theme.js": "90a4292a033fdec3a179f535e8394e4276a32b2f1664ba252230a4e355afc343",
+    "frontend/tokens.css": "6e63efee8c15278a532a28f1baacd5e4bcd4b44821049f7ce17033c71fa19a49",
+    "tests/theme.spec.cjs": "a5c0f6e51988ce212f86c583d1aec192643e7c342a0429a2f86e1f915e85e819"
+  },
+  "deployment": {
+    "manifest": 179,
+    "verified": true,
+    "changed_runtime_files": [
+      "frontend/app.js",
+      "frontend/batch-download.js",
+      "frontend/dictionary-learning.css",
+      "frontend/header.css",
+      "frontend/index.html",
+      "frontend/korean-review.css",
+      "frontend/portal.css",
+      "frontend/segment-editor.css",
+      "frontend/style.css",
+      "frontend/subtitle-workspace.css",
+      "frontend/theme.js",
+      "frontend/tokens.css",
+      "frontend/video-review.js",
+      "frontend/workspace-controls.css",
+      "frontend/workspace-shell.css",
+      "tests/playwright.config.cjs",
+      "tests/theme.spec.cjs"
+    ],
+    "documents": [
+      "DESIGN.md",
+      "PRODUCT.md",
+      "docs/ENGINEERING.md",
+      "docs/BLUE_WHITE_TOKENS_20261028.json",
+      "docs/WEB_DESIGN_BLUE_WHITE_20261028.md",
+      "docs/UI_THEME_TOKENS_20261028.json",
+      "docs/UI_THEME_VALIDATION_20261028.json",
+      "docs/WEB_DESIGN_THEMES_20261028.md"
+    ],
+    "http": [
+      {
+        "asset": "app.js",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "batch-download.js",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "dictionary-learning.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "header.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "index.html",
+        "status": 200,
+        "cache": "no-store",
+        "matches": true
+      },
+      {
+        "asset": "korean-review.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "portal.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "segment-editor.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "style.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "subtitle-workspace.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "theme.js",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "tokens.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "video-review.js",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "workspace-controls.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      },
+      {
+        "asset": "workspace-shell.css",
+        "status": 200,
+        "cache": "no-cache",
+        "matches": true
+      }
+    ],
+    "server_restarted": false,
+    "user_data_modified": false
+  }
+}

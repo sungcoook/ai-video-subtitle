@@ -25,16 +25,17 @@ textarea,input { caret-color:var(--color-primary); }
 .file-navigation .icon-button:hover:not(:disabled) { background:var(--color-control-hover); border-color:var(--color-control-border); }
 .results .file-navigation .icon-button:disabled { background:transparent; border-color:transparent; }
 .view-controls { display:flex; align-items:center; flex-shrink:0; gap:2px; padding:4px; border-radius:10px; background:var(--color-tab-track); }
-.view-controls button { height:30px; padding:0 10px; gap:8px; border:1px solid transparent; border-radius:7px; color:var(--color-label); background:transparent; font-size:12px; }
+.view-controls button { height:30px; padding:0 8px; gap:6px; border:1px solid var(--color-view-border); border-radius:7px; color:var(--color-view-ink); background:var(--color-view-surface); font-size:12px; font-weight:600; }
+.view-controls button svg { width:14px; height:14px; }
 .view-controls button::after { content:''; width:5px; height:5px; border-right:1px solid currentColor; border-bottom:1px solid currentColor; transform:translateY(-1px) rotate(45deg); }
-.view-controls button[aria-expanded=true] { color:var(--color-primary-active); background:var(--color-tab-active); }
+.view-controls button[aria-expanded=true] { color:var(--color-primary-active); background:var(--color-tab-active); border-color:var(--color-view-active-border); }
 .view-controls button[aria-expanded=true]::after { transform:translateY(1px) rotate(225deg); }
 .view-controls button:hover:not(:disabled) { background:var(--color-control-hover); }
-.results .view-controls button:disabled { background:transparent; border-color:transparent; }
+.results .view-controls button:disabled { color:var(--color-disabled-text); background:var(--color-disabled-bg); border-color:var(--color-disabled-border); }
 #review-player.player-collapsed { display:none; }
 .review-player { padding:14px 20px; background:var(--color-surface-subtle); border-color:var(--color-border); }
 .review-media,#review-video { border-radius:10px; }
-#review-video { background:#132b3e; }
+#review-video { background:var(--color-video-surface); }
 .player-options button { background:var(--color-control); border-color:var(--color-control-border); }
 
 /* Readable rows, precise time alignment, and independent overview surfaces. */
@@ -72,8 +73,8 @@ textarea,input { caret-color:var(--color-primary); }
 .actions #save:not([hidden])~.download-wrap>#download-toggle:not(:disabled) { color:var(--color-label); background:var(--color-control); border-color:var(--color-control-border); }
 .actions #save:not([hidden])~.download-wrap>#download-toggle:hover:not(:disabled) { background:var(--color-control-hover); }
 .actions #download-toggle,.actions #save { height:40px; padding-inline:16px; }
-.actions #download-toggle:not(:disabled),.actions #save:not(:disabled) { color:#fff; background:var(--color-primary); border-color:var(--color-primary); }
-.actions #download-toggle:hover:not(:disabled),.actions #save:hover:not(:disabled) { background:var(--color-primary-hover); border-color:var(--color-primary-hover); }
+.actions #download-toggle:not(:disabled),.actions #save:not(:disabled) { color:var(--color-on-action); background:var(--color-action); border-color:var(--color-action); }
+.actions #download-toggle:hover:not(:disabled),.actions #save:hover:not(:disabled) { background:var(--color-action-hover); border-color:var(--color-action-hover); }
 .actions .download-wrap { flex-shrink:0; }
 .download-menu { width:280px; max-width:calc(100vw - 48px); max-height:min(560px,calc(100vh - 160px)); overflow-y:auto; overscroll-behavior:contain; padding:6px 6px 10px; border-radius:12px; background:var(--color-menu-surface); border-color:var(--color-border); box-shadow:var(--shadow-menu); }
 .download-menu button { height:36px; justify-content:flex-start; border:0; border-radius:7px; background:transparent; color:var(--color-label); }
@@ -82,8 +83,8 @@ textarea,input { caret-color:var(--color-primary); }
 .actions #download-toggle:disabled,.actions #save:disabled { color:var(--color-disabled-text); border-color:var(--color-disabled-border); background:var(--color-disabled-bg); }
 
 /* Menus and dialogs use the same ink, surfaces, and action hierarchy. */
-dialog { color:var(--color-ink); background:var(--color-surface); border-color:var(--color-border); border-radius:16px; box-shadow:0 16px 56px rgb(14 42 62 / 24%); }
-dialog::backdrop { background:rgb(15 42 61 / 45%); }
+dialog { color:var(--color-ink); background:var(--color-surface); border-color:var(--color-border); border-radius:16px; box-shadow:var(--shadow-dialog); }
+dialog::backdrop { background:var(--backdrop-dialog); }
 .dialog-header { padding:20px 24px; background:var(--color-toolbar-surface); border-color:var(--color-border); }
 .dialog-header h2 { font-size:18px; letter-spacing:-.25px; }
 .dialog-header button { background:transparent; border:0; color:var(--color-label); }
@@ -159,3 +160,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .setup .workflow-stages li { line-height:16px; }
 }
 @media(prefers-reduced-motion:reduce) { button { transition:none; } button:active:not(:disabled) { transform:none; } }
+
+.theme-changing body,.theme-changing .app-header,.theme-changing .panel,
+.theme-changing .result-top,.theme-changing .result-bottom,.theme-changing .subtitle-body,
+.theme-changing .review-overview,.theme-changing .progress-section,.theme-changing .settings-action,
+.theme-changing .download-menu,.theme-changing dialog {
+ transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease;
+}
+@media(prefers-reduced-motion:reduce) {
+ .theme-changing body,.theme-changing .app-header,.theme-changing .panel,
+ .theme-changing .result-top,.theme-changing .result-bottom,.theme-changing .subtitle-body,
+ .theme-changing .review-overview,.theme-changing .progress-section,.theme-changing .settings-action,
+ .theme-changing .download-menu,.theme-changing dialog { transition:none; }
+}

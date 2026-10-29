@@ -28,7 +28,7 @@
   color: var(--color-ink);
   border-color: var(--color-sidebar);
   display: flex; flex-direction: column; overflow: hidden;
-  color-scheme: light;
+  color-scheme: var(--ui-color-scheme);
 }
 .setup-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .setup section { border: 0; }

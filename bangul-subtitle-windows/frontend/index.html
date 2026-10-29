@@ -1,39 +1,40 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
   <base href="/">
   <link rel="icon" href="assets/images/bangwooli_logo.png" type="image/png">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>방울자막</title>
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
+  <script src="assets/theme.js?v=20261028-theme"></script>
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/tokens.css?v=20261028-blue-white"><link rel="stylesheet" href="assets/style.css?v=20261026-summary-progress"><link rel="stylesheet" href="assets/portal.css"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261028-blue-white">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261028-blue-white">
-  <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261015-wrap">
+  <link rel="stylesheet" href="assets/tokens.css?v=20261028-theme"><link rel="stylesheet" href="assets/style.css?v=20261028-theme"><link rel="stylesheet" href="assets/portal.css?v=20261028-theme"><link rel="stylesheet" href="assets/typography.css"><link rel="stylesheet" href="assets/header.css?v=20261028-theme">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261028-theme">
+  <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261027-progress-footer">
   <link rel="stylesheet" href="assets/quality-review.css">
   <script src="assets/quality-analysis.js?v=20261027-clip-retry" defer></script>
   <script src="assets/segment-editor.js?v=20261027-clip-retry" defer></script>
-  <link rel="stylesheet" href="assets/segment-editor.css?v=20261028-blue-harmony">
+  <link rel="stylesheet" href="assets/segment-editor.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/batch-download.css?v=20261028-blue-harmony">
-  <link rel="stylesheet" href="assets/korean-review.css?v=20261015-wrap">
+  <link rel="stylesheet" href="assets/korean-review.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/file-waveforms.css?v=20261028-open-waveform">
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261026-progress-green" defer></script>
   <script src="assets/progress-status.js?v=20261027-progress-footer" defer></script>
-  <script src="assets/video-review.js?v=20261028-blue-harmony" defer></script>
-  <script src="assets/app.js?v=20261027-clip-retry" defer></script>
+  <script src="assets/video-review.js?v=20261028-theme" defer></script>
+  <script src="assets/app.js?v=20261028-theme" defer></script>
   <script src="assets/server-control.js?v=20261022-shutdown" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261027-overview-panels">
   <script src="assets/analysis.js?v=20261028-overview-panels" defer></script>
   <script src="assets/whole-summary.js?v=20261028-ready-state" defer></script>
-  <script src="assets/batch-download.js?v=20261027-hide-revisions" defer></script>
+  <script src="assets/batch-download.js?v=20261028-theme" defer></script>
   <script src="assets/korean-review.js?v=20261022-shutdown" defer></script>
-  <link rel="stylesheet" href="assets/dictionary-learning.css">
+  <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
   <script src="assets/brand-easter-egg.js?v=20261015-10s" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261028-blue-white">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261028-theme">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true"><symbol id="i-edit-merge" viewBox="0 0 24 24"><path d="M3 4h5l4 8 4-8h5 M12 12v9 M8 17l4 4 4-4"/></symbol><symbol id="i-edit-split" viewBox="0 0 24 24"><path d="M5 4l14 16 M19 4L5 20 M3 4a2 2 0 104 0a2 2 0 10-4 0 M3 20a2 2 0 104 0a2 2 0 10-4 0"/></symbol><symbol id="i-edit-add" viewBox="0 0 24 24"><path d="M12 3v18 M3 12h18"/></symbol><symbol id="i-edit-time" viewBox="0 0 24 24"><path d="M12 8v5l4 2 M12 2a10 10 0 100 20a10 10 0 100-20"/></symbol><symbol id="i-edit-undo" viewBox="0 0 24 24"><path d="M8 4L3 9l5 5 M3 9h11a7 7 0 010 14"/></symbol><symbol id="i-edit-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol></svg>
@@ -56,7 +57,7 @@
   </div>
   <div class="connection">
    <span class="connection-status" role="status" aria-live="polite" aria-atomic="true"><span id="connection-dot" class="dot" aria-hidden="true"></span><span id="connection-text">연결 중</span></span>
-   <button id="server-shutdown" class="server-shutdown" type="button" disabled>서버 종료</button>
+   <button id="theme-toggle" class="theme-toggle" type="button" aria-label="다크 모드" aria-pressed="false" title="다크 모드로 전환"><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 13.2A9 9 0 0 1 10.8 3.2a9 9 0 1 0 10 10Z"/></svg></button><button id="server-shutdown" class="server-shutdown" type="button" disabled>서버 종료</button>
   </div>
  </div>
 </header>
@@ -90,7 +91,7 @@
   <div class="result-top">
    <h2 class="sr-only">자막 검토</h2>
    <div class="file-navigation"><div class="file-title"><svg><use href="#i-file"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
-   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content">영상 펼치기</button><button id="summary-toggle" type="button" aria-expanded="false" aria-controls="whole-summary" disabled>전체 요약</button><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="chapter-navigation" disabled>목차</button></div>
+   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="summary-toggle" type="button" aria-expanded="false" aria-controls="whole-summary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>전체 요약</span></button><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="chapter-navigation" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차</span></button></div>
   </div>
   <div id="review-player" class="review-player player-collapsed" hidden>
    <div id="player-content" class="player-content" hidden>
