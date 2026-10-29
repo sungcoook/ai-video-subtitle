@@ -418,5 +418,78 @@
     "physical IME and assistive technology",
     "long running work",
     "Figma comparison frames"
-  ]
+  ],
+  "verification_scope": "Status/header refinement at 5bad1fe; latest outline-only correction below",
+  "outline_correction": {
+    "base_commit": "5bad1fe61dfeb805bf5c2552f176a1d2cea47838",
+    "checks": 79,
+    "failures": [],
+    "errors": [],
+    "screenshots": 27,
+    "removed": "all light-sidebar left inset highlights",
+    "plain_white_border": "1px models, interval, video rows, new task",
+    "dark_conditions": [
+      {
+        "width": 1440,
+        "mode": "completed",
+        "equal": true
+      },
+      {
+        "width": 1440,
+        "mode": "draft",
+        "equal": true
+      },
+      {
+        "width": 1440,
+        "mode": "processing",
+        "equal": true
+      },
+      {
+        "width": 1440,
+        "mode": "failed",
+        "equal": true
+      },
+      {
+        "width": 1024,
+        "mode": "completed",
+        "equal": true
+      },
+      {
+        "width": 1024,
+        "mode": "draft",
+        "equal": true
+      },
+      {
+        "width": 1024,
+        "mode": "processing",
+        "equal": true
+      },
+      {
+        "width": 1024,
+        "mode": "failed",
+        "equal": true
+      },
+      {
+        "width": 390,
+        "mode": "completed",
+        "equal": true
+      },
+      {
+        "width": 390,
+        "mode": "draft",
+        "equal": true
+      },
+      {
+        "width": 390,
+        "mode": "processing",
+        "equal": true
+      },
+      {
+        "width": 390,
+        "mode": "failed",
+        "equal": true
+      }
+    ],
+    "full_suite_rerun": false
+  }
 }

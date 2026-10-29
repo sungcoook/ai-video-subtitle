@@ -167,26 +167,30 @@
 :root[data-theme=light] .setup .progress-foot,:root[data-theme=light] .setup .upload-guide summary,:root[data-theme=light] .setup .queue-number { font-size:11px; font-weight:400; }
 :root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup #interval-select,
-:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-border); box-shadow:inset 2px 0 var(--color-sidebar-selected-border); }
+:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-ink); box-shadow:none; }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup #interval-select:hover:not(:disabled) { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-selected); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-disabled-text); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border-left:0; padding-left:14px; box-shadow:inset 2px 0 var(--color-sidebar-selected-border); }
+:root[data-theme=light] .setup #interval-select:disabled { color:var(--color-sidebar-disabled-text); border-color:var(--color-sidebar-ink); }
+:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border:1px solid var(--color-sidebar-ink); padding-left:14px; box-shadow:none; }
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup #interval-select option:checked { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); }
 :root[data-theme=light] .setup .processing-stage { background:transparent; }
 :root[data-theme=light] .setup .processing-stage[data-active=true] { background:var(--color-sidebar-selected); color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .processing-stage[data-error=true] { background:var(--color-sidebar-error-surface); color:var(--color-sidebar-error-ink); }
-:root[data-theme=light] .setup .workflow-stages [data-state=active] { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); box-shadow:inset 2px 0 var(--color-sidebar-selected-border); padding-inline:6px; border-radius:4px; }
+:root[data-theme=light] .setup .workflow-stages [data-state=active] { color:var(--color-sidebar-ink); background:var(--color-sidebar-selected); box-shadow:none; padding-inline:6px; border-radius:4px; }
 
-/* Flat light-sidebar buttons; selection markers and keyboard outlines carry state. */
-:root[data-theme=light] .setup button { border-color:transparent; box-shadow:none; }
-:root[data-theme=light] .setup button:hover:not(:disabled),:root[data-theme=light] .setup button:disabled { border-color:transparent; }
-:root[data-theme=light] .setup .model-grid button[aria-checked=true] { border-color:transparent; box-shadow:inset 2px 0 var(--color-sidebar-selected-border); }
-:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { border-color:transparent; }
-:root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { border-color:transparent; }
+/* Flat light-sidebar buttons; ordinary borders and keyboard outlines carry state. */
+:root[data-theme=light] .setup button { border-color:var(--color-sidebar-button-border,transparent); box-shadow:none; }
+:root[data-theme=light] .setup button:hover:not(:disabled),:root[data-theme=light] .setup button:disabled { border-color:var(--color-sidebar-button-border,transparent); }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true] { border-color:var(--color-sidebar-button-border,transparent); box-shadow:none; }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { border-color:var(--color-sidebar-button-border,transparent); }
+:root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { border-color:var(--color-sidebar-button-border,transparent); }
 :root[data-theme=light] .setup button:active:not(:disabled) { background:var(--color-sidebar-action-active); }
 :root[data-theme=light] .setup ::selection { background:var(--color-sidebar-selected); color:var(--color-sidebar-ink); }
 
-:root[data-theme=light] .setup button:not(.primary):hover:not(:disabled) { background:var(--color-sidebar-hover); border-color:transparent; }
+:root[data-theme=light] .setup button:not(.primary):hover:not(:disabled) { background:var(--color-sidebar-hover); border-color:var(--color-sidebar-button-border,transparent); }
 :root[data-theme=light] .setup button:active:hover:not(:disabled),:root[data-theme=light] .setup .settings-action button.primary:active:not(:disabled) { background:var(--color-sidebar-action-active); }
+
+/* Plain white outlines replace one-sided selection highlights. */
+:root[data-theme=light] .setup .model-grid,:root[data-theme=light] .setup #new-batch { --color-sidebar-button-border:var(--color-sidebar-ink); }
+:root[data-theme=light] .setup .queue-row { border:1px solid var(--color-sidebar-ink); box-shadow:none; }
