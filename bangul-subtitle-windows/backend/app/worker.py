@@ -404,7 +404,7 @@ class Worker:
         if kind == JOB_CLIP_RETRY:
             self.clip_retries.failed(target)
         elif kind == JOB_ANALYSIS:
-            self.analyses._update(target, state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
+            self.analyses._update(target, state='failed', error='목차 상태 저장에 실패했습니다. 다시 시도해주세요.')
         elif kind == JOB_SUMMARY:
             self.summaries.storage_failed(target, cause=cause, recovery_attempt=recovery_attempt)
         elif kind == JOB_BATCH:
