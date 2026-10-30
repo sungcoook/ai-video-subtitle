@@ -207,3 +207,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .result-bottom #batch-download-job { order: 0; flex-basis: 100%; }
  .result-bottom #compare,.actions #cancel { margin-right: 0; }
 }
+@media (max-width: 760px) {
+ /* Download gets its own full-width row under the two edit buttons. */
+ .actions > .download-wrap { grid-column: 1 / -1; }
+ /* The list sizes to its videos (up to 240px) so the review panel appears sooner. */
+ .setup .queue-section { height: auto; min-height: 0; }
+ .setup .queue { flex: none; min-height: 56px; max-height: 240px; }
+}
