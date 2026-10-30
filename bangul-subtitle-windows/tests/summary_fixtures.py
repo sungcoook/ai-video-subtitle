@@ -4,10 +4,10 @@ import json
 
 def answer(prompt,schema):
     if 'summary' in schema['properties'] or 'note' in schema['properties']:
-        from backend.app.sentence_segmentation import _analyzer
+        from backend.app.sentence_segmentation import kiwi_analyzer
         marker='목차별 내부 요약:\n' if 'summary' in schema['properties'] else '자료:\n'
         rows=json.JSONDecoder().raw_decode(prompt.split(marker)[1])[0]
-        texts=list(dict.fromkeys(s.text.rstrip('. ') + '.' for row in rows for s in _analyzer().split_into_sents(row['text'], return_tokens=True)))
+        texts=list(dict.fromkeys(s.text.rstrip('. ') + '.' for row in rows for s in kiwi_analyzer().split_into_sents(row['text'], return_tokens=True)))
         if 'note' in schema['properties']:return dict(note=' '.join(texts[:4]))
         # Test doubles verify transport/lifecycle, never generated quality.
         if len(texts)<3:texts.insert(0,'이 강의는 '+rows[0]['title']+'의 내용을 다룹니다.')

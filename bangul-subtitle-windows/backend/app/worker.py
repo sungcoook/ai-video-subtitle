@@ -1,3 +1,41 @@
+"""
+worker.py - 음성 인식·목차·요약·구간 다시 인식·MP4 렌더를 한 줄로 세워 처리하는 단일 작업 스레드.
+
+전체 흐름에서의 위치:
+  main.create_app 이 Worker 하나를 만들고 start() 로 스레드 'subtitle-worker' 를 띄운다.
+  API(시작·재시도·구간 다시 인식·MP4 생성)와 Analyses·Summaries·ClipRetries 가 submit_*() 로 큐에 넣고,
+  이 스레드만 꺼내 실행한다. 결과는 Store(DB)에 저장되어 처리 현황·검토 화면에 나타난다.
+
+핵심 원칙:
+  1. 단일 직렬 스레드. 무거운 추론과 렌더는 언제나 이 스레드 하나에서만 돈다(동시에 두 모델을 쓰지 않음).
+  2. 영상별 처리 순서는 STT → 목차 경계 → 목차 제목 → 전체 요약이다(ENGINEERING 5.1).
+     한 영상의 네 단계를 다 끝낸 뒤에야 다음 영상의 STT 를 시작한다.
+  3. 모델 해제 규칙.
+     - STT 모델은 목차 단계 전에 버린다(prepare_text_model).
+     - 텍스트 모델(LLM)은 두 개가 동시에 메모리에 있으면 안 된다(release_text_models).
+     - 큐가 비면 텍스트 모델도 모두 닫는다.
+  4. 정지·일시중지.
+     - 사용자 정지: job.state='stop_requested' → 다음 checkpoint() 에서 JobStopped → acknowledge_stop.
+     - 일시중지(묶음 state 가 running 이 아님): 지금 돌고 있는 네이티브 단계는 끝까지 두고,
+       시작하지 않은 단계와 뒤 영상은 그대로 남겨 재시작할 때 이어서 한다.
+     - 앱 종료: stop_event → InterruptedError 로 현재 작업을 실패 처리한다.
+  5. 건강 상태(health).
+     - recovering: 실패 상태를 DB 에 기록하는 중. 그동안 새 작업을 받지 않는다.
+     - fault: 실패 상태조차 저장하지 못했거나 모델 해제에 실패함. 이후 모델·파일 쓰기를 모두 멈추고
+       서버 재시작을 안내한다(state='blocked').
+
+큐 항목 형식:
+  (JOB_BATCH, batch_id) / (JOB_ANALYSIS, run_id) / (JOB_SUMMARY, run_id) / (JOB_CLIP_RETRY, run_id)
+  (JOB_RENDER, render_id, srt 바이트, cancel_event, max_bytes, reserve_bytes)
+  None 은 종료 신호다(close).
+
+의존:
+    store             - 작업·묶음·렌더 상태 저장
+    checkpoints       - 확정 디코딩 창 단위 재개(checkpoint_manager, _process_job 안에서 지연 import)
+    media_probe       - require_audio_track (모델 로딩 전 오디오 트랙 재검사)
+    recognition_model - create_whisper_model
+    workflow_status   - snapshot (처리 현황 화면용 진행 상태, 지연 import)
+"""
 import gc
 import logging
 import os
@@ -8,88 +46,116 @@ import threading
 import time
 
 from .errors import DomainError, JobStopped
+# 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
 
+# ---------------------------------------------------------------------------
+# 큐 항목 종류와 상수
+# ---------------------------------------------------------------------------
+
+JOB_BATCH = 'batch'               # 묶음(여러 영상) 처리
+JOB_ANALYSIS = 'analysis'         # 목차 생성 요청 하나
+JOB_SUMMARY = 'summary'           # 전체 요약 요청 하나
+JOB_CLIP_RETRY = 'clip_retry'     # 구간 다시 인식 요청 하나
+JOB_RENDER = 'render'             # 자막 입힌 MP4 렌더 하나
+
+IDLE_POLL_SECONDS = 5             # 큐가 비었을 때 pending 요청을 다시 살펴보는 간격(ENGINEERING 5.1)
+RECOVERY_ATTEMPTS = 2             # 실패 상태 기록 재시도 횟수(추론은 다시 하지 않음)
+RECOVERY_RETRY_DELAY = .1         # 재시도 사이 대기(초)
+RENDER_POLL_SECONDS = .25         # FFmpeg 진행 중 취소·용량·디스크 검사 간격(초)
+RENDER_TERMINATE_GRACE = 5        # terminate 후 kill 하기 전 기다리는 시간(초)
+WHISPER_WEIGHTS = 'model.bin'     # CTranslate2 변환 가중치 파일. 크기·수정 시각이 바뀌면 모델을 다시 연다
+
+# 처리 중이 아닌 영상의 화면 단계 표시(처리 현황 progress_snapshot)
+PHASE_BY_JOB_STATE = {'completed': 'completed', 'failed': 'failed', 'waiting': 'queued', 'queued': 'queued'}
+
+# MP4 렌더 자막 필터. 파일 이름은 서버가 만든 ASCII 이름을 cwd 기준으로 써서 Windows 경로 이스케이프를 피한다.
+SUBTITLE_FILTER = ("subtitles=filename=captions.srt:charenc=UTF-8:"
+                   "force_style='FontName=Malgun Gothic,FontSize=20,Outline=1,MarginV=18'")
+
+
+# ---------------------------------------------------------------------------
+# Worker
+# ---------------------------------------------------------------------------
 
 class Worker:
-    """One owned thread serializes inference and video rendering."""
+    """추론과 영상 렌더를 직렬로 처리하는 단일 스레드 소유자.
+
+    호출: main.create_app (생성·start·close), API 라우트와 각 서비스(submit_*)
+    주의: 스레드 사이에 공유되는 activity·fault·recovering 은 activity_lock 으로만 읽고 쓴다.
+          analyses·summaries·clip_retries 는 생성 뒤 main 이 붙여 준다(None 일 수 있음).
+    """
+
     def __init__(self, store, settings, model_factory=None):
-        self.store, self.settings = store, settings
-        self.model_factory = model_factory
+        self.store = store
+        self.settings = settings
+        self.model_factory = model_factory   # 테스트가 주입하는 가짜 STT 모델 생성기
         self.queue = queue.Queue()
         self.analyses = None
         self.summaries = None
         self.clip_retries = None
         self.stop_event = threading.Event()
         self.thread = None
+        # 지금 메모리에 있는 STT 모델과 그 신원(같은 키면 다시 불러오지 않는다)
         self.model = None
         self.model_name = None
         self.model_key = None
         self.model_cpu_threads = None
-        self.process = None
+        self.process = None                  # 실행 중인 FFmpeg 프로세스
         self.activity_lock = threading.Lock()
-        self.activity = {}
+        self.activity = {}                   # job_id → 화면용 처리 단계·시각(DB 에 저장하지 않음)
         self.fault = None
         self.recovering = False
+        # 묶음 처리 안에서 바로 실행 중인 목차·요약 요청. 실패하면 그 요청도 함께 실패로 기록한다.
         self.inline_operation = None
 
+    # -----------------------------------------------------------------------
+    # 상태 조회
+    # -----------------------------------------------------------------------
+
     def health(self):
+        """작업 스레드 상태. /api/config 의 worker 항목과 처리 현황(progress_snapshot)에 실린다.
+
+        state: blocked(fault) / recovering / ready / stopped
+        accepting 이 False 면 새 작업 요청은 503 으로 거절된다(ensure_available).
+        """
         with self.activity_lock:
             fault = dict(self.fault) if self.fault else None
             recovering = self.recovering
         alive = bool(self.thread and self.thread.is_alive())
-        return {'alive': alive, 'accepting': alive and not fault and not recovering and not self.stop_event.is_set(),
-                'state': 'blocked' if fault else 'recovering' if recovering else 'ready' if alive else 'stopped',
-                'error': fault['message'] if fault else '작업 오류 복구 중입니다. 실패 상태 기록을 확인하고 있습니다.' if recovering else None,
-                'cpu': {'logical_processors': os.cpu_count() or 1,
-                        'configured_threads': self.settings.cpu_threads,
-                        'loaded_model_threads': self.model_cpu_threads if self.model is not None else None}}
+        if fault:
+            state = 'blocked'
+            error = fault['message']
+        elif recovering:
+            state = 'recovering'
+            error = '작업 오류 복구 중입니다. 실패 상태 기록을 확인하고 있습니다.'
+        else:
+            state = 'ready' if alive else 'stopped'
+            error = None
+        return {
+            'alive': alive,
+            'accepting': alive and not fault and not recovering and not self.stop_event.is_set(),
+            'state': state,
+            'error': error,
+            'cpu': {
+                'logical_processors': os.cpu_count() or 1,
+                'configured_threads': self.settings.cpu_threads,
+                'loaded_model_threads': self.model_cpu_threads if self.model is not None else None,
+            },
+        }
 
     def ensure_available(self):
+        """새 작업을 받을 수 없으면 화면에 보여 줄 이유와 함께 503 을 던진다."""
         if not self.health()['accepting']:
-            raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.', 503)
-
-    def _recover_operation(self, item, *, cause=None, recovery_attempt=None):
-        if item[0] == 'clip_retry':
-            self.clip_retries.failed(item[1])
-        elif item[0] == 'analysis':
-            self.analyses._update(item[1], state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
-        elif item[0] == 'summary':
-            self.summaries.storage_failed(item[1], cause=cause, recovery_attempt=recovery_attempt)
-        elif item[0] == 'batch':
-            if self.inline_operation:
-                self._recover_operation(self.inline_operation, cause=cause, recovery_attempt=recovery_attempt)
-                self.inline_operation = None
-            for job in self.store.batch(item[1])['jobs']:
-                if job['state'] in ('processing', 'queued'):
-                    self.store.fail_job(job['id'], '작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.')
-                # Conditional writes recheck current state, not this snapshot.
-                self.store.acknowledge_stop(job['id'])
-            self.store.finish_batch(item[1])
-        else:
-            self.store.update_render(item[1], 'failed', error='렌더링 저장 오류가 발생했습니다.')
-
-    def _recover_safely(self, item, original):
-        # Retry only failure-state recording, never inference or completed work.
-        with self.activity_lock:
-            self.recovering = True
-        for attempt in range(2):
-            try:
-                self._recover_operation(item, cause=original, recovery_attempt=attempt+1)
-                with self.activity_lock:
-                    self.recovering = False
-                return
-            except Exception as recovery:
-                logging.error('Worker recovery failed: operation=%s recovery=%s attempt=%s',
-                              type(original).__name__, type(recovery).__name__, attempt+1)
-                if not attempt and not self.stop_event.wait(.1):
-                    continue
-                with self.activity_lock:
-                    self.fault = {'message': '작업 상태를 저장하지 못해 처리를 중단했습니다. 디스크 공간·DB 권한을 확인한 뒤 서버를 정상 재시작해주세요.'}
-                    self.recovering = False
-                return
+            raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.',
+                              503)
 
     def set_phase(self, job_id, phase, progress=False):
+        """영상의 화면용 처리 단계를 기록한다(메모리만, DB 저장 없음).
+
+        phase_started 는 단계가 바뀔 때만 갱신한다. progress=True 면 '진행이 실제로 있었던 시각'을 남겨
+        화면이 멈춤 여부를 판단한다. 모델 로딩을 시작하면 이전 진행 시각을 지운다.
+        """
         now = time.time()
         with self.activity_lock:
             item = self.activity.setdefault(job_id, {})
@@ -101,31 +167,44 @@ class Worker:
                 item['progress_updated'] = now
 
     def progress_snapshot(self, batch):
-        """Read-only telemetry; no database migration or predicted percentages."""
+        """처리 현황 화면(GET·SSE)용 묶음 진행 상태를 만든다. 읽기 전용이며 예상 퍼센트를 지어내지 않는다.
+
+        입력: batch - store.batch() 결과
+        출력: batch 에 영상별 processing_phase·workflow_*·worker(health) 를 더한 사전.
+              목차·요약 상태를 읽지 못하면 workflow_state='unavailable' 과 storage_error 로 대신 알린다.
+        """
         with self.activity_lock:
-            activity = {j['id']: dict(self.activity.get(j['id'], {})) for j in batch['jobs']}
+            activity = {job['id']: dict(self.activity.get(job['id'], {})) for job in batch['jobs']}
         jobs = []
         for job in batch['jobs']:
             status = activity[job['id']]
             if job['state'] != 'processing':
-                status['processing_phase'] = {'completed': 'completed', 'failed': 'failed',
-                    'waiting': 'queued', 'queued': 'queued'}.get(job['state'], job['state'])
+                status['processing_phase'] = PHASE_BY_JOB_STATE.get(job['state'], job['state'])
             jobs.append({**job, **status})
-        from .workflow_status import snapshot
+        from .workflow_status import snapshot   # 테스트가 workflow_status.snapshot 을 patch 한다
         try:
-            if batch.get('storage_error'): raise OSError('Snapshot unavailable')
+            if batch.get('storage_error'):
+                raise OSError('Snapshot unavailable')
             result = snapshot(self.store, {**batch, 'jobs': jobs}, self.analyses, self.summaries)
         except Exception as exc:
             logging.error('Workflow progress read failed (%s)', type(exc).__name__)
-            result = {**batch, 'jobs':[{**j,'workflow_state':'unavailable','workflow_phase':'workflow_unavailable'} for j in jobs],
-                      'workflow_completed':0, 'storage_error':batch.get('storage_error') or '목차·요약 진행 상태를 읽지 못했습니다. 디스크·DB 상태를 확인해주세요.'}
+            unavailable = [{**job, 'workflow_state': 'unavailable', 'workflow_phase': 'workflow_unavailable'}
+                           for job in jobs]
+            result = {**batch, 'jobs': unavailable, 'workflow_completed': 0,
+                      'storage_error': batch.get('storage_error')
+                      or '목차·요약 진행 상태를 읽지 못했습니다. 디스크·DB 상태를 확인해주세요.'}
         return {**result, 'worker': self.health()}
+
+    # -----------------------------------------------------------------------
+    # 시작·종료와 작업 제출
+    # -----------------------------------------------------------------------
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name='subtitle-worker', daemon=True)
         self.thread.start()
 
     def close(self):
+        """서버 종료(lifespan)에서 부른다. 텍스트 모델·FFmpeg 를 닫고 스레드가 끝날 때까지 기다린다."""
         self.stop_event.set()
         if self.summaries:
             self.summaries.close()
@@ -135,27 +214,40 @@ class Worker:
             self.process.terminate()
         self.queue.put(None)
         if self.thread:
-            # Retain the OS instance lock until this thread has actually stopped.
+            # 스레드가 실제로 멈출 때까지 OS 인스턴스 잠금을 놓지 않기 위해 기다린다.
             self.thread.join()
 
     def submit_batch(self, batch_id):
         self.ensure_available()
-        self.queue.put(('batch', batch_id))
+        self.queue.put((JOB_BATCH, batch_id))
 
     def submit_analysis(self, run_id):
         self.ensure_available()
-        self.queue.put(('analysis', run_id))
+        self.queue.put((JOB_ANALYSIS, run_id))
 
     def submit_summary(self, run_id):
         self.ensure_available()
-        self.queue.put(('summary', run_id))
+        self.queue.put((JOB_SUMMARY, run_id))
 
     def submit_clip_retry(self, run_id):
         self.ensure_available()
-        self.queue.put(('clip_retry', run_id))
+        self.queue.put((JOB_CLIP_RETRY, run_id))
+
+    def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
+        self.ensure_available()
+        self.queue.put((JOB_RENDER, render_id, srt, cancel_event, max_bytes, reserve_bytes))
+
+    # -----------------------------------------------------------------------
+    # 모델 적재·해제
+    # -----------------------------------------------------------------------
 
     def release_text_models(self, keep=None):
-        """Only the serial worker switches stages; never keep two LLMs resident."""
+        """목차·요약 서비스가 들고 있는 텍스트 모델(LLM)을 닫는다. keep 으로 넘긴 모델만 남긴다.
+
+        왜: 단계를 바꾸는 것은 이 직렬 Worker 뿐이며, LLM 두 개가 동시에 메모리에 있으면 안 된다.
+            두 서비스가 같은 모델 객체를 공유하면 한 번만 닫는다.
+        주의: 닫기에 실패하면 메모리 상태를 믿을 수 없으므로 fault 로 새 추론을 막고 503 을 던진다.
+        """
         seen = set()
         for service in (self.analyses, self.summaries):
             if service and service.model is not keep and id(service.model) not in seen:
@@ -168,89 +260,78 @@ class Worker:
                     raise DomainError(self.fault['message'], 503) from exc
 
     def prepare_text_model(self, service):
+        """목차·요약 단계 직전에 STT 모델을 버리고, service 의 모델을 뺀 나머지 LLM 을 닫는다."""
         self.model = self.model_name = self.model_key = None
         gc.collect()
         self.release_text_models(keep=service.model)
 
-    def submit_render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
-        self.ensure_available()
-        self.queue.put(('render', render_id, srt, cancel_event, max_bytes, reserve_bytes))
-
     def load_model(self, name, repo_id=None):
-        from .config import MODEL_REPOS, ACTIVE_MODELS
+        """작업에 저장된 STT 모델을 불러온다. 같은 모델·파일·스레드 수면 이미 있는 것을 다시 쓴다.
+
+        입력: name - 'small'·'medium'·'turbo' (config.ACTIVE_MODELS), repo_id - 작업에 저장된 저장소 ID
+        주의: 로컬 파일이 없으면 다른 모델로 대체하지 않고 실패시킨다(사용자 확정 요구).
+        """
+        from .config import ACTIVE_MODELS, MODEL_REPOS
         if name not in ACTIVE_MODELS:
             raise DomainError('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409)
         repo_id = repo_id or MODEL_REPOS[name]
         path = self.settings.model_path(name, repo_id)
-        weights = 'model.bin'
-        signature = ((path / weights).stat().st_size, (path / weights).stat().st_mtime_ns) if path else None
+        signature = None
+        if path:
+            weights = (path / WHISPER_WEIGHTS).stat()
+            signature = (weights.st_size, weights.st_mtime_ns)
         key = (name, repo_id, str(path), signature, self.settings.cpu_threads)
-        if self.model_key != key or self.model is None:
-            self.model = None
-            self.model_name = None
-            self.model_key = None
-            gc.collect()
-            if self.model_factory:
-                self.model = self.model_factory(name)
-            else:
-                if not path:
-                    raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
-                from .recognition_model import create_whisper_model
-                self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
-                                         local_files_only=True, cpu_threads=self.settings.cpu_threads)
-            self.model_name = name
-            self.model_key = key
-            self.model_cpu_threads = self.settings.cpu_threads
-            logging.getLogger('uvicorn.error').info(
-                'CPU inference: model=%s threads=%s logical_processors=%s',
-                name, self.model_cpu_threads, os.cpu_count() or 1)
+        if self.model_key == key and self.model is not None:
+            return self.model
+
+        # 새 모델을 만들기 전에 이전 모델을 먼저 놓아 두 모델이 겹쳐 메모리에 올라가지 않게 한다.
+        self.model = None
+        self.model_name = None
+        self.model_key = None
+        gc.collect()
+        if self.model_factory:
+            self.model = self.model_factory(name)
+        else:
+            if not path:
+                raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
+            from .recognition_model import create_whisper_model
+            self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
+                                              local_files_only=True, cpu_threads=self.settings.cpu_threads)
+        self.model_name = name
+        self.model_key = key
+        self.model_cpu_threads = self.settings.cpu_threads
+        logging.getLogger('uvicorn.error').info(
+            'CPU inference: model=%s threads=%s logical_processors=%s',
+            name, self.model_cpu_threads, os.cpu_count() or 1)
         return self.model
 
+    def _drop_speech_model(self):
+        self.model = self.model_name = self.model_key = None
+        self.model_cpu_threads = None
+        gc.collect()
+
+    # -----------------------------------------------------------------------
+    # 스레드 본체
+    # -----------------------------------------------------------------------
+
     def run(self):
+        """큐에서 항목을 하나씩 꺼내 처리한다. 큐가 IDLE_POLL_SECONDS 동안 비면 pending 작업을 다시 살핀다."""
         while not self.stop_event.is_set():
             try:
-                item = self.queue.get(timeout=5)
+                item = self.queue.get(timeout=IDLE_POLL_SECONDS)
             except queue.Empty:
                 if self.analyses and not self.stop_event.is_set():
-                    try:
-                        # A missing local model keeps this video's remaining
-                        # stages pending; resume it before any later video's STT.
-                        for batch in self.store.batches():
-                            if batch['state'] == 'running':
-                                try: self.batch(batch['id'])
-                                except Exception as exc: self._recover_safely(('batch', batch['id']), exc)
-                            if self.fault: break
-                        if self.fault: continue
-                        self.analyses.recover()
-                        if self.summaries: self.summaries.recover()
-                    except Exception as exc:
-                        logging.error('Analysis request scan failed (%s)', type(exc).__name__)
+                    self._resume_idle_work()
                 continue
             try:
                 if item is None:
                     return
                 if self.fault:
-                    # No more model/file writes after unrecoverable state loss.
+                    # 상태를 잃은 뒤에는 모델·파일 쓰기를 더 하지 않는다. 큐만 비운다.
                     continue
-                if item[0] in ('analysis','summary'):
-                    service = self.analyses if item[0]=='analysis' else self.summaries
-                    self.prepare_text_model(service)
-                    service.execute(item[1])
-                elif item[0] == 'clip_retry':
-                    self.release_text_models()
-                    try:self.clip_retries.execute(item[1])
-                    finally:
-                        self.model = self.model_name = self.model_key = None
-                        self.model_cpu_threads = None
-                        gc.collect()
-                elif item[0] == 'batch':
-                    self.release_text_models()
-                    self.batch(item[1])
-                else:
-                    self.release_text_models()
-                    self.render(*item[1:])
+                self._dispatch(item)
             except Exception as exc:
-                # No media paths or subtitle content in logs.
+                # 로그에 미디어 경로나 자막 내용을 남기지 않는다.
                 logging.error('Worker operation failed (%s)', type(exc).__name__)
                 if item:
                     self._recover_safely(item, exc)
@@ -259,134 +340,245 @@ class Worker:
                     try:
                         self.release_text_models()
                     except Exception as cleanup:
-                        # release_text_models already blocks future inference.
-                        # Keep recovery/queue accounting alive after close failure.
+                        # release_text_models 가 이미 fault 로 다음 추론을 막았다.
+                        # 닫기에 실패해도 복구·큐 정리는 계속 돌아야 한다.
                         logging.error('Text model cleanup failed (%s)', type(cleanup).__name__)
-                if item and item[0] == 'batch':
-                    # Terminal progress is derived from the Store snapshot; do
-                    # not retain one activity entry for every historical job.
+                if item and item[0] == JOB_BATCH:
+                    # 끝난 영상의 진행 표시는 Store 스냅숏에서 다시 만든다. 지난 작업 기록을 쌓아 두지 않는다.
                     with self.activity_lock:
                         self.activity.clear()
                 self.queue.task_done()
 
+    def _dispatch(self, item):
+        """큐 항목 종류별 실행. 각 종류에 맞게 모델을 먼저 정리한 뒤 실행한다."""
+        kind = item[0]
+        if kind in (JOB_ANALYSIS, JOB_SUMMARY):
+            service = self.analyses if kind == JOB_ANALYSIS else self.summaries
+            self.prepare_text_model(service)
+            service.execute(item[1])
+        elif kind == JOB_CLIP_RETRY:
+            self.release_text_models()
+            try:
+                self.clip_retries.execute(item[1])
+            finally:
+                self._drop_speech_model()
+        elif kind == JOB_BATCH:
+            self.release_text_models()
+            self.batch(item[1])
+        else:
+            self.release_text_models()
+            self.render(*item[1:])
+
+    def _resume_idle_work(self):
+        """큐가 비었을 때: running 묶음을 이어서 처리하고, 남은 목차·요약 요청을 다시 큐에 올린다.
+
+        왜: 로컬 모델이 없어 pending 으로 남은 영상은 그 영상의 남은 단계를 다른 영상의 STT 보다 먼저
+            이어서 해야 한다(영상 단위 순서 보장).
+        """
+        try:
+            for batch in self.store.batches():
+                if batch['state'] == 'running':
+                    try:
+                        self.batch(batch['id'])
+                    except Exception as exc:
+                        self._recover_safely((JOB_BATCH, batch['id']), exc)
+                if self.fault:
+                    return
+            self.analyses.recover()
+            if self.summaries:
+                self.summaries.recover()
+        except Exception as exc:
+            logging.error('Analysis request scan failed (%s)', type(exc).__name__)
+
+    # -----------------------------------------------------------------------
+    # 실패 기록(복구)
+    # -----------------------------------------------------------------------
+
+    def _recover_operation(self, item, *, cause=None, recovery_attempt=None):
+        """실패한 큐 항목의 상태를 '실패'로 DB 에 기록한다. 추론이나 완료된 작업은 다시 하지 않는다.
+
+        묶음이면: 처리 중이던 인라인 목차·요약도 실패로 적고, processing·queued 영상을 실패로 바꾸고,
+        정지 요청을 확인 처리한 뒤 묶음을 끝낸다.
+        """
+        kind, target = item[0], item[1]
+        if kind == JOB_CLIP_RETRY:
+            self.clip_retries.failed(target)
+        elif kind == JOB_ANALYSIS:
+            self.analyses._update(target, state='failed', error='요약 상태 저장에 실패했습니다. 다시 시도해주세요.')
+        elif kind == JOB_SUMMARY:
+            self.summaries.storage_failed(target, cause=cause, recovery_attempt=recovery_attempt)
+        elif kind == JOB_BATCH:
+            if self.inline_operation:
+                self._recover_operation(self.inline_operation, cause=cause,
+                                        recovery_attempt=recovery_attempt)
+                self.inline_operation = None
+            for job in self.store.batch(target)['jobs']:
+                if job['state'] in ('processing', 'queued'):
+                    self.store.fail_job(job['id'], '작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.')
+                # 조건부 쓰기라 이 스냅숏이 아니라 DB 의 현재 상태를 다시 확인한다.
+                self.store.acknowledge_stop(job['id'])
+            self.store.finish_batch(target)
+        else:   # JOB_RENDER
+            self.store.update_render(target, 'failed', error='렌더링 저장 오류가 발생했습니다.')
+
+    def _recover_safely(self, item, original):
+        """실패 상태 기록을 RECOVERY_ATTEMPTS 번까지 시도한다. 그래도 안 되면 fault 로 Worker 를 멈춘다.
+
+        재시도하는 것은 '실패 기록'뿐이며 추론이나 완료된 작업은 다시 하지 않는다.
+        기록하는 동안 recovering=True 라 새 작업 요청은 거절된다.
+        """
+        with self.activity_lock:
+            self.recovering = True
+        for attempt in range(RECOVERY_ATTEMPTS):
+            try:
+                self._recover_operation(item, cause=original, recovery_attempt=attempt + 1)
+                with self.activity_lock:
+                    self.recovering = False
+                return
+            except Exception as recovery:
+                logging.error('Worker recovery failed: operation=%s recovery=%s attempt=%s',
+                              type(original).__name__, type(recovery).__name__, attempt + 1)
+                # 첫 실패는 잠깐 기다렸다 한 번 더 시도한다(종료 중이면 바로 fault).
+                if not attempt and not self.stop_event.wait(RECOVERY_RETRY_DELAY):
+                    continue
+                with self.activity_lock:
+                    self.fault = {'message': '작업 상태를 저장하지 못해 처리를 중단했습니다. 디스크 공간·DB 권한을 확인한 뒤 서버를 정상 재시작해주세요.'}
+                    self.recovering = False
+                return
+
+    # -----------------------------------------------------------------------
+    # 묶음 처리: 영상 하나씩 STT → 목차 → 제목 → 요약
+    # -----------------------------------------------------------------------
+
     def batch(self, batch_id):
+        """묶음의 영상을 순서대로 처리한다. 한 영상의 파생 단계까지 끝나야 다음 영상으로 간다.
+
+        주의: 파생 단계가 pending(로컬 모델 없음 등)이면 묶음을 running 으로 둔 채 돌아간다.
+              다음 유휴 검사(_resume_idle_work)에서 같은 영상부터 이어서 하며, 절대 건너뛰지 않는다.
+              초기화(reset) 중 삭제된 묶음이면 조용히 끝낸다.
+        """
         try:
             batch = self.store.batch(batch_id)
         except DomainError as exc:
             with self.store.connection() as db:
-                removed=db.execute('SELECT 1 FROM reset_intents WHERE batch_id=?',(batch_id,)).fetchone()
-            if exc.status==404 and removed: return
+                removed = db.execute('SELECT 1 FROM reset_intents WHERE batch_id=?', (batch_id,)).fetchone()
+            if exc.status == 404 and removed:
+                return
             raise
-        if batch['state'] != 'running': return
+        if batch['state'] != 'running':
+            return
         for public in batch['jobs']:
             if self.stop_event.is_set():
                 break
-            if not self._batch_running(batch_id): break
+            if not self._batch_running(batch_id):
+                break
             if public['state'] == 'queued' and self.store.claim_job(public['id']):
                 self.release_text_models()
                 self._process_job(self.store.job(public['id']))
             if self.store.job(public['id'])['state'] == 'completed':
                 if not self._finish_video(public['id'], batch_id):
                     self.release_text_models()
-                    return  # Pending resource: keep the batch active, never skip ahead.
+                    return
         self.store.finish_batch(batch_id)
         self.release_text_models()
 
     def _batch_running(self, batch_id):
-        # Do not reload every video's metadata on every stage/idle retry.
+        # 단계마다·유휴 재시도마다 모든 영상 정보를 다시 읽지 않도록 묶음 상태만 본다.
         with self.store.connection() as db:
             row = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
-            return bool(row and row['state']=='running')
+            return bool(row and row['state'] == 'running')
 
     def _finish_video(self, job_id, batch_id):
-        """Run derived stages inline on this worker, never wait on its own queue."""
+        """STT 가 끝난 영상의 목차·요약 단계를 이 스레드에서 바로 실행한다.
+
+        왜 큐에 넣지 않는가: 이 Worker 가 자기 큐를 기다리면 지금 실행 중인 batch 항목이 끝나지 않아
+            교착된다. 그래서 recover(enqueue=False) 로 요청 ID 만 받아 그 자리에서 execute 한다.
+        출력: True - 다음 영상으로 가도 됨(완료·실패·일시중지)
+              False - 요청이 아직 queued·running(pending) 이라 이 영상에서 기다려야 함
+        """
         for service in (self.analyses, self.summaries):
-            if not service or self.stop_event.is_set(): continue
-            # Pausing waits for the current native stage to finish, then keeps
-            # unstarted stages and all later videos intact for restart.
-            if not self._batch_running(batch_id): return True
-            for rid in service.recover(job_id, enqueue=False) or []:
-                self.inline_operation = ('analysis' if service is self.analyses else 'summary', rid)
+            if not service or self.stop_event.is_set():
+                continue
+            # 일시중지는 지금 네이티브 단계가 끝나기를 기다린 뒤, 시작 전 단계와 뒤 영상을 그대로 둔다.
+            if not self._batch_running(batch_id):
+                return True
+            kind = JOB_ANALYSIS if service is self.analyses else JOB_SUMMARY
+            for run_id in service.recover(job_id, enqueue=False) or []:
+                self.inline_operation = (kind, run_id)
                 self.prepare_text_model(service)
-                service.execute(rid)
+                service.execute(run_id)
                 self.inline_operation = None
-            status = service.status(job_id)
-            if status['status'] in ('queued','running'):
+            if service.status(job_id)['status'] in ('queued', 'running'):
                 return False
         return True
 
+    # -----------------------------------------------------------------------
+    # 영상 하나의 음성 인식
+    # -----------------------------------------------------------------------
 
     def _process_job(self, job):
-        """Process one claimed job with its existing cancellation and cleanup scope."""
+        """claim 한 영상 하나를 음성 인식해 자막을 저장한다.
+
+        호출: batch (단일 Worker 스레드)
+        흐름: 정지 확인 → 오디오 트랙 재검사 → 체크포인트 열기 → 모델 로딩 → 인식 → 저장 → 체크포인트 정리
+        출력: store.complete(job_id, segments) → 검토 화면 자막. 실패하면 store.fail_job 에 화면용 문구.
+        주의: 이 순서는 tests/fixtures/worker_pipeline_baseline.json 에 호출 단위로 고정되어 있다.
+              정지 요청은 finally 로 디코더를 닫은 뒤에 acknowledge_stop 한다.
+        """
         generator, segments, stopped = None, [], False
         options = self.inference_options(job)
+
         def checkpoint():
             if self.store.job(job['id'])['state'] == 'stop_requested':
                 raise JobStopped()
             if self.stop_event.is_set():
                 raise InterruptedError()
+
+        def report_phase(phase, progress=False):
+            self.set_phase(job['id'], phase, progress)
+
         try:
+            # ── 1. 시작 전 검사와 체크포인트 ──
             checkpoint()
             require_audio_track(job['path'])
-            from .checkpoints import checkpoint_manager
+            from .checkpoints import checkpoint_manager   # 테스트가 checkpoints.checkpoint_manager 를 patch 한다
             checkpoints = checkpoint_manager(self.store, self.settings, job)
             checkpoints.open(job, options, create=True)
+
+            # ── 2. 모델 로딩 ──
             self.set_phase(job['id'], 'model_loading')
             model = self.load_model(job['model'], job.get('model_repo'))
             checkpoint()
             self.set_phase(job['id'], 'audio_analysis')
+
+            # ── 3. 인식 ──
             if hasattr(model, 'feature_extractor'):
-                segments = checkpoints.transcribe(model, job, options, checkpoint,
-                    lambda phase, progress=False: self.set_phase(job['id'], phase, progress))
+                # 실제 faster-whisper 모델: 확정 디코딩 창 단위로 체크포인트를 남기며 인식한다.
+                segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase)
+            else:
+                # 테스트가 주입한 가짜 모델용 경로. 디코더 seek 가 없어 재개 위치를 남기지 않는다.
+                generator, info = model.transcribe(job['path'], **options)
                 checkpoint()
-                self.set_phase(job['id'], 'saving')
-                self.store.complete(job['id'], segments)
-                self.set_phase(job['id'], 'completed', progress=True)
-                try: checkpoints.cleanup_completed(job['id'])
-                except (OSError, DomainError): logging.warning('Completed checkpoint cleanup deferred')
-                return
-            # Legacy injected model factories in isolated tests may not
-            # expose decoder seeks. They never advance a resume cursor.
-            generator, info = model.transcribe(job['path'], **options)
-            checkpoint()
-            processed = 0
-            duration = job['duration'] or info.duration
-            self.set_phase(job['id'], 'transcription')
-            for segment in generator:
-                checkpoint()
-                processed = min(max(processed, segment.end), duration)
-                self.store.update_job(job['id'], processed=processed,
-                                      progress=min(.99, processed / duration) if duration > 0 else 0)
-                self.set_phase(job['id'], 'transcription', progress=True)
-                text = segment.text.strip()
-                if text:
-                    original = {'start': segment.start, 'end': segment.end, 'text': text}
-                    words = getattr(segment, 'words', None)
-                    if words:
-                        original['words'] = [{'start': w.start, 'end': w.end, 'word': w.word} for w in words]
-                    segments.append(original)
+                self._collect_iterator_segments(job, generator, info, checkpoint, segments)
+
+            # ── 4. 저장과 체크포인트 정리 ──
             checkpoint()
             self.set_phase(job['id'], 'saving')
             self.store.complete(job['id'], segments)
             self.set_phase(job['id'], 'completed', progress=True)
-            try: checkpoints.cleanup_completed(job['id'])
-            except (OSError, DomainError): logging.warning('Completed checkpoint cleanup deferred')
+            try:
+                checkpoints.cleanup_completed(job['id'])
+            except (OSError, DomainError):
+                logging.warning('Completed checkpoint cleanup deferred')
         except JobStopped:
             stopped = True
         except Exception as exc:
             self.set_phase(job['id'], 'failed')
-            error = (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. 파일·실행 환경·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다."
-                     if self.model_name != job['model'] else
-                     '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.')
-            if isinstance(exc, InterruptedError):
-                error = '앱 종료로 작업이 중단되었습니다. 재시도해주세요.'
-            elif isinstance(exc, DomainError):
-                error = str(exc)
             logging.error('Inference failed (%s)', type(exc).__name__)
-            self.store.fail_job(job['id'], error)
+            self.store.fail_job(job['id'], self._failure_message(job, exc))
         finally:
-            # Close the lazy decoder/generator before acknowledging stop.
-            # No input files or shared model cache are removed.
+            # 정지를 확인 처리하기 전에 지연 디코더·generator 를 닫는다.
+            # 입력 파일이나 공유 모델 캐시는 지우지 않는다.
             try:
                 if generator is not None and hasattr(generator, 'close'):
                     generator.close()
@@ -397,13 +589,63 @@ class Worker:
             self.store.acknowledge_stop(job['id'])
             self.set_phase(job['id'], 'stopped')
 
+    def _collect_iterator_segments(self, job, generator, info, checkpoint, segments):
+        """주입된 테스트 모델의 segment generator 를 끝까지 읽어 segments 에 원본 자막을 담는다.
+
+        진행률은 지금까지 나온 자막의 끝 시각 / 영상 길이이며 완료 전에는 0.99 를 넘지 않는다.
+        """
+        processed = 0
+        duration = job['duration'] or info.duration
+        self.set_phase(job['id'], 'transcription')
+        for segment in generator:
+            checkpoint()
+            processed = min(max(processed, segment.end), duration)
+            self.store.update_job(job['id'], processed=processed,
+                                  progress=min(.99, processed / duration) if duration > 0 else 0)
+            self.set_phase(job['id'], 'transcription', progress=True)
+            text = segment.text.strip()
+            if text:
+                original = {'start': segment.start, 'end': segment.end, 'text': text}
+                words = getattr(segment, 'words', None)
+                if words:
+                    original['words'] = [{'start': word.start, 'end': word.end, 'word': word.word}
+                                         for word in words]
+                segments.append(original)
+
+    def _failure_message(self, job, exc):
+        """인식 실패를 화면에 보여 줄 문구로 바꾼다. 모델을 아직 못 불러왔으면 모델 문제로 안내한다."""
+        if isinstance(exc, InterruptedError):
+            return '앱 종료로 작업이 중단되었습니다. 재시도해주세요.'
+        if isinstance(exc, DomainError):
+            return str(exc)
+        if self.model_name != job['model']:
+            return (f"로컬 모델을 불러올 수 없습니다: {job.get('model_repo', job['model'])}. "
+                    "파일·실행 환경·메모리를 확인해주세요. 다른 모델로 대체하지 않습니다.")
+        return '영상 처리에 실패했습니다. 오디오·파일 손상·메모리를 확인하고 재시도해주세요.'
+
     @staticmethod
     def inference_options(job):
-        options = {'language':'ko', 'task':'transcribe', 'beam_size':5, 'vad_filter':True,
-                   'word_timestamps':True}
-        return options
+        """faster-whisper transcribe 옵션. 한국어·beam 5·VAD·단어 시각(ENGINEERING 5.2).
+
+        체크포인트 파일에 이 옵션이 함께 저장되어, 재개할 때 옵션이 다르면 이어 붙이지 않는다.
+        main 의 체크포인트 검사 라우트와 테스트도 이 함수를 쓴다.
+        """
+        return {'language': 'ko', 'task': 'transcribe', 'beam_size': 5, 'vad_filter': True,
+                'word_timestamps': True}
+
+    # -----------------------------------------------------------------------
+    # MP4 렌더 (FFmpeg)
+    # -----------------------------------------------------------------------
+    # FFmpeg 실행 검증 수단이 이 환경에 없어 별도 모듈로 분리하지 않았다(리팩토링 계획 단계 5).
 
     def render(self, render_id, srt, cancel_event=None, max_bytes=None, reserve_bytes=0):
+        """자막(SRT 바이트)을 영상에 입혀 outputs/<render_id>/subtitled.mp4 를 만든다.
+
+        입력: srt - 렌더할 SRT 바이트, cancel_event - 일괄 MP4 생성 취소 신호,
+              max_bytes - 결과 파일 최대 크기, reserve_bytes - 렌더 중 남겨야 할 디스크 여유(바이트)
+        출력: renders 행 state='completed'·path 또는 'failed'·화면용 오류 문구
+        주의: partial.mp4 에 쓴 뒤 완성되면 이름을 바꾼다. 실패하면 이 작업이 만든 partial 만 지운다.
+        """
         render = self.store.render(render_id)
         job = self.store.job(render['job_id'])
         ffmpeg = self.settings.ffmpeg()
@@ -413,18 +655,21 @@ class Worker:
         if cancel_event and cancel_event.is_set():
             self.store.update_render(render_id, 'failed', error='일괄 MP4 생성이 취소되었습니다.')
             return
+
+        # ── 1. 작업 폴더와 자막 파일 ──
         folder = self.settings.outputs / render_id
         folder.mkdir(parents=True, exist_ok=True)
-        # Filter arguments use a server-owned ASCII basename and cwd, avoiding Windows escaping.
+        # 필터 인자는 서버가 정한 ASCII 파일 이름과 cwd 를 써서 Windows 경로 이스케이프 문제를 피한다.
         (folder / 'captions.srt').write_bytes(srt)
         partial, final = folder / 'partial.mp4', folder / 'subtitled.mp4'
         self.store.update_render(render_id, 'rendering')
         command = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
                    '-i', job['path'], '-map', '0:v:0', '-map', '0:a:0?',
-                   '-vf', "subtitles=filename=captions.srt:charenc=UTF-8:force_style='FontName=Malgun Gothic,FontSize=20,Outline=1,MarginV=18'",
+                   '-vf', SUBTITLE_FILTER,
                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
                    '-c:a', 'aac', '-movflags', '+faststart', str(partial)]
         try:
+            # ── 2. FFmpeg 실행과 감시(취소·용량·디스크) ──
             from .file_safety import regular_media_file
             regular_media_file(job['path'])
             self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.DEVNULL,
@@ -438,9 +683,11 @@ class Worker:
                 if shutil.disk_usage(folder).free < reserve_bytes:
                     raise DomainError('MP4 생성 중 디스크 여유 공간이 부족합니다.')
                 try:
-                    self.process.wait(timeout=.25)
+                    self.process.wait(timeout=RENDER_POLL_SECONDS)
                 except subprocess.TimeoutExpired:
                     pass
+
+            # ── 3. 결과 확인과 완성 파일로 이름 바꾸기 ──
             code = self.process.returncode
             if code or self.stop_event.is_set() or not partial.is_file() or not partial.stat().st_size:
                 raise RuntimeError('FFmpeg rendering failed')
@@ -448,16 +695,23 @@ class Worker:
             self.store.update_render(render_id, 'completed', path=final)
         except Exception as exc:
             logging.error('Render failed (%s)', type(exc).__name__)
-            if self.process and self.process.poll() is None:
-                self.process.terminate()
-                try:
-                    self.process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.process.kill()
-                    self.process.wait()
+            self._stop_ffmpeg()
             if partial.is_file():
-                partial.unlink()  # Only this operation's own incomplete output.
-            message = str(exc) if isinstance(exc, DomainError) else 'MP4 생성에 실패했습니다. FFmpeg 필터·한국어 폰트·영상 코덱·디스크 공간을 확인해주세요.'
+                partial.unlink()   # 이 작업이 만든 미완성 출력만 지운다.
+            if isinstance(exc, DomainError):
+                message = str(exc)
+            else:
+                message = 'MP4 생성에 실패했습니다. FFmpeg 필터·한국어 폰트·영상 코덱·디스크 공간을 확인해주세요.'
             self.store.update_render(render_id, 'failed', error=message)
         finally:
             self.process = None
+
+    def _stop_ffmpeg(self):
+        """실행 중인 FFmpeg 를 terminate 하고, RENDER_TERMINATE_GRACE 초 안에 안 끝나면 kill 한다."""
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=RENDER_TERMINATE_GRACE)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
