@@ -1,0 +1,769 @@
+{
+  "scope": "static candidates; not a complete button or path inventory",
+  "html_controls": [
+    {
+      "line": 63,
+      "tag": "button",
+      "id": "theme-toggle",
+      "label": "다크 모드",
+      "role": "switch",
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": ""
+    },
+    {
+      "line": 63,
+      "tag": "button",
+      "id": "server-shutdown",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "서버 종료"
+    },
+    {
+      "line": 70,
+      "tag": "button",
+      "id": "new-batch",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "새 작업"
+    },
+    {
+      "line": 71,
+      "tag": "button",
+      "id": "manage-history",
+      "label": "작업 기록 관리",
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "관리"
+    },
+    {
+      "line": 73,
+      "tag": "div",
+      "id": "drop-zone",
+      "label": "영상/폴더 선택 또는 드래그 앤 드롭",
+      "role": "button",
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": ""
+    },
+    {
+      "line": 74,
+      "tag": "button",
+      "id": "pick-video",
+      "label": null,
+      "role": "menuitem",
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "영상 선택"
+    },
+    {
+      "line": 74,
+      "tag": "button",
+      "id": "pick-folder",
+      "label": null,
+      "role": "menuitem",
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "폴더 선택"
+    },
+    {
+      "line": 80,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": "radio",
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "Small"
+    },
+    {
+      "line": 80,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": "radio",
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "Medium"
+    },
+    {
+      "line": 80,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": "radio",
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "Large"
+    },
+    {
+      "line": 91,
+      "tag": "button",
+      "id": "start",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "자막 생성 시작"
+    },
+    {
+      "line": 91,
+      "tag": "button",
+      "id": "generation-control",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "일시중지"
+    },
+    {
+      "line": 96,
+      "tag": "button",
+      "id": "previous",
+      "label": "이전 영상",
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": ""
+    },
+    {
+      "line": 96,
+      "tag": "button",
+      "id": "next",
+      "label": "다음 영상",
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": ""
+    },
+    {
+      "line": 97,
+      "tag": "button",
+      "id": "player-toggle",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "영상 펼치기"
+    },
+    {
+      "line": 97,
+      "tag": "button",
+      "id": "summary-toggle",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "전체 요약"
+    },
+    {
+      "line": 97,
+      "tag": "button",
+      "id": "chapters-toggle",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "목차"
+    },
+    {
+      "line": 107,
+      "tag": "button",
+      "id": "cc-toggle",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "자막 끄기"
+    },
+    {
+      "line": 114,
+      "tag": "button",
+      "id": null,
+      "label": "전체 요약 닫기",
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    },
+    {
+      "line": 114,
+      "tag": "button",
+      "id": "summary-generate",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "전체 요약 생성"
+    },
+    {
+      "line": 114,
+      "tag": "button",
+      "id": "summary-cancel",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": true,
+      "text": "요약 취소"
+    },
+    {
+      "line": 115,
+      "tag": "button",
+      "id": null,
+      "label": "목차 닫기",
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    },
+    {
+      "line": 118,
+      "tag": "button",
+      "id": "analysis-generate",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "목차 생성"
+    },
+    {
+      "line": 118,
+      "tag": "button",
+      "id": "analysis-cancel",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": true,
+      "text": "생성 취소"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "batch-download-cancel",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "준비 취소"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "batch-download-file",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": true,
+      "text": "ZIP 받기"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "edit",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "수정"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "compare",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "원본 비교"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "save",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": true,
+      "text": "변경 저장"
+    },
+    {
+      "line": 124,
+      "tag": "button",
+      "id": "cancel",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": true,
+      "text": "취소"
+    },
+    {
+      "line": 125,
+      "tag": "button",
+      "id": "batch-download-start",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "일괄 다운로드▾"
+    },
+    {
+      "line": 127,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "TXT 일괄 다운로드"
+    },
+    {
+      "line": 128,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "SRT 일괄 다운로드"
+    },
+    {
+      "line": 129,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "VTT 일괄 다운로드 · CC 자막"
+    },
+    {
+      "line": 130,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "SMI 일괄 다운로드"
+    },
+    {
+      "line": 132,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "목차 일괄 다운로드"
+    },
+    {
+      "line": 133,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "MP4 일괄 다운로드 · 자막 삽입"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-toggle",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "다운로드▾"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-txt",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "TXT 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-srt",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "SRT 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-vtt",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "VTT 다운로드 · CC 자막"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-smi",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "SMI 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-analysis-txt",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "목차 TXT 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-analysis-km101",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "AI 분석 JSON 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-analysis-zip",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "목차 묶음 ZIP 다운로드"
+    },
+    {
+      "line": 137,
+      "tag": "button",
+      "id": "download-mp4",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "자막 삽입 MP4 다운로드"
+    },
+    {
+      "line": 144,
+      "tag": "button",
+      "id": "batch-confirm-close",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    },
+    {
+      "line": 144,
+      "tag": "button",
+      "id": "batch-confirm-submit",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "저장본으로 ZIP 준비"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": "history-close",
+      "label": "기록 관리 닫기",
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "작업 기록"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": null,
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "휴지통"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": "history-refresh",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "새로고침"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": "history-delete-all",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "전체 기록 삭제"
+    },
+    {
+      "line": 145,
+      "tag": "button",
+      "id": "history-apply",
+      "label": null,
+      "role": null,
+      "initial_disabled": true,
+      "initial_hidden": false,
+      "text": "선택 삭제"
+    },
+    {
+      "line": 146,
+      "tag": "button",
+      "id": "close-compare",
+      "label": "비교 닫기",
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    },
+    {
+      "line": 146,
+      "tag": "button",
+      "id": "view-recognition",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "AI 인식 원본 보기"
+    },
+    {
+      "line": 146,
+      "tag": "button",
+      "id": "diff-prev",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "이전 변경"
+    },
+    {
+      "line": 146,
+      "tag": "button",
+      "id": "diff-next",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "다음 변경"
+    },
+    {
+      "line": 147,
+      "tag": "button",
+      "id": "close-recognition",
+      "label": null,
+      "role": null,
+      "initial_disabled": false,
+      "initial_hidden": false,
+      "text": "닫기"
+    }
+  ],
+  "dynamic_button_candidates": [
+    {
+      "file": "dictionary-learning.js",
+      "line": 17,
+      "label": "넘어가기"
+    },
+    {
+      "file": "dictionary-learning.js",
+      "line": 29,
+      "label": "선택 항목 추가"
+    },
+    {
+      "file": "dictionary-learning.js",
+      "line": 38,
+      "label": "다시 확인"
+    },
+    {
+      "file": "dictionary-learning.js",
+      "line": 53,
+      "label": "다시 확인"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 58,
+      "label": "확인하고 초안에 적용"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 79,
+      "label": "현재 영상 시각 사용"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 86,
+      "label": "분할 미리보기"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 97,
+      "label": "시간 수정 미리보기"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 102,
+      "label": "추가 미리보기"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "이전과 병합"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "다음과 병합"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "자막 분할"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "시간 수정"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "앞에 추가"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 108,
+      "label": "뒤에 추가"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 109,
+      "label": "구간 다시 인식"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 141,
+      "label": "후보 미리보기"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 162,
+      "label": "구간 편집 실행 취소"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 164,
+      "label": "자막 자동 정리"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 177,
+      "label": "이전과 병합"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 177,
+      "label": "다음과 병합"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 178,
+      "label": "자막 분할"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 179,
+      "label": "시간 수정"
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 191,
+      "label": "자막 추가"
+    }
+  ],
+  "dynamic_creation_sites": [
+    {
+      "file": "analysis.js",
+      "line": 49,
+      "loaded_by_index": true
+    },
+    {
+      "file": "app.js",
+      "line": 134,
+      "loaded_by_index": true
+    },
+    {
+      "file": "app.js",
+      "line": 136,
+      "loaded_by_index": true
+    },
+    {
+      "file": "dictionary-learning.js",
+      "line": 12,
+      "loaded_by_index": true
+    },
+    {
+      "file": "history.js",
+      "line": 42,
+      "loaded_by_index": true
+    },
+    {
+      "file": "korean-review.js",
+      "line": 25,
+      "loaded_by_index": true
+    },
+    {
+      "file": "quality-review.js",
+      "line": 30,
+      "loaded_by_index": false
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 44,
+      "loaded_by_index": true
+    },
+    {
+      "file": "segment-editor.js",
+      "line": 47,
+      "loaded_by_index": true
+    },
+    {
+      "file": "video-review.js",
+      "line": 152,
+      "loaded_by_index": true
+    }
+  ]
+}
