@@ -49,7 +49,7 @@ window.AnalysisUI=(()=>{
   const button=node('button','chapter-jump');button.type='button';button.dataset.chapter=chapter.id;button.dataset.ms=String(chapter.start_ms);
   button.disabled=Boolean(window.SegmentEditor?.structureChanged());
   const notes=reviewNotes(chapter.id);if(notes.length){button.title=notes.join(' ');button.setAttribute('aria-label',`${chapter.title} · ${notes.join(' ')}`);}
-  button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).replace(',','.')),node('span','',chapter.title));return button;
+  button.append(node('span','chapter-time',timecode(chapter.start_ms/1000).slice(0,8)),node('span','',chapter.title));return button;
  }
  function rendered(){
   const rows=el('subtitle-rows'),valid=ready()&&!window.SegmentEditor?.structureChanged();

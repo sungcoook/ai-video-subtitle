@@ -185,3 +185,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* One drawn chevron inset 12px for every select, so the arrow sits inside the box in both themes. */
 :root select:not([multiple]) { appearance:none; -webkit-appearance:none; background-image:var(--select-chevron); background-repeat:no-repeat; background-position:right 12px center; background-size:12px 12px; padding-right:34px; }
 
+
+/* Layout refinement, both themes: one 36px header axis, quiet time chips, divider-free rows, and the cue count in the action row. */
+.view-controls { gap: 4px; padding: 0; background: transparent; }
+.view-controls button { height: 36px; padding: 0 12px; border-radius: 8px; }
+.player-content { align-items: start; }
+#review-video { height: clamp(150px,24vh,220px); height: clamp(150px,24dvh,220px); }
+.review-overview,#whole-summary,#chapter-navigation { border-color: transparent; }
+.overview-close { height: 28px; padding: 0 10px; background: var(--color-control); }
+.overview-close:hover:not(:disabled) { background: var(--color-control-hover); }
+#subtitle-body .segment { border-bottom-color: transparent; }
+#subtitle-body .cue-jump { background: transparent; }
+#subtitle-body .segment:hover .cue-jump,#subtitle-body .segment.active-caption .cue-jump { background: var(--color-control); }
+@media (min-width: 761px) {
+ .result-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; }
+ .result-bottom .actions { display: contents; }
+ /* The count takes the leftover width and wraps inside itself, so the button row never breaks. */
+ .result-bottom .result-info { order: 3; flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: 0 8px; margin: 0 8px; line-height: 16px; word-break: keep-all; }
+ .result-bottom #edit { order: 1; } .result-bottom #compare { order: 2; }
+ .result-bottom #save,.result-bottom #cancel,.result-bottom .download-wrap { order: 4; }
+ .result-bottom #batch-download-job { order: 0; flex-basis: 100%; }
+ .result-bottom #compare,.actions #cancel { margin-right: 0; }
+}

@@ -15,8 +15,8 @@
   --color-action-active: #194aa8;
   --color-on-action: #ffffff;
   --color-theme-thumb: #1965d3;
-  --color-view-surface: #ffffff;
-  --color-view-border: #e5e8eb;
+  --color-view-surface: #f2f4f6;
+  --color-view-border: #f2f4f6;
   --color-view-ink: #333d4b;
   --color-view-active-border: #1b64da;
   --color-warning-surface: #fff8ee;
@@ -159,6 +159,7 @@
   --warning: var(--color-warning);
   --danger: var(--color-danger);
   --radius: var(--radius-control);
+  --color-sidebar-well: #f9fafb;
   --color-sidebar-pressed: #d1d6db;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -272,6 +273,7 @@
   --color-selected-edge: #3f80e5;
   --color-sidebar-hover: #1b67d3;
   --color-panel-border: #363636;
+  --color-sidebar-well: #262626;
   --color-sidebar-action-active: #0d4ba9;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");

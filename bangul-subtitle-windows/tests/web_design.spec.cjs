@@ -52,7 +52,7 @@ test('blue workspace visual and interaction contracts', async () => {
         const body=document.querySelector('#subtitle-body'), r=body.getBoundingClientRect();
         const row=body.querySelector('.segment'), time=row.querySelector('.cue-jump').getBoundingClientRect(), text=row.querySelector('.segment-text').getBoundingClientRect();
         const action=document.querySelector('.settings-action'), ar=action.getBoundingClientRect(), aside=document.querySelector('.setup').getBoundingClientRect();
-        return {width:innerWidth,height:innerHeight,bodyHeight:r.height,fullCues:[...body.querySelectorAll('.segment')].filter(e=>{const b=e.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom}).length,
+        return {width:innerWidth,height:innerHeight,bodyHeight:r.height,topHeight:document.querySelector('.result-top').getBoundingClientRect().height,bottomHeight:document.querySelector('.result-bottom').getBoundingClientRect().height,infoText:document.querySelector('.result-info').textContent,fullCues:[...body.querySelectorAll('.segment')].filter(e=>{const b=e.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom}).length,
           overflow:document.documentElement.scrollWidth>innerWidth+1||body.scrollWidth>body.clientWidth+1,
           aligned:time.right<=text.left&&Math.abs(time.top-text.top)<=4,collapsed:document.querySelector('#player-content').hidden,
           actionsInside:ar.bottom<=aside.bottom+1,progressClear:document.querySelector('.progress-section').getBoundingClientRect().bottom<=document.querySelector('.setup-scroll').getBoundingClientRect().bottom+1,
