@@ -53,7 +53,9 @@ def _atoms(segment):
             result.append({'start': start, 'end': end, 'text': word['word']})
             previous = end
         else:
-            return result, 'word'
+            # Point-only word times cannot bound a cue; use the segment estimate.
+            if result[-1]['end'] > result[0]['start']:
+                return result, 'word'
     # Safe fallback: split only at existing whitespace boundaries and estimate
     # timing proportionally. A single unspaced word is never cut into characters.
     pieces = re.findall(r'\s*\S+', text)
@@ -83,13 +85,16 @@ def regroup(segments, seconds):
         modes.add(mode)
         for atom in atoms:
             window = math.floor((max(0, atom['start']) + 1e-8) / seconds)
-            if current is None or window != bucket:
+            start = max(0, atom['start'], current['end'] if current else 0)
+            # Never emit a zero-length cue: a point-time or overlapped atom, or one
+            # following a still zero-length cue, joins the current cue instead.
+            if current is None or (window != bucket and atom['end'] > start
+                                   and current['end'] > current['start']):
                 if current:
                     current['text'] = current['text'].strip()
                     if current['text']:
                         result.append(current)
                 bucket = window
-                start = max(0, atom['start'], result[-1]['end'] if result else 0)
                 current = {'start': start, 'end': max(start, atom['end']), 'text': atom['text'],
                            'source_indices': [source_index]}
             else:

@@ -27,7 +27,8 @@ def environment_issues(requirements: Path | None = None) -> list[str]:
             installed = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             installed = '미설치'
-        if installed != expected:
+        # Linux CPU torch reports a local label (2.8.0+cpu); == pins ignore it too.
+        if installed.split('+', 1)[0] != expected:
             issues.append(f'{name}: {installed} → {expected}')
     return issues
 
@@ -80,8 +81,11 @@ def install() -> int:
         return 0
     print('설치 또는 업데이트할 패키지:\n  ' + '\n  '.join(issues), flush=True)
     log = ROOT / '.state/setup.log'
+    # PyPI's Linux torch pulls ~3GB of CUDA wheels; the CPU index serves 2.8.0+cpu.
+    # Offline installs set PIP_NO_INDEX/PIP_FIND_LINKS, which makes this a no-op.
+    cpu_index = [] if os.name == 'nt' else ['--extra-index-url', 'https://download.pytorch.org/whl/cpu']
     code = stream_command([sys.executable, '-u', '-m', 'pip', 'install',
-                           '--disable-pip-version-check', '--progress-bar', 'on',
+                           '--disable-pip-version-check', '--progress-bar', 'on', *cpu_index,
                            '-r', str(ROOT / 'requirements-windows.txt')], log, '패키지 설치')
     if code:
         return code

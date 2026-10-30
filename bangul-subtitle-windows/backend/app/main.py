@@ -384,10 +384,15 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                         duration = probe(path)
                         entries.append({'id': jid, 'name': name, 'relative_path': relative, 'path': path,
                                         'duration': duration, 'digest': digest.hexdigest()})
-                    except DomainError as exc:
-                        rejected.append({'name': display, 'reason': str(exc)})
-                        if path and path.is_file():
-                            storage.discard(path)
+                    except (DomainError, OSError) as exc:
+                        # One unwritable file (path length, AV lock, permission) must not drop the others.
+                        reason = str(exc) if isinstance(exc, DomainError) else '파일을 저장하지 못했습니다. 경로 길이·접근 권한·보안 프로그램을 확인해주세요.'
+                        rejected.append({'name': display, 'reason': reason})
+                        try:
+                            if path and path.is_file():
+                                storage.discard(path)
+                        except OSError:
+                            logging.error('Rejected upload cleanup failed')
                     finally:
                         upload.file.close()
                 if not entries:
@@ -534,6 +539,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @app.post('/api/videos/{job_id}/review')
     def review(job_id: str, body: ReviewBody):
+        with app.state.store.connection() as db:
+            ensure_job_visible(db, job_id)
         job = app.state.store.job(job_id)
         if job['state'] != 'completed' or job['revision'] != body.revision:
             raise DomainError('최신 저장 결과를 불러온 후 검토해주세요.', 409)
@@ -588,8 +595,13 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             app.state.worker.ensure_available()
             render, srt = app.state.store.create_render(job_id, body.revision)
             if srt is not None:
-                app.state.worker.submit_render(render['id'], srt,
-                    max_bytes=settings.batch_max_bytes, reserve_bytes=settings.batch_reserve_bytes)
+                try:
+                    app.state.worker.submit_render(render['id'], srt,
+                        max_bytes=settings.batch_max_bytes, reserve_bytes=settings.batch_reserve_bytes)
+                except Exception:
+                    # A never-queued row must not stay 'queued' and block reset/history cleanup.
+                    app.state.store.update_render(render['id'], 'failed', error='MP4 생성 요청을 작업 대기열에 넣지 못했습니다. 다시 시도해주세요.')
+                    raise
         return {k: v for k, v in render.items() if k != 'path'}
 
     @app.get('/api/renders/{render_id}')

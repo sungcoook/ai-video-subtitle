@@ -33,5 +33,5 @@ def download_filename(job, extension, number=1):
     duplicate=f'_{number}' if number>1 else ''
     tail=f'_{label}_{split}_{stamp}.{extension}'
     budget=240-len((duplicate+tail).encode('utf-8'))
-    stem=stem.encode('utf-8')[:budget].decode('utf-8',errors='ignore') or '영상'
+    stem=stem.encode('utf-8')[:max(budget,0)].decode('utf-8',errors='ignore') or '영상'
     return stem+duplicate+tail

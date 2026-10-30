@@ -212,7 +212,7 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
         for neighbor in (i-1,i+1):
             if 0<=neighbor<len(sources) and neighbor not in countdown:
                 a,b=sorted((i,neighbor))
-                if (b-a==1 and not _hard_boundary(sources[a],sources[b])
+                if (not _hard_boundary(sources[a],sources[b])
                         and sources[b]['start']-sources[a]['end']<.35):selected.add(neighbor)
     selected-=countdown
     outputs=[];coverage=[];decisions=[];i=0

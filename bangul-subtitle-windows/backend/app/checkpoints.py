@@ -98,7 +98,7 @@ class Checkpoints:
                 raise ValueError('cursor')
             self.validate_raw(payload['raw'])
             return payload
-        except (ValueError, KeyError, TypeError, DomainError):
+        except (ValueError, KeyError, TypeError, AttributeError, DomainError):
             raise DomainError('체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409) from None
 
     def write(self, job_id, payload):

@@ -211,9 +211,14 @@ class BatchDownloads:
                 db.execute("INSERT INTO renders VALUES (?,?,?,'queued',NULL,NULL,?)",
                            (rid, file['id'], file['revision'], time.time()))
         if owned:
-            content = (task['_folder'] / (file['id'] + '.caption')).read_bytes()
-            self.worker.submit_render(rid, content, task['_cancel'],
-                                      self.settings.batch_max_bytes, self.settings.batch_reserve_bytes)
+            try:
+                content = (task['_folder'] / (file['id'] + '.caption')).read_bytes()
+                self.worker.submit_render(rid, content, task['_cancel'],
+                                          self.settings.batch_max_bytes, self.settings.batch_reserve_bytes)
+            except Exception:
+                # A never-submitted queued row would block reset and every later render.
+                self.store.update_render(rid, 'failed', error='MP4 생성 요청을 시작하지 못했습니다. 다시 요청해주세요.')
+                raise
         else:
             self._update(task, reused=task['reused'] + 1)
         while True:

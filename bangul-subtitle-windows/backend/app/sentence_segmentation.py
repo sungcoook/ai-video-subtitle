@@ -18,7 +18,6 @@ ANALYSIS_CHARS = 1800
 _lock = threading.Lock()
 _kiwi = None
 _count = re.compile(r'^(?:하나|둘|셋|넷|다섯|여섯|일|이|삼|시작)[,~!?.…]*$')
-_ordinal = re.compile(r'(?:첫|두|세|네|다섯|여섯|\d+)\s*번째[,~]*$')
 
 
 def _analyzer():
@@ -82,7 +81,7 @@ def _protected(left, right):
     a, b = left.strip(), right.strip()
     if _count.fullmatch(a) and _count.fullmatch(b):
         return True
-    if _ordinal.search(a) or a.rstrip(',~').endswith('번째') or b.startswith('번째'):
+    if a.rstrip(',~').endswith('번째') or b.startswith('번째'):
         return True
     # Keep numeric time/date expressions together when they span ASR words.
     return bool(re.search(r'\d+(?:시|분|년|월)?$', a)
@@ -143,8 +142,7 @@ def _block(text, units, analyzer):
             ranges.append((begin, i))
             begin = i+1
         i += 1
-    if begin < len(units):
-        ranges.append((begin, len(units)-1))
+    ranges.append((begin, len(units)-1))  # begin <= len(units)-1 by construction
     return [dict(start=units[a]['start'], end=units[b]['end'],
                  text=text[units[a]['lo']:units[b]['hi']].strip(),
                  source_indices=list(dict.fromkeys(u['source'] for u in units[a:b+1])))
@@ -166,8 +164,7 @@ def sentence_regroup(segments, analyzer=None):
             if unit['hi']-unit['lo'] > ANALYSIS_CHARS:
                 raise ValueError('untimed source exceeds bounded analysis size')
             current.append(unit)
-        if current:
-            blocks.append(current)
+        blocks.append(current)  # non-empty: every segment yields at least one unit
         # One lazy, single-worker Kiwi instance. No spelling/spacing/typo API.
         with _lock:
             kiwi = analyzer if analyzer is not None else _analyzer()

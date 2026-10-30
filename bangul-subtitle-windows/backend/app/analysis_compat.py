@@ -29,7 +29,7 @@ def _validate_v2(result, source):
             raw={key:chapter[key] for key in Topic.model_fields}
             raw['key_facts']=[{k:v for k,v in f.items() if k!='id'} for f in raw['key_facts']]
             checked=partition({'chapters':[raw]},owned)[0]
-        except (KeyError,TypeError):
+        except (KeyError,TypeError,AttributeError):
             fail('RESULT_INVALID','목차 소유 범위를 확인하지 못했습니다.')
         for key in ('summary','start_ms','end_ms','source_segment_ids','subtopics'):
             if checked[key] != chapter.get(key):
@@ -38,8 +38,8 @@ def _validate_v2(result, source):
             if fact.get('id') != f'{chapter["id"]}-fact-{fi:02}':
                 fail('RESULT_INVALID','핵심 사실 ID 순서가 올바르지 않습니다.')
     validate_coverage(chapters,source.segments)
-    summary=validate_summary({'claims':result['summary_evidence'],'keywords':result['keywords']},chapters,source.segments)
-    if result['summary'] != ' '.join(c.text for c in summary.claims):
+    summary=validate_summary({'claims':result.get('summary_evidence'),'keywords':result.get('keywords')},chapters,source.segments)
+    if result.get('summary') != ' '.join(c.text for c in summary.claims):
         fail('RESULT_INVALID','전체 요약과 문장 근거가 일치하지 않습니다.')
     if not isinstance(result.get('keywords'),list) or not 1<=len(result['keywords'])<=15:
         fail('RESULT_INVALID','키워드 결과를 확인하지 못했습니다.')

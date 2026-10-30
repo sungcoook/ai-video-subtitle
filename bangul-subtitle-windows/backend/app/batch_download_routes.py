@@ -4,6 +4,7 @@ from urllib.parse import quote
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
+from .errors import DomainError
 
 
 def register_batch_download_routes(app, *, control, shutdown_requested, body_type):
@@ -31,7 +32,11 @@ def register_batch_download_routes(app, *, control, shutdown_requested, body_typ
         def lease():
             with control: return manager.acquire(download_id)
         task, path = await asyncio.to_thread(lease)
-        size = path.stat().st_size
+        try:
+            size = path.stat().st_size
+        except OSError:
+            manager.release(task, False)  # never leave a lease that blocks expiry and reset
+            raise DomainError('ZIP 파일을 찾을 수 없습니다. 다시 요청해주세요.', 404) from None
         async def stream_zip():
             complete = False
             try:
@@ -46,6 +51,11 @@ def register_batch_download_routes(app, *, control, shutdown_requested, body_typ
                         yield chunk
             finally:
                 manager.release(task, complete)
-        return StreamingResponse(stream_zip(), media_type='application/zip',
+        body = stream_zip()
+        async def finish():
+            # Close an abandoned generator first: Windows cannot delete the open ZIP.
+            await body.aclose()
+            manager.release(task, False)
+        return StreamingResponse(body, media_type='application/zip',
             headers={'Content-Length': str(size), 'Content-Disposition': "attachment; filename*=UTF-8''" + quote(task['filename'],safe='')},
-            background=BackgroundTask(manager.release, task, False))
+            background=BackgroundTask(finish))

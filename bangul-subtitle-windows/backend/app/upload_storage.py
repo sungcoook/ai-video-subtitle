@@ -1,6 +1,7 @@
 """Request-owned upload folders; keep original basenames without collisions."""
 import errno
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -13,7 +14,10 @@ def validate_upload_name(name):
     # sanitize a name, interpret an alternate data stream, or overwrite a peer.
     if (not name or name in ('.', '..') or name[-1:] in (' ', '.')
             or any(c in '<>:"/\\|?*' or ord(c) < 32 or ord(c) == 127 for c in name)
-            or re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', name, re.I)):
+            # Older Windows also maps superscript ports and "CON .mp4" to devices.
+            or re.match(r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)', name, re.I)
+            # NTFS allows 255 UTF-16 units per name; Linux filesystems 255 bytes.
+            or len(name.encode('utf-16-le')) > 510 or (os.name != 'nt' and len(name.encode('utf-8')) > 255)):
         raise DomainError('원본 파일명을 안전하게 저장할 수 없습니다. 파일명을 확인해주세요.')
     return name
 

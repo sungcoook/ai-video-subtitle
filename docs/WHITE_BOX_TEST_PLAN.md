@@ -1,6 +1,75 @@
 # 기초경로와 버튼 검사 — 진행 기록
 
-최종 갱신: 2026-10-30 (Asia/Seoul). 아래 첫 절이 최신 결과다. **모든 독립 경로의 검사는 미완료**다. 이 문서는 현재 확인한 결과와 남은 검사를 구분한다. 영상별 처리 결과를 다른 영상과 합치지 않는다.
+최종 갱신: 2026-10-31 (Asia/Seoul). 아래 첫 절이 최신 결과다. **모든 독립 경로의 검사는 미완료**다. 이 문서는 현재 확인한 결과와 남은 검사를 구분한다. 영상별 처리 결과를 다른 영상과 합치지 않는다.
+
+## 2026-10-31 전 모듈 화이트박스 검사 (Claude Code)
+
+### 방법
+- 백엔드 모든 모듈을 4개 묶음으로 나눠, 함수마다 McCabe V(G)만큼 독립 경로를 세고 경로마다 테스트를 작성했다.
+  - 모든 분기의 참·거짓을 실행했다.
+  - 복합 조건은 원자 조건마다 참·거짓을 실행했다.
+  - 경계값을 넣었다: 빈 값, 유니코드 NFC/NFD, CP949·UTF-16, 경로 조작, 예약 파일명, 크기 한도, 동시 요청, 상태 기계의 모든 전이.
+- 측정: coverage.py `--branch`. 도구는 앱 `.venv` 밖 임시 폴더에 설치했다.
+- 실제 모델·사용자 데이터·실행 중 서버(8000)는 쓰지 않았다. 모든 검사는 임시 폴더, 가짜 모델, 픽스처 서버만 사용한다.
+- 조건 커버리지는 도구(MC/DC)로 측정한 것이 아니다. 조건마다 사람이 따져서 확인했다.
+
+### 새 테스트 파일 (모두 `bangul-subtitle-windows/tests/`)
+| 파일 | 테스트 | 대상 |
+|---|---|---|
+| `test_whitebox_dictionary.py` | 56 | term_dictionary, dictionary_learning, korean_review |
+| `test_whitebox_batch_upload.py` | 64 | reset_jobs, batch_*, upload_*, file_safety, download_names |
+| `test_whitebox_text.py` | 81 | summary_source·diagnostics·context, *segmentation*, segment_edits, analysis_legacy, subtitle_* |
+| `test_whitebox_core_*.py` (8개) | 234 | main, store, worker, config, qwen_asr, checkpoints, clip_retry, history, media_probe, analysis_* 전부, summary_service·generation |
+
+### 결과 (관측)
+- Python unittest: 373개에서 810개로 늘었고 전부 통과했다. 테스트 전용 FFmpeg를 지정했을 때 스킵은 0이다.
+- 백엔드 분기 포함 커버리지: 76%에서 모듈별 98~100%가 되었다.
+  - 기존 0~70%대였던 모듈: term_dictionary 12→98%, dictionary_learning 14→100%, korean_review 23→100%, reset_jobs 16→100%, batch_routes 29→100%, summary_source 18→100%, sentence_segmentation 39→100%, analysis_legacy 54→100%
+  - 남은 분기는 앞 단계 검사로 막혀 도달할 수 없는 방어 코드, 한 줄 raise의 측정 부산물, Windows API 실패 경로다. 목록과 근거는 각 테스트 파일의 주석과 아래 결함 표에 있다.
+- 미사용 코드 삭제: `summary_source.py`의 사용처 없는 정책·순위·조립 함수, `sentence_segmentation._ordinal`, 항상 참인 조건 3곳, `config.model_path`의 도달 불가 Korean Turbo 분기. 출력은 바뀌지 않는다.
+
+### 발견 결함과 수정 (모두 회귀 테스트 포함)
+| ID | 위치 | 증상 | 수정 |
+|---|---|---|---|
+| W1 | `segmentation.regroup/_atoms` | 시간 분할에서 시점만 있는(start=end) 단어나 1ms 이내 겹침 단어가 새 창을 열어 길이 0 자막이 생기고, 검증이 영상 전체 생성을 실패시킴 | 길이 있는 단어만 새 구간을 열고, 단어 시각이 모두 시점이면 구간 추정 시각을 사용 |
+| W2 | `summary_context.prepare_chapters` | 모든 자막이 빈 글자면 IndexError | 정해진 `SUMMARY_CHAPTERS_REQUIRED` 오류 |
+| W3 | `summary_context.capture_chapters` | 저장 목차가 손상되면(null·문자열 등) TypeError/ValueError | 같은 오류 코드로 처리 |
+| W4 | `upload_storage.validate_upload_name` | 255자 초과 이름 하나가 OSError(503)로 요청 전체의 정상 파일까지 버림 | 255 UTF-16 단위(Linux 255바이트) 초과 거부 |
+| W5 | 같은 곳 | `CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$ 허용(예전 Windows에서 장치로 해석) | 거부 |
+| W6 | `batch_download._render` | MP4 일괄 렌더 제출 실패 시 `queued` 행이 재시작 전까지 남아 초기화·삭제를 막음 | 실패로 표시 후 오류 전달 |
+| W7 | `batch_download_routes` | ZIP 크기 확인 실패 시 대여가 반환되지 않음 | 대여 반환 후 404 |
+| W8 | 같은 곳 | 중단된 다운로드에서 열린 ZIP을 지우려다 실패해 폴더가 남음 | 생성기를 닫은 뒤 정리 |
+| W9 | `download_names` | 터무니없이 큰 중복 번호에서 이름을 반대쪽부터 자름 | 음수 길이 방지 |
+| W10 | `dictionary_learning.saved_edits` | 첫 저장이 구조 변경이면 고친 단어도 후보가 나오지 않음 | 리비전 1은 AI 원본과 비교 |
+| W11 | `dictionary_learning.candidates` | 이미 등록된 오인식 표현으로 바꾸는 후보가 나와 등록하면 실패 | 후보에서 제외 |
+| W12 | `term_dictionary.append_pairs` | 한 요청의 연쇄 쌍(A→B, B→C) 충돌이 임시 파일명을 담은 503 | 실제 파일명의 409, 원본·백업 무변경 |
+| W13 | 같은 곳 | 읽는 사이 CSV가 바뀌면 KeyError(500) | 버전 먼저 비교해 409 |
+| W14 | `dictionary_learning` 경로 | 없는 영상 409, 휴지통 영상으로 사전 쓰기 가능 | 404/410 |
+| W15 | `term_dictionary.load` | CSV 따옴표 오류 행 번호가 한 줄 앞을 가리킴 | 실제 행 번호 |
+| W16 | `main` 용어 검토 | 휴지통 영상도 검토 가능 | 404/410 |
+| W17 | `main.uploads` | 한 파일의 OSError가 요청 전체를 503으로 실패 | 그 파일만 거부, 나머지 유지 |
+| W18 | `main` 단일 렌더 | 큐 제출 실패 시 `queued` 행 잔류 | 실패로 표시 |
+| W19 | `checkpoints.read` | 문자열이 아닌 text를 가진 체크포인트가 500 | 손상(409)으로 처리 |
+| W20 | `analysis_compat` v2 | 형식이 어긋난 v2 결과가 500 | `RESULT_INVALID` |
+| W21 | `analysis_validation.validate_coverage` | 소유 구간이 빈 목차가 IndexError | `TIME_MISMATCH` |
+
+### Rocky Linux 이식 점검 (정적 검토, 실기 미실행)
+- WSL·Docker가 없어 실제 Linux 실행은 하지 못했다. PyPI·GitHub 메타데이터와 코드 검토로만 판단했다.
+- 실행 차단 요인과 해결:
+  - Linux 실행기 없음 → `start_linux.sh` 추가
+  - llama.cpp 공식 Linux 빌드가 glibc 2.35라 Rocky에서 실행 불가 → 소스 빌드 절차를 문서화하고 오류 안내를 보강
+- 주요 수정:
+  - CPU 전용 torch 색인
+  - Chrome 실행 파일 이름(google-chrome·chromium 계열)
+  - 서버·Chrome 프로세스 세션 분리와 SIGTERM·SIGHUP 정상 종료
+  - OS별 FFmpeg 실행 파일·자막 글꼴
+  - Linux 메모리 측정
+  - OS 중립 안내 문구
+- 확인된 호환:
+  - 모든 휠이 manylinux_2_28 이하다(kiwipiepy_model은 소스 배포).
+  - SQLite 기능은 3.24 이상이면 된다(Rocky 8은 3.26).
+  - 자원 경로에 대소문자 불일치가 없다.
+- 남은 검증: 실제 Rocky 8/9에서 설치·llama.cpp 빌드·실행·종료·MP4 글꼴 대체.
 
 ## 2026-10-30 이어서 검사·결함 수정 (Claude Code)
 

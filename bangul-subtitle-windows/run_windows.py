@@ -178,7 +178,18 @@ def chrome_path() -> str | None:
             candidates.append(
                 str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
             )
-    candidates.extend(shutil.which(name) for name in ("chrome.exe", "chrome"))
+    candidates.extend(
+        shutil.which(name)
+        for name in (
+            "chrome.exe",
+            "chrome",
+            # Linux (Rocky: google-chrome RPM, EPEL chromium-browser)
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium-browser",
+            "chromium",
+        )
+    )
 
     if os.name == "nt":
         try:
@@ -229,6 +240,8 @@ def open_chrome(url: str) -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=flags,
+            # POSIX: keep terminal Ctrl+C from closing the browser too.
+            start_new_session=os.name != "nt",
         )
     except OSError as exc:
         write_log(f"Chrome 실행에 실패했습니다 ({exc}). 브라우저에서 주소를 여세요: {url}")
@@ -276,6 +289,10 @@ def start_server(port: int) -> subprocess.Popen:
             stdout=log,
             stderr=log,
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            # POSIX equivalent of the separate process group: a terminal Ctrl+C
+            # reaches only the launcher, which then sends a single SIGTERM.
+            # Two signals would make Uvicorn force-exit and skip lifespan cleanup.
+            start_new_session=os.name != "nt",
         )
     finally:
         log.close()
@@ -367,7 +384,16 @@ def wait_for_existing_app(timeout: float = 30) -> tuple[int, dict] | None:
     return None
 
 
+def _interrupt_once(signum, frame) -> None:
+    signal.signal(signum, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main() -> int:
+    if os.name != "nt":
+        # Closing the terminal or `kill` stops the detached server like Ctrl+C.
+        for name in ("SIGTERM", "SIGHUP"):
+            signal.signal(getattr(signal, name), _interrupt_once)
     configure_environment()
     try:
         with launcher_lock() as acquired:

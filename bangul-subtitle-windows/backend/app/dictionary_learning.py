@@ -47,15 +47,20 @@ class DictionaryLearning:
         excluded = excluded | {pair for wrong,correct in excluded for pair in extract_pairs(wrong,correct)}
         with store.connection() as db:
             db.execute('BEGIN')
+            from .history import ensure_job_visible
+            ensure_job_visible(db, job_id)  # unknown 404, trashed 410
             job = db.execute('SELECT state,revision FROM jobs WHERE id=?',(job_id,)).fetchone()
             if not job or job['state'] != 'completed' or job['revision'] != revision or revision < 1:
                 raise DomainError('최신 저장본에서 다시 확인해주세요. 자막 저장 내용은 유지됩니다.',409)
             from .segment_edits import current_segments
             rows = current_segments(db, job_id)
             old = db.execute('SELECT content FROM revisions WHERE job_id=? AND revision=?',(job_id,revision-1)).fetchone()
+            # Revision 1 compares with the AI originals, also for a structural first save.
+            baseline = [] if old else [{**dict(r),'saved_text':r['original_text']} for r in db.execute(
+                'SELECT id,start,end,original_text FROM segments WHERE job_id=?',(job_id,))]
         if revision > 1 and not old:
             raise DomainError('이전 저장본을 확인할 수 없어 사전 후보를 만들지 않았습니다.',409)
-        previous_rows = {row['id']:row for row in json.loads(old['content'])} if old else {}
+        previous_rows = {row['id']:row for row in (json.loads(old['content']) if old else baseline)}
         previous = {sid: row['saved_text'] for sid, row in previous_rows.items()}
         found, examples = defaultdict(set), {}
         for row in rows:
@@ -82,8 +87,10 @@ class DictionaryLearning:
             edits = self.saved_edits(store,job_id,revision,excluded)
             # Use inspect to share the exact registered-expression matching rules.
             correct_terms = {correct for correct,_,_ in self.review.dictionary.entries}
+            # A correction that is itself a registered misrecognition cannot be saved.
             filtered = [item for item in edits if item['incorrect'] not in correct_terms
-                        and not self.review.dictionary.inspect(item['incorrect'])[0]]
+                        and not self.review.dictionary.inspect(item['incorrect'])[0]
+                        and not self.review.dictionary.inspect(item['correct'])[0]]
             return {'revision':revision,'dictionary_version':version,'candidates':filtered[:50],
                     'omitted':max(0,len(filtered)-50)}
         finally:

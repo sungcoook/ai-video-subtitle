@@ -80,19 +80,13 @@ class Settings:
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id not in KNOWN_MODEL_REPOS[name]:
             return None
-        korean = name == 'turbo' and repo_id == KOREAN_TURBO_REPO
-        variable = 'SUBTITLE_MODEL_' + name.upper().replace('-', '_')
-        if korean:
-            variable += '_KOREAN'
-        override = os.getenv(variable)
+        # The archived Korean Turbo repository is not in KNOWN_MODEL_REPOS, so it was rejected above.
+        override = os.getenv('SUBTITLE_MODEL_' + name.upper().replace('-', '_'))
         if override:
             location = Path(override)
             paths = [location if location.is_absolute() else ROOT / location]
-            if name == 'turbo' and not korean and location.name == TURBO_DIRECTORY:
+            if name == 'turbo' and location.name == TURBO_DIRECTORY:
                 return None  # A former Korean override must not silently replace ordinary Turbo.
-        elif korean:
-            # Never use the former Turbo folder/cache as a fallback for Korean Turbo.
-            paths = [self.root / 'models' / TURBO_DIRECTORY, ROOT / 'models' / TURBO_DIRECTORY]
         else:
             repo = repo_id.replace('/', '--')
             cache = Path(os.getenv('HF_HUB_CACHE', str(Path.home() / '.cache/huggingface/hub')))
@@ -104,8 +98,6 @@ class Settings:
             paths.extend(sorted(snapshots.glob('*'), key=lambda p: p.stat().st_mtime, reverse=True))
         for path in paths:
             required = ('model.bin', 'config.json', 'tokenizer.json')
-            if korean:
-                required += ('tokenizer_config.json', 'preprocessor_config.json', 'vocabulary.json')
             if not all((path / n).is_file() and (path / n).stat().st_size for n in required):
                 continue
             if not any((path / n).is_file() for n in ('vocabulary.json', 'vocabulary.txt')):
@@ -153,5 +145,5 @@ class Settings:
         configured = os.getenv('SUBTITLE_FFMPEG')
         if configured:
             return str(Path(configured).resolve()) if Path(configured).is_file() else None
-        bundled = ROOT / 'tools/ffmpeg/bin/ffmpeg.exe'
-        return str(bundled) if sys.platform == 'win32' and bundled.is_file() else shutil.which('ffmpeg')
+        bundled = ROOT / 'tools/ffmpeg/bin' / ('ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg')
+        return str(bundled) if bundled.is_file() else shutil.which('ffmpeg')

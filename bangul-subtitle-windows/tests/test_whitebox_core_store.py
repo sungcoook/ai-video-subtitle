@@ -1,0 +1,427 @@
+"""White-box paths through Store: validation, state machine, revisions and renders.
+
+Real SQLite in a temp folder only; no inference, media decoding or user data.
+"""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from backend.app.config import MODEL_REPOS, LEGACY_MODEL_REPOS
+from backend.app.errors import DomainError, JobStopped
+from backend.app.store import Store, safe_relative, normalize_changes, natural_key
+
+TURBO = MODEL_REPOS['turbo']
+
+
+class StoreBase(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / 'source.mp4'; self.source.write_bytes(b'synthetic')
+        self.store = Store(self.root / 'data/workspace.sqlite3')
+        self.metadata = self.root / 'outputs/model_metadata'
+
+    def entry(self, jid, name=None, duration=10):
+        return dict(id=jid, name=name or f'{jid}.mp4', relative_path=name or f'{jid}.mp4', path=self.source,
+                    digest='a' * 64, duration=duration)
+
+    def batch(self, *ids, start=True, **options):
+        bid = self.store.register([self.entry(i) for i in ids])
+        if start:
+            self.store.start(bid, 'turbo', **options)
+        return bid
+
+    def completed(self, jid='job', interval=1, segments=None):
+        bid = self.batch(jid, interval_seconds=interval) if interval else self.batch(jid)
+        self.assertTrue(self.store.claim_job(jid))
+        self.store.complete(jid, segments or [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
+        self.store.finish_batch(bid)
+        return bid
+
+    def assertDomain(self, status, call, *args, **kwargs):
+        with self.assertRaises(DomainError) as caught:
+            call(*args, **kwargs)
+        self.assertEqual(caught.exception.status, status)
+        return caught.exception
+
+
+class ValidationTests(unittest.TestCase):
+    def test_safe_relative_conditions(self):
+        self.assertEqual(safe_relative('a\\b/c.mp4'), 'a/b/c.mp4')
+        for value in ('', 'x' * 501, 'a//b', './a', 'a/..', 'a\x01b', 'C:a', '/a'):
+            with self.assertRaises(DomainError, msg=value):
+                safe_relative(value)
+
+    def test_normalize_changes_conditions(self):
+        rows = [dict(id='a'), dict(id='b')]
+        self.assertEqual(normalize_changes(rows, [dict(id='a', text='x\r\ny\rz')]), {'a': 'x\ny\nz'})
+        for changes in ([dict(id='a', text='1'), dict(id='a', text='2')], [dict(id='c', text='1')]):
+            with self.assertRaisesRegex(DomainError, 'ID'):
+                normalize_changes(rows, changes)
+        for text in (' ', 'a\n\nb', 'a\x00', 'x' * 10001, 'a\r\n\r\nb'):
+            with self.assertRaisesRegex(DomainError, '최대 10,000자'):
+                normalize_changes(rows, [dict(id='a', text=text)])
+
+    def test_natural_key(self):
+        self.assertLess(natural_key('a2'), natural_key('a10'))
+        self.assertLess(natural_key('B'), natural_key('c'))
+
+
+class RegisterAndMetadataTests(StoreBase):
+    def test_register_guards(self):
+        for kwargs in (dict(batch_id='x', new_batch_id='a' * 32), dict(new_batch_id='XYZ')):
+            with self.assertRaises(ValueError):
+                self.store.register([], **kwargs)
+        bid = self.store.register([self.entry('b', 'b10.mp4')], new_batch_id='c' * 32)
+        self.assertEqual(bid, 'c' * 32)
+        self.store.register([self.entry('a', 'b2.mp4')], bid)
+        self.assertEqual([j['id'] for j in self.store.batch(bid)['jobs']], ['a', 'b'])  # natural order
+        self.assertDomain(400, self.store.register, [self.entry('c')], bid, max_files=2)
+        self.assertDomain(404, self.store.register, [self.entry('c')], 'missing')
+        self.store.start(bid, 'turbo')
+        self.assertDomain(409, self.store.register, [self.entry('c')], bid)
+
+    def test_model_metadata_variants(self):
+        bid = self.batch('job', interval_seconds=3)
+        self.assertEqual(self.store.batch(bid)['segmentation_mode'], 'time')
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET model='large-v3'")
+            db.execute('UPDATE jobs SET model=?', (TURBO,))
+        self.assertEqual(self.store.batch(bid)['model_repo'], LEGACY_MODEL_REPOS['large-v3'])
+        job = self.store.job('job')
+        self.assertEqual((job['model'], job['model_repo']), ('turbo', TURBO))
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET model='someone/else'")
+        self.assertDomain(409, self.store.job, 'job')
+
+    def test_model_metadata_file_checks(self):
+        self.batch('job', interval_seconds=3)
+        with self.store.connection() as db:
+            db.execute('UPDATE jobs SET model=?', (TURBO,))
+        self.metadata.mkdir(parents=True)
+        target = self.metadata / 'job.json'
+        target.write_text(json.dumps({'model_repo': TURBO, 'model_revision': 'r9'}), encoding='utf-8')
+        self.assertEqual(self.store.job('job')['model_revision'], 'r9')
+        for content in (json.dumps({'model_repo': 'other'}), 'not json', '[]', '{}'):
+            target.write_text(content, encoding='utf-8')
+            self.assertDomain(409, self.store.job, 'job')
+
+    def test_lookups_missing(self):
+        self.assertDomain(404, self.store.job, 'missing')
+        self.assertDomain(404, self.store.result, 'missing')
+        self.assertDomain(404, self.store.download_name, 'missing', 'srt')
+        self.assertDomain(404, self.store.render, 'missing')
+        self.assertDomain(404, self.store.batch, 'missing')
+        self.assertDomain(404, self.store.preview, 'missing', 0, [])
+        self.assertEqual(self.store.segments('missing'), [])
+        self.assertEqual(self.store.batches(), [])
+
+
+class StartRetryStopTests(StoreBase):
+    def test_start_guards(self):
+        draft = self.batch('a', start=False)
+        self.assertDomain(400, self.store.start, draft, 'turbo', 2, segmentation_mode='auto')
+        self.assertDomain(400, self.store.start, draft, 'turbo', model_identity={'model_repo': 'other'})
+        self.assertDomain(400, self.store.start, draft, 'qwen3-asr', model_identity={'model_repo': TURBO})
+        empty = self.store.register([])
+        self.assertDomain(400, self.store.start, empty, 'turbo')
+        self.store.start(draft, 'turbo', model_identity={'model_repo': TURBO, 'model_revision': 'r'})
+        self.assertTrue((self.metadata / f'{draft}.json').is_file() and (self.metadata / 'a.json').is_file())
+        self.assertEqual(self.store.batch(draft)['model'], 'turbo')
+        other = self.batch('b', start=False)
+        self.assertDomain(409, self.store.start, other, 'turbo')    # another batch running
+        self.store.request_stop(draft)
+        self.assertDomain(409, self.store.start, draft, 'turbo')    # not draft
+        self.assertDomain(404, self.store.start, 'missing', 'turbo')
+
+    def test_update_job_rejects_unknown_fields(self):
+        with self.assertRaises(ValueError):
+            self.store.update_job('x', revision=3)
+
+    def test_retry_guards(self):
+        bid = self.batch('a', 'b')
+        self.store.claim_job('a')
+        self.store.fail_job('a', 'boom')
+        self.assertDomain(409, self.store.retry, 'a')                # batch still running
+        self.store.claim_job('b'); self.store.complete('b', [dict(start=0, end=1, text='자막')])
+        self.store.finish_batch(bid)
+        self.assertEqual(self.store.batch(bid)['state'], 'partial')
+        self.assertDomain(409, self.store.retry, 'b')                # not failed
+        with self.store.connection() as db:
+            db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
+        self.store.retry('a', discard_checkpoint=True)
+        with self.store.connection() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM inference_checkpoints').fetchone())
+        self.assertEqual((self.store.job('a')['state'], self.store.batch(bid)['state']), ('queued', 'running'))
+        self.store.claim_job('a'); self.store.fail_job('a', 'boom'); self.store.finish_batch(bid)
+        with self.store.connection() as db:
+            db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
+        self.assertDomain(409, self.store.retry, 'a')                # preserved original
+
+    def test_request_stop_paths(self):
+        self.assertDomain(404, self.store.request_stop, 'missing')
+        draft = self.batch('d', start=False)
+        self.assertDomain(409, self.store.request_stop, draft)
+        for outcomes, expected in ((('completed',), 'completed'), (('failed',), 'failed'),
+                                   (('completed', 'failed'), 'partial')):
+            ids = [f'{expected}{i}' for i in range(len(outcomes))]
+            bid = self.batch(*ids)
+            for jid, outcome in zip(ids, outcomes):
+                self.store.update_job(jid, state=outcome)
+            self.assertTrue(self.store.request_stop(bid))
+            self.assertEqual(self.store.batch(bid)['state'], expected)
+            self.assertFalse(self.store.request_stop(bid))           # already terminal
+            with self.store.connection() as db:
+                db.execute("UPDATE batches SET state='completed' WHERE id=?", (bid,))
+
+    def test_request_stop_waits_for_running_derived_stage(self):
+        bid = self.batch('a')
+        self.store.update_job('a', state='completed')
+        with self.store.connection() as db:
+            db.execute('CREATE TABLE summary_runs (job_id TEXT, state TEXT)')
+            db.execute("INSERT INTO summary_runs VALUES ('a','running')")
+        self.store.request_stop(bid)
+        self.assertEqual(self.store.batch(bid)['state'], 'stop_requested')
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET state='queued'")
+            db.execute("UPDATE batches SET state='running'")
+        self.store.request_stop(bid)
+        self.assertEqual(self.store.batch(bid)['state'], 'stopped')
+        # finish_batch keeps a paused batch with unstarted derived stages stopped.
+        self.store.finish_batch(bid)
+        self.assertEqual(self.store.batch(bid)['state'], 'stopped')
+        # Restart is allowed for derived work alone.
+        self.assertTrue(self.store.restart(bid))
+        self.assertEqual(self.store.batch(bid)['state'], 'running')
+        self.assertFalse(self.store.restart(bid))
+
+
+class RestartTests(StoreBase):
+    def stopped(self, *ids):
+        bid = self.batch(*ids)
+        self.store.request_stop(bid)
+        return bid
+
+    def test_restart_guards(self):
+        self.assertDomain(404, self.store.restart, 'missing')
+        draft = self.batch('d', start=False)
+        self.assertDomain(409, self.store.restart, draft)
+        bid = self.stopped('a')
+        other = self.batch('b')
+        self.assertDomain(409, self.store.restart, bid)              # another batch running
+        self.store.request_stop(other)
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='completed' WHERE id=?", (other,))
+            db.execute("UPDATE jobs SET state='completed' WHERE batch_id=?", (bid,))
+        self.assertDomain(409, self.store.restart, bid)              # nothing stopped
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET state='stopped' WHERE batch_id=?", (bid,))
+        self.assertDomain(409, self.store.restart, bid, ('other',))  # foreign checkpoint target
+        with self.store.connection() as db:
+            db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
+        self.assertDomain(409, self.store.restart, bid)              # existing original
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET path=? WHERE id='a'", (str(self.root / 'gone.mp4'),))
+        self.assertDomain(409, self.store.restart, bid)              # source missing
+
+    def test_restart_discards_named_checkpoint(self):
+        bid = self.stopped('a')
+        with self.store.connection() as db:
+            db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
+        self.assertTrue(self.store.restart(bid, ('a',)))
+        with self.store.connection() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM inference_checkpoints').fetchone())
+
+
+class CompleteTests(StoreBase):
+    def test_stop_before_and_during_completion(self):
+        bid = self.batch('a')
+        self.store.claim_job('a')
+        self.store.request_stop(bid)
+        with self.assertRaises(JobStopped):
+            self.store.complete('a', [dict(start=0, end=1, text='자막')])
+        bid = self.batch('b', start=False)
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='completed' WHERE state='stop_requested'")
+        self.store.start(bid, 'turbo'); self.store.claim_job('b')
+        from backend.app import subtitle_results
+        real = subtitle_results.prepare_generated_segments
+        def racing(*args, **kwargs):
+            self.store.update_job('b', state='stop_requested')
+            return real(*args, **kwargs)
+        with patch('backend.app.store.prepare_generated_segments', side_effect=racing):
+            with self.assertRaises(JobStopped):
+                self.store.complete('b', [dict(start=0, end=1, text='자막')])
+        self.assertEqual(self.store.segments('b'), [])
+
+    def test_original_is_never_overwritten(self):
+        self.completed()
+        self.assertDomain(409, self.store.complete, 'job', [dict(start=0, end=1, text='새')])
+
+    def test_existing_audit_falls_back_to_original_cues(self):
+        self.batch('a'); self.store.claim_job('a')
+        target = self.root / 'outputs/segmentation_metadata/a.json'
+        target.parent.mkdir(parents=True); target.write_text('{}', encoding='utf-8')
+        segments = [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')]
+        self.store.complete('a', segments)
+        job = self.store.job('a')
+        self.assertEqual(job['segmentation_timing'], 'auto-original')
+        self.assertIn('원구간을 유지', job['segmentation_note'])
+        self.assertEqual([s['saved_text'] for s in self.store.segments('a')], ['하나', '둘'])
+        self.assertEqual(target.read_text(encoding='utf-8'), '{}')
+        report = self.store.result('a')['segmentation_report']
+        self.assertEqual(report['status'], 'unavailable')
+
+    def test_audit_rename_failure_cleans_partial_even_if_unlink_fails(self):
+        self.batch('a'); self.store.claim_job('a')
+        with patch.object(Path, 'rename', side_effect=OSError('locked')), \
+             patch.object(Path, 'unlink', side_effect=OSError('locked')):
+            self.store.complete('a', [dict(start=0, end=1, text='하나')])
+        self.assertEqual(self.store.job('a')['segmentation_timing'], 'auto-original')
+
+    def test_auto_audit_report_validation(self):
+        self.batch('a'); self.store.claim_job('a')
+        self.store.complete('a', [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
+        result = self.store.result('a')
+        self.assertEqual(result['segmentation_report']['scope'], 'initial_generation')
+        self.assertIn('needs_review', result['segmentation_quality'])
+        audit = self.root / 'outputs/segmentation_metadata/a.json'
+        for content in ('[]', json.dumps({'version': 3}), 'bad'):
+            audit.write_text(content, encoding='utf-8')
+            self.assertEqual(self.store.result('a')['segmentation_report']['status'], 'unavailable')
+
+    def test_time_mode_and_legacy_rows_without_recognition_original(self):
+        self.completed(interval=1)
+        result = self.store.result('job')
+        self.assertNotIn('segmentation_report', result)
+        with self.store.connection() as db:
+            db.execute('DROP TRIGGER recognition_no_delete')
+            db.execute('DELETE FROM recognition_originals')
+        self.assertEqual([r['text'] for r in self.store.result('job')['recognition_original']], ['하나', '둘'])
+
+    def test_registration_hooks(self):
+        calls = []
+        self.store.analysis_registration = lambda: 'analysis-config'
+        self.store.summary_registration = lambda: 'summary-config'
+        with patch('backend.app.analysis_requests.register_source', side_effect=lambda *a: calls.append(a[2])), \
+             patch('backend.app.summary_service.register', side_effect=lambda *a: calls.append(a[2])):
+            self.completed()
+        self.assertEqual(calls, ['analysis-config', 'summary-config'])
+
+
+class SaveAndPreviewTests(StoreBase):
+    def setUp(self):
+        super().setUp()
+        self.completed()
+        self.rows = self.store.segments('job')
+
+    def structure(self, text_a='하나', text_b='둘'):
+        return [dict(id=self.rows[0]['id'], start=0, end=1, text=text_a, source_ids=[self.rows[0]['id']]),
+                dict(id=self.rows[1]['id'], start=1, end=2, text=text_b, source_ids=[self.rows[1]['id']])]
+
+    def test_save_guards(self):
+        self.assertDomain(404, self.store.save, 'missing', 0, [])
+        self.assertDomain(409, self.store.save, 'job', 5, [])
+        self.assertDomain(400, self.store.save, 'job', 0, [dict(id=self.rows[0]['id'], text='x')], self.structure())
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='resetting'")
+        self.assertDomain(409, self.store.save, 'job', 0, [])
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='completed'")
+            db.execute("UPDATE jobs SET state='failed'")
+        self.assertDomain(409, self.store.save, 'job', 0, [])
+
+    def test_text_then_structure_then_text_on_structure(self):
+        first = self.store.save('job', 0, [dict(id=self.rows[0]['id'], text='수정')])
+        self.assertEqual(first['segments'][0]['saved_text'], '수정')
+        self.assertFalse(first['structure_edited'])
+        second = self.store.save('job', 1, [], self.structure(text_b='구조'))
+        self.assertTrue(second['structure_edited'])
+        third = self.store.save('job', 2, [dict(id=self.rows[0]['id'], text='다시')])
+        self.assertEqual([s['saved_text'] for s in third['segments']], ['다시', '구조'])
+        self.assertEqual(third['job']['revision'], 3)
+
+    def test_preview_paths(self):
+        changed = self.store.preview('job', 0, [dict(id=self.rows[1]['id'], text='미리')])
+        self.assertEqual([r['saved_text'] for r in changed], ['하나', '미리'])
+        self.assertEqual(self.store.segments('job')[1]['saved_text'], '둘')  # never persisted
+        self.assertEqual(len(self.store.preview('job', 0, [], self.structure())), 2)
+        self.assertDomain(400, self.store.preview, 'job', 0, [dict(id=self.rows[0]['id'], text='x')], self.structure())
+        self.assertDomain(409, self.store.preview, 'job', 4, [])
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET state='failed'")
+        self.assertDomain(409, self.store.preview, 'job', 0, [])
+
+
+class RenderStoreTests(StoreBase):
+    def setUp(self):
+        super().setUp()
+        self.bid = self.completed()
+
+    def test_render_guards(self):
+        self.assertDomain(409, self.store.create_render, 'job', 3)
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='reset_failed'")
+        self.assertDomain(409, self.store.create_render, 'job', 0)
+
+    def test_render_reuse_and_replacement(self):
+        render, srt = self.store.create_render('job', 0)
+        self.assertIsNotNone(srt)
+        self.assertEqual(self.store.create_render('job', 0), (render, None))  # queued: reuse
+        output = self.root / 'out.mp4'; output.write_bytes(b'mp4')
+        self.store.update_render(render['id'], 'completed', path=output)
+        reused, srt = self.store.create_render('job', 0)
+        self.assertEqual((reused['id'], srt), (render['id'], None))
+        output.unlink()
+        fresh, srt = self.store.create_render('job', 0)
+        self.assertNotEqual(fresh['id'], render['id'])
+        self.assertEqual(self.store.render(render['id'])['state'], 'failed')
+        self.store.update_render(fresh['id'], 'completed', path=None)  # completed without a path
+        third, srt = self.store.create_render('job', 0)
+        self.assertIsNotNone(srt)
+        output.write_bytes(b'mp4')
+        self.store.update_render(third['id'], 'completed', path=output)
+        with patch.object(Path, 'stat', side_effect=PermissionError('denied')):
+            again, srt = self.store.create_render('job', 0)
+        self.assertIsNotNone(srt)  # unreadable output is regenerated, not served
+        self.assertEqual(self.store.render(third['id'])['state'], 'failed')
+
+
+class RecoverTests(StoreBase):
+    def test_restart_recovery_state_machine(self):
+        self.completed('e')
+        render, _ = self.store.create_render('e', 0)
+        checkpointed = self.batch('a', 'b')                      # processing with checkpoint -> stopped
+        self.store.claim_job('a')
+        with self.store.connection() as db:
+            db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='completed' WHERE id=?", (checkpointed,))
+        plain = self.batch('c', 'd')                             # processing without checkpoint -> failed
+        self.store.claim_job('c')
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (checkpointed,))
+        self.store.recover()
+        states = {j['id']: j['state'] for b in (checkpointed, plain) for j in self.store.batch(b)['jobs']}
+        self.assertEqual(states, {'a': 'stopped', 'b': 'stopped', 'c': 'failed', 'd': 'failed'})
+        self.assertEqual((self.store.batch(checkpointed)['state'], self.store.batch(plain)['state']),
+                         ('stopped', 'interrupted'))
+        self.assertEqual(self.store.render(render['id'])['state'], 'failed')
+
+    def test_stop_requested_recovery(self):
+        bid = self.batch('a')
+        self.store.claim_job('a')
+        self.store.request_stop(bid)
+        self.store.recover()
+        self.assertEqual((self.store.job('a')['state'], self.store.batch(bid)['state']), ('stopped', 'stopped'))
+
+    def test_schema_reopen_is_idempotent(self):
+        self.completed()
+        again = Store(self.store.path)
+        self.assertEqual(again.result('job')['job']['revision'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

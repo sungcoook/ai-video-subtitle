@@ -60,7 +60,16 @@ class LlamaTextModel:
         return self.spec.fingerprint(max(1, self.settings.cpu_threads))
 
     def _record_memory(self):
-        if os.name != 'nt' or not self.process:
+        if not self.process:
+            return
+        if os.name != 'nt':
+            try:
+                status = Path(f'/proc/{self.process.pid}/status').read_text(encoding='utf-8')
+                line = next(line for line in status.splitlines() if line.startswith('VmHWM:'))
+                peak = int(line.split()[1]) * 1024  # kB
+                self.metrics['peak_rss_bytes'] = max(self.metrics['peak_rss_bytes'], peak)
+            except (OSError, ValueError, IndexError, StopIteration):
+                pass
             return
         import ctypes
         from ctypes import wintypes
@@ -86,7 +95,7 @@ class LlamaTextModel:
         embedding = self.embedding.readiness()
         return {'available': available, 'model': self.identity['model'], 'spec_id': self.spec.spec_id,
                 'embedding': embedding,
-                'reason': None if available else '텍스트 분석 모델을 준비해주세요. prepare_analysis.bat을 실행한 뒤 다시 시도하세요.'}
+                'reason': None if available else '텍스트 분석 모델을 준비해주세요. prepare_analysis.bat(Linux: start_linux.sh)을 실행한 뒤 다시 시도하세요.'}
 
     def request(self, path, payload=None, timeout=30):
         if self.deadline is not None:
@@ -117,7 +126,7 @@ class LlamaTextModel:
                     check()
                     h.update(block)
             if h.hexdigest() != self.spec.sha256:
-                raise DomainError('텍스트 분석 모델 검증에 실패했습니다. prepare_analysis.bat으로 다시 준비해주세요.', 409)
+                raise DomainError('텍스트 분석 모델 검증에 실패했습니다. prepare_analysis.bat(Linux: start_linux.sh)으로 다시 준비해주세요.', 409)
             self.verified = signature
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))

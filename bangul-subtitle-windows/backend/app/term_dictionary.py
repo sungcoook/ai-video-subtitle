@@ -70,7 +70,7 @@ class TermDictionary:
             self.entries, self.digest = entries, digest
             return digest
         except csv.Error:
-            raise DomainError(f'용어 사전 {self.path.name} CSV 오류: {reader.line_num}행의 따옴표·구분자를 확인해주세요. 편집·저장은 계속 가능합니다.', 503) from None
+            raise DomainError(f'용어 사전 {self.path.name} CSV 오류: {reader.line_num + 1}행의 따옴표·구분자를 확인해주세요. 편집·저장은 계속 가능합니다.', 503) from None
         except (OSError, UnicodeError, ValueError) as error:
             detail = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) else '파일 접근 또는 UTF-8 인코딩을 확인해주세요.'
             raise DomainError('용어 사전 ' + self.path.name + ' CSV 오류: ' + detail + ' 편집·저장은 계속 가능합니다.', 503) from None
@@ -94,11 +94,13 @@ class TermDictionary:
         except OSError:
             raise DomainError('CSV를 읽지 못했습니다. Excel 파일 잠금·읽기 권한을 확인해주세요. 자막은 이미 저장되었습니다.',503) from None
         current_version = hashlib.sha256(raw).hexdigest()
+        if current_version != self.digest:  # changed after load(); never parse unvalidated bytes
+            raise DomainError('CSV가 변경되었습니다. 최신 후보를 다시 확인해주세요.',409)
         rows = list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'),newline='')))
         existing = {row['incorrect']:row['correct'] for row in rows}
         if all(existing.get(wrong)==correct for wrong,correct in pairs):
             return {'added':0,'already_present':len(pairs)}
-        if current_version != expected_version or current_version != self.digest:
+        if current_version != expected_version:
             raise DomainError('CSV가 변경되었습니다. 최신 후보를 다시 확인해주세요.',409)
         for wrong,correct in pairs:
             if wrong in existing and existing[wrong] != correct:
@@ -115,7 +117,10 @@ class TermDictionary:
             with tempfile.NamedTemporaryFile(dir=self.path.parent,prefix='.terms-',suffix='.tmp',delete=False) as file:
                 temporary = Path(file.name)
                 file.write(output);file.flush();os.fsync(file.fileno())
-            TermDictionary(temporary).load()  # validate every old and new mapping
+            try:
+                TermDictionary(temporary).load()  # validate every old and new mapping
+            except DomainError as error:
+                raise DomainError(str(error).replace(temporary.name, self.path.name), 409) from None
             backup_dir = self.path.parent/'backups'
             backup_dir.mkdir(exist_ok=True)
             backup = backup_dir/(datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:8]+'.csv')

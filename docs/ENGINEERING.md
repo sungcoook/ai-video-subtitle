@@ -24,7 +24,7 @@
 | 목차·목차 제목·전체 요약 | 구현됨. 다양한 실제 영상에 대한 사람 품질 평가는 예정 |
 | 텍스트 분석 모델 | Harrier 270M(경계) + 공용 Qwen3.5-4B Q4_K_M(제목·요약). Windows CPU에서 실행 확인 |
 | km101 호환 JSON | 목차 v4 투영 구현. v1/v2/v3 결과는 읽기만 호환 |
-| 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실제 실행 검증 전 |
+| 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실행 경로 구현(`start_linux.sh`, 2026-10-31). 실제 Rocky 기기 실행 검증 전 |
 
 ### 1.1 저장소와 작업 방식
 - **위치:** 작업 폴더 `C:\윈도우방울자막` 자체가 Git 작업 트리다(2026-10-30부터).
@@ -90,6 +90,13 @@
 - FFmpeg는 함께 배포하지 않는다. `subtitles/libass` 필터가 있는 FFmpeg가 PATH에 없으면 자막을 입힌 MP4 내보내기만 쓸 수 없다.
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
+
+Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)의 Rocky Linux 절에 있다.
+- 실행: `bash start_linux.sh`. Python 3.12(`dnf install python3.12`)가 필요하다. 시스템 Python(3.6/3.9)은 `av`가 지원하지 않는다.
+- llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
+- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
+- Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
+- 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(설치 필요)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
 ### 3.2 서버 종료
 - 헤더의 `서버 종료` 버튼은 `POST /api/server/shutdown`을 호출한다.
@@ -210,6 +217,7 @@
   - 원문을 새로 생성하거나 시각을 비례 보간하지 않는다.
   - 안전한 후보가 없으면 원래 구간을 유지하고 `분할 검토 필요`로 표시한다.
 - **audit:** v2 JSON audit에 원본 해시, 정책, 변환 span, 거부 이유를 저장한다. audit 저장이 실패하면 변환을 채택하지 않는다.
+- **시간 분할:** 길이 0인 단어(시점만 있는 단어)나 1ms 이내 겹침 단어로 새 구간을 열지 않는다. 길이 0 자막이 생겨 영상 전체 생성이 실패하던 결함을 2026-10-31에 고쳤다.
 - **기존 결과 복구:** 자막 수정 → 자막 자동 정리 → 확인하고 초안에 적용 → 변경 저장. 결과는 새 revision으로 저장되며 실행 취소를 지원한다.
 - **상세:** [SEGMENTATION_REPAIR](SEGMENTATION_REPAIR_20261026.md)
 
@@ -333,6 +341,13 @@
 
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
+- 2026-10-31 화이트박스 검사로 수정한 주요 동작 변경(상세·회귀 테스트는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절):
+  - 업로드 파일명: Windows 예약 이름 변형(`CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$)과 255 UTF-16 단위 초과(Linux는 255바이트 초과)는 거부한다. 한 파일의 저장 오류는 그 파일만 거부하고 나머지는 유지한다.
+  - MP4 렌더 요청이 큐 제출 단계에서 실패하면 대기 상태로 남기지 않고 `failed`로 기록한다(단일·일괄 모두).
+  - 일괄 ZIP: 파일이 사라지면 대여를 즉시 반환하고 404, 중단된 다운로드는 파일을 닫은 뒤 정리한다.
+  - 휴지통 영상은 용어 검토·사전 후보·사전 등록에서 410, 없는 영상은 404다.
+  - 사전 후보는 이미 등록된 오인식 표현으로 바꾸는 쌍을 제외하고, 첫 저장이 구조 변경이어도 AI 원본과 비교해 후보를 만든다. 병합 CSV 충돌은 409다.
+  - 손상된 체크포인트·이전 목차 결과의 형식 오류는 500 대신 정해진 오류 코드로 응답한다.
 - 2026-10-30에 수정한 결함:
   - D1: 저장한 구조 자막의 구간 재인식 차단
   - D2: 이전 리비전 대기 요청의 요약 상태 표시
@@ -343,7 +358,7 @@
 - 세 Whisper 모델의 속도·메모리·품질 비교
 - 시스템 전체 최대 RAM, 대량 큐와 장시간 사용, 발열
 - 완전히 빈 PC에서 `방울자막 실행.bat`으로 모든 모델을 처음부터 받는 과정
-- Rocky Linux, Chrome 94, OS 전체 폐쇄망 환경, 실제 FFmpeg/libass로 MP4 출력
+- Rocky Linux 실기 실행(실행 경로는 구현, 정적 검토만 함), Chrome 94, OS 전체 폐쇄망 환경, 실제 FFmpeg/libass로 MP4 출력
 - 실제 IME 연속 입력, 보조기기, 폰트 확대
 - 전체 화이트박스 버튼 검사(진행 중)
 

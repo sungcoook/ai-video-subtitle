@@ -17,7 +17,7 @@ def prepare_chapters(source, chapters=None):
         # saved chapter results and never uses this synthetic one-chapter hint.
         rows=[r for r in source.segments if r.text.strip()]
         chapters=[dict(id='chapter-001',title='영상 전체',owned_segment_ids=[r.id for r in rows],
-                       start_ms=rows[0].start_ms,end_ms=rows[-1].end_ms)]
+                       start_ms=rows[0].start_ms,end_ms=rows[-1].end_ms)] if rows else []
     if not isinstance(chapters,list) or not chapters:
         fail('SUMMARY_CHAPTERS_REQUIRED','전체 요약에 사용할 목차와 제목을 먼저 준비해주세요.')
     result=[]
@@ -42,9 +42,9 @@ def capture_chapters(db, source):
                    (source.media.job_id,)).fetchone()
     if not row:
         fail('SUMMARY_CHAPTERS_REQUIRED','목차와 제목이 준비되면 전체 요약을 작성할 수 있습니다.')
-    try: chapters=json.loads(row['result'])['chapters']
-    except (ValueError,TypeError,KeyError):
-        fail('SUMMARY_CHAPTERS_REQUIRED','저장 목차를 읽지 못했습니다. 목차를 갱신해주세요.')
     # A text-only saved edit can reuse titles as hints. Changed IDs/times or
     # ownership cannot be silently reinterpreted as new chapter boundaries.
-    return prepare_chapters(source,[dict(c,_source_revision=row['source_revision']) for c in chapters])
+    try: chapters=[dict(c,_source_revision=row['source_revision']) for c in json.loads(row['result'])['chapters']]
+    except (ValueError,TypeError,KeyError):
+        fail('SUMMARY_CHAPTERS_REQUIRED','저장 목차를 읽지 못했습니다. 목차를 갱신해주세요.')
+    return prepare_chapters(source,chapters)

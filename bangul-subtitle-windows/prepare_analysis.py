@@ -69,13 +69,17 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
                     raise RuntimeError('Invalid runtime archive entry.')
             z.extractall(runtime)
     elif not Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(runtime/'llama-server'))).is_file():
-        raise RuntimeError('Prepare the Linux llama.cpp b11789 CPU llama-server and set SUBTITLE_ANALYSIS_RUNTIME.')
+        # The official ubuntu-x64 build targets Ubuntu 22.04's glibc, so Rocky builds from source.
+        raise RuntimeError('Linux: build llama.cpp b11789 llama-server from source into tools/llama/llama-server '
+                           '(see README_DEPLOYMENT.md) or set SUBTITLE_ANALYSIS_RUNTIME.')
     folder = ROOT / 'models/text-analysis'
     fetch(f'https://huggingface.co/{spec.artifact_repo}/resolve/{spec.revision}/{spec.filename}?download=true',
           folder / spec.filename, spec.expected_bytes, spec.sha256)
     metadata = dict(model_repo=spec.artifact_repo, model_revision=spec.revision,
                     model_file=spec.filename, model_bytes=spec.expected_bytes, model_sha256=spec.sha256,
-                    quantization=spec.quantization, runtime_tag=RUNTIME_TAG, runtime_sha256=RUNTIME_SHA,
+                    quantization=spec.quantization, runtime_tag=RUNTIME_TAG,
+                    # RUNTIME_SHA is the Windows archive; on Linux it would describe a file never used.
+                    runtime_sha256=RUNTIME_SHA if os.name == 'nt' else None,
                     base_model=spec.base_model, license=spec.license)
     metadata_name = 'resource.json' if spec == DEFAULT_SPEC else 'resource-' + spec.spec_id + '.json'
     (folder / metadata_name).write_text(json.dumps(metadata, indent=2), encoding='utf-8')

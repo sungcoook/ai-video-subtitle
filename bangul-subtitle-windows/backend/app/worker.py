@@ -423,9 +423,10 @@ class Worker:
         (folder / 'captions.srt').write_bytes(srt)
         partial, final = folder / 'partial.mp4', folder / 'subtitled.mp4'
         self.store.update_render(render_id, 'rendering')
+        font = 'Malgun Gothic' if os.name == 'nt' else 'Noto Sans CJK KR'
         command = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
                    '-i', job['path'], '-map', '0:v:0', '-map', '0:a:0?',
-                   '-vf', "subtitles=filename=captions.srt:charenc=UTF-8:force_style='FontName=Malgun Gothic,FontSize=20,Outline=1,MarginV=18'",
+                   '-vf', f"subtitles=filename=captions.srt:charenc=UTF-8:force_style='FontName={font},FontSize=20,Outline=1,MarginV=18'",
                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
                    '-c:a', 'aac', '-movflags', '+faststart', str(partial)]
         try:

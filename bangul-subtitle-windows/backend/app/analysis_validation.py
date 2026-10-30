@@ -150,7 +150,7 @@ def validate_coverage(chapters, segments):
     by_id = {s.id: s for s in segments}
     for chapter in chapters:
         rows = [by_id[sid] for sid in chapter['owned_segment_ids']]
-        if (chapter['start_ms'] != rows[0].start_ms or chapter['end_ms'] != rows[-1].end_ms):
+        if not rows or chapter['start_ms'] != rows[0].start_ms or chapter['end_ms'] != rows[-1].end_ms:
             fail('TIME_MISMATCH', '목차 시각이 원문 소유 범위와 맞지 않습니다.')
 
 
