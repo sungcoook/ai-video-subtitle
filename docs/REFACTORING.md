@@ -51,9 +51,9 @@
 | 5 | 백엔드 큰 파일 분리 | 완료(단계 6과 함께). `main.py`→`api_models`·`instance_lock`·`upload_routes`·`video_routes`, `store.py`→`store_schema`. 긴 함수(경계 DP·특징, 요약 생성, 제목 생성, 자막 재구성, 초기화 manifest, ZIP 생성)를 단계 함수로 분리. 라우트 등록 순서·DTO 스키마 바이트 동일 |
 | 6 | 백엔드 서식·이름·상수·한글 주석 | 완료. 백엔드 전 모듈과 루트 스크립트·bat에 한글 머리 설명·구획·docstring. 영역별로 원본과 같은 입력을 돌려 결과 비교(자막 재구성 250건, 경계 3,240건, 보정 400건, 요약 75 시나리오, 업로드 ASGI 1,152건, 초기화 4종, bat 출력) — 모두 동일 |
 | 7 | 프런트엔드 정리 | 완료. `app.js`(380줄 압축)를 `app.js`·`queue-view.js`·`generation-controls.js`·`upload.js`·`transcript.js`·`downloads.js`로 분리(classic defer, 토큰 11,085개 동일 확인 후 분리). 다른 JS 15개·CSS 18개 한글 주석. 죽은 `quality-review.js`·`quality-review.css` 삭제. Node 7, Playwright 23, CDP 전부 통과(파형 3회 연속) |
-| 8 | 테스트 정리 | 예정 |
+| 8 | 테스트 정리 | 완료. Python 테스트·측정 스크립트·CDP 스크립트·Playwright spec 전부에 한글 머리 설명과 서식 정리. 공용 도우미 `tests/support/server.cjs`(Playwright 서버 시작), `tests/support/browser.py`(CDP 서버·Chrome 시작). 테스트 개수·이름·기대값·fixture 동일. 뮤테이션 확인: SRT 화살표·Worker 단계 이름·버튼 상태 계산을 일부러 바꾸면 각각 behavior_baseline·worker_pipeline·frontend_values가 실패함. 지운 옛 실험 도우미를 import 하던 `run_summary_integration.py`·`run_harrier_boundaries.py` 삭제. `run_analysis_smoke.py`의 km101 필드 수 기대값을 실제 v4 형식(8개)으로 수정 |
 | 9 | 문서·체크섬·최종 검증 | 예정 |
-| 10 | 코드 정독 가이드 | 예정 |
+| 10 | 코드 정독 가이드 | 완료. [BANGUL_CODE_READING_GUIDE](BANGUL_CODE_READING_GUIDE.md): 구조·실행 흐름, 읽기 양식, 정독 순서 19단계와 확인 질문, 추적 예시 2개, 용어표. 가이드의 `함수:줄` 참조 전부를 스크립트로 실제 코드와 대조함 |
 
 ## 보류
 

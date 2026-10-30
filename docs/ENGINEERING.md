@@ -144,7 +144,16 @@
   - 다크: 바탕 `#0F0F0F`, 헤더 `#141414`, 패널 `#202020`, 경계 `#363636`
   - 세부 결정과 측정은 [SIDEBAR_STATUS](SIDEBAR_STATUS_20261029.md), [THEME_POLISH](THEME_POLISH_20261029.md), [CONTROL_POLISH](CONTROL_POLISH_20261029.md), [BUTTON_STATES](BUTTON_STATES_20261029.md), [ROW_LAYOUT](ROW_LAYOUT_20261029.md)에 있다.
 
-### 4.3 API
+### 4.3 코드 스타일과 주석 기준 (2026-10-31부터)
+새로 쓰거나 고치는 코드는 다음을 따른다. 본보기는 `backend/app/worker.py`, `analysis_service.py`, `frontend/transcript.js`다.
+- **언어:** 주석·docstring은 한글로 쓴다. `logging` 로그 문구와 기존 화면 오류 문구는 바꾸지 않는다.
+- **모듈 머리 설명:** `파일명 - 한 줄 역할`, 전체 흐름에서의 위치(누가 부르고 결과가 화면·파일·DB 어디에 나타나는지), 핵심 원칙, `의존:`.
+- **중요한 함수:** 역할·호출·입력(단위: 초 / 정수 ms, revision)·출력·왜 필요한가·주의(불변 조건, 트랜잭션·스레드, 실패 시 동작, 막는 과거 결함, 테스트가 의존하는 이름)를 적는다. 뻔한 줄에는 달지 않는다.
+- **서식:** 한 줄 한 동작이다. 세미콜론 연결, 한 줄 `if` 블록, 3단 이상 중첩 삼항은 쓰지 않는다. 축약 이름 대신 의미 있는 이름을 쓴다.
+- **상수:** 매직 넘버는 이름 붙은 상수로 둔다. 근거 문서를 적고, 근거가 없으면 "경험적 값(검증 테스트)"이라고 밝힌다.
+- **프런트엔드:** classic `defer` 스크립트다(ES module 아님). 테스트가 덮어쓰는 전역 `api`·`state`와 DOM id를 유지한다. DOM은 `node()`/`textContent`로만 만든다.
+
+### 4.4 API
 
 | 범주 | 엔드포인트 |
 |---|---|
@@ -364,6 +373,7 @@
 - **제품과 디자인:** [PRODUCT](../PRODUCT.md), [DESIGN](../DESIGN.md)
 - **실행 안내:** [README_WINDOWS](../bangul-subtitle-windows/README_WINDOWS.md), [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)
 - **리팩터링 구조:** [REFACTORING](REFACTORING.md)
+- **코드 정독 순서:** [BANGUL_CODE_READING_GUIDE](BANGUL_CODE_READING_GUIDE.md). 처음 읽는 사람을 위한 파일·함수 순서와 확인 질문
 - **보안·무결성:** [SECURITY_INTEGRITY](SECURITY_INTEGRITY.md)
 - **릴리스 감사:** [RELEASE_6_5](audit/RELEASE_6_5_20261020.md)
 - **두 영상 E2E:** [TWO_VIDEO_E2E](TWO_VIDEO_E2E_20261026.md)
