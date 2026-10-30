@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 from .errors import DomainError
+from .history import ensure_batch_visible
 from .store import export_text
 from .download_names import download_filename
 from .batch_export_plan import build_plan
@@ -65,6 +66,7 @@ class BatchDownloads:
     def _plan(self, db, batch_id, fmt, encoding):
         if fmt not in FORMATS or encoding not in ('utf-8', 'cp949') or (fmt != 'smi' and encoding != 'utf-8'):
             raise DomainError('파일 형식 또는 인코딩이 유효하지 않습니다.')
+        ensure_batch_visible(db, batch_id)
         batch=db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
         if not batch:
             raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)

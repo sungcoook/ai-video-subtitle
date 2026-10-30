@@ -9,6 +9,7 @@ from .analysis_schema import ensure_request_schema, validate_source, snapshot_ha
 from .analysis_requests import register_source
 from .analysis_topics import analyze, fingerprint, PIPELINE_V2
 from .analysis_compat import assemble
+from .history import ensure_job_visible
 from .errors import DomainError
 
 
@@ -42,6 +43,7 @@ class Analyses(LegacyAnalyses):
         self.worker.ensure_available()
         with self.lock,self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_job_visible(db, job_id)
             source=self.store_source(db,job_id)
             token=fingerprint(self.model)
             active=db.execute("SELECT * FROM analysis_runs WHERE job_id=? AND state IN ('queued','running')",(job_id,)).fetchone()

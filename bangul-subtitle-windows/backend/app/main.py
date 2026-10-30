@@ -24,6 +24,7 @@ from starlette.background import BackgroundTask
 
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
+from .history import register_history_routes, ensure_job_visible
 from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL, ACTIVE_MODELS
 from .errors import DomainError
 from .store import Store, export_text, safe_relative, preview_labels
@@ -306,7 +307,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     @app.get('/api/config')
     def config():
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
+        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'batch_history': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
                     'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
                     for m in ACTIVE_MODELS], 'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
@@ -337,6 +338,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     register_batch_download_routes(app, control=control, shutdown_requested=shutdown_requested, body_type=BatchDownloadBody)
 
     register_batch_routes(app, shutdown_requested=shutdown_requested)
+    register_history_routes(app, control=control)
 
     @app.post('/api/uploads')
     def uploads(files: list[UploadFile] = File(...), relative_paths: str = Form('[]'), batch_id: str = Form('')):
@@ -511,7 +513,10 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @app.post('/api/videos/{job_id}/clip-retry')
     def clip_retry(job_id: str, body: ClipRetryBody):
-        return app.state.clip_retries.request(job_id,body.revision,body.segment_id)
+        with control:
+            with app.state.store.connection() as db:
+                ensure_job_visible(db, job_id)
+            return app.state.clip_retries.request(job_id,body.revision,body.segment_id)
 
     @app.get('/api/clip-retries/{retry_id}')
     def clip_retry_status(retry_id: str):

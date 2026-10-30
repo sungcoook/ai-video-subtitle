@@ -7,6 +7,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from .errors import DomainError, JobStopped
+from .history import ensure_batch_visible, ensure_job_visible
 from .subtitle_results import validate_generated_segments, prepare_generated_segments
 from .subtitle_exports import timestamp, timed_cues, sami_events, export_text, preview_labels
 from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
@@ -104,7 +105,7 @@ class Store:
                     BEGIN SELECT RAISE(ABORT,'recognition original is immutable'); END""")
             # Additive migration only: existing original/saved text and revisions
             # remain unchanged. Old jobs retain automatic segmentation.
-            for table, additions in {'batches': {'interval_seconds': 'REAL', 'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'"},
+            for table, additions in {'batches': {'history_deleted_at': 'REAL', 'interval_seconds': 'REAL', 'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'"},
                     'jobs': {'interval_seconds': 'REAL', 'segmentation_timing': "TEXT NOT NULL DEFAULT 'original'",
                              'segmentation_mode': "TEXT NOT NULL DEFAULT 'auto'", 'segmentation_note': 'TEXT'}}.items():
                 columns = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
@@ -146,6 +147,7 @@ class Store:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if batch_id:
+                ensure_batch_visible(db, batch_id)
                 batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
                 if not batch:
                     raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
@@ -175,15 +177,16 @@ class Store:
 
     def batches(self):
         with self.connection() as db:
-            return [self._with_model_metadata(dict(r)) for r in db.execute('SELECT * FROM batches ORDER BY created DESC')]
+            return [self._with_model_metadata({k: r[k] for k in r.keys() if k != 'history_deleted_at'}) for r in db.execute('SELECT * FROM batches WHERE history_deleted_at IS NULL ORDER BY created DESC')]
 
     def batch(self, batch_id):
         with self.connection() as db:
             db.execute('BEGIN')
+            ensure_batch_visible(db, batch_id)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
                 raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
-            result = self._with_model_metadata(dict(batch))
+            result = self._with_model_metadata({k: batch[k] for k in batch.keys() if k != 'history_deleted_at'})
             rows = db.execute('SELECT * FROM jobs WHERE batch_id=? ORDER BY position', (batch_id,)).fetchall()
             jobs = [self.public_job(dict(r)) for r in rows]
             result['jobs'] = jobs
@@ -305,6 +308,7 @@ class Store:
             raise DomainError('자막 분할 모드와 시간 설정이 일치하지 않습니다.') from None
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_batch_visible(db, batch_id)
             if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
                 raise DomainError('이미 처리 중인 작업이 있습니다.', 409)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
@@ -334,6 +338,7 @@ class Store:
     def retry(self, job_id, discard_checkpoint=False):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_job_visible(db, job_id)
             if db.execute("SELECT 1 FROM batches WHERE state IN ('running','stop_requested')").fetchone():
                 raise DomainError('진행 중인 작업이 끝난 후 재시도해주세요.', 409)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
@@ -382,6 +387,7 @@ class Store:
     def restart(self, batch_id, discard_checkpoints=()):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_batch_visible(db, batch_id)
             batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
                 raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
@@ -506,6 +512,7 @@ class Store:
     def save(self, job_id, revision, changes, segments=None):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_job_visible(db, job_id)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed':
                 raise DomainError('완료된 자막만 수정할 수 있습니다.', 409)
@@ -558,6 +565,7 @@ class Store:
     def create_render(self, job_id, revision):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_job_visible(db, job_id)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed' or revision != job['revision']:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)

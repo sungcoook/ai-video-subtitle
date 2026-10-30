@@ -17,6 +17,7 @@ async function refreshHistory(){state.batches=await api('/api/batches');const se
 function connectEvents(){
  state.source?.close();if(!state.batch)return;const bid=state.batch.id;
  const source=new EventSource(appURL(`/api/batches/${bid}/events`));state.source=source;
+ source.addEventListener('history-deleted',()=>{source.close();refreshHistory().catch(()=>{});if(dirty())toast('다른 화면에서 이 기록을 휴지통으로 이동했습니다. 초안은 유지됩니다. 기록 관리에서 복원한 뒤 저장해주세요.',true);else openBatch('').catch(e=>toast(e.message,true));});
  source.addEventListener('server-shutdown',()=>window.ServerControl?.accepted());
  source.onmessage=event=>{
   if(window.ServerControl?.stoppingRequested())return;
@@ -92,6 +93,7 @@ function updateIntervalHelp(){
  $('interval-help').textContent=intervalMode()==='adaptive'?'연속된 짧은 자막과 긴 자막을 문장·구절 단위로 정리합니다. 대화·긴 공백을 구분하며 확인이 필요한 구간은 표시합니다.':intervalMode()==='sentence'?'이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.':Number.isNaN(value)?'분할 방식을 선택해주세요.':value===null?'모델의 인식 구간을 바탕으로 과도하게 짧거나 긴 자막을 원문과 시각을 유지하며 정리합니다.':`약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
 }
 function updateControls(){const resetting=['resetting','reset_failed'].includes(state.batch?.state);const active=['running','stop_requested','resetting'].includes(state.batch?.state);const draft=!state.batch||state.batch.state==='draft';const selectedModel=state.config?.models.find(m=>m.id===state.model),available=selectedModel?.available;const ready=state.result?.job.state==='completed'&&!state.loading&&!resetting;const blocked=state.busy||state.loading||resetting;for(const id of ['pick-video','pick-folder'])$(id).disabled=!draft||state.busy;$('drop-zone').setAttribute('aria-disabled',String(!draft||state.busy));if(!draft||state.busy)setUploadChooser(false);$('batch-select').disabled=state.busy;$('new-batch').disabled=state.busy;
+ window.HistoryUI?.update();
  updateQueueControls();
  updateModelControls(draft);
  $('interval-select').disabled=!draft||state.busy;

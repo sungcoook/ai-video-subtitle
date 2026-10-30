@@ -5,6 +5,7 @@ import time
 import uuid
 
 from .analysis_schema import capture_source, snapshot_hash, validate_source, SourceContractError
+from .history import ensure_job_visible
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
 from .summary_context import capture_chapters, chapter_digest, prepare_chapters
@@ -100,6 +101,7 @@ class Summaries:
         self.worker.ensure_available()
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
+            ensure_job_visible(db, job_id)
             try: source = capture_source(db, job_id)
             except SourceContractError as exc: raise DomainError(str(exc), exc.status) from None
             digest, token = snapshot_hash(source), fingerprint(self.model)

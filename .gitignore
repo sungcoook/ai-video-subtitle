@@ -20,6 +20,27 @@
 /bangul-subtitle-windows/models/*.partial/
 /bangul-subtitle-windows/backend/dictionaries/korean_terms.csv
 /bangul-subtitle-windows/test_runs/
+/bangul-subtitle-windows/mylab/
+# Downloaded by download_models.py / prepare_analysis.py (only turbo metadata is tracked)
+/bangul-subtitle-windows/models/small/
+/bangul-subtitle-windows/models/medium/
+/bangul-subtitle-windows/models/harrier/
+/bangul-subtitle-windows/models/qwen3-aligner/
+/bangul-subtitle-windows/models/text-analysis/
+
+# Reference project (methodology source only, not part of this app)
+/reference_project/
+
+# Local agent scratch, backups and QA captures in the working folder
+/.state/
+/.playwright-mcp/
+/.harrier-*/
+/.refactor-*/
+/.model-switch-*/
+/.work-*/
+/.workflow-docs/
+/.claude/settings.local.json
+/.vscode/
 
 # Private developer request transcript
 /docs/history/prompt.md

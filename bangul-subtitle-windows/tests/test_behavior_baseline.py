@@ -66,7 +66,9 @@ class OutputBaselineTests(unittest.TestCase):
                    dict(path='/api/clip-retries/{retry_id}/cancel',methods=['POST']),
                    dict(path='/api/videos/{job_id}/reflow',methods=['POST'])]
         self.assertEqual([r for r in routes if r['path'] in {x['path'] for x in additions}],additions)
-        self.assertEqual([r for r in routes if r not in additions],FIXTURE['routes'])
+        history=[dict(path='/api/history',methods=['GET']),dict(path='/api/history',methods=['POST'])]
+        self.assertEqual([r for r in routes if r['path']=='/api/history'],history)
+        self.assertEqual([r for r in routes if r not in additions+history],FIXTURE['routes'])
         self.assertEqual(StartBody.model_json_schema(),FIXTURE['schemas']['start'])
         self.assertEqual(SaveBody.model_json_schema(),FIXTURE['schemas']['save'])
 

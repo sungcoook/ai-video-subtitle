@@ -1,1 +1,1 @@
-module.exports={testDir:'.',testMatch:['web_design.spec.cjs','theme.spec.cjs','editor-density.spec.cjs','light-sidebar.spec.cjs','theme-polish.spec.cjs'],timeout:180000,workers:1,reporter:'line',outputDir:'../.state/web-redesign/playwright-results'};
+module.exports={testDir:'.',testMatch:['web_design.spec.cjs','theme.spec.cjs','editor-density.spec.cjs','light-sidebar.spec.cjs','theme-polish.spec.cjs','history.spec.cjs'],timeout:180000,workers:1,reporter:'line',outputDir:'../.state/web-redesign/playwright-results'};

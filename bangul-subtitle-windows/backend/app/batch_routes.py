@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 from fastapi import Request
+from .errors import DomainError
 from fastapi.responses import StreamingResponse
 
 
@@ -32,6 +33,9 @@ def register_batch_routes(app, *, shutdown_requested):
                         read_failures = 0
                         result = {**last, 'storage_error': None}
                     except Exception as exc:
+                        if isinstance(exc, DomainError) and exc.status == 410:
+                            yield 'event: history-deleted\ndata: {}\n\n'
+                            return
                         read_failures += 1
                         logging.error('Progress read failed (%s)', type(exc).__name__)
                         result['storage_error'] = '작업 상태를 읽지 못했습니다. 디스크 공간·DB 권한을 확인해주세요.'
