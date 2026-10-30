@@ -159,22 +159,25 @@
 
 /* Light sidebar: white card with gray fill chips; the chosen model is a light-blue chip, the primary action fills blue. */
 :root[data-theme=light] .panel.setup { border-color:var(--color-panel-border); }
-:root[data-theme=light] .setup button { background:var(--color-sidebar-surface); border-color:var(--color-sidebar-surface); color:var(--color-sidebar-ink); box-shadow:none; }
-:root[data-theme=light] .setup button:not(.primary):hover:not(:disabled) { background:var(--color-sidebar-selected-hover); border-color:var(--color-sidebar-selected-hover); color:var(--color-sidebar-ink); }
+:root[data-theme=light] .setup button { background:var(--color-sidebar-surface); border-color:var(--color-chip-border); color:var(--color-sidebar-ink); box-shadow:none; }
+:root[data-theme=light] .setup button:not(.primary):hover:not(:disabled) { background:var(--color-sidebar-selected-hover); border-color:var(--color-chip-border-hover); color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background-color:var(--color-sidebar-hover); border-color:var(--color-sidebar-accent); }
-:root[data-theme=light] .setup button:not(.primary):active:not(:disabled),:root[data-theme=light] .setup button:not(.primary):active:hover:not(:disabled) { background:var(--color-sidebar-pressed); border-color:var(--color-sidebar-pressed); }
+:root[data-theme=light] .setup button:not(.primary):active:not(:disabled),:root[data-theme=light] .setup button:not(.primary):active:hover:not(:disabled) { background:var(--color-sidebar-pressed); border-color:var(--color-chip-border-hover); }
 :root[data-theme=light] .setup button:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-disabled-bg); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup #manage-history { border-color:var(--color-sidebar-surface); }
+:root[data-theme=light] .setup #manage-history { border-color:var(--color-chip-border); }
 :root[data-theme=light] .setup .queue-name,:root[data-theme=light] .setup .queue-name:hover:not(:disabled),:root[data-theme=light] .setup .queue-name:disabled { background:transparent; border-color:transparent; }
 /* Selected model reads as a chosen chip whether or not the job is locked. */
-:root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-sidebar-active-ink); background:var(--color-sidebar-active-surface); border-color:var(--color-sidebar-active-surface); }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-on-selected); background:var(--color-sidebar-active-surface); border-color:var(--color-sidebar-accent); }
 :root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { color:var(--color-sidebar-action-ink); background:var(--color-sidebar-action-surface); border-color:var(--color-sidebar-action-surface); }
 :root[data-theme=light] .setup .settings-action button.primary:hover:not(:disabled) { background:var(--color-sidebar-action-hover); border-color:var(--color-sidebar-action-hover); }
 :root[data-theme=light] .setup .settings-action button.primary:active:not(:disabled) { background:var(--color-sidebar-action-active); border-color:var(--color-sidebar-action-active); }
 :root[data-theme=light] .setup select { border-color:var(--color-sidebar-border); }
 :root[data-theme=light] .setup select:disabled { color:var(--color-sidebar-disabled-text); background-color:var(--color-sidebar-disabled-bg); border-color:var(--color-sidebar-disabled-border); }
 :root[data-theme=light] .setup option:checked { color:var(--color-option-ink); background:var(--color-selected); }
-:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border-left:0; box-shadow:none; }
+/* Light-blue selection with a blue inner ring (box-shadow keeps geometry); the name stays body ink. */
+:root[data-theme=light] .setup .queue-row.selected,:root[data-theme=light] .setup .queue-row.selected:hover { border-left:0; box-shadow:inset 0 0 0 1px rgb(27 100 218 / 75%); }
+:root[data-theme=light] .setup .queue-row.selected .queue-name span { color:var(--color-on-selected); }
+:root[data-theme=light] .setup .queue { box-shadow:inset 0 0 0 1px var(--color-panel-border); }
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid var(--color-sidebar-divider); box-shadow:none; }
 :root[data-theme=light] .setup .processing-stage { background:transparent; }
