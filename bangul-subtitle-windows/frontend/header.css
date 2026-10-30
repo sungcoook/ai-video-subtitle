@@ -18,7 +18,7 @@
 }
 .brand {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: var(--space-3);
   min-width: 0;
 }
@@ -28,7 +28,10 @@
   object-fit: contain;
   flex-shrink: 0;
 }
-.brand-copy { min-width: 0; }
+/* The mascot PNG is cropped to its silhouette and fills its box height, so the copy column ends at its feet.
+   Bundled Pretendard puts Hangul ink .094em below the baseline; the subtitle margin trims its line box to that
+   ink on any OS. The title sits directly above, sized to fill the column. */
+.brand-copy { min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
 .brand-character { user-select: none; }
 .brand-character-dancing {
   transform-origin: center;
@@ -51,9 +54,9 @@
 }
 .brand h1 {
   margin: 0;
-  font-size: var(--text-title);
+  font-size: 30px;
   font-weight: var(--weight-bold);
-  line-height: 24px;
+  line-height: 1.15;
   letter-spacing: -.3px;
   color: var(--color-primary);
   white-space: nowrap;
@@ -64,7 +67,8 @@
   display: block;
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
-  line-height: 16px;
+  line-height: 1.25;
+  margin-bottom: -.176em;
   color: var(--color-muted);
   white-space: normal;
   word-break: keep-all;
@@ -105,14 +109,16 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
   .header-inner { gap: var(--space-3); }
   .brand { gap: var(--space-2); }
   .brand-character { width: 54px; height: 58px; }
-  .brand h1 { font-size: 17px; line-height: 22px; }
+  .brand h1 { font-size: 24px; }
   .connection { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 }
+/* Keep the caption to two lines so it still ends at the mascot's feet. */
+@media(max-width:560px) { .brand .subtitle { font-size: 11px; } }
 @media(max-width:420px) {
   .connection { max-width: 110px; row-gap: 4px; }
   .brand-character { width: 50px; height: 54px; }
-  .brand h1 { font-size: 16px; line-height: 20px; }
-  .brand .subtitle { white-space: normal; font-size: 11px; line-height: 14px; }
+  .brand h1 { font-size: 20px; }
+  .brand .subtitle { white-space: normal; font-size: 11px; }
 }
 
 .connection .dot.connected { background: var(--color-connection); }
@@ -143,4 +149,5 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
  .app-header { padding-inline:8px; }
  .header-inner { gap:8px; }
  .brand-character { width:40px; height:46px; }
+ .brand h1 { font-size:17px; }
 }

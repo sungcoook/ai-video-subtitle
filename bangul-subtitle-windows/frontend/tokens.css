@@ -60,9 +60,9 @@
   --color-muted: #5f6a78;
   --color-border: #e5e8eb;
   --color-divider: #f2f4f6;
-  --color-success: #157347;
-  --color-workflow-done: #4d7c0f;
-  --color-processing-active-surface: #f3f9e9;
+  --color-success: #1b64da;
+  --color-workflow-done: #1b64da;
+  --color-processing-active-surface: #e8f3ff;
   --color-progress: #84CC16;
   --color-stage-pulse: var(--color-progress);
   --color-warning: #946200;
@@ -97,7 +97,7 @@
   --color-sidebar-disabled-bg: #f2f4f6;
   --color-sidebar-disabled-text: #4e5968;
   --color-sidebar-disabled-border: #f2f4f6;
-  --color-sidebar-success: #157347;
+  --color-sidebar-success: #1b64da;
   --color-sidebar-warning: #946200;
   --color-sidebar-danger: #b42318;
   --color-sidebar-stage: transparent;
@@ -114,7 +114,7 @@
   --color-option-surface: #ffffff;
   --color-option-ink: #191f28;
   --color-scrollbar: #d1d6db;
-  --color-connection: #157347;
+  --color-connection: #1b64da;
   --color-danger-surface: #fff1f1;
   --shadow-panel: 0 1px 3px rgb(0 0 0 / 5%);
   --ease-interface: cubic-bezier(.23, 1, .32, 1);
