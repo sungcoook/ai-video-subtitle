@@ -12,7 +12,6 @@ from backend.app.download_names import download_filename
 from backend.app.analysis_exports import safe_stem
 from backend.app.batch_download import archive_names
 from backend.app.main import create_app, StartBody, SaveBody
-from backend.app.checkpoints import checkpoint_manager
 from backend.app.worker import Worker
 
 FIXTURE=json.loads((Path(__file__).parent/'fixtures/behavior_baseline.json').read_text(encoding='utf-8'))
@@ -72,31 +71,43 @@ class OutputBaselineTests(unittest.TestCase):
         self.assertEqual(StartBody.model_json_schema(),FIXTURE['schemas']['start'])
         self.assertEqual(SaveBody.model_json_schema(),FIXTURE['schemas']['save'])
 
-class HistoricalModelBaselineTests(unittest.TestCase):
-    def test_old_model_results_remain_readable_and_editable(self):
-        for model in ('qwen3-asr','komix-medium','small'):
-            with self.subTest(model=model),tempfile.TemporaryDirectory() as directory:
-                root=Path(directory);source=root/'synthetic.mp4';source.write_bytes(b'never decoded')
-                store=Store(root/'data/workspace.sqlite3')
-                bid=store.register([dict(id='history',name=source.name,relative_path=source.name,path=source,digest='a'*64,duration=1)])
-                store.start(bid,model);store.claim_job('history')
-                store.complete('history',[dict(start=.1,end=.8,text='과거 원문')]);store.finish_batch(bid)
-                result=store.result('history');self.assertEqual(result['recognition_original'][0]['text'],'과거 원문')
-                store.save('history',0,[dict(id=result['segments'][0]['id'],text='저장 수정본')])
-                self.assertEqual(store.result('history')['segments'][0]['saved_text'],'저장 수정본')
-                if model in MODEL_REPOS:self.assertEqual(store.job('history')['model_repo'],MODEL_REPOS[model])
+class RetiredModelTests(unittest.TestCase):
+    """지원을 끝낸 모델(qwen3-asr·komix 등)로 만든 과거 기록도 목록·결과 보기·수정 저장은 되어야 한다.
 
-    def test_qwen_checkpoint_identity_and_unsupported_loader_stay_compatible(self):
+    새 추론(재시도·재시작)은 Worker.load_model 이 409 로 막는다.
+    """
+    def make_completed(self, root, model):
+        source = root / 'synthetic.mp4'
+        source.write_bytes(b'never decoded')
+        store = Store(root / 'data/workspace.sqlite3')
+        batch_id = store.register([dict(id='history', name=source.name, relative_path=source.name,
+                                        path=source, digest='a' * 64, duration=1)])
+        store.start(batch_id, model)
+        store.claim_job('history')
+        store.complete('history', [dict(start=.1, end=.8, text='과거 원문')])
+        store.finish_batch(batch_id)
+        return store, batch_id
+
+    def test_old_model_results_remain_listed_readable_and_editable(self):
+        for model, alias in (('Qwen/Qwen3-ASR-0.6B-hf', 'unsupported'), ('komix-medium', 'unsupported'),
+                             ('small', 'small'), (MODEL_REPOS['turbo'], 'turbo')):
+            with self.subTest(model=model), tempfile.TemporaryDirectory() as directory:
+                store, batch_id = self.make_completed(Path(directory), model)
+                self.assertEqual([batch['id'] for batch in store.batches()], [batch_id])
+                result = store.result('history')
+                self.assertEqual(result['recognition_original'][0]['text'], '과거 원문')
+                self.assertEqual(result['job']['model'], alias)
+                store.save('history', 0, [dict(id=result['segments'][0]['id'], text='저장 수정본')])
+                self.assertEqual(store.result('history')['segments'][0]['saved_text'], '저장 수정본')
+
+    def test_retired_model_cannot_load_for_new_inference(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);source=root/'synthetic.mp4';source.write_bytes(b'never decoded')
-            settings=Settings(root=root);store=Store(root/'data/workspace.sqlite3')
-            bid=store.register([dict(id='old-qwen',name=source.name,relative_path=source.name,path=source,digest='b'*64,duration=1)])
-            store.start(bid,'qwen3-asr');store.claim_job('old-qwen');job=store.job('old-qwen')
-            manager=checkpoint_manager(store,settings,job);options=Worker.inference_options(job)
-            before=manager.open(job,options,create=True)
-            self.assertIn('qwen_files',before['identity'])
-            self.assertEqual(checkpoint_manager(store,settings,job).open(job,options),before)
-            with self.assertRaises(DomainError) as caught:Worker(store,settings).load_model('qwen3-asr')
-            self.assertEqual((str(caught.exception),caught.exception.status),('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.',409))
+            root = Path(directory)
+            store, _ = self.make_completed(root, 'Qwen/Qwen3-ASR-0.6B-hf')
+            with self.assertRaises(DomainError) as caught:
+                Worker(store, Settings(root=root)).load_model(store.job('history')['model'])
+            self.assertEqual((str(caught.exception), caught.exception.status),
+                             ('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409))
+
 
 if __name__=='__main__':unittest.main()

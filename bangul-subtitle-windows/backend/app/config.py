@@ -1,72 +1,121 @@
+"""
+config.py - 앱 전체 설정(환경 변수)과 음성 인식 모델 위치를 한곳에서 정한다.
+
+전체 흐름에서의 위치:
+  main.create_app() 이 Settings() 를 한 번 만들고 모든 서비스(Store, Worker, 업로드, 다운로드…)에 넘긴다.
+  run_windows.py 가 실행 전에 SUBTITLE_* 환경 변수를 채우고, 여기서 그 값을 읽는다.
+
+담는 것:
+  1. 음성 인식 모델 표(MODEL_REPOS 등): 화면의 모델 선택지와 모델 파일 위치의 기준
+  2. Settings: 업로드·다운로드 용량 제한, CPU 스레드 수, 작업 폴더 경로
+  3. model_path(): 선택한 모델의 로컬 파일이 "완전히" 있는지 확인하고 그 폴더를 돌려준다
+  4. ffmpeg(): 자막 입힌 MP4 내보내기에 쓸 FFmpeg 실행 파일 위치
+
+의존: 표준 라이브러리만 사용한다.
+"""
+import json
 import os
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-import shutil
-import json
 
+# 앱 소스 폴더(bangul-subtitle-windows/). 모델·도구·frontend 경로의 기준이다.
 ROOT = Path(__file__).resolve().parents[2]
-# Retain historical aliases for persisted results; new inference uses ACTIVE_MODELS.
+
+# ---------------------------------------------------------------------------
+# 음성 인식 모델 (사용자 확정 R-02: Small·Medium·Large 중 선택, 기본 Large=turbo)
+# ---------------------------------------------------------------------------
+
+# 화면·DB에서 쓰는 모델 ID → Hugging Face 저장소. DB의 jobs.model 에는 저장소 이름이 기록된다.
 MODEL_REPOS = {
-    'small': 'Systran/faster-whisper-small',
+    'small':  'Systran/faster-whisper-small',
     'medium': 'Systran/faster-whisper-medium',
-    'komix-medium': 'seastar105/whisper-medium-komixv2',
-    'turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
-    'qwen3-asr': 'Qwen/Qwen3-ASR-0.6B-hf',
+    'turbo':  'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
 }
 DEFAULT_MODEL = 'turbo'
-ACTIVE_MODELS = ('small', 'medium', 'turbo')
-MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'komix-medium': 'Komix v2',
-    'turbo': 'Large', 'qwen3-asr': 'Qwen3-ASR 0.6B'}
-ALIGNER_REPO = 'Qwen/Qwen3-ForcedAligner-0.6B-hf'
-# Keep repository identities only so historical results remain readable.
-LEGACY_MODEL_REPOS = {'small': 'Systran/faster-whisper-small',
-    'medium': 'Systran/faster-whisper-medium', 'large-v3': 'Systran/faster-whisper-large-v3',
-    'turbo': MODEL_REPOS['turbo']}
-KOREAN_TURBO_REPO = 'ghost613/faster-whisper-large-v3-turbo-korean'
-KNOWN_MODEL_REPOS = {name: (repo,) for name, repo in {**LEGACY_MODEL_REPOS, **MODEL_REPOS}.items()}
-KNOWN_MODEL_REPOS['turbo'] = (MODEL_REPOS['turbo'],)
-TURBO_DIRECTORY = 'whisper-large-v3-turbo-korean-ct2'
+ACTIVE_MODELS = ('small', 'medium', 'turbo')   # 화면 선택지 순서
+MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Large'}
 MODEL_DESCRIPTIONS = {
-    'small': 'Whisper Small · 적은 메모리와 빠른 처리를 우선',
+    'small':  'Whisper Small · 적은 메모리와 빠른 처리를 우선',
     'medium': 'Whisper Medium · 처리 속도와 인식 정확도의 균형',
-    'komix-medium': 'seastar105 Whisper Medium Komix v2 · 한국어 특화',
-    'turbo': 'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
-    'qwen3-asr': 'Qwen3-ASR-0.6B · 한국어 인식 및 단어 시각 정렬'}
+    'turbo':  'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
+}
+# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. download_models.missing() 과 같은 조건이다.
+REQUIRED_MODEL_FILES = ('model.bin', 'config.json', 'tokenizer.json')
+VOCABULARY_FILES = ('vocabulary.json', 'vocabulary.txt')   # 둘 중 하나만 있으면 된다
+
+MIB = 1024 * 1024
+
+
+def _megabytes(variable, default):
+    return int(os.getenv(variable, default)) * MIB
+
+
+# ---------------------------------------------------------------------------
+# 설정
+# ---------------------------------------------------------------------------
 
 @dataclass
 class Settings:
+    """앱 실행 한 번 동안 쓰는 설정 묶음.
+
+    필드의 기본값은 환경 변수에서 읽는다. 테스트는 Settings(root=임시폴더) 처럼 직접 넘겨 격리한다.
+    주의: default_factory 가 없는 필드(용량 제한 등)는 이 모듈을 import 하는 순간 한 번만 환경 변수를 읽는다.
+
+    Attributes:
+        root:                 작업 데이터 폴더(DB·업로드·출력). 런처는 ROOT/workspace 를 쓴다.
+        max_file_bytes:       업로드 파일 하나의 최대 크기
+        max_files:            한 작업 묶음에 등록할 수 있는 최대 영상 수
+        upload_max_bytes:     업로드 요청 하나의 전체 최대 크기
+        upload_reserve_bytes: 업로드 뒤에도 디스크에 남겨 둘 여유 공간
+        cpu_threads:          음성 인식에 쓸 CPU 스레드 수(기본: 논리 프로세서 전체, 사용자 요청)
+        batch_max_bytes:      일괄 다운로드 ZIP·MP4 하나의 최대 크기
+        batch_reserve_bytes:  일괄 다운로드 중 남겨 둘 디스크 여유 공간
+        batch_ttl_seconds:    만들어 둔 일괄 다운로드 파일을 보관하는 시간
+        root_path:            역방향 프록시 아래에서 서비스할 때의 URL 접두사(예: /subtitle)
+        allowed_hosts:        Host 헤더 허용 목록(DNS 재바인딩 공격 방지)
+    """
     root: Path = field(default_factory=lambda: Path(os.getenv('SUBTITLE_WORKSPACE_ROOT', str(ROOT))).resolve())
-    max_file_bytes: int = int(os.getenv('SUBTITLE_MAX_FILE_MB', '2048')) * 1024 * 1024
+    max_file_bytes: int = _megabytes('SUBTITLE_MAX_FILE_MB', '2048')
     max_files: int = int(os.getenv('SUBTITLE_MAX_FILES', '200'))
-    upload_max_bytes: int = int(os.getenv('SUBTITLE_UPLOAD_MAX_MB', '8192')) * 1024 * 1024
-    upload_reserve_bytes: int = int(os.getenv('SUBTITLE_UPLOAD_RESERVE_MB', '512')) * 1024 * 1024
+    upload_max_bytes: int = _megabytes('SUBTITLE_UPLOAD_MAX_MB', '8192')
+    upload_reserve_bytes: int = _megabytes('SUBTITLE_UPLOAD_RESERVE_MB', '512')
     cpu_threads: int = field(default_factory=lambda: max(
         1, int(os.getenv('SUBTITLE_CPU_THREADS', str(os.cpu_count() or 1)))))
-    batch_max_bytes: int = int(os.getenv('SUBTITLE_BATCH_MAX_MB', '10240')) * 1024 * 1024
-    batch_reserve_bytes: int = int(os.getenv('SUBTITLE_BATCH_RESERVE_MB', '512')) * 1024 * 1024
+    batch_max_bytes: int = _megabytes('SUBTITLE_BATCH_MAX_MB', '10240')
+    batch_reserve_bytes: int = _megabytes('SUBTITLE_BATCH_RESERVE_MB', '512')
     batch_ttl_seconds: int = int(os.getenv('SUBTITLE_BATCH_TTL_SECONDS', '3600'))
     root_path: str = field(default_factory=lambda: os.getenv('SUBTITLE_ROOT_PATH', '').rstrip('/'))
     allowed_hosts: tuple = field(default_factory=lambda: tuple(
-        host.strip() for host in os.getenv('SUBTITLE_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1],testserver').split(',') if host.strip()))
+        host.strip()
+        for host in os.getenv('SUBTITLE_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1],testserver').split(',')
+        if host.strip()))
+
+    # ── 작업 폴더 아래의 고정 경로 ──
 
     @property
     def data(self):
+        """SQLite DB, 인스턴스 잠금, 체크포인트가 있는 폴더."""
         return self.root / 'data'
 
     @property
     def uploads(self):
+        """업로드한 원본 영상을 보관하는 폴더."""
         return self.root / 'uploads'
 
     @property
     def outputs(self):
+        """MP4 렌더 결과와 모델·분할 이력(JSON)을 두는 폴더."""
         return self.root / 'outputs'
 
     @property
     def state_dir(self):
-        # ROOT is derived from this source file, not the Codex/user-profile path.
-        # The Windows launcher uses ROOT/workspace, so logs stay beside the app.
-        # Explicit isolated Settings(root=...) instances keep state with that root.
+        """진단 로그(.jsonl)를 두는 폴더.
+
+        런처가 쓰는 ROOT/workspace 이면 앱 옆의 ROOT/.state 에 둔다(런처 로그와 같은 곳).
+        테스트처럼 다른 root 를 쓰면 그 root 안의 .state 에 둬서 실제 로그를 더럽히지 않는다.
+        """
         app_workspace = (ROOT / 'workspace').resolve()
         return ROOT / '.state' if self.root.resolve() == app_workspace else self.root / '.state'
 
@@ -74,61 +123,50 @@ class Settings:
     def summary_error_log(self):
         return self.state_dir / 'summary-errors.jsonl'
 
+    # ── 모델과 외부 도구 위치 ──
+
     def model_path(self, name, repo_id=None):
+        """음성 인식 모델 name 의 로컬 폴더를 돌려준다. 파일이 하나라도 없으면 None.
+
+        입력: name    - 'small' | 'medium' | 'turbo'
+              repo_id - 작업에 기록된 저장소. 지정하면 현재 표의 저장소와 같을 때만 찾는다
+                        (다른 모델로 몰래 바꿔 인식하지 않기 위해서다).
+        출력: 모델 폴더 Path 또는 None. None 이면 화면에 "모델 파일 없음"이 뜨고 시작 버튼이 막힌다.
+        찾는 순서:
+          1. 환경 변수 SUBTITLE_MODEL_<NAME> (상대 경로면 ROOT 기준)
+          2. <root>/models/<name>, ROOT/models/<name>  (download_models.py 가 받는 곳)
+          3. Hugging Face 캐시의 snapshots (refs/main 이 가리키는 것 먼저, 그다음 최신순)
+        """
         if name not in ACTIVE_MODELS:
             return None
         repo_id = repo_id or MODEL_REPOS[name]
-        if repo_id not in KNOWN_MODEL_REPOS[name]:
+        if repo_id != MODEL_REPOS[name]:
             return None
-        korean = name == 'turbo' and repo_id == KOREAN_TURBO_REPO
-        variable = 'SUBTITLE_MODEL_' + name.upper().replace('-', '_')
-        if korean:
-            variable += '_KOREAN'
-        override = os.getenv(variable)
+        override = os.getenv('SUBTITLE_MODEL_' + name.upper())
         if override:
             location = Path(override)
-            paths = [location if location.is_absolute() else ROOT / location]
-            if name == 'turbo' and not korean and location.name == TURBO_DIRECTORY:
-                return None  # A former Korean override must not silently replace ordinary Turbo.
-        elif korean:
-            # Never use the former Turbo folder/cache as a fallback for Korean Turbo.
-            paths = [self.root / 'models' / TURBO_DIRECTORY, ROOT / 'models' / TURBO_DIRECTORY]
+            candidates = [location if location.is_absolute() else ROOT / location]
         else:
-            repo = repo_id.replace('/', '--')
             cache = Path(os.getenv('HF_HUB_CACHE', str(Path.home() / '.cache/huggingface/hub')))
-            snapshots = cache / ('models--' + repo) / 'snapshots'
-            ref = snapshots.parent / 'refs/main'
-            paths = [self.root / 'models' / name, ROOT / 'models' / name]
-            if ref.is_file():
-                paths.append(snapshots / ref.read_text().strip())
-            paths.extend(sorted(snapshots.glob('*'), key=lambda p: p.stat().st_mtime, reverse=True))
-        for path in paths:
-            required = ('model.bin', 'config.json', 'tokenizer.json')
-            if korean:
-                required += ('tokenizer_config.json', 'preprocessor_config.json', 'vocabulary.json')
-            if not all((path / n).is_file() and (path / n).stat().st_size for n in required):
-                continue
-            if not any((path / n).is_file() for n in ('vocabulary.json', 'vocabulary.txt')):
-                continue
-            return path.resolve()
-        return None
-
-    # Historical Qwen checkpoint identities still inspect these file signatures.
-    def _qwen_path(self, directory):
-        override = os.getenv('SUBTITLE_MODEL_' + directory.upper().replace('-', '_'))
-        candidates = [Path(override)] if override else [self.root / 'models' / directory, ROOT / 'models' / directory]
-        required = ('model.safetensors', 'config.json', 'tokenizer.json', 'tokenizer_config.json',
-                    'processor_config.json', 'chat_template.jinja')
+            snapshots = cache / ('models--' + repo_id.replace('/', '--')) / 'snapshots'
+            main_ref = snapshots.parent / 'refs/main'
+            candidates = [self.root / 'models' / name, ROOT / 'models' / name]
+            if main_ref.is_file():
+                candidates.append(snapshots / main_ref.read_text().strip())
+            candidates.extend(sorted(snapshots.glob('*'), key=lambda path: path.stat().st_mtime, reverse=True))
         for path in candidates:
-            if not path.is_absolute(): path = ROOT / path
-            if all((path / n).is_file() and (path / n).stat().st_size for n in required):
+            complete = all((path / file).is_file() and (path / file).stat().st_size for file in REQUIRED_MODEL_FILES)
+            if complete and any((path / file).is_file() for file in VOCABULARY_FILES):
                 return path.resolve()
         return None
 
-    def aligner_path(self):
-        return self._qwen_path('qwen3-aligner')
-
     def model_identity(self, name):
+        """작업을 시작할 때 기록하는 모델 신원(저장소·revision·추론 설정).
+
+        출력은 outputs/model_metadata/<id>.json 에 저장되고(Store.start), 나중에 결과 화면의
+        모델 이력과 체크포인트 재개 검사에 쓰인다. revision 은 아래 순서로 찾는다:
+          source.json(download_models.py 가 남김) → HF 다운로드 메타데이터 → snapshots 폴더 이름
+        """
         path = self.model_path(name)
         revision = None
         if path:
@@ -140,16 +178,14 @@ class Settings:
                 revision = lines[0] if lines else None
             elif path.parent.name == 'snapshots':
                 revision = path.name
-        result = {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
-                  'language': 'ko', 'task': 'transcribe', 'device': 'cpu',
-                  'compute_type': 'dynamic-int8' if name == 'qwen3-asr' else 'int8'}
-        if name == 'qwen3-asr':
-            metadata = self.aligner_path() / 'source.json' if self.aligner_path() else None
-            result.update(aligner_repo=ALIGNER_REPO, aligner_revision=(
-                json.loads(metadata.read_text(encoding='utf-8'))['revision'] if metadata and metadata.is_file() else None))
-        return result
+        return {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
+                'language': 'ko', 'task': 'transcribe', 'device': 'cpu', 'compute_type': 'int8'}
 
     def ffmpeg(self):
+        """MP4 렌더에 쓸 FFmpeg 경로. 없으면 None (화면의 MP4 다운로드만 비활성화된다).
+
+        순서: 환경 변수 SUBTITLE_FFMPEG → (Windows) ROOT/tools/ffmpeg/bin/ffmpeg.exe → PATH
+        """
         configured = os.getenv('SUBTITLE_FFMPEG')
         if configured:
             return str(Path(configured).resolve()) if Path(configured).is_file() else None

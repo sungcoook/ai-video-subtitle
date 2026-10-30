@@ -336,7 +336,7 @@ class Worker:
             model = self.load_model(job['model'], job.get('model_repo'))
             checkpoint()
             self.set_phase(job['id'], 'audio_analysis')
-            if job['model'] == 'qwen3-asr' or hasattr(model, 'feature_extractor'):
+            if hasattr(model, 'feature_extractor'):
                 segments = checkpoints.transcribe(model, job, options, checkpoint,
                     lambda phase, progress=False: self.set_phase(job['id'], phase, progress))
                 checkpoint()
@@ -400,9 +400,6 @@ class Worker:
 
     @staticmethod
     def inference_options(job):
-        if job['model'] == 'qwen3-asr':
-            return {'language': 'Korean', 'chunk_seconds': 20, 'max_new_tokens': 512,
-                    'engine': 'transformers-qwen3-asr-v1', 'compute_type': 'dynamic-int8'}
         options = {'language':'ko', 'task':'transcribe', 'beam_size':5, 'vad_filter':True,
                    'word_timestamps':True}
         return options

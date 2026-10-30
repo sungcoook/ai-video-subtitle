@@ -17,9 +17,7 @@ from .errors import DomainError, JobStopped
 
 
 def checkpoint_manager(store, settings, job):
-    if job['model'] == 'qwen3-asr':
-        from .qwen_asr import QwenCheckpoints
-        return QwenCheckpoints(store, settings)
+    # worker·main 이 이 이름으로 호출하고 테스트가 이 이름을 바꿔 끼운다(patch 이음새).
     return Checkpoints(store, settings)
 
 

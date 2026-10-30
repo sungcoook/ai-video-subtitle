@@ -34,7 +34,7 @@
 - **작업 방식:** 검증한 변경은 `main`에 직접 커밋하고 푸시한다. 큰 실험만 별도 브랜치에서 진행한다.
 - **Git에서 제외하는 것** (루트 `.gitignore`):
   - 런타임 상태와 사용자 데이터: `.venv`, `.state`, `workspace`, `mylab`
-  - 다운로드되는 모델·실행 파일: `models/{small,medium,harrier,qwen3-aligner,text-analysis}`, `tools/llama`, `tools/ffmpeg`
+  - 다운로드되는 모델·실행 파일: `models/{small,medium,harrier,text-analysis}`, `tools/llama`, `tools/ffmpeg`
   - `reference_project/`
   - 에이전트 임시 폴더: `.harrier-*`, `.refactor-*`, `.work-*` 등
 - **Git에 남기는 모델 파일:** `models/turbo`의 메타데이터 JSON과 `models/MODEL_MANIFEST.json`만 추적한다.
@@ -114,7 +114,7 @@
 | 목차 경계 | `microsoft/harrier-oss-v1-270m`, CPU float32 | `models/harrier` |
 | 제목·전체 요약 | `unsloth/Qwen3.5-4B-GGUF` Q4_K_M, llama.cpp b11789 | `models/text-analysis`, `tools/llama` |
 
-- Qwen 0.8B·0.6B 프로필, `qwen3-asr`·`komix-medium` ID, `models/qwen3-aligner`는 과거 결과 읽기와 비교 실험용으로만 남아 있다. 새 추론과 기본 준비에서는 쓰지 않는다.
+- 지원을 끝낸 음성 인식 모델(qwen3-asr·komix-medium·large-v3)의 코드는 2026-10-31에 삭제했다. 그 모델로 만든 과거 기록은 목록·결과 보기·수정 저장이 되고 모델은 `unsupported`로 표시되며, 재시도·재시작은 409로 막힌다.
 
 ## 4. 구조
 

@@ -16,11 +16,8 @@ def download_filename(job, extension, number=1):
     stem=re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]','_',stem).strip(' .')[:90] or '영상'
     if re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)',stem,re.I):stem='_'+stem
     model=job.get('model_repo') or job.get('model') or ''
-    if model=='ghost613/faster-whisper-large-v3-turbo-korean':label='Turbo-Korean'
-    else:
-        alias=model.rsplit('/',1)[-1].removeprefix('faster-whisper-')
-        label={'small':'Small','medium':'Medium','large-v3':'Large-v3',
-               'turbo':'Turbo','large-v3-turbo':'Turbo'}.get(alias,'모델미상')
+    alias=model.rsplit('/',1)[-1].removeprefix('faster-whisper-')
+    label={'small':'Small','medium':'Medium','turbo':'Turbo','large-v3-turbo':'Turbo'}.get(alias,'모델미상')
     seconds=job.get('interval_seconds')
     if isinstance(seconds,(int,float)) and not isinstance(seconds,bool) and math.isfinite(seconds) and 1<=seconds<=60:
         split=f'{seconds:g}초'

@@ -10,12 +10,12 @@ from .errors import DomainError, JobStopped
 from .history import ensure_batch_visible, ensure_job_visible
 from .subtitle_results import validate_generated_segments, prepare_generated_segments
 from .subtitle_exports import timestamp, timed_cues, sami_events, export_text, preview_labels
-from .config import MODEL_REPOS, LEGACY_MODEL_REPOS, KNOWN_MODEL_REPOS
+from .config import MODEL_REPOS
 from .segmentation import segment_subtitles, validate_mode
 from .segment_edits import current_segments, normalize_structure
 
-
-
+# 저장소 이름 → 화면 모델 ID (DB의 jobs.model 에는 저장소 이름이 기록된다)
+MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
 
 
 def natural_key(value):
@@ -210,13 +210,12 @@ class Store:
             return item
         if stored in MODEL_REPOS:
             alias, repo = stored, MODEL_REPOS[stored]
-        elif stored in LEGACY_MODEL_REPOS:
-            alias, repo = stored, LEGACY_MODEL_REPOS[stored]
+        elif stored in MODEL_ALIASES:
+            alias, repo = MODEL_ALIASES[stored], stored
         else:
-            alias = next((name for name in KNOWN_MODEL_REPOS if stored in KNOWN_MODEL_REPOS[name]), None)
-            if not alias:
-                raise DomainError('알 수 없는 모델 이력입니다. 다른 모델로 대체하지 않습니다.', 409)
-            repo = stored
+            # 지원을 끝낸 과거 모델(qwen3-asr·komix·large-v3 등)의 기록. 목록·결과 보기는 그대로 되고,
+            # 재시도·재시작은 Worker.load_model / Settings.model_path 가 막는다.
+            alias, repo = 'unsupported', stored
         item.update(model=alias, model_repo=repo, model_revision=None)
         # The repository in the existing DB model field remains authoritative,
         # even when optional revision metadata is not copied to a new PC.

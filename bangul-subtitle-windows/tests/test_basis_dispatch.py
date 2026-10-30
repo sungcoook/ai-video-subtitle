@@ -16,19 +16,9 @@ class BasisDispatchTests(unittest.TestCase):
             'language': 'ko', 'task': 'transcribe', 'beam_size': 5,
             'vad_filter': True, 'word_timestamps': True})
 
-    def test_worker_historical_qwen_options(self):
-        self.assertEqual(Worker.inference_options({'model': 'qwen3-asr'}), {
-            'language': 'Korean', 'chunk_seconds': 20, 'max_new_tokens': 512,
-            'engine': 'transformers-qwen3-asr-v1', 'compute_type': 'dynamic-int8'})
-
     def test_checkpoint_whisper_dispatch(self):
         with patch('backend.app.checkpoints.Checkpoints', return_value=sentinel.manager) as factory:
             self.assertIs(checkpoint_manager(sentinel.store, sentinel.settings, {'model': 'turbo'}), sentinel.manager)
-            factory.assert_called_once_with(sentinel.store, sentinel.settings)
-
-    def test_checkpoint_historical_qwen_dispatch(self):
-        with patch('backend.app.qwen_asr.QwenCheckpoints', return_value=sentinel.manager) as factory:
-            self.assertIs(checkpoint_manager(sentinel.store, sentinel.settings, {'model': 'qwen3-asr'}), sentinel.manager)
             factory.assert_called_once_with(sentinel.store, sentinel.settings)
 
     def test_audio_gate_available(self):

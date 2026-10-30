@@ -51,38 +51,5 @@
         }
       }
     }
-  },
-  "supporting_models": {
-    "qwen3-aligner": {
-      "repo_id": "Qwen/Qwen3-ForcedAligner-0.6B-hf",
-      "revision": "c07281df297b9905d24a508279258cccf987a064",
-      "files": {
-        "chat_template.jinja": {
-          "bytes": 551,
-          "sha256": "59b5ae119bda7c00089bba5f49af775791ea67c7aeb7d2b828cddda9463121bf"
-        },
-        "config.json": {
-          "bytes": 248029,
-          "sha256": "82ac390b36a8f80c5a0c4e202367debd149e5d8c30abe4cf5eed439101b1c5ce"
-        },
-        "model.safetensors": {
-          "bytes": 1835545960,
-          "sha256": "00568245ceca5af1991d28562a75fe1ddc9bfeb041c27fda66947ea05c47fb86"
-        },
-        "processor_config.json": {
-          "bytes": 487,
-          "sha256": "bc0b230081b44e629dd5b9045b78495615c1831b4b9f4cffe97bd37e82a6156a"
-        },
-        "tokenizer.json": {
-          "bytes": 11429842,
-          "sha256": "cadfb9cbd9ff8f4e309075ec6a71b063295ff796afb4b5dbc0fd2873fbb301f2"
-        },
-        "tokenizer_config.json": {
-          "bytes": 998,
-          "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11"
-        }
-      },
-      "directory": "qwen3-aligner"
-    }
   }
 }
