@@ -371,6 +371,10 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ## 9. 예정 작업
 
 - **전체 요약 파일 다운로드 (R-10 후속):** 아직 설계하지 않았다.
+- **영상별 객관식 문제 생성 (제안, 구현 전):**
+  - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
+  - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
+  - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
 - **reference 방법론 이식 (예정, 설계 전):**
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다. 읽는 법은 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)에 있다.
   - 이식 후보:

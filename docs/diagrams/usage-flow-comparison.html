@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>사용 흐름 비교</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 16px; }
+    .frame { max-width: 1200px; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 2rem; }
+    h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.25rem 0; }
+    h2 span { font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; color: var(--color-muted); margin-right: 0.5rem; }
+    .note { font-size: 0.8rem; color: var(--color-muted); margin-bottom: 0.25rem; }
+    section + section { margin-top: 2.5rem; padding-top: 2rem; border-top: 1px solid rgba(45,49,66,0.12); }
+    svg { width: 100%; min-width: 1200px; display: block; }
+    .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 12px; margin-top: 2.5rem; }
+    .card { background: #fff; border: 1px solid rgba(45,49,66,0.12); border-radius: 6px; padding: 16px; }
+    .card h3 { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.14em; color: var(--color-muted); margin-bottom: 0.5rem; }
+    .card p { font-size: 0.85rem; line-height: 1.6; }
+    .card b { font-weight: 600; }
+    @media (max-width: 760px) { .cards { grid-template-columns: 1fr; } }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Process · 사용 흐름 비교</p>
+    <h1>방울자막과 reference_project의 사용 흐름</h1>
+
+    <section>
+      <h2><span>01</span>현재 방울자막 <span>bangul-subtitle-windows</span></h2>
+      <p class="note">여러 영상을 등록하면 단일 Worker가 영상 하나씩 네 단계를 끝내고 다음 영상으로 넘어갑니다.</p>
+      <div class="diagram-container">
+<svg viewBox="0 0 1200 452" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="bangul-title bangul-desc">
+<title id="bangul-title">현재 방울자막 사용 흐름</title>
+<desc id="bangul-desc">실행 파일 하나로 준비와 브라우저 실행이 끝나고, 등록한 영상을 한 개씩 음성 인식·목차·제목·요약까지 처리한 뒤 검토·수정하고 여러 형식으로 내보내는 흐름.</desc>
+<defs>
+<marker id="bangul-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="bangul-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<text x="40" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">01</text>
+<text x="62" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">설치</text>
+<text x="232" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">02</text>
+<text x="254" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">실행</text>
+<text x="424" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">03</text>
+<text x="446" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">입력·설정</text>
+<text x="616" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">04</text>
+<text x="638" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">처리</text>
+<text x="808" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">05</text>
+<text x="830" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">결과 확인</text>
+<text x="1000" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">06</text>
+<text x="1022" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">내보내기</text>
+<line x1="40" y1="64" x2="1160" y2="64" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<line x1="200" y1="140" x2="230" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="392" y1="140" x2="422" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="584" y1="140" x2="614" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="968" y1="140" x2="998" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="696" y1="168" x2="696" y2="182" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="696" y1="240" x2="696" y2="254" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<line x1="696" y1="312" x2="696" y2="326" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<path d="M 776 356 H 880 Q 888 356 888 348 V 170" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#bangul-arrow)"/>
+<path d="M 616 356 H 604 Q 596 356 596 348 V 164 Q 596 156 604 156 H 614" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#bangul-arrow)"/>
+<rect x="524" y="256" width="64" height="16" fill="#f5f5f5"/>
+<text x="584" y="268" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="end">다음 영상</text>
+<rect x="40" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="112" width="160" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="48" y="118" width="28" height="12" rx="2" fill="none" stroke="#bf4520" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="62" y="127" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BAT</text>
+<text x="120" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">방울자막 실행.bat</text>
+<text x="120" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">double-click once</text>
+<rect x="232" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="240" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="254" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+<text x="312" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">Chrome 자동 열림</text>
+<text x="312" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">venv+models → :8000</text>
+<rect x="424" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="424" y="112" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="432" y="118" width="28" height="12" rx="2" fill="none" stroke="#5a6580" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="446" y="127" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IN</text>
+<text x="504" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">영상 등록·모델 선택</text>
+<text x="504" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Small · Medium · Large</text>
+<rect x="616" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STT</text>
+<text x="696" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">음성 인식</text>
+<text x="696" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">faster-whisper · int8</text>
+<rect x="616" y="184" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="184" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="190" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="199" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EMB</text>
+<text x="696" y="217" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">목차 경계</text>
+<text x="696" y="231" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Harrier 270M · DP</text>
+<rect x="616" y="256" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="256" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="262" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="271" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+<text x="696" y="289" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">목차 제목</text>
+<text x="696" y="303" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Qwen3.5-4B · local</text>
+<rect x="616" y="328" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="328" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="334" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="343" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+<text x="696" y="361" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">전체 요약</text>
+<text x="696" y="375" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Qwen3.5-4B · local</text>
+<rect x="808" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="808" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="816" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="830" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="888" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">검토·수정</text>
+<text x="888" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">player · waveform · edit</text>
+<rect x="1000" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="1000" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="1008" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="1022" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">OUT</text>
+<text x="1080" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">내보내기</text>
+<text x="1080" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TXT SRT VTT JSON MP4</text>
+<line x1="40" y1="206" x2="40" y2="242" stroke="#bf4520" stroke-width="1"/>
+<text x="50" y="220" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">한 번 실행으로 환경·모델 준비와</text>
+<text x="50" y="238" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">Chrome 열기까지 자동</text>
+<line x1="904" y1="206" x2="904" y2="242" stroke="#bf4520" stroke-width="1"/>
+<text x="914" y="220" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">결과 단위는 영상 한 개,</text>
+<text x="914" y="238" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">검토 화면에서 고친 뒤 내보냄</text>
+<line x1="40" y1="416" x2="1160" y2="416" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="436" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="140" y="426" width="20" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520"/>
+<text x="168" y="436" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">핵심 차이</text>
+<rect x="316" y="426" width="20" height="12" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580"/>
+<text x="344" y="436" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">사용자 입력</text>
+<rect x="492" y="426" width="20" height="12" rx="2" fill="#ffffff" stroke="#2d3142"/>
+<text x="520" y="436" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">처리·화면</text>
+<line x1="668" y1="432" x2="688" y2="432" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4"/>
+<text x="696" y="436" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">영상 단위 반복</text>
+</svg>
+</div>
+    </section>
+
+    <section>
+      <h2><span>02</span>reference_project <span>water_STT</span></h2>
+      <p class="note">웹 UI(또는 CLI)에서 파일 하나를 실행하면 [1/3]~[3/3] 파이프라인이 순서대로 돕니다.</p>
+      <div class="diagram-container">
+<svg viewBox="0 0 1200 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="water-title water-desc">
+<title id="water-title">reference_project(water_STT) 사용 흐름</title>
+<desc id="water-desc">setup과 서버 실행을 따로 한 뒤 파일 하나를 올려 STT·구간 계획·전체 요약을 외부 vLLM 서버로 처리하고 결과 탭과 results 폴더 파일로 확인하는 흐름.</desc>
+<defs>
+<marker id="water-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="water-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<text x="40" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">01</text>
+<text x="62" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">설치</text>
+<text x="232" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">02</text>
+<text x="254" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">실행</text>
+<text x="424" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">03</text>
+<text x="446" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">입력·설정</text>
+<text x="616" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">04</text>
+<text x="638" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">처리</text>
+<text x="808" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">05</text>
+<text x="830" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">결과 확인</text>
+<text x="1000" y="44" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.1em">06</text>
+<text x="1022" y="44" fill="#2d3142" font-size="12" font-weight="500" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">내보내기</text>
+<line x1="40" y1="64" x2="1160" y2="64" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<line x1="200" y1="140" x2="230" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<line x1="392" y1="140" x2="422" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<line x1="584" y1="140" x2="614" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<line x1="968" y1="140" x2="998" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<line x1="696" y1="168" x2="696" y2="182" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<line x1="696" y1="240" x2="696" y2="254" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<path d="M 776 284 H 880 Q 888 284 888 276 V 170" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#water-arrow)"/>
+<path d="M 504 256 V 220 Q 504 212 512 212 H 614" fill="none" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#water-arrow-link)"/>
+<line x1="584" y1="284" x2="614" y2="284" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#water-arrow-link)"/>
+<rect x="40" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="112" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="48" y="118" width="28" height="12" rx="2" fill="none" stroke="#5a6580" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="62" y="127" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BAT</text>
+<text x="120" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">setup.bat</text>
+<text x="120" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">venv · pip · ffmpeg</text>
+<rect x="232" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="112" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="240" y="118" width="28" height="12" rx="2" fill="none" stroke="#5a6580" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="254" y="127" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BAT</text>
+<text x="312" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">server-run.bat</text>
+<text x="312" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">web UI :8080</text>
+<rect x="424" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="424" y="112" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="432" y="118" width="28" height="12" rx="2" fill="none" stroke="#5a6580" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="446" y="127" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IN</text>
+<text x="504" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">파일 업로드·옵션</text>
+<text x="504" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">mp4/mp3/wav · STT mode</text>
+<rect x="424" y="256" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="424" y="256" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="432" y="262" width="28" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.45)" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="446" y="271" fill="rgba(45,49,66,0.45)" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="504" y="289" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">vLLM 서버</text>
+<text x="504" y="303" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OpenAI-compatible API</text>
+<rect x="616" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STT</text>
+<text x="696" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">[1/3] STT</text>
+<text x="696" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">60s chunks · Whisper</text>
+<rect x="616" y="184" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="184" width="160" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="624" y="190" width="28" height="12" rx="2" fill="none" stroke="#bf4520" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="199" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+<text x="696" y="217" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">[2/3] 구간 계획</text>
+<text x="696" y="231" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PLAN · LABEL · REFINE</text>
+<rect x="616" y="256" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="616" y="256" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="624" y="262" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="638" y="271" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+<text x="696" y="289" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">[3/3] 전체 요약</text>
+<text x="696" y="303" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">summary · tags · SRT fix</text>
+<rect x="808" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="808" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="816" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="830" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="888" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">결과 탭 확인</text>
+<text x="888" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">log · TOC · SRT · EN</text>
+<rect x="1000" y="112" width="160" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="1000" y="112" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="1008" y="118" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="1022" y="127" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">OUT</text>
+<text x="1080" y="145" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif" text-anchor="middle">results/ 파일</text>
+<text x="1080" y="159" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.json · .srt · _eng.srt</text>
+<line x1="40" y1="206" x2="40" y2="242" stroke="#bf4520" stroke-width="1"/>
+<text x="50" y="220" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">설치와 서버 실행이 별도 단계,</text>
+<text x="50" y="238" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">LLM은 외부 vLLM 서버가 필요</text>
+<line x1="904" y1="206" x2="904" y2="242" stroke="#bf4520" stroke-width="1"/>
+<text x="914" y="220" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">파일 1개씩, 결과는 조회 위주</text>
+<text x="914" y="238" fill="#bf4520" font-size="15" font-style="italic" font-family="'Instrument Serif', 'Noto Serif KR', serif">(화면에서 자막 수정 없음)</text>
+<line x1="40" y1="344" x2="1160" y2="344" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="364" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="140" y="354" width="20" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520"/>
+<text x="168" y="364" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">핵심 차이</text>
+<rect x="316" y="354" width="20" height="12" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580"/>
+<text x="344" y="364" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">사용자 입력·실행</text>
+<rect x="492" y="354" width="20" height="12" rx="2" fill="#ffffff" stroke="#2d3142"/>
+<text x="520" y="364" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">처리·화면</text>
+<rect x="668" y="354" width="20" height="12" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.45)" stroke-dasharray="4,3"/>
+<text x="696" y="364" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">외부 서버</text>
+<line x1="844" y1="360" x2="864" y2="360" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4"/>
+<text x="872" y="364" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans KR', 'Malgun Gothic', sans-serif">LLM API 호출</text>
+</svg>
+</div>
+    </section>
+
+    <div class="cards">
+      <div class="card"><h3>시작</h3><p>방울자막은 <b>bat 한 번</b>으로 환경·모델 준비와 Chrome 열기까지 끝납니다. water_STT는 <b>setup → server-run</b> 두 단계에 vLLM 서버와 settings.json 준비가 따로 필요합니다.</p></div>
+      <div class="card"><h3>처리</h3><p>방울자막은 로컬 CPU 모델(Whisper·Harrier·Qwen)로 <b>영상별 반복</b>. water_STT는 파일 1개를 <b>외부 LLM</b>으로 구간 계획·요약합니다.</p></div>
+      <div class="card"><h3>결과</h3><p>방울자막은 <b>검토·수정 후</b> 다섯 형식으로 내보냅니다. water_STT는 탭 조회와 JSON·SRT 파일 저장입니다.</p></div>
+    </div>
+  </div>
+</body>
+</html>
