@@ -96,7 +96,7 @@ window.KoreanReview = (() => {
     if(!segments.length){const count=[...cache.values()].reduce((n,item)=>n+item.issues.length,0);message='검토 완료 · '+(count?`검토 후보 ${count}개`:'검토할 후보 없음')+(skipped?` · 긴 구간 ${skipped}개는 수동 확인`:'');notice();break;}
     message='검토 중 · 입력과 저장은 계속 가능합니다.';notice();
     controller=new AbortController();
-    const response=await fetch(appURL(`/api/videos/${state.selected}/review`),{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Token':state.config.token},body:JSON.stringify({revision:state.result.job.revision,segments}),signal:controller.signal});
+    const response=await fetch(appURL(`/api/videos/${state.selected}/review`),{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Token':state.config.token},body:JSON.stringify({revision:state.result.job.revision,segments}),signal:controller.signal}).catch(e=>{if(e.name==='AbortError')throw e;throw new Error('검토 불가 · 편집과 저장은 계속 가능합니다.');});
     if(response.status===429&&retries++<2){await new Promise(r=>setTimeout(r,1200));continue;}
     if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(typeof error.detail==='string'?error.detail:'검토 불가 · 편집과 저장은 계속 가능합니다.');}retries=0;
     const result=await response.json();if(version!==generation||!key)break;

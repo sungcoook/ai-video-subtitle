@@ -37,7 +37,7 @@ window.SegmentEditor=(()=>{
   for(const [i,s] of items.entries())if(s._changed)for(const [j,other] of items.entries())if(i!==j)compare(s,i,other,j);
   let frontier=null,previous=null;
   for(const [i,s] of items.entries()){if(frontier)compare(s,i,frontier.s,frontier.i);if(!frontier||s.end>frontier.s.end)frontier={s,i};if(previous&&s.start<previous.start&&!conflicts.length)throw Error(`${String(i+1).padStart(3,'0')}번 자막의 시작 시각이 앞선 자막보다 이릅니다. 자막 순서를 확인해주세요.`);previous=s;}
-  if(conflicts.length)throw Error('시간 수정은 적용되지 않았습니다.\n'+conflicts.join('\n')+'\n겹치지 않도록 시작·종료 시각을 수정한 뒤 다시 미리보기를 눌러주세요.');
+  if(conflicts.length)throw Error('겹치는 자막이 있어 변경은 적용되지 않았습니다.\n'+conflicts.join('\n')+'\n겹치지 않도록 시작·종료 시각을 수정한 뒤 다시 미리보기를 눌러주세요.');
  }
  function draftRows(){return rows().map(s=>({...clone(s),saved_text:text(s),source_ids:sources(s)}));}
  function ensure(){if(!active()||state.busy)throw Error('수정 모드에서 저장이 끝난 후 사용해주세요.');if($('subtitle-body').querySelector('[data-composing]'))throw Error('한글 입력을 완료한 뒤 사용해주세요.');}
@@ -62,6 +62,8 @@ window.SegmentEditor=(()=>{
    history.push(snapshot);while(history.length>30||history.reduce((n,r)=>n+JSON.stringify(r).length*2,0)>8*1024*1024)history.shift();
    state.result.segments=items.map(({_changed,...s},i)=>({...s,sequence:i+1}));
    state.draft=new Map(rows().map(s=>[s.id,s.saved_text]));revision++;dialog.close();renderResult();toast('초안에 적용했습니다. 변경 저장 전까지는 저장되지 않습니다.');
+   // The opener was re-rendered away; keep keyboard focus on the edited cue instead of <body>.
+   const edited=items.find(s=>s._changed);if(edited)[...$('subtitle-rows').querySelectorAll('.segment')].find(r=>r.dataset.segment===edited.id)?.querySelector('textarea')?.focus({preventScroll:true});
   }));root.append(area);
  }
  function merge(id,direction){
@@ -101,7 +103,7 @@ window.SegmentEditor=(()=>{
   const begin=timeField(root,'시작 시각',start),finish=timeField(root,'종료 시각',end),input=node('textarea');input.setAttribute('aria-label','추가할 자막 문구');root.append(input);
   root.append(button('추가 미리보기','add',()=>{const a=parse(begin.value),b=parse(finish.value);if(a<start||b>end)throw Error('선택한 인접 공백 범위 안으로 입력해주세요.');const next=clone(items);next.push({id:uid(),start:a,end:b,saved_text:input.value,original_text:'',source_ids:[],_changed:true});next.sort((a,b)=>a.start-b.start);preview(root,next);}));
  }
- function undo(){ensure();if(!history.length)return;state.result.segments=history.pop();state.draft=new Map(rows().map(s=>[s.id,s.saved_text]));revision++;renderResult();toast('구간 편집을 실행 취소했습니다. 직전 구조 작업 당시 문구로 복원됩니다.');}
+ function undo(){ensure();if(!history.length)return;state.result.segments=history.pop();state.draft=new Map(rows().map(s=>[s.id,s.saved_text]));revision++;renderResult();toast('구간 편집을 실행 취소했습니다. 직전 구조 작업 당시 문구로 복원됩니다.');const list=$('subtitle-rows');(list.querySelector('[aria-label="구간 편집 실행 취소"]:not(:disabled)')||list.querySelector('.segment textarea'))?.focus({preventScroll:true});}
  function attach(content,s,index){
   if(!active())return;
   const actions=node('div','segment-actions'),menu=node('details','segment-menu'),summary=node('summary','','구간 편집');menu.append(summary);

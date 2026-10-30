@@ -152,7 +152,7 @@
       if (inactive(item)) {
         for (const view of item.views) prepare(view);
       } else if (!controller.signal.aborted || [...item.views].some(v => v.visible)) {
-        item.error = error.name === 'AbortError' ? '파형 요청이 취소되어 기본 진행률을 표시합니다.' : error.message;
+        item.error = error.name === 'AbortError' ? '파형 요청이 취소되어 기본 진행률을 표시합니다.' : error.name === 'Error' ? error.message : '이 파일의 파형 대신 기본 진행률을 표시합니다.';
         for (const view of item.views) prepare(view);
       }
     } finally {

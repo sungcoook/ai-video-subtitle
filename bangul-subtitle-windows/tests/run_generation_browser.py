@@ -13,6 +13,8 @@ def serve(folder, port):
     # Synthetic readiness and queue submission only; no model is loaded.
     Settings.model_path = lambda self, name, repo_id=None: Path(folder) / 'fake-model'
     Worker.submit_batch = lambda self, batch_id: None
+    # The idle worker scan would run a claimed-but-unprocessed batch and mark it interrupted.
+    Worker.batch = lambda self, batch_id: None
     original = main.create_app
 
     def factory(*args, **kwargs):

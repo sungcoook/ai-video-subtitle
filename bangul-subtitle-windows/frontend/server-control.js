@@ -42,7 +42,13 @@
     button.disabled = true;
     button.textContent = '종료 중…';
     document.body.classList.add('server-stopping');
-    document.querySelector('main').setAttribute('inert', '');
+    const main = document.querySelector('main');
+    main.setAttribute('inert', '');
+    // Chrome < 102 ignores inert (pointer-events CSS only blocks the mouse); keep the keyboard out too.
+    if (!('inert' in main)) {
+      if (main.contains(document.activeElement)) document.activeElement.blur();
+      for (const control of main.querySelectorAll('button, input, select, textarea, [tabindex]')) { control.disabled = true; control.tabIndex = -1; }
+    }
     toast('진행 중인 작업을 정리하고 서버를 종료합니다.');
     waitForExit();
   }

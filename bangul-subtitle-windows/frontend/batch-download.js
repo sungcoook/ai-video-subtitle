@@ -89,14 +89,15 @@
   async function poll() {
     if (polling || !task) return;
     polling=true;
-    const id=task.id;
+    const id=task.id,current=task;
     try {
       const result=await api(`/api/batch-downloads/${id}`);
-      if (task?.id!==id)return;
+      // A cancel or receive answered meanwhile is newer than this poll.
+      if (task!==current)return;
       task=result;update();
       if(task.state==='ready'&&attempted!==task.id)receive();
       if(['failed','cancelled','downloaded','expired'].includes(task.state))window.BangulStorage.removeItem('subtitle-batch-download');
-    } catch(error){if(task?.id===id){task={...task,state:'failed',error:error.message};window.BangulStorage.removeItem('subtitle-batch-download');update();}}
+    } catch(error){if(task===current){task={...task,state:'failed',error:error.message};window.BangulStorage.removeItem('subtitle-batch-download');update();}}
     finally{polling=false;}
   }
   el('batch-download-start').onclick=()=>{setDownloadMenu(false);menu(el('batch-download-menu').hidden);};

@@ -24,7 +24,7 @@ window.WholeSummaryUI=(()=>{
   if(dirty())status+=' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
   if(data?.blocked_reason==='CONFIG_CHANGED')status='요약 설정이 바뀌었습니다. 진행 중인 요약을 취소한 뒤 다시 요청해주세요.';
   if(data?.blocked_reason==='CHAPTERS_REQUIRED')status='목차와 제목이 준비되면 전체 요약을 작성합니다.';
-  if(data?.resource&&!data.resource.available)status+=' · '+data.resource.reason;
+  if(!error&&data?.resource&&!data.resource.available)status+=' · '+data.resource.reason;
   el('whole-summary-status').textContent=status;
   el('whole-summary-status').classList.toggle('error',Boolean(error||data?.error));
   const content=summary||'전체 자막을 바탕으로 요약하며, 작성 중에도 목차와 자막을 확인할 수 있습니다.';
@@ -61,5 +61,5 @@ window.WholeSummaryUI=(()=>{
  }
  el('summary-generate').onclick=()=>action();el('summary-cancel').onclick=()=>action(true);
  for(const event of ['pagehide','server-shutdown'])window.addEventListener(event,()=>{clearTimeout(timer);version++;});
- return {sync,refresh,progressFor:id=>id===selected?(error?null:data):undefined};
+ return {sync,refresh};
 })();

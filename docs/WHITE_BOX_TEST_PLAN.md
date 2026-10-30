@@ -71,6 +71,82 @@
   - 자원 경로에 대소문자 불일치가 없다.
 - 남은 검증: 실제 Rocky 8/9에서 설치·llama.cpp 빌드·실행·종료·MP4 글꼴 대체.
 
+## 2026-10-31 화면 JS 화이트박스 검사·Chrome 94 호환 점검 (Claude Code)
+
+### 방법
+- 대상: `frontend/*.js` 16개(벤더 WaveSurfer 제외). `quality-review.js`는 HTML에서 불러오지 않아 측정 대상이 아니다(미사용 파일).
+- 측정: Playwright `page.coverage` V8 block coverage(`resetOnNavigation:false`). 세션 임시 폴더의 `NODE_OPTIONS` preload가 `chromium.launch`를 감싸 모든 페이지에서 수집한다.
+  - 페이지 이동(`goto`·`reload`) 직전에도 저장한다. 이전 기록(2026-10-30)의 측정은 새로고침 전 실행분을 잃어, 실제로 실행된 `merge`·`timeEdit`·`undo` 등을 미실행으로 집계했다.
+  - 실행분은 문자 단위로 합집합을 낸다. "미실행 블록"은 어느 실행에서도 실행되지 않은 V8 범위 중 최상위 범위만 센다.
+- 기준선(수정 전): 커밋 `c51cd98`을 임시 폴더에 풀어 기존 Playwright 설정 11개를 같은 방식으로 실행했다.
+- 수정 후: 같은 11개 설정 + 신규 `whitebox-frontend` 설정. 모두 양 테마.
+- 서버 상태를 만들기 어려운 경로(409·422·500, 연결 끊김, 진행 단계, 재인식 폴링, 일괄 ZIP 상태 등)는 `page.route` 응답 대역을 썼다. 화면 코드의 반응을 검사한 것이며 서버 동작 검사가 아니다.
+
+### 결과 (관측)
+| 파일 | 함수(실행/전체) 전 → 후 | 미실행 블록 전 → 후 | 실행 문자 비율 전 → 후 |
+|---|---|---|---|
+| `analysis.js` | 38/44 → 47/47 | 24 → 12 | 83.5% → 99.4% |
+| `app.js` | 121/141 → 140/145 | 69 → 13 | 87.8% → 99.4% |
+| `batch-download.js` | 21/21 → 21/21 | 13 → 6 | 95% → 99.4% |
+| `brand-easter-egg.js` | 2/6 → 8/8 | 4 → 1 | 30.5% → 99.5% |
+| `dictionary-learning.js` | 16/16 → 16/16 | 5 → 3 | 97.9% → 99.5% |
+| `file-waveforms.js` | 22/26 → 23/26 | 5 → 4 | 92.4% → 98.7% |
+| `history.js` | 24/25 → 25/25 | 14 → 5 | 93.7% → 99.1% |
+| `korean-review.js` | 26/32 → 33/33 | 30 → 4 | 89.1% → 99.8% |
+| `progress-status.js` | 14/16 → 17/17 | 4 → 0 | 79.4% → 100% |
+| `quality-analysis.js` | 7/8 → 8/8 | 13 → 0 | 82.7% → 100% |
+| `segment-editor.js` | 102/114 → 115/116 | 58 → 18 | 87.9% → 98.5% |
+| `server-control.js` | 7/9 → 9/9 | 7 → 2 | 94.5% → 99.6% |
+| `subtitle-input-size.js` | 9/9 → 9/9 | 1 → 0 | 99.4% → 100% |
+| `theme.js` | 11/11 → 11/11 | 1 → 0 | 98.1% → 100% |
+| `video-review.js` | 41/45 → 46/46 | 15 → 8 | 85.6% → 98.8% |
+| `whole-summary.js` | 13/15 → 14/14 | 5 → 1 | 98.3% → 99.9% |
+| 합계 | 474/538 → 542/551 | 268 → 77 | — |
+
+- 남은 미실행 블록은 대부분 늦게 도착한 응답을 버리는 경합 방어(선택 영상이 바뀐 뒤의 응답 등), 앞 단계 검사로 막혀 도달할 수 없는 방어 코드, 8MiB 실행 취소 메모리 한도(최대 길이 자막 200개 이상 필요)다.
+- `processingTimeLabel`은 화면에서 쓰지 않지만 `tests/test_frontend_values.cjs`가 기준값으로 검사하므로 남겼다. `WholeSummaryUI.progressFor`는 사용처가 없어 삭제했다.
+
+### 신규 검사
+- `tests/whitebox-frontend.spec.cjs`(23개 × 양 테마 = 46건), 설정 `tests/whitebox-frontend.playwright.config.cjs`.
+- 실행: `tests`에서 `npx playwright test --config whitebox-frontend.playwright.config.cjs`(`BANGUL_TEST_PYTHON` 필요). 픽스처 서버는 종류·테마마다 임시 DB로 따로 띄운다.
+- 범위: API 오류·연결 끊김·동일 출처 검사, 모델 선택·등록 메뉴·툴팁 키보드 조작, 폴더 업로드·제외 목록·전송 실패·끌어놓기, 재시도·재시작의 "처음부터" 확인, 작업 초기화, 빈 상태·경고·긴 비교, MP4 렌더 폴링과 저장된 렌더 복구, 이벤트 스트림(원격 저장·기록 삭제·서버 종료), 저장소 거부, 테마 전환 중 배치 불변, 영상 80개·긴 파일명, 목차·전체 요약 상태 전부, 구조 편집(자동 정리·검증·미리보기 무효화·품질 제안·공백 행·실행 취소 30개 한도), 구간 재인식 폴링, 용어 교정 적용 분기, 사전 등록, 일괄 ZIP 상태, 기록 관리, 재생기 자막 트랙·영상 오류, 진행 표시 애니메이션, 늦은 응답 무시, 시작 실패.
+- 테마 전환 불변 검사: 화면의 모든 요소에 대해 위치·크기·글꼴·여백·테두리 두께를 비교한다(라이트↔다크↔라이트). 기본·메뉴 열림·편집·재생기·목차·비교 대화상자·초안 사이드바·390px 폭에서 차이 0. 그림자(`box-shadow`)는 테마별 디자인 값이 달라 비교에서 제외했다(레이아웃 영향 없음).
+
+### 발견 결함과 수정 (모두 회귀 테스트 포함)
+| ID | 위치 | 증상 | 원인 | 수정 | 회귀 검사 |
+|---|---|---|---|---|---|
+| F1 | `app.js` `api()` | 서버가 꺼지거나 연결이 끊기면 모든 요청 오류가 영어 `Failed to fetch`로 표시 | `fetch` 거부(TypeError)를 그대로 전달 | 연결 실패를 한국어 안내로 바꿈. `AbortError`는 그대로 전달(취소 무시 로직 유지) | `api errors…` |
+| F2 | `app.js` `download()` | 다운로드 오류 응답이 JSON이 아니면(프록시 502 등) `Unexpected token…` 표시 | 오류 본문을 무조건 JSON으로 해석 | 해석 실패 시 기본 문구, 연결 실패는 F1 문구 | `api errors…` |
+| F3 | `korean-review.js` | 용어 검토 중 연결이 끊기면 안내줄에 `Failed to fetch` | F1과 같음 | 기존 "검토 불가 · 편집과 저장은 계속 가능합니다." 사용 | `dictionary review hints…` |
+| F4 | `file-waveforms.js` | 파형 요청 실패 툴팁이 `Failed to fetch`·JSON 해석 오류 원문 | 내부 예외 메시지 노출 | 직접 만든 오류만 표시, 나머지는 기본 문구 | `progress:…` |
+| F5 | `segment-editor.js` 초안 적용 | 병합·분할·시간 수정·자동 정리·재인식 후보를 적용하면 키보드 초점이 `<body>`로 사라짐 | 대화상자를 연 버튼이 다시 그려져 사라짐 | 바뀐 첫 자막의 입력칸으로 초점 이동(스크롤 유지) | `structural editor…` |
+| F6 | `segment-editor.js` 실행 취소 | 실행 취소 후 초점이 `<body>`로 사라짐 | F5와 같음 | 다시 그린 실행 취소 버튼, 더 취소할 것이 없으면 첫 입력칸 | `structural editor…` |
+| F8 | `batch-download.js` `poll()` | 일괄 ZIP 준비 직후 취소하면 표시가 '취소됨'에서 'ZIP 준비 대기'로 되돌아감(`whitebox-batch` 간헐 실패로 관측) | 취소 전에 보낸 상태 조회 응답이 늦게 도착해 최신 취소 결과를 덮어씀(작업 ID만 비교) | 조회 시작 시점의 작업 객체와 같을 때만 반영 | `batch ZIP…`(조회를 붙잡은 채 취소, 수정 전 코드로 실패 확인) |
+| F9 | `segment-editor.js` 검증 | 자동 정리·병합·분할에서 겹침이 있으면 '시간 수정은 적용되지 않았습니다'라고 안내 | 시간 수정 전용 문구를 모든 구조 편집 검증에 사용 | '겹치는 자막이 있어 변경은 적용되지 않았습니다' | `structural editor…` |
+| F10 | `whole-summary.js` 상태 | 요약 상태 조회 실패 문구 뒤에 이전 응답의 자원 사유가 붙음 | 오류 여부와 관계없이 이전 `resource.reason`을 덧붙임 | 요청 오류일 때는 오류 문구만 표시 | `whole summary…` |
+| F11 | `app.js` `pollRender()` | MP4 처리 대기 중 연결이 끊기면 1초마다 같은 오류 토스트가 반복 | 조회 실패마다 토스트 | 같은 오류는 한 번만 표시하고 성공하면 다시 표시 가능 | `MP4 render polling…` |
+| F7 | `tests/run_generation_browser.py` | `generation-state` 검사가 기준선 커밋에서도 간헐 실패(일시중지 버튼 비활성, 시간 초과) | 대기 중인 작업 스레드의 5초 주기 점검이 검사가 직접 처리 중으로 바꾼 영상을 실행하지 못해 작업을 `interrupted`로 바꿈 | 픽스처에서 `Worker.batch`도 대역 처리 | `generation-state` 수정 후 단독 1회·전체 실행 2회 통과 |
+
+### Chrome 94 호환 (Rocky Linux 배포 대상, 정적 검토)
+- Chrome 94를 설치해 실행하지 못했다. 기능별 최소 지원 버전을 대조한 정적 검토이며, 아래 두 건은 최신 Chrome에서 해당 기능을 지워 대체 경로를 실행하는 방식으로만 확인했다.
+- 수정 2건:
+  - C1 `inert`(Chrome 102): 서버 종료 후 `main`에 `inert`를 걸어 조작을 막는데, Chrome 94는 무시한다. CSS `pointer-events:none`은 마우스만 막아 키보드로 버튼을 계속 누를 수 있었다. → `inert`를 지원하지 않으면 초점을 해제하고 `main`의 조작 요소를 비활성·탭 제외한다. 회귀: `quality heuristics…`(`HTMLElement.prototype.inert` 삭제 후 확인).
+  - C2 `::backdrop` 사용자 정의 속성 상속(Chrome 122): 이전 버전은 `::backdrop`이 `:root` 변수를 물려받지 않아 모든 대화상자 배경 흐림이 투명해진다. → `tokens.css`에서 `::backdrop`과 다크 테마 `::backdrop`에 같은 값을 직접 선언했다. 최신 Chrome의 표시는 같다. 회귀: `theme switch…`(두 규칙 존재 확인).
+- 문제없음으로 확인: `dvh` 12곳 모두 앞에 `vh` 대체값, `scrollbar-gutter`(94), `accent-color`(93), `:focus-visible`(86), `inset`(87), flex `gap`(84), `appearance`(84), `overflow-wrap:anywhere`(80), `clamp/min/max`(79), `Array.prototype.at`(92), `||=`(85), `?.`·`??`(80), `replaceChildren`(86), `matchAll`·`Object.fromEntries`(73).
+- 사용하지 않음: `:has()`, 컨테이너 쿼리, CSS 중첩, `color-mix()`, `text-wrap`, `@layer`, `subgrid`, 범위 미디어 쿼리, `structuredClone`, `findLast`, `toSorted`, `Object.groupBy`, `AbortSignal.timeout`, `Array.fromAsync`, 정규식 `/v`, 클래스 정적 블록·비공개 필드, 최상위 `await`.
+- WaveSurfer 7.12.12 묶음: 위 API를 쓰지 않는다. `roundRect`(99)는 기능 확인 후 `rect`로 대체한다.
+
+### 전체 재실행 (수정 후, 계측 포함)
+- Playwright 12개 설정 69건 모두 통과(기존 11개 설정 23건 + 신규 46건, 양 테마, 계측 포함 실행).
+- 수정 전 기준선 실행에서는 `generation-state`가 실패했다(F7). 수정 전 별도 실행에서 `theme.spec`이 1회 간헐 실패했고 이후 재실행은 통과했다(원인 미확정).
+- Node 단위 7개 통과.
+- 마지막 전체 실행 직전 F8을 고쳐 전체를 다시 실행했고, 위 수치는 그 실행 결과다.
+
+### 한계
+- 화면 코드의 분기 실행을 측정한 것이며 모든 경로 조합이나 MC/DC를 검사한 것은 아니다.
+- 대역 응답으로 만든 상태가 실제 서버에서 같은 순서로 나타나는지는 서버 검사가 따로 확인한다.
+- CDP 실행기(`tests/run_*_browser.py` 단독 실행)는 이번에 다시 실행하지 않았다.
+
 ## 2026-10-30 이어서 검사·결함 수정 (Claude Code)
 
 ### 환경
