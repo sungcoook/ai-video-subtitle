@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app.analysis_topics import analyze, PIPELINE_V2
-from backend.app.analysis_compat import assemble, validate_result, km101, native_v1
+from backend.app.analysis_compat import assemble, validate_result, km101
 from backend.app.analysis_exports import export_files
 from test_analysis_topics import Model, source
 
@@ -21,8 +21,7 @@ class ChaptersOnlyTests(unittest.TestCase):
     def test_only_title_requests_even_when_source_contains_negative_conditions(self):
         s=source(['혼자 해결하려고 하지 마세요.','도움을 요청합니다.'])
         model=Model();phases=[]
-        with patch('backend.app.analysis_generation.summary_conditions',side_effect=AssertionError('summary guard called')):
-            result=analyze(s,model,lambda:None,phase=phases.append)
+        result=analyze(s,model,lambda:None,phase=phases.append)
         self.assertEqual(len(model.calls),1)
         self.assertIn('목차마다',model.calls[0])
         self.assertTrue({'summary','summary_evidence','keywords','fact_coverage'}.isdisjoint(result))
@@ -49,7 +48,7 @@ class ChaptersOnlyTests(unittest.TestCase):
     def test_new_native_projection_txt_and_json_have_no_summary_or_tags(self):
         s,model,result=self.result()
         validate_result(result,s)
-        self.assertEqual(native_v1(result)['schema_version'],4)
+        self.assertEqual(result['schema_version'],4)
         projected=km101(result,s)
         self.assertEqual(projected['analysis_kind'],'chapters_only')
         self.assertEqual(set(projected),{'schema_version','analysis_kind','error_message','local'})
@@ -62,18 +61,5 @@ class ChaptersOnlyTests(unittest.TestCase):
             if name.endswith('.json'):
                 self.assertNotIn('"summary"',data.decode('utf-8'))
                 self.assertNotIn('"keywords"',data.decode('utf-8'))
-
-    def test_v3_saved_result_still_validates_and_exports_its_historical_summary(self):
-        s,model,result=self.result()
-        legacy=deepcopy(result)
-        legacy.pop('analysis_kind')
-        legacy.update(schema_version=3,summary='작업 뒤 도구를 정리합니다.',
-            summary_evidence=[dict(text='작업 뒤 도구를 정리합니다.',evidence_ids=['s1'])],
-            keywords=[dict(text='도구',evidence_ids=['s1'])])
-        validate_result(legacy,s)
-        value=km101(legacy,s)
-        self.assertEqual(value['summary_all_text'],legacy['summary'])
-        self.assertEqual(value['local'][0]['summary'],legacy['summary'])
-
 
 if __name__=='__main__':unittest.main()

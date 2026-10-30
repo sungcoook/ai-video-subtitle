@@ -1,5 +1,5 @@
 """Pinned CPU profiles for chapter titles and whole-video summaries."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 from types import MappingProxyType
@@ -47,27 +47,14 @@ class AnalysisModelSpec:
         return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-BASELINE = AnalysisModelSpec(
+# 제목과 전체 요약이 함께 쓰는 고정 모델(사용자 결정, ENGINEERING 7.2 "4B 공용 채택 근거").
+# 0.6B·0.8B 비교 프로필은 2026-10-31에 삭제했다.
+DEFAULT_SPEC = AnalysisModelSpec(
     'qwen35-4b-q4', 'Qwen/Qwen3.5-4B', 'unsloth/Qwen3.5-4B-GGUF',
     'e87f176479d0855a907a41277aca2f8ee7a09523', 'Qwen3.5-4B-Q4_K_M.gguf', 2740937888,
-    '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4', 'Q4_K_M')
-
-# Official HF API metadata checked 2026-10-22. No weights downloaded by this module.
-QWEN06 = AnalysisModelSpec(
-    'qwen3-06b-q8', 'Qwen/Qwen3-0.6B', 'Qwen/Qwen3-0.6B-GGUF',
-    '23749fefcc72300e3a2ad315e1317431b06b590a', 'Qwen3-0.6B-Q8_0.gguf', 639446688,
-    '9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031', 'Q8_0',
-    temperature=.7, top_k=20, presence_penalty=1.5)
-
-QWEN08 = AnalysisModelSpec(
-    'qwen35-08b-q8', 'Qwen/Qwen3.5-0.8B', 'ggml-org/Qwen3.5-0.8B-GGUF',
-    '807dfd9a6fadbf703207aac3bfb0b2b3040d077c', 'Qwen3.5-0.8B-Q8_0.gguf', 833592096,
-    '37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f', 'Q8_0',
-    temperature=1., top_p=1., top_k=20, presence_penalty=1.5)
-
-# Both stages share the same pinned 4B model and sampling profile. The old
-# 0.8B and original 4B profiles remain available for explicit comparisons.
-DEFAULT_SPEC = replace(BASELINE, top_k=20, presence_penalty=.2)
+    '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4', 'Q4_K_M',
+    top_k=20, presence_penalty=.2)
 SUMMARY_SPEC = DEFAULT_SPEC
 
-MODEL_SPECS = MappingProxyType({spec.spec_id: spec for spec in (DEFAULT_SPEC, QWEN06, QWEN08)})
+# prepare_analysis.py --profile 와 측정 스크립트가 고르는 프로필 표
+MODEL_SPECS = MappingProxyType({DEFAULT_SPEC.spec_id: DEFAULT_SPEC})

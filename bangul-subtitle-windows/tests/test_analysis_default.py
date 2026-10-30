@@ -1,5 +1,6 @@
 """Default model selection, installer consistency and stored-result compatibility."""
 import json
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -7,9 +8,9 @@ import unittest
 from unittest.mock import patch
 
 import prepare_analysis
-from backend.app.analysis import Analyses
+from backend.app.analysis_service import Analyses
 from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, QWEN06, QWEN08
+from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.store import Store
 import test_analysis_model as model_fixture
 import test_analysis_requests as request_fixture
@@ -28,7 +29,6 @@ class AnalysisDefaultTests(unittest.TestCase):
             self.assertEqual(resource['base_model'],'Qwen/Qwen3.5-4B')
             urls=[call.args[0] for call in fetch.call_args_list]
             self.assertTrue(any(DEFAULT_SPEC.revision in url for url in urls))
-            self.assertFalse(any(QWEN08.revision in url for url in urls))
             self.assertFalse((root/'models/text-analysis/resource-summary.json').exists())
             self.assertEqual(prepare_analysis.MODEL_FILE,DEFAULT_SPEC.filename)
         root=Path(__file__).resolve().parents[1]
@@ -39,7 +39,7 @@ class AnalysisDefaultTests(unittest.TestCase):
         self.assertEqual(model.model.name,resource['model_file'])
 
     def test_generation_uses_the_selected_profile_sampling(self):
-        for spec in (QWEN06,QWEN08,BASELINE):
+        for spec in (DEFAULT_SPEC,):
             with self.subTest(profile=spec.spec_id):
                 model=model_fixture.FakeModel(SimpleNamespace(cpu_threads=2),spec=spec)
                 model.generate('합성 자막',model_fixture.SCHEMA,lambda:None)
@@ -61,7 +61,8 @@ class AnalysisDefaultTests(unittest.TestCase):
                 return model
             worker=request_fixture.Worker()
             return Analyses(store,settings,worker,factory),worker
-        old,worker=manager(BASELINE)
+        # 설정이 바뀐 상황을 만들기 위해, 지금 기본 프로필에서 샘플링만 다른 옛 프로필을 쓴다.
+        old,worker=manager(replace(DEFAULT_SPEC,top_k=None,presence_penalty=None))
         bid=store.register([dict(id='a',name='합성.mp4',relative_path='합성.mp4',path=Path(temp.name)/'unused.mp4',digest='a'*64,duration=30)])
         store.start(bid,'turbo')
         store.complete('a',[dict(start=0,end=10,text='작업 전 장비를 점검한다.'),dict(start=15,end=25,text='이상 시 작업하지 않는다.')])

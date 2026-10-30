@@ -1,7 +1,6 @@
 """Harrier owns boundaries; Qwen generates chapter titles only."""
 import hashlib
 import json
-import re
 import time
 
 from .analysis_schema import snapshot_hash, validate_source
@@ -19,44 +18,6 @@ def fingerprint(model):
     identity = getattr(embedding, 'fingerprint', HARRIER_REVISION)
     return hashlib.sha256((PIPELINE_V2 + ':' + model.fingerprint + ':' + identity
                            + ':' + boundary_fingerprint(settings)).encode()).hexdigest()
-
-
-def keyword_vocabulary(rows):
-    """Extract source substrings only; Python selects representative terms."""
-    generic={'작업','장비','영상','설명','내용','학습','교육','절차','상태','확인'}
-    function_words={'이제','마지막으로','다음으로','전에는','후에는','전에','후에','있으면','하면','안','해야','합니다','됩니다','이','그','전','후','시'}
-    per_row=[]
-    for row in rows:
-        words=list(re.finditer(r'[가-힣A-Za-z0-9]+',row.text))
-        choices=[]
-        for i,word in enumerate(words):
-            text=word.group()
-            stem=re.sub(r'(에서는|으로는|에게는|에게|에서|으로|에는|되어|되었는지|하고|하지|한다|합니다|이다|와|과|은|는|이|가|을|를|의)$','',text)
-            if len(stem)<2:stem=text
-            for width in (1,2,3):
-                begin=max(0,i-width+1)
-                if i-begin+1!=width:continue
-                if width>1:
-                    if any(not row.text[words[j].end():words[j+1].start()].isspace() for j in range(begin,i)):
-                        continue
-                    if any(re.search(r'(에게|에서|으로|에는|을|를|은|는|와|과|의|에)$',words[j].group()) for j in range(begin,i)):
-                        continue
-                phrase=' '.join((row.text[words[begin].start():word.start()]+stem).split())
-                if 2<=len(phrase)<=40 and phrase not in choices:choices.append(phrase)
-            if 2<=len(text)<=40 and text not in choices:choices.append(text)
-        if not choices:choices=[row.text.strip()[:40]]
-        preferred=[word for word in choices if word not in generic and not set(word.split())&function_words
-            and not re.search(r'(습니다|합니다|됩니다|입니다|하겠습니다|있으면|해야|하면|하고|하는|하는지)$',word)]
-        if preferred:
-            choices=sorted(preferred,key=lambda word:(-len(word.split()),-len(word)))
-        per_row.append(choices)
-    result=[]
-    for i in range(max(map(len,per_row),default=0)):
-        for choices in per_row:
-            if i<len(choices) and choices[i] not in result:result.append(choices[i])
-            if len(result)==max(96,2*len(rows)):return result
-    return result
-
 
 
 def validate_new_chapters(chapters, source):

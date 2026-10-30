@@ -52,7 +52,6 @@ class SummaryPolicy:
 
 
 POLICY = SummaryPolicy()
-MAX_CALLS = POLICY.max_calls
 
 
 def fingerprint(model):
@@ -72,24 +71,7 @@ def packet(source, chapters):
             for c in chapters]
 
 
-def units(source, model, check):
-    """Legacy evaluator helper; preserve every nonblank source character."""
-    result = []; cap = max(32, model.spec.source_token_budget//3)
-    for row in source.segments:
-        remaining = row.text
-        while remaining.strip():
-            check(); lo, hi = 1, len(remaining)
-            while lo < hi:
-                mid = (lo+hi+1)//2
-                if model.token_count(remaining[:mid]) <= cap: lo = mid
-                else: hi = mid-1
-            text, remaining = remaining[:lo], remaining[lo:]
-            result.append(dict(id=f'u{len(result)+1:05}', text=text, source_ids=[row.id]))
-            if len(result) > 20000: fail('SUMMARY_LIMIT', '전체 요약의 처리 단위 한도를 초과했습니다.')
-    return result
-
-
-def validate_text(value, key, rows=None, *, final=False):
+def validate_text(value, key):
     """Transport contract only. No lexical, numeric, language or style grading."""
     if not isinstance(value, dict) or set(value) != {key} or not isinstance(value[key], str):
         fail('OUTPUT_INVALID', '전체 요약의 응답 구조를 확인하지 못했습니다.',

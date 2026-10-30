@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.main import create_app
-from backend.app.summary_generation import generate, units, fingerprint
+from backend.app.summary_generation import generate, fingerprint
 from test_analysis import Model as OriginalModel
 from test_analysis_topics import Model as OriginalPipelineModel, source
 
@@ -42,12 +42,6 @@ class SummaryGenerationTests(unittest.TestCase):
         self.assertEqual({sid for c in value['summary_evidence'] for sid in c['evidence_ids']},{'s0','s1'})
         self.assertEqual(value['diagnostics']['generation_calls'],2)
         self.assertNotIn('chapters',value);self.assertEqual(phases,['loading','chunking','chunking','chapter_summary','summary'])
-
-    def test_oversized_punctuationless_cue_has_no_text_loss(self):
-        s=source(['문장부호없는한국어음성인식문구입니다'*70]);m=PipelineModel(budget=200)
-        rows=units(s,m,lambda:None)
-        self.assertGreater(len(rows),1);self.assertEqual(''.join(r['text'] for r in rows),s.segments[0].text)
-        self.assertTrue(all(r['source_ids']==['s0'] for r in rows))
 
     def test_checkpoint_reuses_validated_generation_and_rejects_changed_input(self):
         s=source(['장비를 점검합니다.','도구를 정리합니다.']);saved=[];m=PipelineModel()

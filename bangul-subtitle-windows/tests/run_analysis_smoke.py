@@ -12,7 +12,7 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 from fastapi.testclient import TestClient
 from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import BASELINE,DEFAULT_SPEC,MODEL_SPECS
+from backend.app.analysis_model_spec import DEFAULT_SPEC,MODEL_SPECS
 
 
 def run(profile=DEFAULT_SPEC.spec_id,seconds=600,output=None):
@@ -72,7 +72,7 @@ def run(profile=DEFAULT_SPEC.spec_id,seconds=600,output=None):
                       'elapsed_seconds': round(time.perf_counter()-started,3),
                       'execution':dict(client.app.state.analyses.model.metrics),
                       'status': status['status'], 'error': status['error'], 'result': status['result']}
-            output = output or ROOT / ('.state/analysis-smoke.json' if profile==BASELINE.spec_id else f'.state/analysis-smoke-{profile}.json')
+            output = output or ROOT / ('.state/analysis-smoke.json' if profile==DEFAULT_SPEC.spec_id else f'.state/analysis-smoke-{profile}.json')
             output.parent.mkdir(exist_ok=True)
             output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
             print(json.dumps({'status':status['status'],'seconds':report['elapsed_seconds'],

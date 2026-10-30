@@ -13,12 +13,9 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.analysis import validate_numbers,PIPELINE,snapshot
 from backend.app.analysis_exports import export_files, safe_stem
 from backend.app.store import DomainError
-from backend.app.analysis_model_spec import BASELINE
-from backend.app.analysis_compat import native_v1
-from test_analysis_topics import topic,wire_topic,wire_keywords
+from backend.app.analysis_model_spec import DEFAULT_SPEC
 import hashlib
 
 
@@ -155,7 +152,6 @@ class AnalysisTests(unittest.TestCase):
         self.client.post('/api/videos/a/analysis',headers=self.headers)
         self.client.app.state.worker.queue.join()
         self.assertEqual(self.manager.status('a')['status'],'failed')
-        with self.assertRaises(DomainError):validate_numbers('온도는 99도입니다.','온도를 확인합니다.')
 
     def test_cancel_running_work(self):
         entered=threading.Event();release=threading.Event()
@@ -211,17 +207,18 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(local['contents_text'][0]['main_title'],result['chapters'][0]['title'])
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],4)
 
-    def test_legacy_saved_result_stays_readable_and_requires_explicit_upgrade(self):
-        result=self.generate()['result'];legacy={**result,'schema_version':1,'chapters':[dict(c,summary='과거 목차 요약') for c in result['chapters']]}
+    def test_old_schema_result_is_hidden_as_stale_and_regenerates_v4(self):
+        """2026-10-31: v1~v3 목차는 더 읽지 않는다. 옛 결과는 '갱신 필요'로 보이고 다시 생성하면 v4가 된다."""
+        result=self.generate()['result'];legacy={**result,'schema_version':3}
         with self.store.connection() as db:
-            db.execute('BEGIN IMMEDIATE');_,_,digest=snapshot(db,'a')
-            db.execute('UPDATE analysis_runs SET request_id=NULL,config_fingerprint=NULL,pipeline=?,input_hash=?,result=? WHERE id=?',
-                (PIPELINE,digest,json.dumps(legacy),result['analysis_id']))
-            db.execute("DELETE FROM analysis_requests WHERE job_id='a'")
+            # 실제 옛 결과처럼 파이프라인 이름과 설정 지문도 옛 값으로 바꾼다.
+            db.execute("UPDATE analysis_runs SET result=?,pipeline='harrier270m-qwen35-titles-whole-summary-v3-1',config_fingerprint='old' WHERE id=?",
+                       (json.dumps(legacy),result['analysis_id']))
+            db.execute("UPDATE analysis_requests SET config_fingerprint='old' WHERE job_id='a'")
         status=self.manager.status('a')
-        self.assertTrue(status['available']);self.assertFalse(status['km101_ready'])
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],1)
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=km101').status_code,409)
+        self.assertFalse(status['available']);self.assertEqual(status['status'],'stale')
+        self.assertIsNone(status['result']);self.assertEqual(status['freshness'],'stale')
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').status_code,409)
         self.assertEqual(self.generate()['result']['schema_version'],4)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):

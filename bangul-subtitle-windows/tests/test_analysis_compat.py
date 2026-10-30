@@ -9,7 +9,7 @@ import unittest
 from pydantic import ValidationError
 
 from backend.app.analysis_schema import (
-    KM101Result, SourceContractError, capture_source, ensure_request_schema,
+    SourceContractError, capture_source, ensure_request_schema,
     render_original_scripts, render_saved_scripts, snapshot_hash, source_hash,
     validate_source,
 )
@@ -203,56 +203,6 @@ class SourceContractTests(unittest.TestCase):
         with self.assertRaises(SourceContractError) as error:
             validate_source(source, require_text=True)
         self.assertEqual(error.exception.code, 'NO_TEXT')
-
-
-class OutputContractTests(unittest.TestCase):
-    def payload(self):
-        return dict(tag_all_text=['안전 점검'], summary_all_text='안전 장비를 점검한다.', error_message='', local=[dict(
-            contents_text=[dict(main_title='작업 전 점검', subtitle=['보호구 확인'])],
-            timeline_text=[dict(timeline_start='00:00:01,234', timeline_end='00:00:04,567',
-                timeline_title='작업 전 점검', timeline_subtitle=['보호구 확인'], timeline_summary='보호구를 확인한다.')],
-            input_key='video-a', input_name='합성교육', tag_text=['안전 점검'],
-            timestamp_script='1\n00:00:01,234 --> 00:00:04,567\n보호구 확인\n\n',
-            timestamp_script_correction='', full_script='보호구 확인', full_script_correction='',
-            summary='안전 장비를 점검한다.')])
-
-    def parse(self, payload):
-        return KM101Result.model_validate_json(json.dumps(payload, ensure_ascii=False))
-
-    def test_exact_public_keys_and_unicode_roundtrip(self):
-        model = self.parse(self.payload())
-        output = model.model_dump(mode='json')
-        self.assertEqual(set(output), {'tag_all_text', 'summary_all_text', 'error_message', 'local'})
-        self.assertEqual(set(output['local'][0]), {'contents_text', 'timeline_text', 'input_key',
-            'input_name', 'tag_text', 'timestamp_script', 'timestamp_script_correction',
-            'full_script', 'full_script_correction', 'summary'})
-        self.assertEqual(self.parse(json.loads(model.model_dump_json())), model)
-        self.assertEqual(len(output['local']), 1)
-        self.assertNotIn('ko2en', model.model_dump_json())
-
-    def test_translation_fields_rejected_at_every_level(self):
-        for level in ('top', 'video', 'timeline', 'contents'):
-            body = self.payload()
-            target = {'top': body, 'video': body['local'][0],
-                      'timeline': body['local'][0]['timeline_text'][0],
-                      'contents': body['local'][0]['contents_text'][0]}[level]
-            target['ko2en_summary'] = 'English'
-            with self.subTest(level=level), self.assertRaises(ValidationError):
-                self.parse(body)
-
-    def test_mismatched_fields_and_multiple_videos_rejected(self):
-        for change in ('title', 'subtitle', 'summary', 'tags', 'time', 'seconds', 'correction', 'multi'):
-            body = self.payload();video = body['local'][0]
-            if change == 'title':video['timeline_text'][0]['timeline_title'] = '다른 제목'
-            if change == 'subtitle':video['timeline_text'][0]['timeline_subtitle'] = ['다른 주제']
-            if change == 'summary':body['summary_all_text'] = '다른 요약'
-            if change == 'tags':body['tag_all_text'] = ['다른 키워드']
-            if change == 'time':video['timeline_text'][0]['timeline_end'] = '00:00:00,001'
-            if change == 'seconds':video['timeline_text'][0]['timeline_start'] = '00:00:01'
-            if change == 'correction':video['full_script_correction'] = '검수된 것처럼 위장'
-            if change == 'multi':body['local'].append(copy.deepcopy(video))
-            with self.subTest(change=change), self.assertRaises(ValidationError):
-                self.parse(body)
 
 
 class RequestSchemaTests(unittest.TestCase):

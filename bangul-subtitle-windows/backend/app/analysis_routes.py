@@ -2,7 +2,7 @@
 from urllib.parse import quote
 from fastapi.responses import Response
 
-from .analysis import current
+from .analysis_status import current
 from .analysis_exports import export_files, safe_stem, single_zip
 from .analysis_compat import saved_km101
 from .analysis_topics import fingerprint
@@ -42,10 +42,11 @@ def register_analysis_routes(app):
             db.execute('BEGIN')
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
                 config_fingerprint=fingerprint(app.state.analyses.model))['result']
-            compat=saved_km101(db,result) if format=='km101' or (format=='zip' and result.get('schema_version') in (2,3,4)) else None
+            compat = saved_km101(db, result) if format in ('km101', 'zip') else None
         files = export_files(result,compat)
         if format == 'zip':
-            filename, content, mime = safe_stem(result['media']['filename']) + ('.목차.zip' if result.get('schema_version')==4 else '.요약목차.zip'), single_zip(result,compat), 'application/zip'
+            filename = safe_stem(result['media']['filename']) + '.목차.zip'
+            content, mime = single_zip(result, compat), 'application/zip'
         else:
             suffix='.km101.json' if format=='km101' else '.analysis.json' if format=='json' else '.'+format
             filename, content = next((n, v) for n, v in files.items() if n.endswith(suffix))

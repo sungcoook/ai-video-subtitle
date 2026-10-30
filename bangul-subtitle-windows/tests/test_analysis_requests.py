@@ -6,7 +6,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 
-from backend.app.analysis import Analyses
+from backend.app.analysis_service import Analyses
 from backend.app.store import Store,DomainError
 from test_analysis_topics import Model
 

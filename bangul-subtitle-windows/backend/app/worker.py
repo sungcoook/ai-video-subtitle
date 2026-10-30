@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 from .errors import DomainError, JobStopped
 from .media_probe import require_audio_track

@@ -2,7 +2,7 @@ import copy
 import json
 import unittest
 
-from backend.app.analysis_compat import assemble,km101,native_v1,validate_result
+from backend.app.analysis_compat import assemble,km101,validate_result
 from backend.app.analysis_topics import analyze,PIPELINE_V2
 from backend.app.analysis_schema import validate_source,clock_ms
 from backend.app.store import DomainError
@@ -54,16 +54,15 @@ class ProjectionTests(unittest.TestCase):
         value['source_revision']=2
         with self.assertRaises(DomainError):km101(result,validate_source(value))
 
-    def test_new_schema_removes_summary_and_legacy_v1_stays_readable(self):
-        s,result=self.fixture();native=native_v1(result)
-        self.assertEqual(native['schema_version'],4)
-        self.assertNotIn('summary',native)
-        self.assertNotIn('keywords',native)
+    def test_new_schema_has_no_summary_and_old_versions_need_upgrade(self):
+        s,result=self.fixture()
+        self.assertEqual(result['schema_version'],4)
+        self.assertNotIn('summary',result)
+        self.assertNotIn('keywords',result)
         self.assertNotIn('summary_all_text',km101(result,s))
-        self.assertNotIn('summary',native['chapters'][0])
+        self.assertNotIn('summary',result['chapters'][0])
         self.assertTrue(all('timeline_summary' not in t for t in km101(result,s)['local'][0]['timeline_text']))
         legacy=dict(schema_version=1,chapters=[dict(title='이전 제목',summary='이전 구간 요약')])
-        self.assertIs(native_v1(legacy),legacy)
         with self.assertRaises(DomainError) as error:km101(legacy,s)
         self.assertEqual(error.exception.code,'SCHEMA_UPGRADE_REQUIRED')
 
@@ -77,18 +76,6 @@ class ProjectionTests(unittest.TestCase):
             if key=='hash':value['snapshot_hash']='f'*64
             with self.subTest(key=key),self.assertRaises(DomainError):validate_result(value,s)
 
-    def test_historical_v2_result_and_km101_keep_read_compatibility(self):
-        from test_analysis_topics import topic
-        from backend.app.analysis_validation import partition
-        s,result=self.fixture(source(['안전 점검한다.']))
-        chapter=partition(dict(chapters=[topic([dict(id='s0',text='안전 점검한다.')])]),s.segments)[0]
-        chapter['id']='chapter-001';chapter['key_facts'][0]['id']='chapter-001-fact-01'
-        result.update(schema_version=2,chapters=[chapter],summary=chapter['summary'],
-            keywords=chapter['keyword_candidates'],summary_evidence=[dict(text=chapter['summary'],
-                evidence_ids=['s0'],chapter_ids=['chapter-001'],fact_ids=['chapter-001-fact-01'])])
-        validate_result(result,s)
-        self.assertEqual(native_v1(result)['chapters'][0]['summary'],chapter['summary'])
-        self.assertEqual(km101(result,s)['local'][0]['timeline_text'][0]['timeline_summary'],chapter['summary'])
 
 
 if __name__=='__main__':unittest.main()

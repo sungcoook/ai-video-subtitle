@@ -23,7 +23,7 @@
 | Windows 실행본 `bangul-subtitle-windows/` | 유일한 공식 소스. 운영과 개발 모두 이 소스로 한다 |
 | 목차·목차 제목·전체 요약 | 구현됨. 다양한 실제 영상에 대한 사람 품질 평가는 예정 |
 | 텍스트 분석 모델 | Harrier 270M(경계) + 공용 Qwen3.5-4B Q4_K_M(제목·요약). Windows CPU에서 실행 확인 |
-| km101 호환 JSON | 목차 v4 투영 구현. v1/v2/v3 결과는 읽기만 호환 |
+| km101 호환 JSON | 목차 v4 투영 구현. v4 이전 결과는 '갱신 필요'로 표시하고 다시 생성한다 |
 | 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실제 실행 검증 전 |
 
 ### 1.1 저장소와 작업 방식
@@ -130,8 +130,8 @@
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
 | 묶음·다운로드 | `batch_routes.py`, `batch_download*.py`, `batch_export_plan.py`, `download_names.py`, `history.py`, `reset_jobs.py`, `workflow_status.py` |
-| 목차 | `analysis_embedding.py`(Harrier), `analysis_boundaries.py`(전역 DP), `analysis_refinement.py`(v6 경계 보정), `analysis_generation.py`·`analysis_topics.py`(제목), `analysis_model*.py`(llama.cpp), `analysis_service.py`·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`·`analysis_wire.py`·`analysis_legacy.py`(km101·과거 버전), `analysis_exports.py`, `analysis_routes.py` |
-| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_source.py`, `summary_context.py`, `summary_diagnostics.py` |
+| 목차 | `analysis_embedding.py`(Harrier), `analysis_boundaries.py`(전역 DP), `analysis_refinement.py`(v6 경계 보정), `analysis_generation.py`·`analysis_topics.py`(제목), `analysis_model*.py`(llama.cpp), `analysis_service.py`(요청·실행)·`analysis_status.py`(화면 상태 판정)·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`(결과 조립·km101 투영), `analysis_exports.py`, `analysis_routes.py` |
+| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py`, `summary_diagnostics.py` |
 
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
@@ -270,7 +270,7 @@
 
 출력과 호환:
 - 목차 파이프라인에서는 구간 요약·키워드·전체 요약을 만들지 않는다.
-- 과거 v1/v2/v3 결과는 다시 쓰지 않고 읽기만 호환한다.
+- v4 이전(v1/v2/v3) 결과의 읽기 호환 코드는 2026-10-31에 삭제했다(사용자 결정). 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v4로 저장된다. 옛 행은 DB에 그대로 남는다.
 - 설정이 달라진 결과는 갱신 필요로 표시한다.
 - 내보내기: TXT, native JSON, 목차 VTT, ZIP.
 - `format=km101` v4 투영에는 대본·목차·시간 8개 필드만 있고 summary·tag 필드는 없다.

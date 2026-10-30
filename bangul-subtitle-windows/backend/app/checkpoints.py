@@ -13,7 +13,7 @@ import uuid
 from importlib.metadata import version
 from pathlib import Path
 
-from .errors import DomainError, JobStopped
+from .errors import DomainError
 
 
 def checkpoint_manager(store, settings, job):

@@ -205,7 +205,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             app.state.clip_retries = worker.clip_retries = ClipRetries(store, worker, settings.state_dir/'clip-retry-errors.jsonl')
             from .waveforms import Waveforms
             app.state.waveforms = Waveforms()
-            from .analysis import Analyses
+            from .analysis_service import Analyses
             from .analysis_model import LlamaTextModel
             from .analysis_model_spec import SUMMARY_SPEC
             shared_text_model = None

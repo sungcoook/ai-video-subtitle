@@ -14,7 +14,7 @@ import urllib.error
 from pydantic import ValidationError
 
 from backend.app.analysis_model import LlamaTextModel, IDENTITY
-from backend.app.analysis_model_spec import BASELINE, DEFAULT_SPEC, SUMMARY_SPEC, QWEN06, QWEN08, MODEL_SPECS
+from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC, MODEL_SPECS
 from backend.app.analysis_schema import snapshot_hash, validate_source
 from backend.app.store import DomainError
 from run_analysis_quality import EvaluationManifest, evaluate, load_manifest, own_workspace
@@ -61,19 +61,14 @@ class ModelContractTests(unittest.TestCase):
         self.assertIs(DEFAULT_SPEC, SUMMARY_SPEC)
         self.assertEqual(model.model.name, DEFAULT_SPEC.filename)
         self.assertEqual(DEFAULT_SPEC.base_model, 'Qwen/Qwen3.5-4B')
-        self.assertEqual(DEFAULT_SPEC.identity, BASELINE.identity)
-        self.assertEqual(LlamaTextModel(self.settings(), spec=BASELINE).identity, BASELINE.identity)
-        self.assertEqual(QWEN06.expected_bytes, 639446688)
-        self.assertEqual(QWEN06.artifact_repo, 'Qwen/Qwen3-0.6B-GGUF')
-        self.assertNotEqual(QWEN06.identity, BASELINE.identity)
-        self.assertEqual(LlamaTextModel(self.settings(), spec=QWEN06).identity, QWEN06.identity)
-        with self.assertRaises(FrozenInstanceError):QWEN06.expected_bytes = 1
-        with self.assertRaises(TypeError):MODEL_SPECS['other'] = BASELINE
+        self.assertEqual(LlamaTextModel(self.settings(), spec=DEFAULT_SPEC).identity, DEFAULT_SPEC.identity)
+        with self.assertRaises(FrozenInstanceError):DEFAULT_SPEC.expected_bytes = 1
+        with self.assertRaises(TypeError):MODEL_SPECS['other'] = DEFAULT_SPEC
 
     def test_fingerprint_covers_settings_and_threads(self):
-        self.assertEqual(BASELINE.fingerprint(3), BASELINE.fingerprint(3))
-        self.assertNotEqual(BASELINE.fingerprint(3), BASELINE.fingerprint(4))
-        self.assertNotEqual(BASELINE.fingerprint(3), replace(BASELINE, seed=9).fingerprint(3))
+        self.assertEqual(DEFAULT_SPEC.fingerprint(3), DEFAULT_SPEC.fingerprint(3))
+        self.assertNotEqual(DEFAULT_SPEC.fingerprint(3), DEFAULT_SPEC.fingerprint(4))
+        self.assertNotEqual(DEFAULT_SPEC.fingerprint(3), replace(DEFAULT_SPEC, seed=9).fingerprint(3))
 
     def test_actual_template_tokens_and_output_reserve_are_counted(self):
         model = FakeModel(self.settings())
@@ -131,7 +126,7 @@ class ModelContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'fixture.gguf';path.write_bytes(b'wrong')
             binary = Path(folder) / 'server.exe';binary.write_bytes(b'fixture only')
-            spec = replace(BASELINE, expected_bytes=5, sha256='0' * 64)
+            spec = replace(DEFAULT_SPEC, expected_bytes=5, sha256='0' * 64)
             model = LlamaTextModel(self.settings(), spec=spec);model.model=path;model.binary=binary
             with patch('backend.app.analysis_model.subprocess.Popen') as spawn:
                 with self.assertRaises(DomainError):model.start(lambda: None)
@@ -141,7 +136,7 @@ class ModelContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'model.gguf';path.write_bytes(b'valid')
             binary = Path(folder)/'server.exe';binary.write_bytes(b'fixture')
-            spec=replace(BASELINE, expected_bytes=5, sha256=hashlib.sha256(b'valid').hexdigest())
+            spec=replace(DEFAULT_SPEC, expected_bytes=5, sha256=hashlib.sha256(b'valid').hexdigest())
             model=LlamaTextModel(self.settings(),spec=spec);model.model=path;model.binary=binary
             process=MagicMock();process.poll.return_value=None
             process.wait.side_effect=[subprocess.TimeoutExpired('fixture',5),None]
@@ -157,18 +152,6 @@ class ModelContractTests(unittest.TestCase):
             process.terminate.assert_called_once();process.kill.assert_called_once()
             self.assertIsNone(model.process)
 
-    def test_legacy_preparation_preserves_active_model_metadata(self):
-        import prepare_analysis
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);model_dir=root/'models/text-analysis';model_dir.mkdir(parents=True)
-            (model_dir/'resource.json').write_text('active default untouched',encoding='utf-8')
-            with patch.object(prepare_analysis,'ROOT',root), patch.object(prepare_analysis,'fetch') as fetch, patch.object(prepare_analysis.zipfile,'ZipFile'):
-                prepare_analysis.prepare(QWEN08.spec_id)
-            self.assertEqual((model_dir/'resource.json').read_text(encoding='utf-8'),'active default untouched')
-            legacy=json.loads((model_dir/('resource-'+QWEN08.spec_id+'.json')).read_text())
-            self.assertEqual(legacy['model_sha256'],QWEN08.sha256)
-            self.assertIn(QWEN08.revision,fetch.call_args_list[-1].args[0])
-
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
         model=LlamaTextModel(self.settings());model.deadline=time.monotonic()-1
         with self.assertRaises(DomainError) as error:model.request('/health')
@@ -183,7 +166,7 @@ class EvaluationContractTests(unittest.TestCase):
             recognition_original=[dict(sequence=1,start_ms=0,end_ms=1000,text='점검한다.')]))
 
     def manifest(self):
-        return dict(schema_version=1, profiles=[BASELINE.spec_id], threads=2, repeats=1,
+        return dict(schema_version=1, profiles=[DEFAULT_SPEC.spec_id], threads=2, repeats=1,
             max_case_seconds=10.0,max_model_rss_bytes=1000000,cases=[dict(case_id='fixture',
                 source_path='source.json',snapshot_hash='0'*64,split='evaluation',required_facts=['점검한다.'])])
 

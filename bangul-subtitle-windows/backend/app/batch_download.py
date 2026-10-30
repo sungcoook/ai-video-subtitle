@@ -1,5 +1,4 @@
 """Saved-revision batch exports. ZIP bytes live on disk, never in a giant buffer."""
-import hashlib
 import json
 import logging
 import queue
@@ -82,7 +81,7 @@ class BatchDownloads:
             job['segment_count'] = len(current_segments(db, job['id']))
             if job['state'] == 'completed' and job['segment_count']:
                 if fmt == 'analysis':
-                    from .analysis import current
+                    from .analysis_status import current
                     from .analysis_topics import fingerprint
                     analysis = current(db, job['id'], identity=self.worker.analyses.model.identity,
                                        config_fingerprint=fingerprint(self.worker.analyses.model))
@@ -180,12 +179,12 @@ class BatchDownloads:
                 self._check(task)
                 from .segment_edits import current_segments
                 if task['format'] == 'analysis':
-                    from .analysis import current
+                    from .analysis_status import current
                     result = current(db, file['id'], required=True, identity=self.worker.analyses.model.identity)['result']
                     if result['analysis_id'] != file['analysis_id']:
                         raise DomainError('요약 저장본이 변경되었습니다. 다운로드 대상을 다시 확인해주세요.', 409)
                     from .analysis_compat import saved_km101
-                    compat=saved_km101(db,result) if result.get('schema_version') in (2,3,4) else None
+                    compat = saved_km101(db, result)
                     content = json.dumps(dict(result=result,compat=compat), ensure_ascii=False).encode('utf-8')
                 else:
                     rows = current_segments(db, file['id'])

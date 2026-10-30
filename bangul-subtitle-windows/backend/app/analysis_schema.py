@@ -256,8 +256,6 @@ class TimelineEntry(FrozenContract):
     timeline_end: Clock
     timeline_title: Nonempty
     timeline_subtitle: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
-    # Historical v1/v2 read compatibility only. New v3 projections omit this field.
-    timeline_summary: Nonempty | None = None
 
     @model_validator(mode='after')
     def positive_range(self):
@@ -292,11 +290,6 @@ class ChapterVideoEntry(FrozenContract):
         return self
 
 
-class VideoAnalysisEntry(ChapterVideoEntry):
-    tag_text: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
-    summary: Nonempty
-
-
 class ChapterOnlyProjection(FrozenContract):
     schema_version: Literal[4]
     analysis_kind: Literal['chapters_only']
@@ -304,22 +297,8 @@ class ChapterOnlyProjection(FrozenContract):
     local: Annotated[tuple[ChapterVideoEntry, ...], Field(min_length=1, max_length=1)]
 
 
-class KM101Result(FrozenContract):
-    tag_all_text: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
-    summary_all_text: Nonempty
-    error_message: Literal['']
-    local: Annotated[tuple[VideoAnalysisEntry, ...], Field(min_length=1, max_length=1)]
-
-    @model_validator(mode='after')
-    def one_video_result(self):
-        if (self.summary_all_text != self.local[0].summary
-                or self.tag_all_text != self.local[0].tag_text):
-            raise ValueError('top-level fields must refer to the same video')
-        return self
-
-
 def ensure_request_schema(db):
-    """Additive schema helper; activation in the runtime belongs to stage S7."""
+    """analysis_requests 테이블(목차 요청 기록)을 없으면 만든다. 추가 전용이라 기존 행은 바뀌지 않는다."""
     db.execute('''CREATE TABLE IF NOT EXISTS analysis_requests (
         id TEXT PRIMARY KEY,
         job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,

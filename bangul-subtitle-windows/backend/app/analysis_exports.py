@@ -1,4 +1,11 @@
-"""Pure exports of one immutable per-video analysis snapshot."""
+"""
+analysis_exports.py - 영상 하나의 목차 결과를 내려받을 파일(TXT·JSON·VTT·km101 JSON·ZIP) 바이트로 만든다.
+
+전체 흐름에서의 위치:
+  검토 화면 "목차 다운로드" → GET /api/videos/{id}/analysis/download (analysis_routes)
+  일괄 다운로드 ZIP의 analysis 형식 → batch_download._build
+  둘 다 export_files() 의 결과를 그대로 쓴다. DB·파일을 바꾸지 않는 순수 함수만 있다.
+"""
 import hashlib
 import io
 import json
@@ -7,6 +14,7 @@ import zipfile
 
 
 def clock(ms):
+    """정수 ms → WebVTT 시각 'HH:MM:SS.mmm'."""
     seconds, milli = divmod(ms, 1000)
     minutes, second = divmod(seconds, 60)
     hours, minute = divmod(minutes, 60)
@@ -14,6 +22,7 @@ def clock(ms):
 
 
 def safe_stem(name):
+    """영상 파일명에서 확장자를 떼고 Windows 에서 쓸 수 없는 문자를 바꾼 다운로드 파일명 줄기."""
     stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', name.rsplit('.', 1)[0]).strip(' .')[:70]
     if not stem or re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])', stem):
         stem = '영상'
@@ -21,32 +30,38 @@ def safe_stem(name):
 
 
 def export_files(result, compat=None):
-    from .analysis_compat import native_v1
+    """목차 결과 → {파일명: 바이트}.
+
+    입력: result - analysis_runs.result (schema v4), compat - km101 JSON(없으면 생략)
+    출력 파일:
+      <이름>.목차.txt      : 사람이 읽는 목차 (UTF-8 BOM, CRLF — 메모장에서 바로 열리도록)
+      <이름>.analysis.json : 결과 원본 JSON
+      <이름>.chapters.vtt  : 플레이어에서 쓰는 목차 트랙(WebVTT)
+      <이름>.km101.json    : compat 이 있을 때만
+    """
     stem = safe_stem(result['media']['filename'])
-    lines = [result['media']['filename'], f"자막 저장본 r{result['source_revision']} · 분석 r{result['analysis_revision']}",
-             '자동 생성 초안 · 원문과 대조하여 확인해주세요.', '']
-    if 'summary' in result:
-        lines.extend(['[전체 요약]', result['summary'], ''])
+    lines = [result['media']['filename'],
+             f"자막 저장본 r{result['source_revision']} · 분석 r{result['analysis_revision']}",
+             '자동 생성 초안 · 원문과 대조하여 확인해주세요.', '', '[목차]']
     cues = ['WEBVTT', '']
-    if result.get('keywords'):
-        lines.extend(['[키워드]', ' · '.join(k['text'] for k in result['keywords']), ''])
-    lines.append('[목차]')
-    for i, chapter in enumerate(result['chapters'], 1):
-        lines.extend([f"{i}. {clock(chapter['start_ms'])}  {chapter['title']}", ''])
-        if chapter.get('subtopics'):lines.extend('  - '+s['text'] for s in chapter['subtopics'])
+    for number, chapter in enumerate(result['chapters'], 1):
+        lines.extend([f"{number}. {clock(chapter['start_ms'])}  {chapter['title']}", ''])
+        # VTT 큐 문구에는 '-->'·줄바꿈·HTML 특수문자가 들어가면 안 된다.
         title = chapter['title'].replace('-->', '→').replace('\n', ' ').replace('\r', ' ')
         title = title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
         cues.extend([chapter['id'], f"{clock(chapter['start_ms'])} --> {clock(chapter['end_ms'])}", title, ''])
-    txt_suffix='.목차.txt' if result.get('schema_version')==4 else '.요약목차.txt'
-    files={stem + txt_suffix: ('\r\n'.join(lines) + '\r\n').encode('utf-8-sig'),
-            stem + '.analysis.json': (json.dumps(native_v1(result), ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
-            stem + '.chapters.vtt': ('\n'.join(cues) + '\n').encode('utf-8')}
+    files = {
+        stem + '.목차.txt': ('\r\n'.join(lines) + '\r\n').encode('utf-8-sig'),
+        stem + '.analysis.json': (json.dumps(result, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+        stem + '.chapters.vtt': ('\n'.join(cues) + '\n').encode('utf-8'),
+    }
     if compat is not None:
-        files[stem+'.km101.json']=(json.dumps(compat,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
+        files[stem + '.km101.json'] = (json.dumps(compat, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
     return files
 
 
 def single_zip(result, compat=None):
+    """export_files() 의 파일을 ZIP 하나로 묶은 바이트."""
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, content in export_files(result, compat).items():
@@ -55,8 +70,9 @@ def single_zip(result, compat=None):
 
 
 def file_manifest(result, paths):
+    """일괄 ZIP의 manifest.json 에 넣을 영상별 기록(결과 ID와 파일별 SHA256)."""
     return {'analysis_id': result['analysis_id'], 'analysis_revision': result['analysis_revision'],
             'source_revision': result['source_revision'], 'media': result['media'],
-            **({k:result[k] for k in ('snapshot_hash','pipeline_fingerprint')} if result.get('schema_version') in (2,3,4) else {}),
+            'snapshot_hash': result['snapshot_hash'], 'pipeline_fingerprint': result['pipeline_fingerprint'],
             'files': [{'path': name, 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}
                       for name, data in paths.items()]}

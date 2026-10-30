@@ -196,12 +196,6 @@ def boundary_features(units, texts, vectors, hint_vectors, hints, protected, set
     mad_depth = float(np.median(np.abs(np.asarray(raw_depths) - median_depth))) if raw_depths else 0.0
     depth_threshold = max(settings.min_depth, median_depth + settings.depth_mad_scale * mad_depth)
 
-    hint_prefix = None
-    if len(hints):
-        hint_prefix = np.vstack([
-            np.zeros(len(hints)),
-            np.cumsum((vectors * weights[:, None]) @ hint_vectors.T, axis=0)
-        ])
     features = [{'unit': 0, 'score': 0.0, 'eligible': True}]
     for boundary in range(1, n):
         before, after = texts[boundary - 1], texts[boundary]

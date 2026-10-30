@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from backend.app.analysis import Analyses
+from backend.app.analysis_service import Analyses
 from backend.app.store import Store
 from test_analysis_requests import TextModel, Worker
 

@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 from backend.app.analysis_embedding import HarrierEmbedding, last_token_pool
 from backend.app.analysis_boundaries import BoundarySettings
-from backend.app.analysis_generation import summary_conditions
 from backend.app.store import DomainError
 
 
@@ -54,13 +53,6 @@ class EmbeddingTests(unittest.TestCase):
             with self.assertRaises(DomainError):embedding.start(lambda:None)
         for options in (dict(min_depth=float('nan')),dict(context_units=0),dict(max_similarity=2)):
             with self.subTest(options=options),self.assertRaises(ValueError):BoundarySettings(**options)
-
-    def test_korean_prohibition_regression_is_rejected(self):
-        row=SimpleNamespace(text='전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣으면 안 됩니다.')
-        for text in ('전원이 차단된 상태에서 작업을 진행할 수 있다.','장비 안에 손을 넣는다.'):
-            with self.subTest(text=text),self.assertRaises(DomainError) as error:summary_conditions(text,[row])
-            self.assertEqual(error.exception.code,'UNSUPPORTED_CONDITION')
-        summary_conditions('전원이 차단되었는지 확인하기 전에는 장비 안에 손을 넣으면 안 됩니다.',[row])
 
     def test_inference_loading_is_local_only(self):
         import json

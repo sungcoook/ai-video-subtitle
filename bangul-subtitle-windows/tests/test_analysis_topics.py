@@ -1,4 +1,4 @@
-"""Harrier pipeline regression contracts, plus historical output read validation."""
+"""Harrier 경계 + Qwen 제목 파이프라인(analysis_topics.analyze)의 회귀 계약."""
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -6,12 +6,11 @@ import math
 import unittest
 from types import SimpleNamespace
 
-from backend.app.analysis_model_spec import BASELINE
+from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.analysis_schema import validate_source
-from backend.app.analysis_topics import analyze, fingerprint, keyword_vocabulary
+from backend.app.analysis_topics import analyze, fingerprint
 from backend.app.analysis_boundaries import BoundarySettings, detect_boundaries, context_units
-from backend.app.analysis_validation import partition, numbers, check_evidence
-from backend.app.analysis_wire import expand_wire
+from backend.app.analysis_validation import numbers, check_evidence
 from backend.app.store import DomainError
 
 def source(texts):
@@ -19,30 +18,6 @@ def source(texts):
         source_revision=0,source_kind='stt_initial',correction_state='not_saved',
         segments=[dict(id=f's{i}',start_ms=i*10000,end_ms=i*10000+9000,text=t) for i,t in enumerate(texts)],
         recognition_original=[dict(sequence=n+1,start_ms=i*10000,end_ms=i*10000+9000,text=t) for n,(i,t) in enumerate((i,t) for i,t in enumerate(texts) if t.strip())]))
-
-
-def topic(rows):
-    ids=[r['id'] for r in rows]
-    text=' '.join(r['text'] for r in rows)
-    return dict(end_segment_id=ids[-1],title='안전 점검',title_evidence_ids=ids,
-        subtopics=[dict(text='안전 점검',evidence_ids=ids)],
-        summary_claims=[dict(text=text,evidence_ids=ids)],
-        key_facts=[dict(text=text,evidence_ids=ids,priority='critical')],
-        keyword_candidates=[dict(text=keyword_vocabulary([SimpleNamespace(text=rows[0]['text'])])[0],evidence_ids=ids)])
-
-
-def wire_topic(value,schema):
-    if 'WireTopic' not in schema.get('$defs',{}):return value
-    return {**{key:value[key] for key in ('end_segment_id','title','title_evidence_ids','subtopics')},
-            'claims':value['key_facts']}
-
-
-def wire_keywords(prompt,schema):
-    values=json.JSONDecoder().raw_decode(prompt.split('\n키워드 후보:\n')[1])[0]
-    if schema['properties']['keywords']['items'].get('type')=='string':
-        return [value['text'] if isinstance(value,dict) else value for value in values]
-    return values
-
 
 
 class Embedding:
@@ -57,9 +32,9 @@ class Embedding:
 
 
 class Model:
-    spec=BASELINE
+    spec=DEFAULT_SPEC
     def __init__(self,budget=2800,split=False,merge=True,compact=False):
-        self.spec=replace(BASELINE,source_token_budget=budget)
+        self.spec=replace(DEFAULT_SPEC,source_token_budget=budget)
         self.fingerprint=self.spec.fingerprint(2)
         self.calls=[];self.invalid=0
         self.embedding=Embedding([[1.,0.],[0.,1.]] if split else None)
@@ -79,57 +54,14 @@ class Model:
 
 
 class TopicTests(unittest.TestCase):
-    def test_overlap_context_cannot_own_or_cite_outside_segment(self):
-        s=source(['점검한다.','정리한다.'])
-        value=topic([dict(id='s0',text='점검한다.')]);value['subtopics'][0]['evidence_ids']=['s1']
-        with self.assertRaises(DomainError):partition({'chapters':[value]},s.segments[:1])
-
-    def test_reverse_missing_duplicate_end_and_bool_id_rejected(self):
-        s=source(['점검한다.','정리한다.'])
-        rows=[dict(id=r.id,text=r.text) for r in s.segments]
-        for value in ({'chapters':[topic(rows[:1])]},
-                      {'chapters':[topic(rows),topic(rows[:1])]},
-                      {'chapters':[dict(topic(rows),end_segment_id=True)]}):
-            with self.subTest(value=value),self.assertRaises(DomainError):partition(value,s.segments)
-
-    def test_numeric_boundary_unit_and_negative_limits(self):
-        s=source(['312초 뒤 12개를 점검한다.'])
-        rows=[dict(id='s0',text=s.segments[0].text)]
-        for text in ('12초 점검','12분 점검','313초 점검'):
-            value=dict(topic(rows),title=text)
-            with self.subTest(text=text),self.assertRaises(DomainError):partition({'chapters':[value]},s.segments)
+    def test_numbers_keep_units(self):
         self.assertEqual(numbers('312초 12개'),{'312초','12개'})
-
-    def test_duplicate_subtopics_merge_evidence(self):
-        s=source(['점검한다.','정리한다.']);rows=[dict(id=r.id,text=r.text) for r in s.segments]
-        value=topic(rows);value['subtopics']=[dict(text='점검',evidence_ids=['s0']),dict(text='점검',evidence_ids=['s1'])]
-        result=partition({'chapters':[value]},s.segments)
-        self.assertEqual(result[0]['subtopics'],[dict(text='점검',evidence_ids=['s0','s1'])])
-
-    def test_keyword_vocabulary_contains_only_source_spans_and_covers_many_cues(self):
-        rows=[SimpleNamespace(text='안전모와 보호 안경을 착용하고 비상 정지 버튼을 점검한다.')]
-        vocabulary=keyword_vocabulary(rows)
-        for keyword in ('안전모','보호 안경','비상 정지 버튼'):self.assertIn(keyword,vocabulary)
-        self.assertTrue(all(keyword in rows[0].text for keyword in vocabulary))
-        many=[SimpleNamespace(text=f'항목{i} 점검') for i in range(120)]
-        vocabulary=keyword_vocabulary(many)
-        self.assertTrue(all(f'항목{i}' in vocabulary for i in range(120)))
-        vocabulary=keyword_vocabulary([SimpleNamespace(text='작업 후 정리입니다. 정해진 위치에 도구를 보관하고 점검 결과를 기록한다.')])
-        self.assertTrue(all('.' not in keyword for keyword in vocabulary))
-        self.assertIn('점검 결과',vocabulary)
 
     def test_unseen_han_characters_are_rejected_without_removing_original_han(self):
         row=SimpleNamespace(text='손을 넣으면 안 된다.')
         with self.assertRaises(DomainError) as error:check_evidence('손放入 금지',['s1'],{'s1':row})
         self.assertEqual(error.exception.code,'UNSUPPORTED_SCRIPT')
         check_evidence('放入 금지',['s1'],{'s1':SimpleNamespace(text='放入 금지라고 한다.')})
-
-    def test_old_reversed_end_error_is_reproduced(self):
-        rows=(SimpleNamespace(id='s1',text='안전 점검'),SimpleNamespace(id='s2',text='도구 정리'))
-        value=dict(chapters=[wire_topic(topic([dict(id='s2',text='도구 정리')]), {'$defs':{'WireTopic':{}}}),
-                             wire_topic(topic([dict(id='s1',text='안전 점검')]), {'$defs':{'WireTopic':{}}})])
-        with self.assertRaises(DomainError) as caught:expand_wire(value,rows,keyword_vocabulary)
-        self.assertEqual(str(caught.exception),'목차 경계가 소유 가능한 원문 순서와 다릅니다.')
 
     def test_qwen_cannot_set_boundaries_and_reversed_titles_map_by_id(self):
         s=source(['작업 전 점검한다.','작업 후 정리한다.']);model=Model(split=True)
