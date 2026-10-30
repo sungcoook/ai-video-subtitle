@@ -7,41 +7,17 @@ import copy
 import hashlib
 import json
 import math
-import os
 import re
-import uuid
 from importlib.metadata import version
-from pathlib import Path
 
 from .errors import DomainError
+from .file_safety import atomic_write_bytes, is_link, safe_directory, sha256_file
+from .json_text import canonical_json
 
 
 def checkpoint_manager(store, settings, job):
     # worker·main 이 이 이름으로 호출하고 테스트가 이 이름을 바꿔 끼운다(patch 이음새).
     return Checkpoints(store, settings)
-
-
-def packed(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
-
-
-def digest_file(path):
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as file:
-        while block := file.read(1024 * 1024): digest.update(block)
-    return digest.hexdigest()
-
-
-def safe_directory(root, identifier):
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', identifier):
-        raise DomainError('작업 파일 식별자가 유효하지 않습니다.', 409)
-    folder = root / identifier
-    if root.resolve()!=root.absolute() or folder.resolve()!=folder.absolute():
-        raise DomainError('작업 폴더의 링크 경로는 사용할 수 없습니다.',409)
-    for part in (root, folder):
-        if part.is_symlink() or getattr(part, 'is_junction', lambda: False)():
-            raise DomainError('작업 폴더의 링크 경로는 사용할 수 없습니다.', 409)
-    return folder
 
 
 class Checkpoints:
@@ -64,7 +40,7 @@ class Checkpoints:
                 if path.is_file():
                     stat = path.stat()
                     files[name] = [stat.st_size, stat.st_mtime_ns]
-        return dict(job_id=job['id'], batch_id=job['batch_id'], source_sha256=digest_file(source),
+        return dict(job_id=job['id'], batch_id=job['batch_id'], source_sha256=sha256_file(source),
                     source_size=source.stat().st_size, source_path=str(source.resolve()),
                     model=job.get('model_repo', job['model']), model_revision=job.get('model_revision'),
                     model_files=files, faster_whisper=version('faster-whisper'),
@@ -100,7 +76,7 @@ class Checkpoints:
             raise DomainError('체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409) from None
 
     def write(self, job_id, payload):
-        raw = packed(payload)
+        raw = canonical_json(payload)
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             job = db.execute('SELECT state FROM jobs WHERE id=?', (job_id,)).fetchone()
@@ -122,7 +98,7 @@ class Checkpoints:
             raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
         if payload['status'] != 'initialized':
             path = safe_directory(self.root, job['id']) / 'audio.npy'
-            if path.is_symlink() or not path.is_file() or digest_file(path) != payload['audio_sha256']:
+            if is_link(path) or not path.is_file() or sha256_file(path) != payload['audio_sha256']:
                 raise DomainError('체크포인트 음성 파일이 손상되거나 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
         return payload
 
@@ -137,16 +113,9 @@ class Checkpoints:
             chunks = [{k:int(v) for k,v in c.items()} for c in get_speech_timestamps(audio, VadOptions())]
             parts, _ = collect_chunks(audio, chunks)
             compressed = np.concatenate(parts)
-            partial = folder / (uuid.uuid4().hex + '.tmp')
-            try:
-                with partial.open('xb') as file:
-                    np.save(file, compressed, allow_pickle=False)
-                    file.flush(); os.fsync(file.fileno())
-                partial.replace(folder / 'audio.npy')
-            finally:
-                partial.unlink(missing_ok=True)
+            atomic_write_bytes(folder / 'audio.npy', lambda file: np.save(file, compressed, allow_pickle=False))
             payload.update(status='prepared', chunks=chunks, samples=len(compressed),
-                           audio_sha256=digest_file(folder / 'audio.npy'))
+                           audio_sha256=sha256_file(folder / 'audio.npy'))
             self.write(job['id'], payload)
         return np.load(folder / 'audio.npy', mmap_mode='r', allow_pickle=False)
 

@@ -7,7 +7,8 @@ import shutil
 import uuid
 from pathlib import Path
 
-from .checkpoints import packed, safe_directory
+from .file_safety import is_link, safe_directory
+from .json_text import canonical_json
 from .errors import DomainError
 from .upload_storage import validate_upload_name
 
@@ -30,7 +31,7 @@ class ResetJobs:
             raise DomainError('작업 소유 경로 밖이거나 링크 경로여서 초기화하지 않았습니다.',409)
         current=path
         while True:
-            if current.is_symlink() or getattr(current,'is_junction',lambda:False)():
+            if is_link(current):
                 raise DomainError('심볼릭 링크·정션 경로는 초기화할 수 없습니다.',409)
             if current==root: break
             current=current.parent
@@ -39,7 +40,7 @@ class ResetJobs:
             for parent, dirs, files in os.walk(path,followlinks=False):
                 paths.extend(Path(parent)/name for name in dirs+files)
         for item in paths:
-            if item.is_symlink() or getattr(item,'is_junction',lambda:False)():
+            if is_link(item):
                 raise DomainError('소유 폴더 안의 링크를 확인해주세요. 초기화하지 않았습니다.',409)
             if item.is_file() and item.stat().st_nlink!=1:
                 raise DomainError('공유 하드링크 파일은 초기화하지 않습니다.',409)
@@ -115,7 +116,7 @@ class ResetJobs:
             entries.append(dict(path=str(path),fingerprint=fingerprint))
         manifest=dict(batch_id=batch_id,jobs=[[j['id'],j['revision'],j['state']] for j in jobs],entries=entries,
                       names=[j['name'] for j in jobs])
-        manifest['plan_key']=hashlib.sha256(packed(manifest).encode()).hexdigest()
+        manifest['plan_key']=hashlib.sha256(canonical_json(manifest).encode()).hexdigest()
         return manifest
 
     def plan(self,batch_id):
@@ -147,7 +148,7 @@ class ResetJobs:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='summary_runs'").fetchone():
                     if db.execute("SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=? AND s.state IN ('pending','queued','running')", (batch_id,)).fetchone():
                         raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.',409)
-                db.execute("INSERT INTO reset_intents VALUES (?,'moving',?,NULL)",(batch_id,packed(data)))
+                db.execute("INSERT INTO reset_intents VALUES (?,'moving',?,NULL)",(batch_id,canonical_json(data)))
                 db.execute("UPDATE batches SET state='resetting' WHERE id=?",(batch_id,))
         else:
             data=json.loads(intent['content'])
@@ -164,7 +165,7 @@ class ResetJobs:
                 for index,entry in enumerate(data['entries']):
                     source=self.validate_path(entry['path']); target=folder/str(index)
                     if source.exists():
-                        if target.exists() or target.is_symlink() or getattr(target,'is_junction',lambda:False)():
+                        if target.exists() or is_link(target):
                             raise OSError('source and quarantine both exist')
                         source.rename(target)
                 with self.store.connection() as db:
@@ -181,7 +182,7 @@ class ResetJobs:
             for parent,dirs,files in os.walk(folder,followlinks=False):
                 for name in dirs+files:
                     path=Path(parent)/name
-                    if path.is_symlink() or getattr(path,'is_junction',lambda:False)(): raise OSError('quarantine link')
+                    if is_link(path): raise OSError('quarantine link')
             shutil.rmtree(folder)
             with self.store.connection() as db:
                 db.execute('BEGIN IMMEDIATE')

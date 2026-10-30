@@ -236,7 +236,8 @@ class PromptCheckpointTests(ReflowFixture):
     def test_resume_reuses_confirmed_window_and_adapter_filters_restored_prompt(self):
         import numpy as np
         from types import SimpleNamespace
-        from backend.app.checkpoints import Checkpoints,digest_file
+        from backend.app.checkpoints import Checkpoints
+        from backend.app.file_safety import sha256_file as digest_file
         from backend.app.config import Settings
         from backend.app.errors import JobStopped
         from backend.app.worker import Worker

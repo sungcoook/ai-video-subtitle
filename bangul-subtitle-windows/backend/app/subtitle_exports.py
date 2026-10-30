@@ -102,9 +102,3 @@ def preview_labels(segments, fmt):
             label = f'SYNC Start="{start}" → SYNC Start="{end}" · 종료/다음 구간 전환'
         labels.append({'id': row['id'], 'label': label})
     return labels
-
-
-# Keep old function references and pickle payloads valid.
-for _function in (timestamp, timed_cues, sami_events, export_text, preview_labels):
-    _function.__module__ = __package__ + '.store'
-del _function

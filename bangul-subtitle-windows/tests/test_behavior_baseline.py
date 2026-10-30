@@ -1,12 +1,13 @@
 """Observed b69106b contracts; fixtures are synthetic and contain no user data."""
 import base64
 import json
-import pickle
 from pathlib import Path
 import tempfile
 import unittest
 
-from backend.app.store import Store, DomainError, export_text, preview_labels, timed_cues
+from backend.app.errors import DomainError
+from backend.app.store import Store
+from backend.app.subtitle_exports import export_text, preview_labels, timed_cues
 from backend.app.config import Settings, MODEL_REPOS
 from backend.app.download_names import download_filename
 from backend.app.analysis_exports import safe_stem
@@ -41,19 +42,6 @@ class OutputBaselineTests(unittest.TestCase):
                 self.assertEqual((str(caught.exception),caught.exception.status),(message,400))
         with self.assertRaisesRegex(DomainError,'유효하지 않은 자막 시각'):
             timed_cues([dict(start=float('nan'),end=1,saved_text='합성')])
-
-    def test_legacy_error_and_export_imports_keep_pickle_identity(self):
-        from backend.app import store
-        error=store.DomainError('합성 오류',409);error.code='SYNTHETIC'
-        restored=pickle.loads(pickle.dumps(error))
-        self.assertIs(type(restored),store.DomainError)
-        self.assertEqual((str(restored),restored.status,restored.code),('합성 오류',409,'SYNTHETIC'))
-        self.assertEqual(store.DomainError.__module__,'backend.app.store')
-        self.assertEqual(store.JobStopped.__module__,'backend.app.store')
-        for name in ('timestamp','timed_cues','sami_events','export_text','preview_labels'):
-            function=getattr(store,name)
-            self.assertEqual(function.__module__,'backend.app.store')
-            self.assertIs(pickle.loads(pickle.dumps(function)),function)
 
     def test_existing_routes_and_schemas_preserved_with_additive_summary_routes(self):
         routes=[dict(path=r.path,methods=sorted(getattr(r,'methods',[]) or [])) for r in create_app().routes]

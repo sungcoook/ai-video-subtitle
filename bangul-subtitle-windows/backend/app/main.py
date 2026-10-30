@@ -27,7 +27,8 @@ from .batch_routes import register_batch_routes
 from .history import register_history_routes, ensure_job_visible
 from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL, ACTIVE_MODELS
 from .errors import DomainError
-from .store import Store, export_text, safe_relative, preview_labels
+from .store import Store, safe_relative
+from .subtitle_exports import export_text, preview_labels
 from .worker import Worker
 from .batch_download import BatchDownloads
 from .korean_review import KoreanReview

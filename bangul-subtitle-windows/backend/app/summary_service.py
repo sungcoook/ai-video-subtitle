@@ -9,7 +9,7 @@ from .history import ensure_job_visible
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
 from .summary_context import capture_chapters, chapter_digest, prepare_chapters
-from .summary_diagnostics import SummaryErrorLog, exception_frames
+from .diagnostics import ErrorLog, exception_frames
 
 
 def register(db, job_id, token):
@@ -29,7 +29,7 @@ def register(db, job_id, token):
 class Summaries:
     def __init__(self, store, worker, model, *, auto_enabled, diagnostic_path=None):
         self.store, self.worker, self.model = store, worker, model
-        self.diagnostic_log = SummaryErrorLog(diagnostic_path) if diagnostic_path else None
+        self.diagnostic_log = ErrorLog(diagnostic_path) if diagnostic_path else None
         self.lock = threading.RLock()
         self.events, self.notified = {}, set()
         self.stopping = threading.Event()

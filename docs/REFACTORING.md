@@ -47,7 +47,7 @@
 | 1 | 서식에 깨지는 테스트를 이름 기반 추출로 변경 | 완료. `app.js`의 버튼 상태 계산을 `controlState(state)`로 추출. Node 테스트는 `frontend/*.js` 전체에서 함수 선언을 찾는다 |
 | 2 | 레거시 음성 인식 경로 삭제 | 완료. `qwen_asr.py`·Qwen 정렬기 경로·komix 변환·large-v3/Korean-turbo 별칭을 삭제. 과거 모델 기록은 `unsupported`로 목록·결과·수정 가능, 새 추론은 409. unittest 368개 통과(1 SKIP) |
 | 3 | 레거시 목차·요약 코드 삭제, 상속 평탄화 | 완료. `analysis.py`·`analysis_legacy.py`·`analysis_wire.py`·`summary_source.py` 삭제, `Analyses` 상속 제거, 화면 상태 판정을 `analysis_status.py`로 분리. v2 검증기·키워드 추출·요약 조건 정규식·0.6B/0.8B 프로필·비교 스크립트 삭제. 운영 DB 복사본에서 옛/새 상태 판정 결과 동일(완료 영상 26개: 갱신 필요 23, 실패 3). unittest 335개 통과(1 SKIP) |
-| 4 | 공통 보조 기능 정리 | 예정 |
+| 4 | 공통 보조 기능 정리 | 완료. `file_safety.py`(링크 검사·안전 폴더·SHA256·원자적 쓰기), `json_text.py`(정렬/비정렬 압축 JSON), `diagnostics.py`(JSONL 진단 로그, 옛 summary_diagnostics), `DomainError(code=)` 인자 추가. pickle 저장이 없음을 확인해 `__module__='backend.app.store'` 위장과 store 재수출을 제거. `normalize_changes`를 segment_edits로 옮겨 store↔segment_edits 순환 import 해소. unittest 334개 통과 |
 | 5 | 백엔드 큰 파일 분리 | 예정 |
 | 6 | 백엔드 서식·이름·상수·한글 주석 | 예정 |
 | 7 | 프런트엔드 정리 | 예정 |
@@ -57,7 +57,7 @@
 
 ## 보류
 
-(없음)
+- 텍스트 모델·Harrier 가중치의 SHA256 계산은 블록마다 취소 검사(check())를 하므로 `sha256_file`로 합치지 않았다.
 
 ## 발견한 결함
 

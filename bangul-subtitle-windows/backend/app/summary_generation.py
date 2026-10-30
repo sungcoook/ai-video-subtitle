@@ -11,7 +11,7 @@ from .analysis_model import SUMMARY_SYSTEM_PROMPT
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import fail
 from .summary_context import prepare_chapters, chapter_digest
-from .summary_diagnostics import exception_frames
+from .diagnostics import exception_frames
 
 PIPELINE = 'qwen35-4b-chapter-synthesis-v7'
 SAMPLING = dict(temperature=.2, top_p=.8, presence_penalty=.2)

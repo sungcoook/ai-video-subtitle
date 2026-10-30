@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, sentinel
 
-from backend.app.checkpoints import Checkpoints, digest_file
+from backend.app.checkpoints import Checkpoints
+from backend.app.file_safety import sha256_file as digest_file
 from backend.app.errors import DomainError
 
 

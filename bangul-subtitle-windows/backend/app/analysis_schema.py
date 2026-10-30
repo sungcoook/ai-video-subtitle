@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .json_text import canonical_json
+
 
 def _nonblank(value):
     if not value.strip():
@@ -116,21 +118,18 @@ class SourceSnapshot(FrozenContract):
         return self
 
 
-def _json(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True,
-                      separators=(',', ':'), allow_nan=False)
 
 
 def source_hash(segments):
     """Version-2 integer-ms hash; does not replace the existing v1 hasher."""
     content = [{'id': s.id, 'start_ms': s.start_ms, 'end_ms': s.end_ms,
                 'text': s.text} for s in segments]
-    return hashlib.sha256(_json(content).encode('utf-8')).hexdigest()
+    return hashlib.sha256(canonical_json(content).encode('utf-8')).hexdigest()
 
 
 def snapshot_hash(snapshot):
     snapshot = validate_source(snapshot)
-    return hashlib.sha256(_json(snapshot.model_dump(mode='json')).encode('utf-8')).hexdigest()
+    return hashlib.sha256(canonical_json(snapshot.model_dump(mode='json')).encode('utf-8')).hexdigest()
 
 
 def _unique_object(items):
@@ -151,7 +150,7 @@ def validate_source(value, *, require_text=False):
             if isinstance(value, (str, bytes)):
                 value = json.loads(value, object_pairs_hook=_unique_object)
             # JSON arrays are accepted for immutable tuples; scalar coercion is not.
-            result = SourceSnapshot.model_validate_json(_json(value), strict=True)
+            result = SourceSnapshot.model_validate_json(canonical_json(value), strict=True)
     except (ValueError, TypeError, OverflowError, RecursionError):
         raise SourceContractError('SNAPSHOT_INVALID', '분석 기준 자막의 구조·시간·버전을 확인할 수 없습니다.') from None
     if require_text and not any(s.text.strip() for s in result.segments):

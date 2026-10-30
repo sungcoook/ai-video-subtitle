@@ -11,7 +11,8 @@ from unittest.mock import patch
 import numpy as np
 from fastapi.testclient import TestClient
 
-from backend.app.checkpoints import Checkpoints, digest_file
+from backend.app.checkpoints import Checkpoints
+from backend.app.file_safety import sha256_file as digest_file
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.store import DomainError
@@ -94,7 +95,7 @@ class CheckpointRouteTests(unittest.TestCase):
             return original(manager, job, options, create=create)
 
         with patch.object(Checkpoints, 'open', new=tracked):
-            with patch('backend.app.checkpoints.digest_file', wraps=digest_file) as hashed:
+            with patch('backend.app.checkpoints.sha256_file', wraps=digest_file) as hashed:
                 yield opened, hashed
 
     def post(self, path, confirm=False):

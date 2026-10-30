@@ -44,12 +44,12 @@ class ClipRetries:
         self.store, self.worker = store, worker
         self.lock = threading.Lock()
         self.items = {}
-        from .summary_diagnostics import SummaryErrorLog
-        self.errors = SummaryErrorLog(diagnostic_path) if diagnostic_path else None
+        from .diagnostics import ErrorLog
+        self.errors = ErrorLog(diagnostic_path) if diagnostic_path else None
 
     def log_failure(self, item, phase, exc):
         if self.errors:
-            from .summary_diagnostics import exception_frames
+            from .diagnostics import exception_frames
             self.errors.write(dict(operation='clip_retry',job_id=item['job_id'],retry_id=item['id'],
                 phase=phase,error_type=type(exc).__name__,error_code=getattr(exc,'code',None),
                 frames=exception_frames(exc)))

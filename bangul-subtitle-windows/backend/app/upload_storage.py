@@ -4,7 +4,7 @@ import logging
 import re
 from pathlib import Path
 
-from .checkpoints import safe_directory
+from .file_safety import safe_directory
 from .errors import DomainError
 
 

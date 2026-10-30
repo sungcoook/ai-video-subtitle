@@ -1,53 +1,107 @@
-"""Validated revision overlays; never rewrite immutable AI segment rows."""
+"""
+segment_edits.py - 사용자가 고친 자막(텍스트 수정·병합·분할·시간 수정)을 검증하고 "현재 자막"을 읽는다.
+
+자막 저장 구조(왜 이렇게 나뉘는가):
+  segments 테이블   음성 인식 직후의 자막 행. original_text 는 트리거로 수정이 막혀 있다(원본 보존).
+                    텍스트만 고친 경우에는 saved_text 열만 바뀐다.
+  revisions 테이블  저장할 때마다 그 시점 자막 전체의 사본(JSON)을 revision 번호와 함께 남긴다.
+                    병합·분할처럼 "구조"를 바꾼 저장본은 행마다 source_ids(어느 원본 행에서 왔는지)를 가진다.
+  current_segments() 는 최신 revision 이 구조 편집본이면 그것을, 아니면 segments 행을 돌려준다.
+
+호출:
+  store.save / store.preview         → normalize_changes(), normalize_structure()
+  store, batch_download, analysis_schema 등 → current_segments()
+"""
+import json
 import math
 import re
 
+from .errors import DomainError
+from .subtitle_exports import timestamp
+
+MAX_SEGMENTS = 100000                   # 한 영상에서 다룰 수 있는 최대 자막 행 수
+MAX_TEXT_CHARS = 10000                  # 자막 한 행의 최대 글자 수
+TIME_EPSILON = .000001                  # 부동소수 오차를 무시하는 범위(초)
+DRAFT_ID = re.compile(r'draft:[a-f0-9]{32}')   # 화면에서 새로 만든(아직 저장 전) 자막 행 ID
+
 
 def current_segments(db, job_id):
-    latest = db.execute('SELECT content FROM revisions WHERE job_id=? ORDER BY revision DESC LIMIT 1', (job_id,)).fetchone()
+    """job_id 영상의 현재 자막 행 목록(시간순). 각 행은 id·start·end·original_text·saved_text 를 가진다."""
+    latest = db.execute('SELECT content FROM revisions WHERE job_id=? ORDER BY revision DESC LIMIT 1',
+                        (job_id,)).fetchone()
     if latest:
-        import json
         rows = json.loads(latest['content'])
         if rows and all('source_ids' in row for row in rows):
             return rows
     return [dict(row) for row in db.execute('SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
 
 
+def normalize_changes(rows, changes):
+    """텍스트만 고친 변경 목록을 검증하고 {자막 ID: 정리된 문구} 로 돌려준다.
+
+    입력: rows - 현재 자막 행, changes - [{'id', 'text'}] (화면에서 바뀐 행만 온다)
+    정리: 줄바꿈을 \\n 으로 통일한다.
+    거부: 없는 ID·중복 ID, 빈 문구, 빈 줄(\\n\\n — SRT 에서 자막 구분자와 겹친다), NUL 문자, 10,000자 초과
+    """
+    allowed = {row['id'] for row in rows}
+    if len({change['id'] for change in changes}) != len(changes) or any(change['id'] not in allowed for change in changes):
+        raise DomainError('자막 구간 ID가 유효하지 않습니다.')
+    normalized = {}
+    for change in changes:
+        text = change['text'].replace('\r\n', '\n').replace('\r', '\n')
+        if not text.strip() or '\n\n' in text or '\x00' in text or len(text) > MAX_TEXT_CHARS:
+            raise DomainError('자막 문구는 비어 있거나 빈 줄을 포함할 수 없으며 최대 10,000자입니다.')
+        normalized[change['id']] = text
+    return normalized
+
+
 def normalize_structure(db, job, items):
-    from .errors import DomainError
-    from .store import normalize_changes, timestamp
-    baseline = {r['id']: dict(r) for r in db.execute('SELECT * FROM segments WHERE job_id=?', (job['id'],))}
-    current = {r['id']: r for r in current_segments(db, job['id'])}
-    if not items or len(items) > 100000:
+    """구조 편집 초안(병합·분할·시간 수정·추가)을 검증해 저장할 자막 행 목록으로 만든다.
+
+    입력: items - 화면 SegmentEditor 가 보낸 전체 자막 [{'id','start','end','text','source_ids'}]
+    출력: revisions 에 저장할 행 목록. original_text 는 source_ids 가 가리키는 원본 문구를 이어 붙인 것이다
+          (원본 비교 화면이 이 연결로 저장본과 원본을 짝지어 보여 준다).
+    검사:
+      - ID 가 현재 자막에 있거나 새 초안 ID(draft:...)이고 중복이 없음
+      - 시작 < 끝, 0 이상, 영상 길이 이하
+      - 앞 자막과 시간이 겹치지 않음(겹치면 몇 번 자막이 몇 초 겹치는지 알려 준다)
+      - source_ids 가 실제 원본 행만 가리킴
+    """
+    baseline = {row['id']: dict(row) for row in db.execute('SELECT * FROM segments WHERE job_id=?', (job['id'],))}
+    current = {row['id']: row for row in current_segments(db, job['id'])}
+    if not items or len(items) > MAX_SEGMENTS:
         raise DomainError('자막 구간은 1개 이상 100,000개 이하이어야 합니다.')
-    seen, rows, frontier = set(), [], None
+    seen, rows = set(), []
+    frontier = None   # (지금까지 끝 시각이 가장 늦은 자막, 그 번호) — 겹침 검사 기준
     for index, item in enumerate(items, 1):
-        sid, start, end = item['id'], item['start'], item['end']
-        if sid in seen or (sid not in current and not re.fullmatch(r'draft:[a-f0-9]{32}', sid)):
+        segment_id, start, end = item['id'], item['start'], item['end']
+        if segment_id in seen or (segment_id not in current and not DRAFT_ID.fullmatch(segment_id)):
             raise DomainError('중복되거나 유효하지 않은 편집 구간 ID입니다.')
-        seen.add(sid)
-        if (any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in (start, end))
-                or start < 0 or start >= end
-                or (job['duration'] > 0 and end > job['duration'] + .000001)):
+        seen.add(segment_id)
+        times_valid = all(not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+                          for value in (start, end))
+        if (not times_valid or start < 0 or start >= end
+                or (job['duration'] > 0 and end > job['duration'] + TIME_EPSILON)):
             raise DomainError('시간 역전·겹침·0초 구간 또는 영상 길이 초과를 확인해주세요.')
         if frontier:
             other, number = frontier
             overlap_start, overlap_end = max(start, other['start']), min(end, other['end'])
-            if overlap_end-overlap_start > .000001:
-                stamp = lambda value: timestamp(value).replace(',', '.')
+            if overlap_end - overlap_start > TIME_EPSILON:
+                def stamp(value):
+                    return timestamp(value).replace(',', '.')
                 raise DomainError(f"{number:03}번 자막 ({stamp(other['start'])} ~ {stamp(other['end'])})과 "
                                   f"{index:03}번 자막 ({stamp(start)} ~ {stamp(end)})이 "
                                   f"{stamp(overlap_start)} ~ {stamp(overlap_end)} 구간에서 "
-                                  f"{overlap_end-overlap_start:.3f}초 겹쳐 저장할 수 없습니다.")
+                                  f"{overlap_end - overlap_start:.3f}초 겹쳐 저장할 수 없습니다.")
         if rows and start < rows[-1]['start']:
             raise DomainError(f'{index:03}번 자막의 시작 시각이 앞선 자막보다 이릅니다. 자막 순서를 확인해주세요.')
         sources = item['source_ids']
-        if len(set(sources)) != len(sources) or any(s not in baseline for s in sources):
+        if len(set(sources)) != len(sources) or any(source not in baseline for source in sources):
             raise DomainError('AI 원본 구간의 출처가 유효하지 않습니다.')
         if frontier is None or end > frontier[0]['end']:
             frontier = (item, index)
-        text = normalize_changes([{'id': sid}], [{'id': sid, 'text': item['text']}])[sid]
-        rows.append(dict(id=sid, job_id=job['id'], sequence=index, start=start, end=end,
-                         original_text=' '.join(baseline[s]['original_text'] for s in sources),
+        text = normalize_changes([{'id': segment_id}], [{'id': segment_id, 'text': item['text']}])[segment_id]
+        rows.append(dict(id=segment_id, job_id=job['id'], sequence=index, start=start, end=end,
+                         original_text=' '.join(baseline[source]['original_text'] for source in sources),
                          saved_text=text, source_ids=sources))
     return rows

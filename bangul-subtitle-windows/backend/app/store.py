@@ -8,10 +8,10 @@ from pathlib import Path, PurePosixPath
 from .errors import DomainError, JobStopped
 from .history import ensure_batch_visible, ensure_job_visible
 from .subtitle_results import validate_generated_segments, prepare_generated_segments
-from .subtitle_exports import timestamp, timed_cues, sami_events, export_text, preview_labels
+from .subtitle_exports import export_text
 from .config import MODEL_REPOS
 from .segmentation import segment_subtitles, validate_mode
-from .segment_edits import current_segments, normalize_structure
+from .segment_edits import current_segments, normalize_changes, normalize_structure
 
 # 저장소 이름 → 화면 모델 ID (DB의 jobs.model 에는 저장소 이름이 기록된다)
 MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
@@ -34,20 +34,6 @@ def safe_relative(value):
 
 
 
-
-
-
-def normalize_changes(rows, changes):
-    allowed = {r['id'] for r in rows}
-    if len({s['id'] for s in changes}) != len(changes) or any(s['id'] not in allowed for s in changes):
-        raise DomainError('자막 구간 ID가 유효하지 않습니다.')
-    normalized = {}
-    for item in changes:
-        text = item['text'].replace('\r\n', '\n').replace('\r', '\n')
-        if not text.strip() or '\n\n' in text or '\x00' in text or len(text) > 10000:
-            raise DomainError('자막 문구는 비어 있거나 빈 줄을 포함할 수 없으며 최대 10,000자입니다.')
-        normalized[item['id']] = text
-    return normalized
 
 
 
