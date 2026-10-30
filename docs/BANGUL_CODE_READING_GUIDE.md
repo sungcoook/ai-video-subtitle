@@ -67,14 +67,14 @@ Worker 스레드 (worker.py run → batch)
 
 ### 02. 설치와 실행: 한 번 클릭으로 앱이 열리기까지
 
-읽기: `start_windows.bat`(REM 주석) → [windows_environment.py](../bangul-subtitle-windows/windows_environment.py) → [download_models.py](../bangul-subtitle-windows/download_models.py) `missing:112`, `download:130` → [run_windows.py](../bangul-subtitle-windows/run_windows.py) `main:446` → `run_locked:403` → `start_server:328` → `serve:466`.
+읽기: `start_windows.bat`(REM 주석) → [windows_environment.py](../bangul-subtitle-windows/windows_environment.py) → [download_models.py](../bangul-subtitle-windows/download_models.py) `missing:112`, `download:130` → [run_windows.py](../bangul-subtitle-windows/run_windows.py) `main:468` → `run_locked:419` → `start_server:341` → `serve:492`.
 
 - 런처는 부모·자식 두 프로세스로 나뉜다.
-  - 부모: 잠금(`launcher_lock:150`)을 잡고, 포트를 고르고(`find_port:212`), 준비가 끝나면 Chrome을 연다(`open_chrome:270`).
+  - 부모: 잠금(`launcher_lock:150`)을 잡고, 포트를 고르고(`find_port:212`), 준비가 끝나면 Chrome을 연다(`open_chrome:281`).
   - 자식: `--serve PORT`로 uvicorn을 띄운다.
 - 실행 중에는 모델을 내려받지 않는다. 다운로드는 설치 단계에서만 한다.
 
-**확인 질문:** "앱이 이미 떠 있을 때 다시 실행하면 무슨 일이 일어나는가?" (`find_running_app:203`, `use_existing_app:396`)
+**확인 질문:** "앱이 이미 떠 있을 때 다시 실행하면 무슨 일이 일어나는가?" (`find_running_app:203`, `use_existing_app:412`)
 
 ### 03. 설정과 모델 위치
 
@@ -89,7 +89,7 @@ Worker 스레드 (worker.py run → batch)
 
 읽기: [main.py](../bangul-subtitle-windows/backend/app/main.py) 머리 설명 → `create_app:252` → lifespan(생성 순서 그림) → `build_services:130` → `security_guard:191` → [instance_lock.py](../bangul-subtitle-windows/backend/app/instance_lock.py).
 
-- 모든 쓰기 요청은 세 가지를 통과해야 한다: same-origin 검사, `X-Workspace-Token` 일치, 종료 중이 아님. 화면 쪽은 `app.js api:104`가 토큰을 붙인다.
+- 모든 쓰기 요청은 세 가지를 통과해야 한다: same-origin 검사, `X-Workspace-Token` 일치, 종료 중이 아님. 화면 쪽은 `app.js api:108`가 토큰을 붙인다.
 - 라우트는 파일별로 등록한다. 등록 순서 자체가 테스트(`test_behavior_baseline`)로 고정되어 있다.
   - [upload_routes.py](../bangul-subtitle-windows/backend/app/upload_routes.py)
   - [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py)
@@ -125,7 +125,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 07. Worker: 한 줄로 세워 처리하는 스레드
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:317` → `_dispatch:352` → `batch:453` → `_finish_video:491` → `release_text_models:244`, `prepare_text_model:262` → `health:116`.
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:322` → `_dispatch:357` → `batch:458` → `_finish_video:496` → `release_text_models:249`, `prepare_text_model:267` → `health:121`.
 
 - 무거운 일은 전부 이 스레드 하나가 한다. 두 LLM이 동시에 메모리에 있지 않게 하는 것이 핵심 규칙이다.
 - `_finish_video`는 목차·요약을 큐에 넣지 않고 그 자리에서 실행한다. 자기 큐를 기다리면 교착되기 때문이다.
@@ -135,7 +135,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 08. 음성 인식과 체크포인트(이어 하기)
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:519` → `inference_options:627` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:174` → `prepare:200` → `transcribe:246` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:524` → `inference_options:632` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
 
 - 재개 위치(cursor)는 VAD로 압축한 음성 위의 **디코더 seek** 위치다. 자막 끝 시각이 아니다. "다음 디코딩 창이 시작됐다"는 것이 앞 창이 다 끝났다는 증거다.
 - 체크포인트의 신원(identity)에는 원본 해시, 모델 파일 크기·시각, 추론 옵션, 분할 정책이 들어 있다. 하나라도 다르면 이어 하지 않고, 처음부터 할지 사용자에게 묻는다.
@@ -155,7 +155,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 10. 저장·revision·원본 비교·내보내기
 
-읽기: [segment_edits.py](../bangul-subtitle-windows/backend/app/segment_edits.py) 머리 설명 → [store.py](../bangul-subtitle-windows/backend/app/store.py) `save:708` → `preview:749` → `result:343` → [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py) `PUT /subtitles:90`, `download:147` → [subtitle_exports.py](../bangul-subtitle-windows/backend/app/subtitle_exports.py) `export_text:101`.
+읽기: [segment_edits.py](../bangul-subtitle-windows/backend/app/segment_edits.py) 머리 설명 → [store.py](../bangul-subtitle-windows/backend/app/store.py) `save:708` → `preview:749` → `result:343` → [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py) `PUT /subtitles:90`, `download:151` → [subtitle_exports.py](../bangul-subtitle-windows/backend/app/subtitle_exports.py) `export_text:101`.
 
 - 저장할 때마다 `revisions`에 전체 사본이 쌓이고 `jobs.revision`이 1 오른다.
 - 병합·분할한 저장본은 행마다 `source_ids`로 원본 행과 연결된다. 원본 비교 화면은 인덱스나 시간이 아니라 이 연결로 짝을 짓는다.
@@ -174,7 +174,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 12. 목차 ② 경계: Harrier 임베딩과 전역 DP
 
-읽기: [analysis_topics.py](../bangul-subtitle-windows/backend/app/analysis_topics.py) `analyze:83` → [analysis_boundaries.py](../bangul-subtitle-windows/backend/app/analysis_boundaries.py) 머리 설명(알고리즘 전체) → `context_units:227` → `boundary_features:403` → `segment_dp:597` → `detect_boundaries:715` → [analysis_refinement.py](../bangul-subtitle-windows/backend/app/analysis_refinement.py) `refine_boundaries:225` → [analysis_embedding.py](../bangul-subtitle-windows/backend/app/analysis_embedding.py).
+읽기: [analysis_topics.py](../bangul-subtitle-windows/backend/app/analysis_topics.py) `analyze:84` → [analysis_boundaries.py](../bangul-subtitle-windows/backend/app/analysis_boundaries.py) 머리 설명(알고리즘 전체) → `context_units:227` → `boundary_features:403` → `segment_dp:597` → `detect_boundaries:715` → [analysis_refinement.py](../bangul-subtitle-windows/backend/app/analysis_refinement.py) `refine_boundaries:225` → [analysis_embedding.py](../bangul-subtitle-windows/backend/app/analysis_embedding.py).
 
 - 경계는 LLM이 아니라 Python이 정한다. Qwen은 경계를 만들거나 바꾸지 않는다.
 - 머리 설명에서 두 식을 먼저 이해한다.
@@ -216,7 +216,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 16. 프런트엔드 ① 전역 상태와 서버 연결
 
-읽기: [index.html](../bangul-subtitle-windows/frontend/index.html)(스크립트 로드 순서와 구획 주석) → [app.js](../bangul-subtitle-windows/frontend/app.js) `state:29` → `api:104` → `connectEvents:211`(SSE와 늦은 응답 규칙) → `openBatch:264` → `selectJob:306` → `loadResult:323` → `init:351`.
+읽기: [index.html](../bangul-subtitle-windows/frontend/index.html)(스크립트 로드 순서와 구획 주석) → [app.js](../bangul-subtitle-windows/frontend/app.js) `state:29` → `api:108` → `connectEvents:222`(SSE와 늦은 응답 규칙) → `openBatch:275` → `selectJob:317` → `loadResult:334` → `init:362`.
 
 - classic `defer` 스크립트끼리는 전역 이름(`state`, `api`, `renderResult`…)을 함께 쓴다.
 - `init()`은 마지막 조각인 [downloads.js](../bangul-subtitle-windows/frontend/downloads.js) 끝에서 부른다. 모든 함수가 정의된 뒤에 시작하게 하려는 것이다.
