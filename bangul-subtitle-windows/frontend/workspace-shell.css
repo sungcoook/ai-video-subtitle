@@ -184,3 +184,4 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 /* One drawn chevron inset 12px for every select, so the arrow sits inside the box in both themes. */
 :root select:not([multiple]) { appearance:none; -webkit-appearance:none; background-image:var(--select-chevron); background-repeat:no-repeat; background-position:right 12px center; background-size:12px 12px; padding-right:34px; }
+

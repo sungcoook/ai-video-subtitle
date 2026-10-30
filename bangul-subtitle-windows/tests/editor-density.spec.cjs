@@ -37,7 +37,7 @@ test('content-sized editors preserve text and selection, with shared dark panels
    const panels=await page.evaluate(()=>{const a=document.querySelector('.setup'),b=document.querySelector('.results'),sa=getComputedStyle(a),sb=getComputedStyle(b);return {background:[sa.backgroundColor,sb.backgroundColor],border:[sa.borderColor,sb.borderColor],radius:[sa.borderRadius,sb.borderRadius],shadow:[sa.boxShadow,sb.boxShadow],gap:getComputedStyle(document.querySelector('.workspace')).gap};});
    measurements.push({theme,width,height,panels});
    if(theme==='dark')check(key+': panel surface, border, radius and shadow match',Object.values(panels).filter(Array.isArray).every(v=>v[0]===v[1]),panels);
-   else check(key+': blue sidebar remains',panels.background[0]==='rgb(29, 95, 214)');
+   else check(key+': white sidebar card remains',panels.background[0]==='rgb(255, 255, 255)');
    check(key+': header labels fit within the 64px frame',await page.evaluate(()=>{const h=document.querySelector('.app-header').getBoundingClientRect(),d=document.querySelector('.brand .subtitle'),r=d.getBoundingClientRect();return h.height===64&&d.textContent==='AI 기반 영상 분석 프로그램 | 디지털러닝센터 제작'&&!document.querySelector('.brand-credit')&&r.top>=h.top&&r.bottom<=h.bottom&&r.left>=h.left&&r.right<=h.right;}));
    await page.locator('#edit').click();await fits();
    const first=page.locator('.segment textarea').first();
