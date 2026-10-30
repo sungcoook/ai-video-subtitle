@@ -71,6 +71,19 @@ def transfer(url, partial, size):
                 print(f'  {completed / 1e6:.0f} / {size / 1e6:.0f} MB', flush=True)
 
 
+def missing(only='all'):
+    """Names of speech checkpoints whose files the app needs are absent (cheap, no hashing)."""
+    absent = []
+    for directory in SOURCES:
+        if only not in ('all', directory): continue
+        folder = ROOT / 'models' / directory
+        required = ('model.bin', 'config.json', 'tokenizer.json')
+        if not all((folder / n).is_file() and (folder / n).stat().st_size for n in required) \
+                or not any((folder / n).is_file() for n in ('vocabulary.json', 'vocabulary.txt')):
+            absent.append(directory)
+    return absent
+
+
 def download(only='all'):
     for directory, (repo, revision) in SOURCES.items():
         if only not in ('all', directory): continue
@@ -150,4 +163,10 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--only', choices=('all', 'small', 'medium', 'turbo'), default='all')
-    download(parser.parse_args().only)
+    parser.add_argument('--check', action='store_true', help='exit 1 when a checkpoint is missing')
+    args = parser.parse_args()
+    if args.check:
+        absent = missing(args.only)
+        if absent: print('Missing speech models: ' + ', '.join(absent), flush=True)
+        raise SystemExit(1 if absent else 0)
+    download(args.only)

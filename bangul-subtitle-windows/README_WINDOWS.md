@@ -39,7 +39,7 @@ Python이 없다면 Python 3.12 x64를 설치하세요. Chrome을 찾지 못한 
 
 `모델 선택` 옆 빨간 별표에 마우스를 올리거나 키보드 초점을 두면 속도와 정확도 안내가 살짝 둥근 상자에 짧고 부드러운 전환으로 표시됩니다. 일반적으로 작은 모델은 적은 자원과 빠른 처리에 유리하지만 어려운 음성의 인식 정확도가 낮아질 수 있습니다. Large는 Turbo 최적화 모델이므로 실제 속도 순서는 모델 크기와 다를 수 있으며, 영상과 PC 환경에 따라 달라집니다. 생성 시작 전 모델을 선택하며, 시작한 작업·일시중지 후 재개·실패 재시도는 해당 작업에 저장된 모델을 유지합니다. 새 작업은 Large가 기본입니다. 과거 자막은 기존대로 조회·편집·다운로드합니다.
 
-GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 `setup_windows.bat`과 `download_models.bat`으로 환경과 Small·Medium·Large(Turbo)·요약 모델을 한 번 준비하세요. 가중치는 앱의 `models/small`, `models/medium`, `models/turbo`에 각각 저장합니다. 다운로드 도구는 고정한 revision과 SHA256을 검증하며 `.venv\Scripts\python.exe -B download_models.py --only small`처럼 한 모델만 준비할 수도 있습니다. 실행 중에는 모델을 내려받지 않으며, 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내합니다. 모델 선택 복원은 서버를 정상 종료한 뒤 다시 실행하고 화면을 새로고침하면 적용됩니다.
+GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 Python 3.12 x64를 설치한 뒤 `git clone`(또는 `git pull`)한 폴더의 `방울자막 실행.bat`을 인터넷이 되는 상태에서 한 번 실행하세요. 환경 준비, 빠진 Small·Medium·Large(Turbo) 음성 모델 다운로드, 목차·요약 모델 준비를 자동으로 진행한 뒤 Chrome으로 엽니다. `setup_windows.bat`과 `download_models.bat`으로 같은 준비를 수동으로 할 수도 있습니다. 가중치는 앱의 `models/small`, `models/medium`, `models/turbo`에 각각 저장합니다. 다운로드 도구는 고정한 revision과 SHA256을 검증하며 `.venv\Scripts\python.exe -B download_models.py --only small`처럼 한 모델만 준비할 수도 있습니다. 실행 중에는 모델을 내려받지 않으며, 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내합니다. 모델 선택 복원은 서버를 정상 종료한 뒤 다시 실행하고 화면을 새로고침하면 적용됩니다.
 
 현재 배포 폴더에는 FFmpeg 실행 파일이 없습니다. 자막 편집과 자막 파일 다운로드는 사용할 수 있지만, 자막을 영상에 입혀 MP4로 내보내는 기능은 `subtitles/libass` 필터가 포함된 Windows FFmpeg가 준비되기 전까지 사용할 수 없습니다. 기존 Windows용 FFmpeg가 PATH에 있으면 앱이 이를 확인합니다.
 

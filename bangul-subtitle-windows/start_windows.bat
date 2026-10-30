@@ -35,6 +35,12 @@ if not defined BANGUL_PYTHON (
 )
 
 echo 패키지 확인 완료. 방울자막을 시작합니다...
+"%BANGUL_PYTHON%" -B download_models.py --check >nul
+if errorlevel 1 (
+  echo 음성 인식 모델^(Small, Medium, Large^)을 처음 준비합니다. 인터넷 연결이 필요하며 약 3.6GB를 내려받습니다...
+  "%BANGUL_PYTHON%" -u -B download_models.py
+  if errorlevel 1 goto :failed
+)
 set "BANGUL_PREPARE_ANALYSIS="
 "%BANGUL_PYTHON%" -B prepare_analysis.py --check
 if errorlevel 2 goto :failed
