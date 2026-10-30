@@ -163,9 +163,8 @@ class Analyses:
 
     @staticmethod
     def conflict():
-        error = DomainError('기존 목차 생성을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409)
-        error.code = 'ACTIVE_SOURCE_CONFLICT'
-        raise error
+        raise DomainError('기존 목차 생성을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409,
+                          code='ACTIVE_SOURCE_CONFLICT')
 
     @staticmethod
     def store_source(db, job_id):
@@ -174,9 +173,7 @@ class Analyses:
         try:
             return capture_source(db, job_id)
         except SourceContractError as exc:
-            error = DomainError(str(exc), exc.status)
-            error.code = exc.code
-            raise error from None
+            raise DomainError(str(exc), exc.status, code=exc.code) from None
 
     def recover(self, job_id=None, *, enqueue=True):
         """대기 요청(pending)을 실행 행(queued)으로 바꾸고, 실행할 ID 목록을 돌려준다.

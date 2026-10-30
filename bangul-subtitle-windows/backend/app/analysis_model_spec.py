@@ -1,10 +1,20 @@
-"""Pinned CPU profiles for chapter titles and whole-video summaries."""
+"""
+analysis_model_spec.py - 목차 제목·전체 요약에 쓰는 Qwen GGUF 와 llama.cpp 실행기의 고정 프로필.
+
+전체 흐름에서의 위치:
+  prepare_analysis.py 가 이 값으로 GGUF·llama.cpp 압축 파일을 내려받아 해시를 확인하고,
+  analysis_model.LlamaTextModel 이 같은 값으로 서버를 띄우고 문맥·출력 한도를 지킨다.
+  spec.fingerprint 가 목차·요약 지문에 들어가므로, 값을 바꾸면 기존 결과가 "갱신 필요"로 표시된다.
+
+근거: docs/HARRIER_QWEN35_DESIGN.md "생성·모델·메모리", docs/QWEN4B_SUMMARY_INTEGRATION_20261025.md
+  (context 8192 / source 2800 / output 1500 / seed 42, 제목과 요약이 같은 4B 모델을 공유)
+"""
 from dataclasses import asdict, dataclass
 import hashlib
 import json
 from types import MappingProxyType
 
-
+# llama.cpp CPU 실행기(Windows x64) 고정 릴리스
 RUNTIME_TAG = 'b11789'
 RUNTIME_FILE = f'llama-{RUNTIME_TAG}-bin-win-cpu-x64.zip'
 RUNTIME_BYTES = 24015741
@@ -13,6 +23,12 @@ RUNTIME_SHA = 'b99906dca1bbbb8cb2a6ea328583e135a85335794d8f82b5cc43839417bed8f0'
 
 @dataclass(frozen=True)
 class AnalysisModelSpec:
+    """가중치 식별(저장소·리비전·파일·크기·SHA256)과 추론 한도·샘플링.
+
+    context_tokens      - llama-server 문맥 크기(-c)
+    source_token_budget - 제목 생성 한 요청의 원문 발췌 토큰 예산(analysis_generation)
+    max_output_tokens   - 출력 예약, safety_tokens - 템플릿 오차 여유
+    """
     spec_id: str
     base_model: str
     artifact_repo: str
@@ -34,12 +50,13 @@ class AnalysisModelSpec:
 
     @property
     def identity(self):
-        # Preserve the exact baseline v1 identity, keeping existing results readable.
+        """결과에 남는 모델 신원. 첫 버전과 정확히 같은 모양을 유지해야 기존 결과를 계속 읽을 수 있다."""
         return {'model': self.base_model, 'quantization': self.quantization,
                 'revision': self.revision, 'sha256': self.sha256,
                 'runtime': 'llama.cpp-' + RUNTIME_TAG}
 
     def fingerprint(self, threads):
+        """프로필 전체 + 런타임 + 스레드 수 + 템플릿 정책의 SHA256(목차·요약 지문의 재료)."""
         data = {**asdict(self), 'runtime': RUNTIME_TAG, 'runtime_archive_sha256': RUNTIME_SHA,
                 'threads': threads, 'batch_threads': threads, 'thinking': False,
                 'reasoning': 'off', 'reasoning_budget': 0,

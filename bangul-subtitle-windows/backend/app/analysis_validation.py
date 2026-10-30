@@ -16,8 +16,7 @@ from .errors import DomainError
 
 def fail(code, message, *, details=None):
     """오류 코드가 붙은 409 DomainError 를 던진다. code 는 화면·진단 로그·재시도 판단에 쓰인다."""
-    error = DomainError(message, 409)
-    error.code = code
+    error = DomainError(message, 409, code=code)
     if details is not None:
         error.diagnostics = details
     raise error
