@@ -24,7 +24,7 @@ test('header copy and full-width caption selection preserve shared row geometry'
       expect(sample.number.left-sample.row.left).toBeGreaterThanOrEqual(12);expect(Math.abs(sample.row.width-sample.clientWidth)).toBeLessThanOrEqual(1);expect(Math.abs(sample.row.left-sample.body.left)).toBeLessThanOrEqual(1);
       expect(sample.row.width).toBe(sample.next.width);expect(sample.rowStyle.grid).toBe(sample.nextStyle.grid);expect(sample.rowStyle.padding).toBe(sample.nextStyle.padding);expect(sample.contentStyle.right).toBe(sample.nextContentStyle.right);
       expect(sample.content.right).toBeLessThanOrEqual(sample.row.right-11);expect(sample.bodyOverflow).toBeLessThanOrEqual(1);expect(sample.pageOverflow).toBeLessThanOrEqual(1);
-      expect(sample.rowStyle.background).toBe(theme==='light'?'rgb(229, 240, 255)':'rgb(27, 47, 71)');expect(sample.rowStyle.shadow).toBe(`${theme==='light'?'rgb(20, 100, 214)':'rgb(63, 128, 229)'} 1px 0px 0px 0px inset`);
+      expect(sample.rowStyle.background).toBe(theme==='light'?'rgb(234, 242, 255)':'rgb(27, 47, 71)');expect(sample.rowStyle.shadow).toBe(`${theme==='light'?'rgb(29, 95, 214)':'rgb(63, 128, 229)'} 1px 0px 0px 0px inset`);
      }
     }
     if(!editing)await page.screenshot({path:path.join(out,`${theme}-${width}.png`),fullPage:true});

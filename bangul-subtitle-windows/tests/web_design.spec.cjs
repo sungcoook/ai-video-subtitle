@@ -76,7 +76,7 @@ test('blue workspace visual and interaction contracts', async () => {
           if(ratio<(large?3:4.5))failures.push({text:text.slice(0,70),ratio:Number(ratio.toFixed(2)),color:c.color,background:bg});
         }return failures;
       });contrastFindings.push({width,failures:contrast});check(width+': visible enabled text meets contrast target',contrast.length===0);
-      if(label!=='before') { const minimum={1440:14,1366:11,1024:7,390:8}[width]; if(minimum)check(width+': baseline cue density',metric.fullCues>=minimum); check(width+': clear blue sidebar',metric.sideBackground==='rgb(20, 100, 214)'); }
+      if(label!=='before') { const minimum={1440:14,1366:11,1024:7,390:8}[width]; if(minimum)check(width+': baseline cue density',metric.fullCues>=minimum); check(width+': clear blue sidebar',metric.sideBackground==='rgb(29, 95, 214)'); }
       await screenshot('completed-'+width);
       await page.locator('#download-toggle').click();
       const menu=await page.locator('#download-menu').boundingBox();check(width+': download menu remains inside viewport',menu.x>=0&&menu.x+menu.width<=width+1&&menu.y>=0&&menu.y+menu.height<=height+1);await page.keyboard.press('Escape');

@@ -139,7 +139,8 @@
   - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
-  - 라이트: 사이드바 `#1464D6`, 검토 면은 흰색
+  - 라이트(2026-10-30 리뉴얼): 사이드바 `#1D5FD6`과 반투명 흰색 조작, 작업면은 중립 슬레이트(`#F4F6FA`/`#FFFFFF`/`#F8FAFC`), 주요 행동 `#1D5FD6`
+  - 선택상자는 양 테마 공통의 안쪽 선 화살표를 쓴다. 라이트 색 변경은 다크 색과 기하를 바꾸지 않으며, 같은 페이지 테마 전환 시 1,797개 요소의 위치·크기·글꼴 차이 0건(1440·1024·375px)으로 확인했다.
   - 다크: 바탕 `#0F0F0F`, 헤더 `#141414`, 패널 `#202020`, 경계 `#363636`
   - 세부 결정과 측정은 [SIDEBAR_STATUS](SIDEBAR_STATUS_20261029.md), [THEME_POLISH](THEME_POLISH_20261029.md), [CONTROL_POLISH](CONTROL_POLISH_20261029.md), [BUTTON_STATES](BUTTON_STATES_20261029.md), [ROW_LAYOUT](ROW_LAYOUT_20261029.md)에 있다.
 
