@@ -1,155 +1,120 @@
+"""
+main.py - FastAPI 앱을 조립한다: 서비스 생성, 보안 검사, 라우트 등록, 정적 화면 제공.
+
+전체 흐름에서의 위치:
+  run_windows.py(방울자막 실행.bat) → uvicorn 이 create_app() 이 만든 app 을 띄운다.
+  브라우저가 GET / 로 frontend/index.html 을 받고, 화면은 /api/* 를 부른다.
+  서버가 시작되면 lifespan 이 DB·Worker·목차·요약 서비스를 만들고, 끝나면 역순으로 닫는다.
+
+담는 것:
+  1. lifespan: 인스턴스 잠금 → 서비스 생성·복구 → Worker 시작 → (서비스) → 정리
+  2. security_guard: 모든 요청의 Origin·작업 토큰·종료 중 검사와 보안 헤더(CSP nonce)
+  3. 앱 공통 라우트(/api/config, /api/server/shutdown, /)와 다른 모듈의 register_*_routes 호출
+  4. LocalStaticFiles: /assets 정적 파일의 MIME·캐시 헤더
+
+주의 (바꾸면 안 되는 것):
+  - 라우트 등록 순서는 tests/test_behavior_baseline.py 가 전체 목록으로 비교한다.
+    create_app 안의 register_* 호출 순서를 바꾸지 않는다.
+  - StartBody·SaveBody 는 테스트가 이 모듈에서 import 하므로 다시 내보낸다(__all__).
+  - 작업 토큰·same-origin·Host 검사·CSP 는 보안 경계다(docs/SECURITY_INTEGRITY.md).
+
+의존: config, store, worker, errors, api_models, instance_lock, upload_guard,
+      upload_routes, video_routes, batch_routes, batch_download_routes, history, analysis_routes,
+      korean_review, dictionary_learning, batch_download (+ lifespan 안의 지연 import)
+"""
 import asyncio
-import hashlib
 import html
 import ipaddress
-import json
 import logging
 import os
+import re
 import secrets
 import subprocess
 import threading
-import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit, quote
-from typing import Literal
+from urllib.parse import quote, urlsplit
 
-import re
-from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.background import BackgroundTask
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .api_models import SaveBody, StartBody
+from .batch_download import BatchDownloads
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
-from .history import register_history_routes, ensure_job_visible
-from .config import Settings, MODEL_REPOS, MODEL_DESCRIPTIONS, MODEL_LABELS, DEFAULT_MODEL, ACTIVE_MODELS
-from .errors import DomainError
-from .store import Store, safe_relative
-from .subtitle_exports import export_text, preview_labels
-from .worker import Worker
-from .batch_download import BatchDownloads
-from .korean_review import KoreanReview
+from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, Settings
 from .dictionary_learning import DictionaryLearning
-from .upload_guard import UploadGuard, UploadLimit, check_space, route_path
-from .upload_storage import UploadStorage
-from .upload_transfer import UploadBudget
-from .media_probe import probe
+from .errors import DomainError
+from .history import register_history_routes
+from .instance_lock import instance_lock
+from .korean_review import KoreanReview
+from .store import Store
+from .upload_guard import UploadGuard, route_path
+from .upload_routes import EXTENSIONS, register_upload_routes
+from .video_routes import register_video_routes
+from .worker import Worker
 
-EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
+__all__ = ['app', 'create_app', 'SaveBody', 'StartBody']
 
+FRONTEND = Path(__file__).resolve().parents[2] / 'frontend'
+
+# 응답마다 붙이는 Content-Security-Policy. {nonce} 자리에 요청마다 새로 만든 값이 들어간다.
+# 스크립트는 같은 출처만, 인라인 스타일은 nonce 가 맞는 것만(WaveSurfer Shadow DOM 스타일) 허용한다.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; "
+    "img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; "
+    "base-uri 'self'; form-action 'self'"
+)
+# 토큰·Origin 검사를 하지 않는 읽기 전용 메서드.
+SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
+# root_path(역방향 프록시 접두사)로 허용하는 모양: /a, /a/b ... (각 부분은 URL 안전 문자만)
+ROOT_PATH_PATTERN = re.compile(r'(?:/[A-Za-z0-9._~-]+)+')
+# FFmpeg 필터 목록 확인의 시간 제한(초). 경험적으로 정한 값이다.
+FFMPEG_CHECK_TIMEOUT_SECONDS = 15
+
+# 정적 파일 MIME. Windows 레지스트리의 확장자 연결에 따라 .js 가 text/plain 으로 나가는 것을 막는다.
+STATIC_MIME_TYPES = {
+    '.css':   'text/css; charset=utf-8',
+    '.js':    'text/javascript; charset=utf-8',
+    '.woff2': 'font/woff2',
+    '.png':   'image/png',
+    '.svg':   'image/svg+xml',
+}
+
+
+# ---------------------------------------------------------------------------
+# 정적 파일·FFmpeg 상태
+# ---------------------------------------------------------------------------
 
 class LocalStaticFiles(StaticFiles):
-    """OS-independent asset MIME and conditional cache revalidation."""
+    """/assets 정적 파일. OS 와 무관한 MIME 을 쓰고, 매번 서버에 바뀌었는지 묻게(no-cache) 한다."""
+
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         response.headers['Cache-Control'] = 'no-cache'
-        mime = {'.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-                '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'}.get(PurePosixPath(path).suffix.lower())
+        mime = STATIC_MIME_TYPES.get(PurePosixPath(path).suffix.lower())
         if mime and response.status_code in (200, 206):
             response.headers['Content-Type'] = mime
         return response
 
 
-class StartBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
-    interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
-    segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
-
-
-class RestartBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    allow_from_beginning: bool = False
-
-
-class ResetBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    plan_key: str = Field(min_length=64,max_length=64)
-    confirm: Literal[True]
-
-
-class Change(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    id: str
-    text: str = Field(max_length=10000)
-
-
-class SegmentEdit(Change):
-    start: float = Field(ge=0, allow_inf_nan=False, strict=True)
-    end: float = Field(gt=0, allow_inf_nan=False, strict=True)
-    source_ids: list[str] = Field(max_length=100000)
-
-
-class SaveBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=0)
-    changes: list[Change] = Field(max_length=100000)
-    segments: list[SegmentEdit] | None = Field(default=None, min_length=1, max_length=100000)
-
-
-class RenderBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=0)
-
-
-class ReflowBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=0)
-    mode: Literal['auto','adaptive'] = 'adaptive'
-    segments: list[SegmentEdit] = Field(min_length=1,max_length=100000)
-
-
-class ClipRetryBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=0, strict=True)
-    segment_id: str = Field(min_length=1, max_length=128)
-
-
-class ReviewChange(Change):
-    text: str = Field(max_length=1000)
-
-
-class ReviewBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=0)
-    segments: list[ReviewChange] = Field(min_length=1, max_length=8)
-
-
-class DictionaryPair(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    incorrect: str = Field(min_length=1,max_length=100)
-    correct: str = Field(min_length=1,max_length=100)
-
-
-class DictionaryCandidatesBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    revision: int = Field(ge=1)
-    excluded_pairs: list[DictionaryPair] = Field(default_factory=list,max_length=1000)
-
-
-class DictionaryRegisterBody(DictionaryCandidatesBody):
-    dictionary_version: str = Field(min_length=64,max_length=64)
-    pairs: list[DictionaryPair] = Field(min_length=1,max_length=50)
-
-
-class BatchDownloadBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    format: str
-    encoding: str = 'utf-8'
-    plan_key: str = Field(min_length=64, max_length=64)
-    allow_partial: bool = False
-
-
 def ffmpeg_status(settings):
+    """자막 입힌 MP4 내보내기를 쓸 수 있는지 확인한다.
+
+    출력: {'available': bool, 'reason': 화면에 보일 안내 또는 None}
+          → /api/config 의 ffmpeg 로 화면에 전달되고, 렌더·MP4 일괄 다운로드가 이 값을 본다.
+    왜:  자막을 영상에 입히려면 subtitles(libass) 필터가 있는 빌드여야 한다.
+    """
     executable = settings.ffmpeg()
     if not executable:
         return {'available': False, 'reason': 'FFmpeg 준비가 필요합니다. 관리자 승인 후 libass 지원 빌드를 반입해주세요.'}
     try:
-        result = subprocess.run([executable, '-hide_banner', '-filters'], capture_output=True, text=True,
-                                encoding='utf-8', errors='replace', timeout=15,
+        result = subprocess.run([executable, '-hide_banner', '-filters'], capture_output=True,
+                                text=True, encoding='utf-8', errors='replace',
+                                timeout=FFMPEG_CHECK_TIMEOUT_SECONDS,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode or ' subtitles ' not in result.stdout:
             return {'available': False, 'reason': 'FFmpeg에 subtitles/libass 필터가 필요합니다.'}
@@ -158,13 +123,149 @@ def ffmpeg_status(settings):
         return {'available': False, 'reason': 'FFmpeg 실행에 실패했습니다. 설정 경로를 확인해주세요.'}
 
 
-def create_app(settings=None, model_factory=None, analysis_factory=None, shutdown_callback=None, summary_auto_enabled=None,
-               summary_factory=None):
+# ---------------------------------------------------------------------------
+# 서비스 조립
+# ---------------------------------------------------------------------------
+
+def build_services(app, settings, worker, *, model_factory, analysis_factory, summary_factory,
+                   summary_auto_enabled):
+    """Worker 에 붙는 보조 서비스(구간 재인식·파형·목차·요약)를 만들어 app.state 에 둔다.
+
+    호출: lifespan (Store·ResetJobs·Worker 를 만든 직후, Worker 시작 전)
+    입력: *_factory - 테스트가 넘기는 가짜 모델 생성기. None 이면 실제 llama.cpp 모델을 쓴다.
+    출력: app.state.clip_retries·waveforms·analyses·summaries (Worker 에도 같은 객체를 연결)
+
+    텍스트 모델 공유 규칙:
+      - 목차·요약 생성기를 둘 다 주지 않았으면(실제 실행) 하나의 LlamaTextModel 을 함께 쓴다.
+        한 영상의 제목과 요약이 같은 Qwen 프로세스를 쓰게 해 모델을 두 번 띄우지 않는다.
+      - 요약 생성기만 주었으면 목차는 SUBTITLE_ANALYSIS_MODEL 로 따로 띄운다.
+      - 목차 생성기만 주었으면 요약은 SUMMARY_SPEC·SUBTITLE_SUMMARY_MODEL 로 따로 띄운다.
+    자동 생성 규칙(음성 인식이 끝나면 목차·요약을 자동으로 요청할지):
+      - 실제 실행(model_factory 없음)은 켠다. 인식만 가짜로 돌리는 테스트는 끈다.
+      - 목차는 analysis_factory 를 주면 켠다. 요약은 summary_auto_enabled 로 직접 정할 수 있다.
+    """
+    store = app.state.store
+    from .clip_retry import ClipRetries
+    app.state.clip_retries = worker.clip_retries = ClipRetries(
+        store, worker, settings.state_dir / 'clip-retry-errors.jsonl')
+    from .waveforms import Waveforms
+    app.state.waveforms = Waveforms()
+
+    # ── 목차 ──
+    from .analysis_service import Analyses
+    from .analysis_model import LlamaTextModel
+    from .analysis_model_spec import SUMMARY_SPEC
+    shared_text_model = None
+    active_analysis_factory = analysis_factory
+    if analysis_factory is None and summary_factory is None:
+        shared_text_model = LlamaTextModel(settings)
+        active_analysis_factory = lambda _settings: shared_text_model
+    elif analysis_factory is None:
+        active_analysis_factory = lambda _settings: LlamaTextModel(
+            settings, model_env='SUBTITLE_ANALYSIS_MODEL')
+    analyses = Analyses(store, settings, worker, active_analysis_factory,
+                        auto_enabled=model_factory is None or analysis_factory is not None)
+    app.state.analyses = worker.analyses = analyses
+
+    # ── 요약 ──
+    from .summary_service import Summaries
+    if summary_factory:
+        summary_model = summary_factory(settings)
+    elif shared_text_model is not None:
+        summary_model = shared_text_model
+    else:
+        summary_model = LlamaTextModel(settings, spec=SUMMARY_SPEC, model_env='SUBTITLE_SUMMARY_MODEL')
+    if summary_auto_enabled is None:
+        summary_auto = model_factory is None
+    else:
+        summary_auto = summary_auto_enabled
+    app.state.summaries = worker.summaries = Summaries(
+        store, worker, summary_model, auto_enabled=summary_auto,
+        diagnostic_path=settings.summary_error_log)
+
+
+# ---------------------------------------------------------------------------
+# 보안 검사 미들웨어
+# ---------------------------------------------------------------------------
+
+def security_guard(token, shutdown_requested):
+    """모든 HTTP 요청에 거는 검사 함수를 만든다(app.middleware('http') 로 등록).
+
+    요청마다 하는 일:
+      1. 인라인 스타일용 nonce 를 만든다(request.state.style_nonce → index.html·CSP).
+      2. 접두사를 떼어 내는 프록시 뒤에서도 정적 파일 경로가 맞도록 root_path 를 다시 붙인다.
+      3. 쓰기 요청(GET·HEAD·OPTIONS 외)은
+         - Origin 이 있으면 같은 scheme·host 여야 한다(다른 사이트의 CSRF 차단, 403)
+         - X-Workspace-Token 이 /api/config 가 준 토큰과 같아야 한다(403)
+         - 서버 종료 중이면 종료 요청 외에는 503
+      4. 응답에 nosniff·no-referrer·CSP 를 붙이고, /api/* 는 캐시하지 않는다(no-store).
+    입력: token - create_app 이 만든 작업 토큰, shutdown_requested - 종료 요청 threading.Event
+    """
+    async def guard(request, call_next):
+        request.state.style_nonce = secrets.token_urlsafe(24)
+        root = request.scope.get('root_path', '').rstrip('/')
+        incoming = request.scope['path']
+        # 접두사를 떼는 프록시는 root_path 가 /subtitle 이어도 /assets/... 를 넘길 수 있다.
+        # StaticFiles 마운트는 전체 ASGI 경로가 필요하다(Uvicorn --root-path 처리와 같다).
+        # 이미 접두사가 붙어 있으면 두 번 붙이지 않는다.
+        if root and incoming != root and not incoming.startswith(root + '/'):
+            request.scope['path'] = root + incoming
+            if 'raw_path' in request.scope:
+                request.scope['raw_path'] = quote(root, safe='/').encode('ascii') + request.scope['raw_path']
+        path = route_path(request.scope)
+        if request.method not in SAFE_METHODS:
+            if not _same_origin(request):
+                return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
+            sent_token = request.headers.get('x-workspace-token', '').encode('utf-8')
+            if not secrets.compare_digest(sent_token, token.encode('utf-8')):
+                return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
+            if shutdown_requested.is_set() and path != '/api/server/shutdown':
+                return JSONResponse({'detail': '서버를 종료하고 있습니다. 다시 사용하려면 방울자막 실행 파일을 실행해주세요.'}, status_code=503)
+        response = await call_next(request)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY.format(
+            nonce=request.state.style_nonce)
+        if path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    return guard
+
+
+def _same_origin(request):
+    """Origin 헤더가 없거나, 이 서버와 scheme·host 가 같고 경로·쿼리가 없으면 True."""
+    origin = request.headers.get('origin')
+    try:
+        parsed = urlsplit(origin) if origin else None
+        return not parsed or (parsed.scheme == request.url.scheme
+                              and parsed.netloc == request.headers.get('host')
+                              and not parsed.path and not parsed.query and not parsed.fragment)
+    except ValueError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# 앱 생성
+# ---------------------------------------------------------------------------
+
+def create_app(settings=None, model_factory=None, analysis_factory=None, shutdown_callback=None,
+               summary_auto_enabled=None, summary_factory=None):
+    """FastAPI 앱 하나를 만든다. 서비스는 서버가 시작될 때(lifespan) 만들어진다.
+
+    입력: settings - 없으면 환경 변수로 Settings() 를 만든다
+          model_factory·analysis_factory·summary_factory - 테스트용 가짜 모델 생성기
+          shutdown_callback - 화면의 '서버 종료'가 부를 함수(run_windows.py 가 넘긴다).
+                              None 이면 종료 버튼을 503 으로 거절한다
+          summary_auto_enabled - 요약 자동 생성을 강제로 켜거나 끈다(None 이면 build_services 규칙)
+    실패: root_path 가 안전한 URL 접두사가 아니면 ValueError
+    """
     settings = settings or Settings()
-    if settings.root_path and (not re.fullmatch(r'(?:/[A-Za-z0-9._~-]+)+', settings.root_path)
-                               or any(p in ('.', '..') for p in settings.root_path.split('/'))):
+    if settings.root_path and (not ROOT_PATH_PATTERN.fullmatch(settings.root_path)
+                               or any(part in ('.', '..') for part in settings.root_path.split('/'))):
         raise ValueError('SUBTITLE_ROOT_PATH must be a safe absolute URL prefix, e.g. /subtitle')
     token = secrets.token_urlsafe(32)
+    # 업로드·시작·중지·저장처럼 상태를 바꾸는 요청을 한 줄로 세우는 앱 전체 잠금.
     control = threading.Lock()
     shutdown_requested = threading.Event()
     korean_review = KoreanReview(os.getenv('SUBTITLE_TERM_DICTIONARY'))
@@ -172,129 +273,73 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @asynccontextmanager
     async def lifespan(app):
+        """서버 시작부터 종료까지 서비스를 만들고 닫는다.
+
+        만드는 순서와 의존 관계 (화살표 = "앞의 것을 받아 만든다"):
+
+            instance_lock(data)                       같은 데이터 폴더의 두 번째 프로세스 차단
+              └─ Store(workspace.sqlite3)             스키마 생성·마이그레이션
+                   ├─ ResetJobs(store) .recover()     중단된 작업 초기화를 먼저 마무리
+                   ├─ store.recover()                 처리 중이던 작업을 stopped/failed 로 정리
+                   └─ Worker(store)                   단일 처리 스레드(아직 시작 안 함)
+                        ├─ ClipRetries(store, worker) 구간 다시 인식
+                        ├─ Waveforms()                파형 계산(Worker 와 독립)
+                        ├─ Analyses(store, worker)    목차 ─┐ 텍스트 모델(Qwen)을 함께 쓸 수 있다
+                        └─ Summaries(store, worker)   요약 ─┘
+            ffmpeg_status()                           MP4 내보내기 가능 여부
+            worker.start() → analyses.recover() → summaries.recover()
+            BatchDownloads(store, worker)             일괄 다운로드(ResetJobs 에도 연결)
+
+        닫는 순서: Waveforms → BatchDownloads → Worker(목차·요약 포함, 스레드 종료까지 대기)
+                  → 인스턴스 잠금 해제. 만들다 실패해도 이미 만든 것만 닫는다.
+        """
         settings.data.mkdir(parents=True, exist_ok=True)
-        # Prevent a second process from recovering or processing the same database.
-        lockfile = open(settings.data / 'instance.lock', 'a+b')
-        try:
-            if os.name == 'nt':
-                import msvcrt
-                lockfile.seek(0)
-                if not lockfile.read(1):
-                    lockfile.write(b'0')
-                    lockfile.flush()
-                lockfile.seek(0)
-                msvcrt.locking(lockfile.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            lockfile.close()
-            raise RuntimeError('이 데이터 폴더를 사용하는 앱이 이미 실행 중입니다.') from None
-        worker = None
-        downloads = None
-        try:
-            settings.uploads.mkdir(parents=True, exist_ok=True)
-            settings.outputs.mkdir(parents=True, exist_ok=True)
-            store = Store(settings.data / 'workspace.sqlite3')
-            from .reset_jobs import ResetJobs
-            resetter = ResetJobs(store,settings)
-            resetter.recover()
-            store.recover()
-            worker = Worker(store, settings, model_factory)
-            app.state.store, app.state.worker = store, worker
-            from .clip_retry import ClipRetries
-            app.state.clip_retries = worker.clip_retries = ClipRetries(store, worker, settings.state_dir/'clip-retry-errors.jsonl')
-            from .waveforms import Waveforms
-            app.state.waveforms = Waveforms()
-            from .analysis_service import Analyses
-            from .analysis_model import LlamaTextModel
-            from .analysis_model_spec import SUMMARY_SPEC
-            shared_text_model = None
-            active_analysis_factory = analysis_factory
-            if analysis_factory is None and summary_factory is None:
-                shared_text_model = LlamaTextModel(settings)
-                active_analysis_factory = lambda _settings: shared_text_model
-            elif analysis_factory is None:
-                active_analysis_factory = lambda _settings: LlamaTextModel(
-                    settings, model_env='SUBTITLE_ANALYSIS_MODEL')
-            analyses = Analyses(store, settings, worker, active_analysis_factory,
-                                auto_enabled=model_factory is None or analysis_factory is not None)
-            app.state.analyses = worker.analyses = analyses
-            from .summary_service import Summaries
-            if summary_factory:
-                summary_model = summary_factory(settings)
-            elif shared_text_model is not None:
-                summary_model = shared_text_model
-            else:
-                summary_model = LlamaTextModel(settings, spec=SUMMARY_SPEC,
-                                               model_env='SUBTITLE_SUMMARY_MODEL')
-            app.state.summaries = worker.summaries = Summaries(store, worker, summary_model,
-                auto_enabled=model_factory is None if summary_auto_enabled is None else summary_auto_enabled,
-                diagnostic_path=settings.summary_error_log)
-            app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
-            worker.start()
-            analyses.recover()
-            worker.summaries.recover()
-            downloads = BatchDownloads(store, settings, worker)
-            app.state.batch_downloads = downloads
-            resetter.downloads=downloads
-            app.state.resetter=resetter
-            yield
-        finally:
-            if hasattr(app.state, 'waveforms'):
-                app.state.waveforms.close()
-            if downloads:
-                await asyncio.to_thread(downloads.close)
-            if worker:
-                await asyncio.to_thread(worker.close)
-            if os.name == 'nt':
-                lockfile.seek(0)
-                msvcrt.locking(lockfile.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lockfile, fcntl.LOCK_UN)
-            lockfile.close()
+        with instance_lock(settings.data):
+            worker = None
+            downloads = None
+            try:
+                # ── 1. 저장소와 복구 ──
+                settings.uploads.mkdir(parents=True, exist_ok=True)
+                settings.outputs.mkdir(parents=True, exist_ok=True)
+                store = Store(settings.data / 'workspace.sqlite3')
+                from .reset_jobs import ResetJobs
+                resetter = ResetJobs(store, settings)
+                resetter.recover()
+                store.recover()
+                # ── 2. Worker 와 보조 서비스 ──
+                worker = Worker(store, settings, model_factory)
+                app.state.store, app.state.worker = store, worker
+                build_services(app, settings, worker, model_factory=model_factory,
+                               analysis_factory=analysis_factory, summary_factory=summary_factory,
+                               summary_auto_enabled=summary_auto_enabled)
+                app.state.ffmpeg = await asyncio.to_thread(ffmpeg_status, settings)
+                # ── 3. 시작과 남은 요청 복구 ──
+                worker.start()
+                app.state.analyses.recover()
+                worker.summaries.recover()
+                downloads = BatchDownloads(store, settings, worker)
+                app.state.batch_downloads = downloads
+                resetter.downloads = downloads
+                app.state.resetter = resetter
+                yield
+            finally:
+                if hasattr(app.state, 'waveforms'):
+                    app.state.waveforms.close()
+                if downloads:
+                    await asyncio.to_thread(downloads.close)
+                if worker:
+                    await asyncio.to_thread(worker.close)
 
     app = FastAPI(title='AI 자막 워크스페이스', lifespan=lifespan, root_path=settings.root_path,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.shutdown_requested = shutdown_requested
+
+    # ── 미들웨어 (마지막에 등록한 security_guard 가 가장 바깥에서 먼저 실행된다) ──
     from .analysis_routes import register_analysis_routes
     register_analysis_routes(app)
     app.add_middleware(UploadGuard, settings=settings)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
-
-    @app.middleware('http')
-    async def guard(request, call_next):
-        request.state.style_nonce = secrets.token_urlsafe(24)
-        root = request.scope.get('root_path', '').rstrip('/')
-        incoming = request.scope['path']
-        # A prefix-stripping proxy may supply /assets/... while root_path is
-        # /subtitle. StaticFiles mounts need the full ASGI path, like Uvicorn's
-        # --root-path handling. Do not duplicate an already present prefix.
-        if root and incoming != root and not incoming.startswith(root + '/'):
-            request.scope['path'] = root + incoming
-            if 'raw_path' in request.scope:
-                request.scope['raw_path'] = quote(root, safe='/').encode('ascii') + request.scope['raw_path']
-        path = route_path(request.scope)
-        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
-            origin = request.headers.get('origin')
-            try:
-                parsed = urlsplit(origin) if origin else None
-                valid_origin = not parsed or (parsed.scheme == request.url.scheme and parsed.netloc == request.headers.get('host') and not parsed.path and not parsed.query and not parsed.fragment)
-            except ValueError:
-                valid_origin = False
-            if not valid_origin:
-                return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
-            if not secrets.compare_digest(request.headers.get('x-workspace-token', '').encode('utf-8'), token.encode('utf-8')):
-                return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
-            if shutdown_requested.is_set() and path != '/api/server/shutdown':
-                return JSONResponse({'detail': '서버를 종료하고 있습니다. 다시 사용하려면 방울자막 실행 파일을 실행해주세요.'}, status_code=503)
-        response = await call_next(request)
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = f"default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{request.state.style_nonce}'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if path.startswith('/api/'):
-            response.headers['Cache-Control'] = 'no-store'
-        return response
+    app.middleware('http')(security_guard(token, shutdown_requested))
 
     @app.exception_handler(DomainError)
     async def domain_handler(request, exc):
@@ -305,19 +350,33 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         logging.error('API operation failed (%s)', type(exc).__name__)
         return JSONResponse({'detail': '요청을 처리하지 못했습니다. 디스크 공간·파일 권한·앱 상태를 확인해주세요.'}, status_code=500)
 
+    # ── 앱 공통 라우트 ──
     @app.get('/api/config')
     def config():
+        """화면이 처음 불러오는 설정: 작업 토큰, 기능 목록, 모델 선택지, 용량 제한, FFmpeg 상태."""
         app.state.ffmpeg = ffmpeg_status(settings)
-        return {'token': token, 'capabilities': {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1, 'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1, 'batch_history': 1, 'server_shutdown': int(shutdown_callback is not None)}, 'shutdown_requested': shutdown_requested.is_set(), 'worker': app.state.worker.health(), 'models': [{'id': m, 'label': MODEL_LABELS[m], 'repo_id': MODEL_REPOS[m],
-                    'description': MODEL_DESCRIPTIONS[m], 'available': settings.model_path(m) is not None}
-                    for m in ACTIVE_MODELS], 'default_model': DEFAULT_MODEL,
+        models = [{'id': model, 'label': MODEL_LABELS[model], 'repo_id': MODEL_REPOS[model],
+                   'description': MODEL_DESCRIPTIONS[model],
+                   'available': settings.model_path(model) is not None}
+                  for model in ACTIVE_MODELS]
+        # 화면이 기능을 켜기 전에 확인하는 서버 기능 표시(1 = 지원).
+        capabilities = {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1,
+                        'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1,
+                        'batch_history': 1, 'server_shutdown': int(shutdown_callback is not None)}
+        return {'token': token, 'capabilities': capabilities,
+                'shutdown_requested': shutdown_requested.is_set(),
+                'worker': app.state.worker.health(), 'models': models,
+                'default_model': DEFAULT_MODEL,
                 'ffmpeg': app.state.ffmpeg, 'max_file_bytes': settings.max_file_bytes,
                 'max_files': settings.max_files, 'extensions': sorted(EXTENSIONS),
-                'upload_max_bytes':settings.upload_max_bytes, 'upload_reserve_bytes':settings.upload_reserve_bytes,
-                'batch_download': {'max_bytes': settings.batch_max_bytes, 'ttl_seconds': settings.batch_ttl_seconds}}
+                'upload_max_bytes': settings.upload_max_bytes,
+                'upload_reserve_bytes': settings.upload_reserve_bytes,
+                'batch_download': {'max_bytes': settings.batch_max_bytes,
+                                   'ttl_seconds': settings.batch_ttl_seconds}}
 
     @app.post('/api/server/shutdown')
     def shutdown_server(request: Request):
+        """화면의 '서버 종료'. 현재 PC(loopback)에서 온 요청만 받고, 한 번만 처리한다."""
         try:
             local = request.client and ipaddress.ip_address(request.client.host).is_loopback
         except ValueError:
@@ -332,292 +391,31 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             shutdown_requested.set()
             app.state.worker.stop_event.set()
             app.state.waveforms.close()
-        # Reply before telling Uvicorn to drain connections and run lifespan cleanup.
+        # 먼저 202 로 응답한 뒤에 Uvicorn 에게 연결 정리와 lifespan 종료를 맡긴다.
         return JSONResponse({'stopping': True}, status_code=202,
                             background=BackgroundTask(shutdown_callback))
 
-    register_batch_download_routes(app, control=control, shutdown_requested=shutdown_requested, body_type=BatchDownloadBody)
-
+    # ── 영역별 라우트 (등록 순서 고정) ──
+    register_batch_download_routes(app, control=control, shutdown_requested=shutdown_requested)
     register_batch_routes(app, shutdown_requested=shutdown_requested)
     register_history_routes(app, control=control)
-
-    @app.post('/api/uploads')
-    def uploads(files: list[UploadFile] = File(...), relative_paths: str = Form('[]'), batch_id: str = Form('')):
-        store = app.state.store
-        try:
-            paths = json.loads(relative_paths)
-        except (ValueError, TypeError):
-            raise DomainError('파일 경로 목록이 유효하지 않습니다.')
-        if not isinstance(paths, list) or (paths and len(paths) != len(files)) or not all(isinstance(p, str) for p in paths):
-            raise DomainError('파일 경로와 업로드 파일 수가 일치하지 않습니다.')
-        if len(files) > settings.max_files:
-            raise DomainError(f'한 번에 최대 {settings.max_files}개까지 업로드할 수 있습니다.')
-        entries, rejected = [], []
-        storage = None
-        committed=False
-        try:
-            with control:
-                if batch_id and store.batch(batch_id)['state'] != 'draft':
-                    raise DomainError('이미 시작한 작업입니다. 새 작업을 만들어주세요.', 409)
-                known_total=sum(upload.size or 0 for upload in files)
-                if known_total>settings.upload_max_bytes:
-                    raise DomainError('요청 전체 업로드 용량 제한을 초과했습니다.',413)
-                check_space(settings.uploads,settings.upload_reserve_bytes,known_total)
-                target_batch_id = batch_id or uuid.uuid4().hex
-                storage = UploadStorage(settings.uploads, target_batch_id, existing_batch=bool(batch_id))
-                budget=UploadBudget(settings, check_space)
-                for i, upload in enumerate(files):
-                    path = None
-                    display = upload.filename or '이름 없는 파일'
-                    try:
-                        relative = safe_relative(paths[i] if paths else display)
-                        name = display
-                        if PurePosixPath(relative).name != name:
-                            raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
-                        extension = PurePosixPath(name).suffix.lower()
-                        if extension not in EXTENSIONS:
-                            raise DomainError('지원하지 않는 파일 확장자입니다.')
-                        jid = uuid.uuid4().hex
-                        path = storage.create(jid, name)
-                        digest = hashlib.sha256()
-                        with path.open('xb') as output:
-                            budget.copy(upload.file, output, digest)
-                        duration = probe(path)
-                        entries.append({'id': jid, 'name': name, 'relative_path': relative, 'path': path,
-                                        'duration': duration, 'digest': digest.hexdigest()})
-                    except DomainError as exc:
-                        rejected.append({'name': display, 'reason': str(exc)})
-                        if path and path.is_file():
-                            storage.discard(path)
-                    finally:
-                        upload.file.close()
-                if not entries:
-                    return {'batch': store.batch(batch_id) if batch_id else None, 'accepted': 0, 'rejected': rejected}
-                bid = store.register(entries, batch_id or None, settings.max_files,
-                                     new_batch_id=target_batch_id if not batch_id else None)
-                committed=True
-            return {'batch': store.batch(bid), 'accepted': len(entries), 'rejected': rejected}
-        except Exception as exc:
-            if isinstance(exc,UploadLimit):raise DomainError(str(exc),exc.status) from None
-            raise
-        finally:
-            if storage is not None:
-                storage.cleanup(keep_files=committed)
-            for upload in files:upload.file.close()
-
-    @app.post('/api/batches/{batch_id}/start')
-    def start(batch_id: str, body: StartBody):
-        if body.model not in ACTIVE_MODELS:
-            raise DomainError('모델 선택이 유효하지 않습니다.')
-        if not model_factory and not settings.model_path(body.model):
-            location = f'models/{body.model} 또는 SUBTITLE_MODEL_{body.model.upper()}'
-            raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
-        with control:
-            app.state.worker.ensure_available()
-            # Old clients explicitly send interval_seconds (including null).
-            # Unspecified settings preserve the selected engine's native cues.
-            mode = body.segmentation_mode or (
-                ('auto' if body.interval_seconds is None else 'time')
-                if 'interval_seconds' in body.model_fields_set else 'auto')
-            app.state.store.start(batch_id, body.model, body.interval_seconds, settings.model_identity(body.model), mode)
-            app.state.worker.submit_batch(batch_id)
-        return app.state.store.batch(batch_id)
-
-    @app.post('/api/batches/{batch_id}/stop')
-    def stop_batch(batch_id: str):
-        with control:
-            app.state.store.request_stop(batch_id)
-        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
-
-    @app.get('/api/batches/{batch_id}/reset-plan')
-    def reset_plan(batch_id: str):
-        with control: return app.state.resetter.plan(batch_id)
-
-    @app.post('/api/batches/{batch_id}/reset')
-    def reset_batch(batch_id: str,body: ResetBody):
-        with control: return app.state.resetter.reset(batch_id,body.plan_key)
-
-    @app.post('/api/batches/{batch_id}/restart')
-    def restart_batch(batch_id: str, body: RestartBody | None = None):
-        with control:
-            app.state.worker.ensure_available()
-            batch = app.state.store.batch(batch_id)
-            if batch['state'] == 'stopped' and not model_factory:
-                for public in batch['jobs']:
-                    if public['state'] == 'stopped':
-                        job = app.state.store.job(public['id'])
-                        if not settings.model_path(job['model'], job['model_repo']):
-                            raise DomainError('재시작할 로컬 인식 모델이 없습니다. 기존 모델 파일을 확인해주세요.', 409)
-            discard = []
-            if batch['state'] == 'stopped':
-                from .checkpoints import checkpoint_manager
-                for public in batch['jobs']:
-                    if public['state'] != 'stopped' or public['started'] is None: continue
-                    job = app.state.store.job(public['id'])
-                    try:
-                        checkpoint_manager(app.state.store, settings, job).open(job, Worker.inference_options(job))
-                    except DomainError:
-                        if not body or not body.allow_from_beginning: raise
-                        discard.append(job['id'])
-            if app.state.store.restart(batch_id, discard):
-                app.state.worker.submit_batch(batch_id)
-        return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
-
-    @app.post('/api/videos/{job_id}/retry')
-    def retry(job_id: str, body: RestartBody | None = None):
-        with control:
-            app.state.worker.ensure_available()
-            job = app.state.store.job(job_id)
-            if not model_factory and not settings.model_path(job['model'], job['model_repo']):
-                raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
-            from .checkpoints import checkpoint_manager
-            discard = False
-            with app.state.store.connection() as db:
-                checkpoint = db.execute('SELECT 1 FROM inference_checkpoints WHERE job_id=?', (job_id,)).fetchone()
-            if checkpoint:
-                try:
-                    checkpoint_manager(app.state.store, settings, job).open(job, Worker.inference_options(job))
-                except DomainError:
-                    if not body or not body.allow_from_beginning:
-                        raise DomainError('체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.', 409) from None
-                    discard = True
-            job = app.state.store.retry(job_id, discard_checkpoint=discard)
-            app.state.worker.submit_batch(job['batch_id'])
-        return app.state.store.batch(job['batch_id'])
-
-    @app.get('/api/videos/{job_id}/waveform')
-    async def video_waveform(job_id: str, request: Request):
-        job = app.state.store.job(job_id)
-        return await app.state.waveforms.response(job, request)
-
-    @app.api_route('/api/videos/{job_id}/source', methods=['GET', 'HEAD'])
-    def video_source(job_id: str):
-        job = app.state.store.job(job_id)
-        from .file_safety import regular_media_file
-        path = regular_media_file(job['path'])
-        if not path.is_file():
-            raise DomainError('원본 영상 파일이 없습니다. 영상 보관 경로를 확인해주세요.', 404)
-        mime = {'.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
-                '.avi': 'video/x-msvideo', '.webm': 'video/webm'}.get(path.suffix.lower(), 'application/octet-stream')
-        # Starlette FileResponse provides streaming, HEAD, and HTTP byte ranges.
-        return FileResponse(path, media_type=mime, headers={'Content-Disposition': 'inline'})
-
-    @app.get('/api/videos/{job_id}/subtitles')
-    def subtitles(job_id: str):
-        return app.state.store.result(job_id)
-
-    @app.put('/api/videos/{job_id}/subtitles')
-    def save(job_id: str, body: SaveBody):
-        with control:
-            return app.state.store.save(job_id, body.revision, [c.model_dump() for c in body.changes],
-                                        [s.model_dump() for s in body.segments] if body.segments is not None else None)
-
-    @app.post('/api/videos/{job_id}/clip-retry')
-    def clip_retry(job_id: str, body: ClipRetryBody):
-        with control:
-            with app.state.store.connection() as db:
-                ensure_job_visible(db, job_id)
-            return app.state.clip_retries.request(job_id,body.revision,body.segment_id)
-
-    @app.get('/api/clip-retries/{retry_id}')
-    def clip_retry_status(retry_id: str):
-        return app.state.clip_retries.status(retry_id)
-
-    @app.post('/api/clip-retries/{retry_id}/cancel')
-    def clip_retry_cancel(retry_id: str):
-        return app.state.clip_retries.cancel(retry_id)
-
-    @app.post('/api/videos/{job_id}/reflow')
-    def reflow(job_id: str, body: ReflowBody):
-        from .subtitle_reflow_preview import preview_reflow
-        return preview_reflow(app.state.store,job_id,body.revision,
-                              [s.model_dump() for s in body.segments],body.mode)
-
-    @app.post('/api/videos/{job_id}/review')
-    def review(job_id: str, body: ReviewBody):
-        job = app.state.store.job(job_id)
-        if job['state'] != 'completed' or job['revision'] != body.revision:
-            raise DomainError('최신 저장 결과를 불러온 후 검토해주세요.', 409)
-        requested = [s.id for s in body.segments]
-        ids = {row['id'] for row in app.state.store.segments(job_id)}
-        # New unsaved draft segments contain text only; review never persists it.
-        ids.update(sid for sid in requested if re.fullmatch(r'draft:[a-f0-9]{32}', sid))
-        if (sum(len(s.text) for s in body.segments) > 2000
-                or len({s.id for s in body.segments}) != len(body.segments)
-                or any(s.id not in ids for s in body.segments)):
-            raise DomainError('검토 요청의 구간 또는 분량이 올바르지 않습니다.')
-        return korean_review.review(body.segments)
-
-    @app.get('/api/videos/{job_id}/download')
-    def download(job_id: str, format: str, encoding: str = 'utf-8'):
-        result = app.state.store.result(job_id)
-        job = result['job']
-        if job['state'] != 'completed':
-            raise DomainError('완료된 결과가 없습니다.', 409)
-        content = export_text(result['segments'], format, encoding)
-        from urllib.parse import quote
-        filename = app.state.store.download_name(job_id, format)
-        mime = f'application/x-sami; charset={encoding}' if format == 'smi' else ('text/vtt; charset=utf-8' if format == 'vtt' else 'text/plain; charset=utf-8')
-        return Response(content, media_type=mime,
-                        headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})
-
-    @app.post('/api/videos/{job_id}/dictionary-candidates')
-    def dictionary_candidates(job_id: str, body: DictionaryCandidatesBody):
-        excluded = {(pair.incorrect,pair.correct) for pair in body.excluded_pairs}
-        return dictionary_learning.candidates(app.state.store,job_id,body.revision,excluded)
-
-    @app.post('/api/videos/{job_id}/dictionary-register')
-    def dictionary_register(job_id: str, body: DictionaryRegisterBody):
-        excluded = {(pair.incorrect,pair.correct) for pair in body.excluded_pairs}
-        pairs = [(pair.incorrect,pair.correct) for pair in body.pairs]
-        return dictionary_learning.register(app.state.store,job_id,body.revision,body.dictionary_version,pairs,excluded)
-
-    @app.post('/api/videos/{job_id}/preview')
-    def preview(job_id: str, body: SaveBody, format: str, encoding: str = 'utf-8'):
-        rows = app.state.store.preview(job_id, body.revision, [c.model_dump() for c in body.changes],
-                                       [s.model_dump() for s in body.segments] if body.segments is not None else None)
-        content = export_text(rows, format, encoding)
-        return {'format': format, 'encoding': encoding, 'revision': body.revision,
-                'text': content.decode('utf-8-sig' if format == 'txt' else encoding),
-                'cues': preview_labels(rows, format)}
-
-    @app.post('/api/videos/{job_id}/render')
-    def render(job_id: str, body: RenderBody):
-        if not app.state.ffmpeg['available']:
-            raise DomainError(app.state.ffmpeg['reason'], 503)
-        with control:
-            app.state.worker.ensure_available()
-            render, srt = app.state.store.create_render(job_id, body.revision)
-            if srt is not None:
-                app.state.worker.submit_render(render['id'], srt,
-                    max_bytes=settings.batch_max_bytes, reserve_bytes=settings.batch_reserve_bytes)
-        return {k: v for k, v in render.items() if k != 'path'}
-
-    @app.get('/api/renders/{render_id}')
-    def render_status(render_id: str):
-        return {k: v for k, v in app.state.store.render(render_id).items() if k != 'path'}
-
-    @app.get('/api/renders/{render_id}/download')
-    def render_download(render_id: str):
-        render = app.state.store.render(render_id)
-        if render['state'] != 'completed' or not render['path'] or not Path(render['path']).is_file():
-            raise DomainError('완료된 MP4 파일이 없습니다.', 409)
-        job = app.state.store.job(render['job_id'])
-        return FileResponse(render['path'], media_type='video/mp4',
-                            filename=app.state.store.download_name(job['id'], 'mp4'))
+    register_upload_routes(app, settings=settings, control=control, model_factory=model_factory)
+    register_video_routes(app, settings=settings, control=control, korean_review=korean_review,
+                          dictionary_learning=dictionary_learning)
 
     @app.get('/')
     def index(request: Request):
-        # The prefix comes from ASGI configuration/mounting, never an arbitrary
-        # forwarded header. Escape it even when supplied by the operator.
+        """frontend/index.html 에 <base href> 와 스타일 nonce 를 채워 보낸다."""
+        # 접두사는 ASGI 설정·마운트에서만 오고, 임의의 전달 헤더에서는 받지 않는다.
+        # 운영자가 준 값이어도 HTML 에 넣기 전에 이스케이프한다.
         root = request.scope.get('root_path', '').rstrip('/')
         base = html.escape(quote(root, safe='/') + '/', quote=True)
-        document = (Path(__file__).resolve().parents[2] / 'frontend/index.html').read_text(encoding='utf-8')
+        document = (FRONTEND / 'index.html').read_text(encoding='utf-8')
         document = document.replace('__WAVE_STYLE_NONCE__', request.state.style_nonce)
         return HTMLResponse(document.replace('<base href="/">', f'<base href="{base}">'),
                             headers={'Cache-Control': 'no-store'})
 
-    app.mount('/assets', LocalStaticFiles(directory=Path(__file__).resolve().parents[2] / 'frontend'), name='assets')
+    app.mount('/assets', LocalStaticFiles(directory=FRONTEND), name='assets')
     return app
 
 

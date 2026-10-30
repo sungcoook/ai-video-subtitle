@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
 from backend.app import main as api
+from backend.app import upload_routes
 from backend.app.config import Settings
 from backend.app.store import Store, DomainError
 from backend.app.batch_download import BatchDownloads
@@ -42,7 +43,7 @@ class UploadSequenceTests(unittest.TestCase):
 
     def test_rejected_oversize_bytes_still_count_toward_total(self):
         self.settings.upload_max_bytes=7;files=self.files(b'12345',b'678')
-        with patch.object(api,'probe',return_value=1):
+        with patch.object(upload_routes,'probe',return_value=1):
             with self.assertRaises(DomainError) as caught:self.endpoint(files=files,relative_paths='[]',batch_id='')
         self.assertEqual((str(caught.exception),caught.exception.status),('요청 전체 업로드 용량 제한을 초과했습니다.',413))
         self.assertTrue(all(f.file.closed for f in files));self.assertEqual(list(self.settings.uploads.iterdir()),[])
@@ -50,13 +51,13 @@ class UploadSequenceTests(unittest.TestCase):
 
     def test_decoder_rejection_also_retains_received_byte_count(self):
         self.settings.max_file_bytes=100;self.settings.upload_max_bytes=7;files=self.files(b'12345',b'678')
-        with patch.object(api,'probe',side_effect=DomainError('합성 디코딩 오류')):
+        with patch.object(upload_routes,'probe',side_effect=DomainError('합성 디코딩 오류')):
             with self.assertRaises(DomainError) as caught:self.endpoint(files=files,relative_paths='[]',batch_id='')
         self.assertEqual(caught.exception.status,413);self.assertEqual(list(self.settings.uploads.iterdir()),[])
 
     def test_partial_success_keeps_original_name_and_only_accepted_file(self):
         files=self.files(b'12345',b'678')
-        with patch.object(api,'probe',return_value=1):result=self.endpoint(files=files,relative_paths='[]',batch_id='')
+        with patch.object(upload_routes,'probe',return_value=1):result=self.endpoint(files=files,relative_paths='[]',batch_id='')
         self.assertEqual((result['accepted'],result['rejected']),(1,[dict(name='영상0.mp4',reason='파일별 업로드 용량 제한을 초과했습니다.')]))
         paths=[p for p in self.settings.uploads.rglob('*') if p.is_file()]
         self.assertEqual([(p.name,p.read_bytes()) for p in paths],[('영상1.mp4',b'678')])
@@ -64,13 +65,13 @@ class UploadSequenceTests(unittest.TestCase):
 
     def test_space_checks_keep_preflight_then_upload_then_data_order(self):
         files=self.files(b'123')
-        with patch.object(api,'check_space') as space,patch.object(api,'probe',return_value=1):
+        with patch.object(upload_routes,'check_space') as space,patch.object(upload_routes,'probe',return_value=1):
             self.endpoint(files=files,relative_paths='[]',batch_id='')
         self.assertEqual([c.args for c in space.call_args_list],[(self.settings.uploads,0,0),(self.settings.uploads,0,3),(self.settings.data,0)])
 
     def test_registration_failure_cleans_owned_files_without_persisting_batch(self):
         files=self.files(b'123')
-        with patch.object(api,'probe',return_value=1),patch.object(self.client.app.state.store,'register',side_effect=RuntimeError('synthetic registration')):
+        with patch.object(upload_routes,'probe',return_value=1),patch.object(self.client.app.state.store,'register',side_effect=RuntimeError('synthetic registration')):
             with self.assertRaisesRegex(RuntimeError,'synthetic registration'):self.endpoint(files=files,relative_paths='[]',batch_id='')
         self.assertEqual(list(self.settings.uploads.iterdir()),[]);self.assertTrue(files[0].file.closed)
 

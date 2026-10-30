@@ -1,68 +1,144 @@
-"""Read-only workflow metadata. Subtitle readiness remains jobs.state=completed."""
-import json
-from .analysis_topics import fingerprint as chapter_fingerprint
-from .summary_generation import fingerprint as summary_fingerprint
-from .summary_context import chapter_digest
+"""
+workflow_status.py - 영상마다 "자막 → 목차 → 요약" 전체 처리가 어디까지 왔는지 읽기만 해서 계산한다.
 
+전체 흐름에서의 위치:
+  Worker.progress_snapshot → snapshot() → GET /api/batches/{id} 와 SSE(.../events) 응답의
+  jobs[*].workflow_state/phase/error/finished, workflow_completed/failed
+  → 처리 현황 화면(frontend/progress-status.js)의 영상별 상태와 완료 건수.
+
+원칙:
+  1. 자막 준비 여부는 여전히 jobs.state=completed 가 기준이다. 이 모듈은 DB 에 쓰지 않는다.
+  2. 영상의 '완료'는 현재 저장 버전의 목차와 요약이 모두 성공했을 때만 센다
+     (docs/WORKFLOW_STATUS_20261029.md).
+  3. 목차·요약 결과는 다음이 다르면 stale(갱신 필요)이다.
+       - 결과를 만든 자막 revision 이 지금 revision 과 다르다
+       - 모델·설정 지문(fingerprint)이 지금 모델과 다르다
+       - 요약이 기준으로 삼은 목차(chapter_hash)가 지금 목차와 다르다
+
+phase 이름 (화면이 단계 문구를 고르는 값):
+  chapter_waiting / chapter_boundaries / chapter_titles / chapter_<stale|failed|cancelled|blocked>
+  chapter_titles_<failed|cancelled> (제목 단계 이후 실패), summary_waiting / summary_generation /
+  summary_<stale|failed|cancelled|blocked> / summary_stale(목차가 바뀜)
+
+주의: tests/test_video_workflow.py 가 'backend.app.workflow_status.snapshot' 을 patch 한다.
+      Worker 는 호출 시점에 지연 import 로 이 이름을 찾는다.
+
+의존: analysis_topics.fingerprint, summary_generation.fingerprint, summary_context.chapter_digest
+"""
+import json
+
+from .analysis_topics import fingerprint as chapter_fingerprint
+from .summary_context import chapter_digest
+from .summary_generation import fingerprint as summary_fingerprint
+
+# 목차 진행률이 이 값 이상이면 경계 계산을 마치고 제목 생성 단계에 들어간 것이다.
+# analysis_topics.analyze 가 경계 체크포인트를 저장할 때 progress=.25 를 기록한다.
+CHAPTER_TITLES_PROGRESS = .25
+# 목차 실행 phase 중 '제목 생성' 단계로 보여 줄 값. 나머지 running phase 는 '경계 계산'이다.
+CHAPTER_TITLE_PHASES = ('loading', 'chapters', 'validating')
+# 진행 중이 아니라 "기다리는" 상태로 묶어 보여 줄 상태.
+WAITING_STATES = ('pending', 'queued', 'unavailable')
+# 단계 상태 → 화면 phase 로 그대로 이어 붙이는 상태.
+SETTLED_STATES = WAITING_STATES + ('stale', 'failed', 'cancelled', 'blocked')
+# 단계 상태 → 영상 workflow_state 이름.
+WORKFLOW_STATE_NAMES = {'running': 'processing', 'pending': 'queued'}
+
+
+# ---------------------------------------------------------------------------
+# 공개 함수
+# ---------------------------------------------------------------------------
 
 def snapshot(store, batch, analyses, summaries):
+    """묶음 상세(batch)의 영상마다 workflow_* 필드를 붙여 새 사전으로 돌려준다.
+
+    입력: batch - Store.batch() 결과, analyses·summaries - 서비스(없으면 None → 그 단계 생략)
+    출력: {**batch, 'jobs': [..workflow_state/phase/error/finished..],
+           'workflow_completed': 수, 'workflow_failed': 수}
+    """
     chapter_token = chapter_fingerprint(analyses.model) if analyses else None
     summary_token = summary_fingerprint(summaries.model) if summaries else None
     jobs = []
     with store.connection() as db:
         db.execute('BEGIN')
         for job in batch['jobs']:
+            # ── 1. 목차·요약 단계 상태 ──
             stages = []
-            chapters=None
+            chapters = None
             if analyses:
                 run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,progress,result
-                    FROM analysis_runs WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1''', (job['id'],)).fetchone()
-                pending = db.execute("SELECT blocked_reason FROM analysis_requests WHERE job_id=? AND state='pending' ORDER BY created DESC LIMIT 1", (job['id'],)).fetchone()
+                    FROM analysis_runs WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1''',
+                                 (job['id'],)).fetchone()
+                pending = db.execute("SELECT blocked_reason FROM analysis_requests WHERE job_id=? "
+                                     "AND state='pending' ORDER BY created DESC LIMIT 1",
+                                     (job['id'],)).fetchone()
                 stages.append(stage(run, pending, job, chapter_token, 'chapter'))
-                if run and run['state']=='completed': chapters=json.loads(run['result']).get('chapters')
+                if run and run['state'] == 'completed':
+                    chapters = json.loads(run['result']).get('chapters')
             if summaries:
                 run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished,result
-                    FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''', (job['id'],)).fetchone()
+                    FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''',
+                                 (job['id'],)).fetchone()
                 stages.append(stage(run, None, job, summary_token, 'summary'))
-                if run and stages[-1]['state']=='completed':
-                    binding=json.loads(run['result']).get('diagnostics',{}).get('chapter_hash')
-                    if not chapters or binding!=chapter_digest(chapters):
-                        stages[-1].update(state='stale',phase='summary_stale')
-            state, phase, error, finished = job['state'], job.get('processing_phase'), job.get('error'), None
+                if run and stages[-1]['state'] == 'completed':
+                    # 요약은 만들 때 본 목차의 해시를 저장한다. 목차가 바뀌었으면 요약도 갱신 필요다.
+                    binding = json.loads(run['result']).get('diagnostics', {}).get('chapter_hash')
+                    if not chapters or binding != chapter_digest(chapters):
+                        stages[-1].update(state='stale', phase='summary_stale')
+
+            # ── 2. 영상 전체 상태: 자막이 끝났으면 아직 안 끝난 첫 단계를 보여 준다 ──
+            state, phase, error = job['state'], job.get('processing_phase'), job.get('error')
+            finished = None
             if job['state'] == 'completed':
-                active = next((s for s in stages if s['state'] == 'running'), None)
-                unfinished = active or next((s for s in stages if s['state'] != 'completed'), None)
+                active = next((item for item in stages if item['state'] == 'running'), None)
+                unfinished = active or next((item for item in stages if item['state'] != 'completed'), None)
                 if unfinished:
-                    state = {'running':'processing','pending':'queued'}.get(unfinished['state'], unfinished['state'])
+                    state = WORKFLOW_STATE_NAMES.get(unfinished['state'], unfinished['state'])
                     phase, error = unfinished['phase'], unfinished['error']
                 elif len(stages) == 2:
                     state, phase = 'completed', 'completed'
                     finished = stages[-1]['finished']
                 else:
+                    # 목차·요약 서비스 중 하나가 없으면 '완료'로 셀 수 없다.
                     state, phase = 'unavailable', 'chapter_waiting'
-            jobs.append({**job, 'workflow_state':state, 'workflow_phase':phase,
-                         'workflow_error':error, 'workflow_finished':finished})
-    return {**batch, 'jobs':jobs,
-            'workflow_completed':sum(j['workflow_state']=='completed' for j in jobs),
-            'workflow_failed':sum(j['workflow_state']=='failed' for j in jobs)}
+            jobs.append({**job, 'workflow_state': state, 'workflow_phase': phase,
+                         'workflow_error': error, 'workflow_finished': finished})
+    return {**batch, 'jobs': jobs,
+            'workflow_completed': sum(job['workflow_state'] == 'completed' for job in jobs),
+            'workflow_failed': sum(job['workflow_state'] == 'failed' for job in jobs)}
 
 
 def stage(run, pending, job, token, kind):
-    state, phase, error, finished = 'unavailable', kind+'_waiting', None, None
+    """목차 또는 요약 한 단계의 화면 상태를 계산한다.
+
+    입력: run - 최신 실행 행(없으면 None), pending - 대기 중 목차 요청 행(요약은 None),
+          job - 영상, token - 지금 모델의 설정 지문, kind - 'chapter' 또는 'summary'
+    출력: {'state', 'phase', 'error', 'finished'}
+    """
+    state, phase, error, finished = 'unavailable', kind + '_waiting', None, None
+    # ── 1. 실행 기록이 있으면 그 상태에서 출발한다 ──
     if run:
         state, phase, error = run['state'], run['phase'], run['error']
         finished = run['finished'] if kind == 'summary' else None
-        if state == 'completed' and (run['source_revision'] != job['revision'] or run['config_fingerprint'] != token):
+        if state == 'completed' and (run['source_revision'] != job['revision']
+                                     or run['config_fingerprint'] != token):
             state = 'stale'
         if 'blocked_reason' in run.keys() and run['blocked_reason']:
             state = 'blocked'
+    # ── 2. 대기 중 요청이 있으면 그것이 우선한다(모델 없음 = blocked). phase 는 3단계가 정한다 ──
     if pending is not None:
         state = 'blocked' if pending['blocked_reason'] else 'pending'
-        phase = 'waiting_resource' if pending['blocked_reason'] else 'waiting_worker'
-    if state in ('pending','queued','unavailable','stale','failed','cancelled','blocked'):
-        phase = kind+'_'+('waiting' if state in ('pending','queued','unavailable') else state)
-        if kind=='chapter' and state in ('failed','cancelled') and run and run['progress']>=.25:
-            phase = 'chapter_titles_'+state
+    # ── 3. 상태별 phase 이름 ──
+    if state in SETTLED_STATES:
+        suffix = 'waiting' if state in WAITING_STATES else state
+        phase = kind + '_' + suffix
+        if (kind == 'chapter' and state in ('failed', 'cancelled') and run
+                and run['progress'] >= CHAPTER_TITLES_PROGRESS):
+            phase = 'chapter_titles_' + state
     elif state == 'running':
-        phase = ('chapter_titles' if phase in ('loading','chapters','validating') else 'chapter_boundaries') if kind=='chapter' else 'summary_generation'
+        if kind == 'summary':
+            phase = 'summary_generation'
+        elif phase in CHAPTER_TITLE_PHASES:
+            phase = 'chapter_titles'
+        else:
+            phase = 'chapter_boundaries'
     return dict(state=state, phase=phase, error=error, finished=finished)

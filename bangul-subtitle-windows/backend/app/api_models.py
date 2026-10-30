@@ -1,0 +1,166 @@
+"""
+api_models.py - HTTP 요청 본문(JSON)의 모양을 정하는 Pydantic 모델 모음.
+
+전체 흐름에서의 위치:
+  frontend/*.js 가 보낸 JSON → FastAPI 가 여기 모델로 검사 → upload_routes·video_routes·
+  batch_download_routes 의 라우트 함수가 검사된 값을 받는다.
+  모양이 틀리면 FastAPI 가 422 로 거절하므로 라우트 함수까지 오지 않는다.
+
+원칙:
+  1. 모든 모델은 extra='forbid' 다. 모르는 필드가 오면 조용히 버리지 않고 거절한다.
+  2. 숫자 필드는 allow_inf_nan=False, strict=True 로 NaN·무한대·문자열 숫자를 막는다.
+  3. 목록 길이·문자열 길이 상한은 비정상적으로 큰 요청을 막는 방어선이다.
+     (근거 문서가 따로 없는 상한값이다. 화면은 이 값보다 훨씬 작은 요청만 보낸다.)
+
+주의 (바꾸면 안 되는 것):
+  - 클래스에 docstring 을 달지 않는다. Pydantic 은 docstring 을 JSON 스키마의 description 으로
+    넣는데, StartBody·SaveBody 스키마는 tests/fixtures/behavior_baseline.json 에 바이트 단위로
+    고정되어 있다. 설명은 # 주석으로만 단다.
+  - StartBody·SaveBody 는 main.py 에서도 다시 내보낸다(테스트가 main 에서 import 한다).
+
+의존: pydantic, config.DEFAULT_MODEL
+"""
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .config import DEFAULT_MODEL
+
+# 계획 키(plan_key)·사전 버전은 SHA256 16진 문자열이라 길이가 정확히 64자다.
+SHA256_HEX_LENGTH = 64
+
+
+# ---------------------------------------------------------------------------
+# 묶음 시작·재시작·초기화
+# ---------------------------------------------------------------------------
+
+# POST /api/batches/{id}/start
+#   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
+#   interval_seconds: '시간 간격' 분할의 간격(초). 옛 화면만 보낸다(upload_routes.start 참고).
+#   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 로 추정한다.
+class StartBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
+    interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
+    segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
+
+
+# POST /api/batches/{id}/restart, /api/videos/{id}/retry
+#   allow_from_beginning: 체크포인트를 쓸 수 없을 때 처음부터 다시 인식해도 된다는 사용자 확인.
+class RestartBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    allow_from_beginning: bool = False
+
+
+# POST /api/batches/{id}/reset
+#   plan_key: GET .../reset-plan 이 돌려준 계획 해시. 계획을 본 뒤 상태가 바뀌었으면 거절된다.
+#   confirm: 반드시 true. 실수로 보낸 요청을 막는다.
+class ResetBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    plan_key: str = Field(min_length=SHA256_HEX_LENGTH, max_length=SHA256_HEX_LENGTH)
+    confirm: Literal[True]
+
+
+# ---------------------------------------------------------------------------
+# 자막 저장·미리보기·재구성
+# ---------------------------------------------------------------------------
+
+# 자막 한 줄의 텍스트 변경. id 는 segments.id(또는 구조 편집 초안의 id).
+class Change(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str
+    text: str = Field(max_length=10000)
+
+
+# 구조 편집(나누기·합치기·시간 조정) 뒤의 자막 한 줄.
+#   start·end: 초 단위. source_ids: 이 줄이 덮는 원래 segments.id 목록.
+class SegmentEdit(Change):
+    start: float = Field(ge=0, allow_inf_nan=False, strict=True)
+    end: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    source_ids: list[str] = Field(max_length=100000)
+
+
+# PUT /api/videos/{id}/subtitles, POST /api/videos/{id}/preview
+#   revision: 화면이 불러온 저장 버전. DB 의 jobs.revision 과 다르면 409(다른 화면에서 저장됨).
+#   changes: 텍스트만 바꾼 줄. segments: 구조 편집 전체 초안. 둘을 함께 보내면 거절된다(Store.save).
+class SaveBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    changes: list[Change] = Field(max_length=100000)
+    segments: list[SegmentEdit] | None = Field(default=None, min_length=1, max_length=100000)
+
+
+# POST /api/videos/{id}/render (자막 입힌 MP4)
+class RenderBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+
+
+# POST /api/videos/{id}/reflow (읽기 좋게 다시 나누기 미리보기, 저장하지 않음)
+class ReflowBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    mode: Literal['auto', 'adaptive'] = 'adaptive'
+    segments: list[SegmentEdit] = Field(min_length=1, max_length=100000)
+
+
+# POST /api/videos/{id}/clip-retry (자막 한 줄 구간만 다시 인식)
+class ClipRetryBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0, strict=True)
+    segment_id: str = Field(min_length=1, max_length=128)
+
+
+# ---------------------------------------------------------------------------
+# 한국어 검토·용어 사전
+# ---------------------------------------------------------------------------
+
+# 검토 요청의 자막 한 줄. 일반 저장보다 텍스트 상한이 작다.
+class ReviewChange(Change):
+    text: str = Field(max_length=1000)
+
+
+# POST /api/videos/{id}/review (맞춤법·용어 검토, 저장하지 않음). 한 번에 최대 8줄.
+class ReviewBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=0)
+    segments: list[ReviewChange] = Field(min_length=1, max_length=8)
+
+
+# 사전 항목 한 쌍: 잘못 인식된 말 → 바른 말.
+class DictionaryPair(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    incorrect: str = Field(min_length=1, max_length=100)
+    correct: str = Field(min_length=1, max_length=100)
+
+
+# POST /api/videos/{id}/dictionary-candidates
+#   revision: 1 이상(사용자가 한 번은 저장해야 원본과 비교할 수정 내역이 생긴다).
+#   excluded_pairs: 사용자가 후보에서 뺀 쌍.
+class DictionaryCandidatesBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=1)
+    excluded_pairs: list[DictionaryPair] = Field(default_factory=list, max_length=1000)
+
+
+# POST /api/videos/{id}/dictionary-register
+#   dictionary_version: 후보 응답에 실려 온 사전 버전. 그 사이 사전이 바뀌었으면 거절된다.
+class DictionaryRegisterBody(DictionaryCandidatesBody):
+    dictionary_version: str = Field(min_length=SHA256_HEX_LENGTH, max_length=SHA256_HEX_LENGTH)
+    pairs: list[DictionaryPair] = Field(min_length=1, max_length=50)
+
+
+# ---------------------------------------------------------------------------
+# 일괄 다운로드
+# ---------------------------------------------------------------------------
+
+# POST /api/batches/{id}/downloads
+#   format·encoding: 자막 형식과 문자 인코딩. 허용값 검사는 BatchDownloads 가 한다.
+#   plan_key: GET .../download-plan 이 돌려준 계획 해시(batch_export_plan).
+#   allow_partial: 완료되지 않은 영상을 빼고 받는 것에 사용자가 동의했는지.
+class BatchDownloadBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    format: str
+    encoding: str = 'utf-8'
+    plan_key: str = Field(min_length=SHA256_HEX_LENGTH, max_length=SHA256_HEX_LENGTH)
+    allow_partial: bool = False

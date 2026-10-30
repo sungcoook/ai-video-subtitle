@@ -1,15 +1,43 @@
-"""Analysis endpoints share the application's existing token and origin guard."""
+"""
+analysis_routes.py - 영상 한 개의 목차·전체 요약 API.
+
+전체 흐름에서의 위치:
+  검토 화면의 목차 카드(frontend/analysis.js)·요약 카드(whole-summary.js)가 부른다.
+    GET/POST /api/videos/{id}/analysis (+ /cancel, /download) → Analyses (analysis_service)
+    GET/POST /api/videos/{id}/summary  (+ /cancel)            → Summaries (summary_service)
+  결과 단위는 영상 한 개다. 폴더(묶음) 전체를 합친 목차·요약은 만들지 않는다(AGENTS.md).
+  토큰·Origin 검사는 main.security_guard 가 모든 요청에 똑같이 건다.
+
+주의:
+  - 등록 순서(목차 GET·POST → 요약 3개 → 목차 cancel·download)는 tests/test_behavior_baseline.py
+    가 고정했다. 요약 라우트를 다른 모듈로 옮기면 이 순서를 지키려고 등록을 중간에서 쪼개야 해서
+    한 모듈에 둔다.
+  - main.create_app 은 이 함수를 미들웨어 등록보다 먼저, 지연 import 로 부른다.
+
+의존: analysis_status.current, analysis_exports, analysis_compat.saved_km101, analysis_topics.fingerprint
+"""
 from urllib.parse import quote
+
 from fastapi.responses import Response
 
-from .analysis_status import current
-from .analysis_exports import export_files, safe_stem, single_zip
 from .analysis_compat import saved_km101
+from .analysis_exports import export_files, safe_stem, single_zip
+from .analysis_status import current
 from .analysis_topics import fingerprint
 from .errors import DomainError
 
+# 목차 다운로드 형식 → (내보내기 파일 이름의 끝, Content-Type). zip 은 따로 만든다.
+DOWNLOAD_FORMATS = {
+    'txt':   ('.txt',           'text/plain; charset=utf-8'),
+    'json':  ('.analysis.json', 'application/json'),
+    'km101': ('.km101.json',    'application/json'),
+    'vtt':   ('.vtt',           'text/vtt; charset=utf-8'),
+}
+
 
 def register_analysis_routes(app):
+    """목차·요약 라우트를 등록한다. 서비스는 app.state.analyses·summaries 다."""
+
     @app.get('/api/videos/{job_id}/analysis')
     def status(job_id: str):
         return app.state.analyses.status(job_id)
@@ -36,20 +64,25 @@ def register_analysis_routes(app):
 
     @app.get('/api/videos/{job_id}/analysis/download')
     def download(job_id: str, format: str = 'txt'):
-        if format not in ('txt', 'zip', 'json', 'vtt', 'km101'):
+        """현재 목차 결과를 파일로 내려준다. 현재 결과가 없거나 낡았으면 409(current required=True).
+
+        km101·zip 은 저장된 호환 투영(saved_km101)을 함께 쓴다.
+        """
+        if format not in DOWNLOAD_FORMATS and format != 'zip':
             raise DomainError('목차 다운로드 형식이 유효하지 않습니다.')
         with app.state.store.connection() as db:
             db.execute('BEGIN')
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
-                config_fingerprint=fingerprint(app.state.analyses.model))['result']
+                             config_fingerprint=fingerprint(app.state.analyses.model))['result']
             compat = saved_km101(db, result) if format in ('km101', 'zip') else None
-        files = export_files(result,compat)
+        files = export_files(result, compat)
         if format == 'zip':
             filename = safe_stem(result['media']['filename']) + '.목차.zip'
             content, mime = single_zip(result, compat), 'application/zip'
         else:
-            suffix='.km101.json' if format=='km101' else '.analysis.json' if format=='json' else '.'+format
-            filename, content = next((n, v) for n, v in files.items() if n.endswith(suffix))
-            mime = {'txt': 'text/plain; charset=utf-8', 'json': 'application/json', 'km101':'application/json','vtt': 'text/vtt; charset=utf-8'}[format]
+            suffix, mime = DOWNLOAD_FORMATS[format]
+            filename, content = next((name, value) for name, value in files.items()
+                                     if name.endswith(suffix))
         return Response(content, media_type=mime,
-                        headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')})
+                        headers={'Content-Disposition': "attachment; filename*=UTF-8''"
+                                 + quote(filename, safe='')})
