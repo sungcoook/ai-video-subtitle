@@ -122,21 +122,21 @@
 
 | 영역 | 모듈 |
 |---|---|
-| 앱·보안 | `main.py`: FastAPI. 인스턴스 잠금, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일 |
-| 설정 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치 |
-| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
+| 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
+| 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그) |
+| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v1`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
 | 묶음·다운로드 | `batch_routes.py`, `batch_download*.py`, `batch_export_plan.py`, `download_names.py`, `history.py`, `reset_jobs.py`, `workflow_status.py` |
 | 목차 | `analysis_embedding.py`(Harrier), `analysis_boundaries.py`(전역 DP), `analysis_refinement.py`(v6 경계 보정), `analysis_generation.py`·`analysis_topics.py`(제목), `analysis_model*.py`(llama.cpp), `analysis_service.py`(요청·실행)·`analysis_status.py`(화면 상태 판정)·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`(결과 조립·km101 투영), `analysis_exports.py`, `analysis_routes.py` |
-| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py`, `summary_diagnostics.py` |
+| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py` |
 
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
-  - 핵심 로직: `app.js`
-  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`
+  - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
+  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `brand-easter-egg.js`
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
   - 라이트(2026-10-30 개편, 토스증권 화이트 모드 색 관계 참고): 바탕 `#F4F5F7`, 사이드바·검토 패널은 흰 카드, 회색 칩 `#F2F4F6`, 선택 칩 `#E8F3FF`, 주요 행동 `#1B64DA`

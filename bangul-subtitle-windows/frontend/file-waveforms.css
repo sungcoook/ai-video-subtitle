@@ -1,3 +1,6 @@
+/*
+ * file-waveforms.css - 처리 현황의 오디오 파형 진행률 칸(.file-waveform, .wave-canvas) 모양. file-waveforms.js가 그린다.
+ */
 /* Keep the real audio detail on the surrounding progress surface. */
 .file-waveform { position: relative; min-width: 0; pointer-events: none; }
 .wave-canvas { width: 100%; overflow: hidden; border: 0; border-radius: 0; background: transparent; }

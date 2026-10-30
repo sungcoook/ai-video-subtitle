@@ -1,3 +1,6 @@
+/*
+ * korean-review.css - 수정 모드 사전 교정 표시: 안내 줄(#korean-review-notice), 입력칸 뒤 주황 강조 층, 제안 버튼. korean-review.js가 그린다.
+ */
 #korean-review-notice { color: var(--color-warning-ink); background: var(--color-warning-surface); border-bottom: 1px solid var(--color-warning-border); padding: 8px 24px; font-size: 12px; line-height: 1.6; }
 .review-editor, .review-input { position: relative; min-width: 0; }
 .review-input { isolation: isolate; }

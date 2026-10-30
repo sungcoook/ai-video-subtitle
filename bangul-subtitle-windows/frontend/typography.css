@@ -1,3 +1,6 @@
+/*
+ * typography.css - 글자 역할(본문·제목·라벨·캡션)만 정한다. 머리말·패널 배치는 다른 파일이 맡는다.
+ */
 /* Shared type roles only. Header, panel and workflow placement remain intact. */
 body {
   font-family: var(--font-ui);

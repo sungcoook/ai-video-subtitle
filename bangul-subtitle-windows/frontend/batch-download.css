@@ -1,3 +1,6 @@
+/*
+ * batch-download.css - 묶음 전체 ZIP 다운로드 버튼·형식 메뉴·진행 상태·확인 대화상자 모양. batch-download.js가 그린다.
+ */
 /* Batch and single exports share the fixed results toolbar and portal tokens. */
 .actions #batch-download-start { height: var(--control-height); color: var(--color-primary-active); border-color: var(--color-border); background: var(--color-selected); }
 .actions #batch-download-start:hover:not(:disabled), .actions #batch-download-start[aria-expanded=true] { border-color: var(--color-primary); background: var(--color-selected); }

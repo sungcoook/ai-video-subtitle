@@ -1,3 +1,6 @@
+/*
+ * workspace-controls.css - 왼쪽 작업 설정 영역(.setup): 업로드·모델 선택·시작/일시중지 버튼·처리 현황 목록 모양(라이트/다크).
+ */
 .panel.setup { box-shadow: var(--shadow-sidebar); }
 :root[data-theme=dark] .panel.setup {
   background: var(--color-panel-surface);

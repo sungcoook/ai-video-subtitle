@@ -1,0 +1,383 @@
+// transcript.js - 오른쪽 검토 화면: 자막 목록 그리기, 문구 편집과 저장, 원본 비교·인식 원본 대화상자.
+//
+// 화면에서 맡는 부분: #file-name·#file-position·#segment-count, #subtitle-body/#subtitle-rows(자막 행 또는 빈 화면 안내),
+//   #edit·#save·#cancel·#compare 버튼, #compare-dialog(원본 비교), #recognition-dialog(인식 원본).
+// 부르는 API: PUT /api/videos/{id}/subtitles (저장. revision으로 다른 화면 저장과의 충돌을 서버가 확인한다)
+// 다른 파일과 주고받는 것:
+//   - app.js의 state·$·api·node·toast·timecode·dirty·draftChanges·editPayload, generation-controls.js의 updateControls·intervalLabel.
+//   - 행마다 ReviewPlayer.jumpButton(영상 위치로 이동), 편집 입력은 window.KoreanReview.attach(맞춤법 검토),
+//     구간 나누기·합치기는 window.SegmentEditor가 덧붙인다. 그린 뒤 AnalysisUI·KoreanReview·DictionaryLearning·
+//     SegmentEditor·SubtitleInputSize에 알린다.
+//   - inlineDiff는 segment-editor.js도 부른다. renderResult는 테스트도 직접 부른다.
+'use strict';
+
+// ─── 자막 목록 그리기 ───
+
+// 히브리·아랍·키릴 문자가 2자 이상 이어지면 "다른 문자 체계" 징후로 본다.
+// quality-analysis.js의 suspicious()와 같은 패턴이지만, 여기서는 겹치는 인식 원본에 "같은 종류"의 징후가 있는지만 본다
+// (원본에 U+FFFD와 이 문자가 함께 있으면 suspicious()와 판정이 갈리므로 그 함수로 대신하지 않는다).
+const OTHER_SCRIPT_PATTERN = /[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ff]{2}/u;
+const MAX_CAPTION_LENGTH = 10000;  // 편집 입력 한 칸의 최대 글자 수
+
+/**
+ * 읽기 화면용 자막 문구 요소. 줄 앞 공백은 숨긴 span으로 감싸 보이지 않게만 하고,
+ * DOM 글자(textContent)는 원문과 똑같이 유지한다(복사·검사 결과가 원문과 같도록).
+ */
+function reviewCaptionText(value) {
+  const content = node('div', 'segment-text');
+  let cursor = 0;
+  for (const match of value.matchAll(/^[^\S\r\n\u2028\u2029]+/gm)) {
+    content.append(document.createTextNode(value.slice(cursor, match.index)));
+    const space = node('span', 'review-leading-space', match[0]);
+    space.hidden = true;
+    space.setAttribute('aria-hidden', 'true');
+    content.append(space);
+    cursor = match.index + match[0].length;
+  }
+  content.append(document.createTextNode(value.slice(cursor)));
+  return content;
+}
+
+/** 결과가 없을 때 보일 빈 화면 제목·설명. 일시중지 계열 상태가 영상 상태 문구보다 우선한다. */
+function emptyStateText(job) {
+  let title = '검토할 자막을 기다리고 있습니다';
+  let text = '왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요. 완료된 영상은 처리 중에도 검토할 수 있습니다.';
+  if (job) {
+    if (job.state === 'completed') title = '인식된 자막이 없습니다';
+    else if (job.state === 'failed') title = '영상 처리에 실패했습니다';
+    else if (job.state === 'processing') title = '방울이가 영상을 보면서 자막을 만드는 중이에요';
+    else title = '자막 생성 대기 중';
+    let detail = '작업을 시작하면 이름순으로 처리됩니다.';
+    if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다.';
+    else if (job.state === 'processing') detail = '왼쪽 처리 현황에서 실제 진행 상태를 확인할 수 있습니다.';
+    text = job.error || detail;
+  }
+  if (job?.state === 'stop_requested') {
+    title = '일시중지 처리 중입니다';
+    text = state.batch.stop_notice || '일시중지되었습니다.';
+  }
+  if (job?.state === 'stopped') {
+    title = '자막 생성을 일시중지했습니다';
+    text = state.batch.restart_notice || '재시작하면 마지막 확정 체크포인트부터 이어서 생성합니다.';
+  }
+  return {title, text};
+}
+
+/**
+ * 저장 자막에 깨진 문자 징후가 있으면 '문자 확인 필요' 표시를 만든다(없으면 null).
+ * 같은 시간대의 인식 원본에도 같은 종류의 징후(U+FFFD 또는 다른 문자 체계)가 있는지 함께 알려,
+ * 인식 단계에서 생긴 것인지 편집에서 생긴 것인지 가늠하게 한다.
+ */
+function garbledWarning(segment) {
+  const issue = window.SubtitleQuality?.suspicious(segment.saved_text);
+  if (!issue) return null;
+  const replacement = segment.saved_text.includes('\uFFFD');
+  const overlaps = original => original.start < segment.end && original.end > segment.start;
+  const sameKind = original => replacement ? original.text.includes('\uFFFD') : OTHER_SCRIPT_PATTERN.test(original.text);
+  const matches = (state.result.recognition_original || []).some(original => overlaps(original) && sameKind(original));
+  const note = node('p', 'segment-warning', '문자 확인 필요');
+  note.title = issue + ' ' + (matches ? '겹치는 인식 원본에도 같은 종류의 문자가 있습니다.' : '겹치는 인식 원본과 저장 자막을 비교해주세요.');
+  return note;
+}
+
+/** 편집 모드의 구간 한 칸: 입력창(맞춤법 검토 연결), 시각, 구간 편집 도구. */
+function editableSegment(content, segment, index) {
+  const input = node('textarea');
+  input.rows = 1;
+  input.value = state.draft.get(segment.id) ?? segment.saved_text;
+  input.maxLength = MAX_CAPTION_LENGTH;
+  input.setAttribute('aria-label', `${segment.sequence}번 자막 문구`);
+  input.oninput = () => {
+    state.draft.set(segment.id, input.value);
+    window.KoreanReview?.changed(segment.id);
+    window.SegmentEditor?.changed();
+    updateControls();
+    ReviewPlayer.draftChanged();
+  };
+  content.append(window.KoreanReview ? KoreanReview.attach(input, segment) : input);
+  content.append(node('div', 'edit-segment-time', `${timecode(segment.start).replace(',','.')} ~ ${timecode(segment.end).replace(',','.')}`));
+  window.SegmentEditor?.attach(content, segment, index);
+}
+
+/**
+ * 선택 영상의 검토 화면을 처음부터 다시 그린다.
+ * 호출: 결과를 불러온 뒤, 영상·작업을 바꿀 때, 편집 시작·취소·저장 뒤, SSE에서 영상 상태가 바뀌었을 때
+ * 출력:
+ *   - 머리: 파일 이름·순번, 구간 수(분할 검토 필요 여부와 품질 지표는 title로)
+ *   - 결과가 없으면 빈 화면 안내(처리 중이면 방울이 그림), 있으면 구간 행(읽기 또는 편집 입력)
+ *   - state.reviewedJob에 그린 시점의 영상 상태를 적어 SSE가 다시 그릴지 판단하게 한다.
+ * 주의: 다시 그려도 스크롤 위치는 유지한다. 분할 진단값은 응답에만 두고 별도 화면을 만들지 않는다.
+ */
+function renderResult() {
+  ReviewPlayer.sync();
+  const job = state.batch?.jobs.find(item => item.id === state.selected);
+  state.reviewedJob = job ? {id: job.id, state: job.state} : null;
+  $('file-name').textContent = job?.name || '선택된 영상 없음';
+  $('file-name').title = job?.relative_path || '';
+  $('file-position').textContent = job ? `${job.position+1} / ${state.batch.jobs.length}` : '0 / 0';
+  const body = $('subtitle-body');
+  const rows = $('subtitle-rows');
+  const scroll = body.scrollTop;
+  rows.replaceChildren();
+  rows.dataset.chaptersKey = '';
+  body.dataset.gapKey = '';
+  const segments = state.result?.segments || [];
+  const quality = state.result?.segmentation_quality;
+  $('segment-count').textContent = `${segments.length}개 구간${quality?.needs_review?' · 분할 검토 필요':''}`;
+  $('segment-count').title = quality ? `현재 저장본 · ${quality.fragmented_cues}개 구간의 과분할 징후 · 1초 미만 ${quality.short_under_1s}개 · 긴 구간 ${Math.max(quality.long_over_8s,quality.long_over_48chars)}개 · 읽기 부담 ${quality.high_reading_speed}개` : job?.segmentation_note || '';
+  const emptyResult = !job || !state.result || job.state !== 'completed' || !segments.length;
+  body.classList.toggle('has-empty-state', emptyResult);
+  if (emptyResult) {
+    const empty = node('div', 'empty-state');
+    const {title, text} = emptyStateText(job);
+    if (job?.state === 'processing') {
+      const image = node('img', 'processing-mascot');
+      image.src = appURL('/assets/images/bangwooli_working.png?v=c17a20eb');
+      image.alt = '노트북으로 자막을 만드는 방울이';
+      image.width = 180;
+      image.height = 180;
+      empty.append(image);
+    }
+    empty.append(node('h3', '', title), node('p', '', text));
+    rows.append(empty);
+  } else {
+    const fragment = document.createDocumentFragment();
+    if (state.editing) window.SegmentEditor?.toolbar(fragment);
+    for (const [index, segment] of segments.entries()) {
+      const row = node('div', 'segment');
+      row.dataset.segment = segment.id;
+      row.append(node('span', 'segment-number', String(segment.sequence).padStart(3, '0')));
+      row.append(ReviewPlayer.jumpButton(segment));
+      const content = node('div', 'segment-content');
+      if (state.editing) {
+        editableSegment(content, segment, index);
+      } else {
+        content.append(reviewCaptionText(segment.saved_text));
+        const warning = garbledWarning(segment);
+        if (warning) content.append(warning);
+      }
+      row.append(content);
+      fragment.append(row);
+    }
+    rows.append(fragment);
+  }
+  updateControls();
+  window.AnalysisUI?.rendered();
+  body.scrollTop = scroll;
+  ReviewPlayer.rendered();
+  window.KoreanReview?.sync();
+  window.DictionaryLearning?.sync();
+  window.SegmentEditor?.refresh();
+  window.SubtitleInputSize?.fitAll();
+}
+
+// ─── 저장 ───
+
+/** 한글 조합(IME) 중인 입력창이 있는지. korean-review.js가 조합 중 입력창에 data-composing을 붙인다. */
+function composingInput() {
+  return $('subtitle-body').querySelector('textarea[data-composing]');
+}
+
+/**
+ * 편집 초안을 저장한다(PUT /api/videos/{id}/subtitles, 들고 있는 revision과 함께).
+ * 호출: #save 버튼
+ * 주의:
+ *   - 한글 조합 중이면 저장하지 않는다. 조합 중 요청을 보내거나 응답으로 입력창을 바꾸면 조합이 깨진다.
+ *   - 요청을 보낸 뒤에도 사용자는 계속 입력하고, 맞춤법 교정이 초안을 고칠 수 있다.
+ *     그래서 응답이 오면 "마지막 저장본"만 응답으로 바꾸고 화면의 초안은 그대로 둔다.
+ *     그 사이 바뀐 것이 있거나(dirty) 조합 중이면 편집 모드를 유지하고 다시 저장하라고 알린다.
+ *     바뀐 것이 없을 때만 초안을 저장본으로 맞추고 읽기 화면으로 돌아간다.
+ *   - 다른 화면이 먼저 저장했으면 서버가 revision 충돌로 거절하고, 그 문구를 알림으로 보인다.
+ *   - 문구가 바뀐 구간이 있었으면 사전 학습(DictionaryLearning)에 저장 결과를 넘긴다(학습 제외 항목 포함).
+ */
+async function save() {
+  if (state.busy || !state.editing || !dirty()) return;
+  if (composingInput()) {
+    toast('한글 입력을 완료한 후 변경 저장을 눌러주세요.');
+    return;
+  }
+  const changes = draftChanges();
+  const excluded = window.KoreanReview?.learningExclusions() || [];
+  const jobId = state.selected;
+  state.busy = true;
+  updateControls();
+  try {
+    const result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...editPayload()})});
+    if (window.SegmentEditor?.active()) SegmentEditor.accepted(result);
+    else state.result = result;
+    const composing = Boolean(composingInput());
+    if (dirty() || composing) {
+      state.editing = true;
+      ReviewPlayer.draftChanged();
+      window.KoreanReview?.sync();
+      toast('요청한 내용은 저장했습니다. 이후 입력은 초안으로 유지됩니다. 입력 완료 후 다시 저장해주세요.');
+    } else {
+      state.draft = new Map(result.segments.map(segment => [segment.id, segment.saved_text]));
+      state.editing = false;
+      renderResult();
+      toast('변경사항을 저장했습니다.');
+    }
+    if (changes.length) window.DictionaryLearning?.afterSave(jobId, result.job.revision, excluded);
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    state.busy = false;
+    updateControls();
+  }
+}
+
+// ─── 원본 비교 ───
+
+// 이 칸 수(앞뒤 공통 부분을 뺀 두 문구 길이의 곱)를 넘으면 LCS 표를 만들지 않는다.
+// 표는 칸마다 4바이트(Uint32)라 25만 칸이면 약 1MB. 아주 긴 구간에서 화면이 멈추지 않게 하는 상한이다.
+const INLINE_DIFF_MAX_CELLS = 250000;
+
+/**
+ * 두 문구의 글자 단위 차이를 [왼쪽 조각들, 오른쪽 조각들]로 돌려준다. 조각은 {text, changed}.
+ * 호출: 원본 비교(showCompare), segment-editor.js의 구조 편집 비교
+ * 알고리즘:
+ *   1. 같으면 바로 돌려준다.
+ *   2. 앞뒤 공통 부분(prefix·suffix)을 떼어 내 비교할 가운데만 남긴다.
+ *   3. 가운데 부분의 최장 공통 부분열(LCS) 표를 뒤에서부터 채우고, 앞에서부터 따라가며
+ *      같은 글자는 바뀌지 않음, 한쪽에만 있는 글자는 바뀜으로 붙인다.
+ *   4. 가운데가 너무 크면(INLINE_DIFF_MAX_CELLS 초과) 가운데 전체를 바뀜으로 표시한다.
+ * 주의: Array.from으로 나눠 이모지 같은 서로게이트 쌍을 한 글자로 다룬다. 붙어 있는 같은 종류 조각은 합친다.
+ */
+function inlineDiff(before, after) {
+  if (before === after) return [[{text: before, changed: false}], [{text: after, changed: false}]];
+  const beforeChars = Array.from(before);
+  const afterChars = Array.from(after);
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < beforeChars.length && prefix < afterChars.length && beforeChars[prefix] === afterChars[prefix]) prefix++;
+  while (
+    suffix < beforeChars.length - prefix
+    && suffix < afterChars.length - prefix
+    && beforeChars[beforeChars.length - 1 - suffix] === afterChars[afterChars.length - 1 - suffix]
+  ) suffix++;
+  const x = beforeChars.slice(prefix, beforeChars.length - suffix);
+  const y = afterChars.slice(prefix, afterChars.length - suffix);
+  const left = [];
+  const right = [];
+  function append(parts, text, changed) {
+    if (!text) return;
+    if (parts.length && parts[parts.length - 1].changed === changed) parts[parts.length - 1].text += text;
+    else parts.push({text, changed});
+  }
+  append(left, beforeChars.slice(0, prefix).join(''), false);
+  append(right, afterChars.slice(0, prefix).join(''), false);
+  if (x.length * y.length > INLINE_DIFF_MAX_CELLS) {
+    append(left, x.join(''), true);
+    append(right, y.join(''), true);
+  } else {
+    // lcs[i][j] = x[i..]와 y[j..]의 최장 공통 부분열 길이
+    const lcs = Array.from({length: x.length + 1}, () => new Uint32Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i--) {
+      for (let j = y.length - 1; j >= 0; j--) {
+        lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) {
+        append(left, x[i], false);
+        append(right, y[j], false);
+        i++;
+        j++;
+      } else if (i < x.length && (j === y.length || lcs[i + 1][j] >= lcs[i][j + 1])) {
+        append(left, x[i++], true);
+      } else {
+        append(right, y[j++], true);
+      }
+    }
+  }
+  append(left, suffix ? beforeChars.slice(-suffix).join('') : '', false);
+  append(right, suffix ? afterChars.slice(-suffix).join('') : '', false);
+  return [left, right];
+}
+
+/**
+ * 원본 비교 대화상자: 구간마다 AI 생성 원본(original_text)과 마지막 저장본(saved_text)을 나란히, 차이를 del/ins로 보인다.
+ * 구조 편집(나누기·합치기)이 있으면 SegmentEditor.compare가 대신 그린다.
+ * 바뀐 행은 state.changed에 모아 이전/다음 변경 버튼(moveDiff)이 오간다.
+ */
+function showCompare() {
+  const root = $('diff-body');
+  root.replaceChildren();
+  if (window.SegmentEditor?.compare(root)) return;
+  state.changed = [];
+  state.diffIndex = -1;
+  const job = state.result.job;
+  // 자동 분할이고 재구성(reflow)도 안 했으면 원본이 곧 인식 결과다. 아니면 분할 방식으로 재구성한 원본과 비교한다.
+  const plainOriginal = job.interval_seconds == null && !['sentence', 'adaptive'].includes(job.segmentation_mode) && !job.segmentation_timing?.includes('reflow');
+  $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${intervalLabel(job.interval_seconds,job.segmentation_mode)}로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
+  for (const segment of state.result.segments) {
+    const changed = segment.original_text !== segment.saved_text;
+    const row = node('div', `diff-row${changed?' changed':''}`);
+    row.dataset.segment = segment.id;
+    if (changed) state.changed.push(row);
+    const parts = inlineDiff(segment.original_text, segment.saved_text);
+    for (let side = 0; side < 2; side++) {
+      const cell = node('div', 'diff-cell');
+      cell.append(node('div', 'diff-meta', `${segment.sequence} · ${timecode(segment.start)} → ${timecode(segment.end)}${changed?(side?' · ＋ 수정':' · − 원본'):''}`));
+      for (const part of parts[side]) cell.append(node(part.changed ? (side ? 'ins' : 'del') : 'span', '', part.text));
+      row.append(cell);
+    }
+    root.append(row);
+  }
+  if (!state.result.segments.length) root.append(node('p', 'diff-empty', '인식된 자막 구간이 없습니다.'));
+  $('diff-count').textContent = `전체 ${state.result.segments.length}개 구간 · 변경 ${state.changed.length}개`;
+  $('diff-prev').disabled = $('diff-next').disabled = !state.changed.length;
+  $('compare-dialog').showModal();
+}
+
+/** 인식 원본 대화상자: 분할·편집 전 음성 인식 결과(recognition_original)를 그대로 보인다. */
+function showRecognition() {
+  const body = $('recognition-body');
+  body.replaceChildren();
+  const original = state.result?.recognition_original || [];
+  for (const [index, segment] of original.entries()) {
+    const row = node('div', 'segment');
+    row.append(node('span', 'segment-number', String(index + 1)));
+    const content = node('div');
+    content.append(node('div', 'segment-time', `${timecode(segment.start)} --> ${timecode(segment.end)}`), node('div', 'segment-text', segment.text));
+    row.append(content);
+    body.append(row);
+  }
+  if (!original.length) body.append(node('p', 'diff-empty', '원본 인식 구간이 없습니다.'));
+  $('recognition-dialog').showModal();
+}
+
+/** 원본 비교에서 이전(-1)·다음(+1) 바뀐 행으로 강조를 옮기고 가운데로 스크롤한다. 끝에서는 반대편으로 돈다. */
+function moveDiff(step) {
+  if (!state.changed.length) return;
+  state.changed[state.diffIndex]?.classList.remove('target');
+  state.diffIndex = (state.diffIndex + step + state.changed.length) % state.changed.length;
+  const row = state.changed[state.diffIndex];
+  row.classList.add('target');
+  row.scrollIntoView({block: 'center'});
+}
+
+// ─── 이벤트 연결 ───
+
+$('view-recognition').onclick = showRecognition;
+$('close-recognition').onclick = () => $('recognition-dialog').close();
+$('edit').onclick = () => {
+  state.editing = true;
+  window.SegmentEditor?.begin();
+  renderResult();
+  $('subtitle-body').querySelector('textarea')?.focus();
+};
+$('save').onclick = save;
+$('cancel').onclick = () => {
+  if (dirty() && !confirm('저장되지 않은 변경사항을 취소할까요?')) return;
+  window.SegmentEditor?.cancel();
+  state.draft = new Map(state.result.segments.map(segment => [segment.id, segment.saved_text]));
+  state.editing = false;
+  renderResult();
+};
+$('compare').onclick = showCompare;
+$('close-compare').onclick = () => $('compare-dialog').close();
+$('diff-prev').onclick = () => moveDiff(-1);
+$('diff-next').onclick = () => moveDiff(1);

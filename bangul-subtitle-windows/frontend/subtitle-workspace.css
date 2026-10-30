@@ -1,3 +1,6 @@
+/*
+ * subtitle-workspace.css - 자막 검토 화면(결과 영역·파일 이동·자막 행·입력칸·비교 대화상자)과 공통 상호작용 상태 모양.
+ */
 /* Review workspace and shared interaction states. No format-specific state. */
 .results .section-heading { margin-bottom: 10px; }
 .results .section-heading h2 { border: 0; padding: 0; }

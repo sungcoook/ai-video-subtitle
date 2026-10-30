@@ -1,3 +1,6 @@
+/*
+ * portal.css - 작업 화면 공통 부품(패널·구획 제목·버튼·입력 등)의 배치. 색 값은 tokens.css에 있다.
+ */
 /* Portal component layout. Semantic values are defined in tokens.css. */
 body { background: var(--bg); }
 .panel { border-color: var(--color-border); box-shadow: none; }

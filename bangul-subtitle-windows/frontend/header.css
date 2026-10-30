@@ -1,3 +1,6 @@
+/*
+ * header.css - 화면 맨 위 머리말(.app-header): 제품 이름·방울이 캐릭터·연결 표시·테마 스위치·서버 종료 버튼 배치.
+ */
 /* Product and institution share the blue workspace frame. */
 .app-header {
   height: 64px;

@@ -1,3 +1,6 @@
+/*
+ * dictionary-learning.css - 저장 뒤 "수정한 표현을 사전에 추가할까요?" 패널(#dictionary-learning) 모양. dictionary-learning.js가 그린다.
+ */
 #dictionary-learning { padding: 12px 24px; background: var(--color-surface-subtle, #f6f9fc); border-bottom: 1px solid var(--color-border); font-size: 12px; }
 .learning-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .learning-heading strong { font-size: 13px; }

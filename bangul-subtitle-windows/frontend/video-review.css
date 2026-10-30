@@ -1,3 +1,6 @@
+/*
+ * video-review.css - 검토 화면의 원본 영상 플레이어(#review-player)·영상 위 자막·자막 따라가기 모양. video-review.js가 그린다.
+ */
 /* Hide the installed Video Speed Controller's page overlay, including its shadow host. */
 .vsc-controller, vsc-controller { display: none !important; visibility: hidden !important; pointer-events: none !important; }
 .review-player { flex: 0 0 auto; border-bottom: 1px solid var(--color-border); padding: 10px 20px 12px; background: var(--color-surface-subtle); }

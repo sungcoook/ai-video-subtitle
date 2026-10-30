@@ -1,3 +1,6 @@
+/*
+ * history.css - "기록 관리" 대화상자(#history-dialog)와 기록 행 모양. history.js가 그린다.
+ */
 .setup #manage-history { --color-sidebar-button-border:var(--color-sidebar-ink); height:34px; flex-shrink:0; padding:0 9px; font-size:12px; border-color:var(--color-sidebar-ink); }
 #history-dialog { width:min(760px,94vw); height:min(720px,86vh); height:min(720px,86dvh); }
 .history-note { margin:0; padding:12px 20px; font-size:12px; line-height:1.7; color:var(--color-muted); border-bottom:1px solid var(--color-divider); }

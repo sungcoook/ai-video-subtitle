@@ -1,3 +1,6 @@
+/*
+ * workspace-shell.css - 작업 화면 전체 틀과 검토 영역 면 구성, 선택 색, 테마 전환 중(.theme-changing) 색 애니메이션 끄기.
+ */
 /* Workspace composition and review surfaces. Palette lives in tokens.css. */
 body { background:var(--color-canvas); }
 ::selection { background:var(--color-selected); color:var(--color-ink); }

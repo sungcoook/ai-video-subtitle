@@ -1,3 +1,6 @@
+/*
+ * analysis.css - 목차·전체 요약 패널(.review-overview), 목차 목록과 자막 사이 목차 제목(.transcript-chapter) 모양. analysis.js·whole-summary.js가 그린다.
+ */
 .review-heading-actions {display:flex;gap:6px;align-items:center}
 .result-top .review-heading-actions button {height:30px;padding:0 10px;font-size:12px}
 .analysis-panel {margin:0;padding:0;overflow:visible}

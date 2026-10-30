@@ -48,17 +48,29 @@
 | 2 | 레거시 음성 인식 경로 삭제 | 완료. `qwen_asr.py`·Qwen 정렬기 경로·komix 변환·large-v3/Korean-turbo 별칭을 삭제. 과거 모델 기록은 `unsupported`로 목록·결과·수정 가능, 새 추론은 409. unittest 368개 통과(1 SKIP) |
 | 3 | 레거시 목차·요약 코드 삭제, 상속 평탄화 | 완료. `analysis.py`·`analysis_legacy.py`·`analysis_wire.py`·`summary_source.py` 삭제, `Analyses` 상속 제거, 화면 상태 판정을 `analysis_status.py`로 분리. v2 검증기·키워드 추출·요약 조건 정규식·0.6B/0.8B 프로필·비교 스크립트 삭제. 운영 DB 복사본에서 옛/새 상태 판정 결과 동일(완료 영상 26개: 갱신 필요 23, 실패 3). unittest 335개 통과(1 SKIP) |
 | 4 | 공통 보조 기능 정리 | 완료. `file_safety.py`(링크 검사·안전 폴더·SHA256·원자적 쓰기), `json_text.py`(정렬/비정렬 압축 JSON), `diagnostics.py`(JSONL 진단 로그, 옛 summary_diagnostics), `DomainError(code=)` 인자 추가. pickle 저장이 없음을 확인해 `__module__='backend.app.store'` 위장과 store 재수출을 제거. `normalize_changes`를 segment_edits로 옮겨 store↔segment_edits 순환 import 해소. unittest 334개 통과 |
-| 5 | 백엔드 큰 파일 분리 | 예정 |
-| 6 | 백엔드 서식·이름·상수·한글 주석 | 예정 |
-| 7 | 프런트엔드 정리 | 예정 |
+| 5 | 백엔드 큰 파일 분리 | 완료(단계 6과 함께). `main.py`→`api_models`·`instance_lock`·`upload_routes`·`video_routes`, `store.py`→`store_schema`. 긴 함수(경계 DP·특징, 요약 생성, 제목 생성, 자막 재구성, 초기화 manifest, ZIP 생성)를 단계 함수로 분리. 라우트 등록 순서·DTO 스키마 바이트 동일 |
+| 6 | 백엔드 서식·이름·상수·한글 주석 | 완료. 백엔드 전 모듈과 루트 스크립트·bat에 한글 머리 설명·구획·docstring. 영역별로 원본과 같은 입력을 돌려 결과 비교(자막 재구성 250건, 경계 3,240건, 보정 400건, 요약 75 시나리오, 업로드 ASGI 1,152건, 초기화 4종, bat 출력) — 모두 동일 |
+| 7 | 프런트엔드 정리 | 완료. `app.js`(380줄 압축)를 `app.js`·`queue-view.js`·`generation-controls.js`·`upload.js`·`transcript.js`·`downloads.js`로 분리(classic defer, 토큰 11,085개 동일 확인 후 분리). 다른 JS 15개·CSS 18개 한글 주석. 죽은 `quality-review.js`·`quality-review.css` 삭제. Node 7, Playwright 23, CDP 전부 통과(파형 3회 연속) |
 | 8 | 테스트 정리 | 예정 |
 | 9 | 문서·체크섬·최종 검증 | 예정 |
 | 10 | 코드 정독 가이드 | 예정 |
 
 ## 보류
 
+- 계획의 단계 4~6을 파일마다 한 번에 처리했다(서식·이름·상수·주석·분리). 같은 파일을 여러 번 고치지 않기 위해서다. 커밋은 영역별(앱 골격·음성 인식·목차/요약·입력/설치·프런트)로 나눴다.
+- 같은 시간대에 6명의 helper가 서로 겹치지 않는 파일을 나눠 작업했고, 통합 뒤 전체 검사를 한 번에 돌렸다.
+- `request_stop`과 `finish_batch`의 묶음 상태 계산은 의미가 달라 합치지 않았다(공통 마지막 단계만 `_finished_state`로 추출).
+- term_dictionary 백업 쓰기, 모델 이력 JSON 쓰기는 `atomic_write_bytes`로 바꾸지 않았다(임시 파일 재검증·줄바꿈 바이트가 달라짐).
+- setup/start bat의 Python 후보 목록은 두 파일의 후보와 검사가 달라 합치지 않았다.
+- `app.js`의 다른 문자 체계 정규식은 `SubtitleQuality.suspicious`와 판정이 달라 대체하지 않았다.
 - 텍스트 모델·Harrier 가중치의 SHA256 계산은 블록마다 취소 검사(check())를 하므로 `sha256_file`로 합치지 않았다.
 
-## 발견한 결함
+## 발견한 결함 (리팩토링 중 기록, 아직 고치지 않음)
 
-(없음)
+- `worker._recover_operation`: 목차 상태 저장 실패 때 화면 문구가 "요약 상태 저장에 실패했습니다"이다(목차인데 요약). → 단계 9 뒤 별도 fix 커밋 대상.
+- 요약 캐시 키(`summary_generation._SummaryRun.request`)에 진행 표시 dict가 들어 있다. 같은 입력이면 재현되어 재개는 정상이지만, 진행 필드를 바꾸면 지문은 그대로인데 기존 캐시가 조용히 무효가 된다.
+- `summary_service.cancel`은 `BEGIN IMMEDIATE` 없이 잠금만 잡는다(목차 cancel과 다름).
+- 제목 생성의 분할 재시도가 오류 문구 `'문맥 한도'` 포함 여부에 의존한다(전용 오류 코드가 없다).
+- `clip_retry.execute`의 전사 옵션이 `Worker.inference_options`와 같은 값을 따로 들고 있다.
+- `subtitle_reflow.fragmented_indices`의 `mode` 인자는 판정에 쓰이지 않는다.
+- `analysis.js`의 `legacySummary`는 현재 백엔드에서 항상 null이다. `tests/run_analysis_browser.py`가 그 경로를 검사하므로 남겨 두었다.
