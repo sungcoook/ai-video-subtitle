@@ -1,6 +1,15 @@
 @echo off
 setlocal
 chcp 65001 >nul
+REM =====================================================================
+REM start_windows.bat - 방울자막 시작 순서. 방울자막 실행.bat 이 이 파일을 부른다.
+REM 순서: 1. 배너 출력(/banner-only 이면 여기서 끝, 검사용)
+REM       2. 패키지까지 갖춘 Python 찾기, 없으면 setup_windows.bat /auto 로 .venv 설치
+REM       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
+REM       4. 요약과 목차 모델 확인, 없으면 prepare_analysis.bat /auto 로 받기
+REM       5. run_windows.py 실행(서버 시작 후 Chrome 열기)
+REM 처음 한 번은 인터넷이 필요하고, 그 뒤로는 확인만 하고 바로 시작한다.
+REM =====================================================================
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUNBUFFERED=1"
 cd /d "%~dp0"
@@ -8,6 +17,9 @@ cd /d "%~dp0"
 if exist "bangwooli-banner.txt" type "bangwooli-banner.txt"
 if /i "%~1"=="/banner-only" exit /b 0
 
+REM -- 2. 바로 쓸 수 있는 Python 찾기 --
+REM 후보마다 use_ready_python 이 windows_environment.py --check 로 고정 버전 패키지를 확인한다.
+REM 후보 목록은 setup_windows.bat 과 거의 같다(차이와 그대로 둔 이유는 그 파일 설명 참고).
 echo 방울자막 실행 환경을 확인합니다...
 set "BANGUL_PYTHON="
 if exist ".venv\Scripts\python.exe" call :use_ready_python ".venv\Scripts\python.exe"
@@ -34,6 +46,7 @@ if not defined BANGUL_PYTHON (
   set "BANGUL_PYTHON=%CD%\.venv\Scripts\python.exe"
 )
 
+REM -- 3. 음성 인식 모델(Small, Medium, Large) --
 echo 패키지 확인 완료. 방울자막을 시작합니다...
 "%BANGUL_PYTHON%" -B download_models.py --check >nul
 if errorlevel 1 (
@@ -41,16 +54,24 @@ if errorlevel 1 (
   "%BANGUL_PYTHON%" -u -B download_models.py
   if errorlevel 1 goto :failed
 )
+REM -- 4. 요약과 목차 모델 --
+REM prepare_analysis.py --check 종료 코드: 0 준비됨, 1 받아야 함, 2 설정 오류(중단)
+REM errorlevel N 은 N 이상이라는 뜻이라 2 를 먼저 검사한다.
 set "BANGUL_PREPARE_ANALYSIS="
 "%BANGUL_PYTHON%" -B prepare_analysis.py --check
 if errorlevel 2 goto :failed
 if errorlevel 1 set "BANGUL_PREPARE_ANALYSIS=1"
 if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
 if errorlevel 1 goto :failed
+REM -- 5. 서버 시작과 Chrome. 창을 닫거나 Ctrl+C 로 끝낼 때까지 여기서 기다린다 --
 "%BANGUL_PYTHON%" -B run_windows.py
 if errorlevel 1 goto :failed
 exit /b 0
 
+REM ---------------------------------------------------------------------
+REM use_ready_python 경로: 경로가 있고 패키지 확인을 통과하면 BANGUL_PYTHON 에 기록한다.
+REM 맞지 않아도 다음 후보로 넘어가도록 항상 0을 돌려준다.
+REM ---------------------------------------------------------------------
 :use_ready_python
 if not exist "%~1" exit /b 0
 "%~1" -B windows_environment.py --check >nul 2>nul
@@ -58,6 +79,7 @@ if errorlevel 1 exit /b 0
 set "BANGUL_PYTHON=%~1"
 exit /b 0
 
+REM failed: 실패 안내와 기록 위치. 창이 바로 닫히지 않게 pause 한다.
 :failed
 echo.
 echo 방울자막을 시작하지 못했습니다. .state\setup.log와 .state\launcher.log를 확인하세요.

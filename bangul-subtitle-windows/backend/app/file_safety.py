@@ -12,6 +12,7 @@ file_safety.py - 앱이 소유한 파일·폴더만 안전하게 읽고 쓰기 �
   regular_media_file() 원본 영상 경로가 링크 없는 일반 파일인지 확인
   safe_directory()     작업 ID 로 만든 하위 폴더 경로가 안전한지 확인
   sha256_file()        큰 파일의 SHA256
+  WINDOWS_RESERVED_NAME Windows 예약 장치 이름 정규식
   atomic_write_bytes() 임시 파일에 쓰고 fsync 후 바꿔치기(중간에 꺼져도 반쯤 쓴 파일이 남지 않음)
 """
 import hashlib
@@ -25,6 +26,9 @@ from .errors import DomainError
 
 MIB = 1024 * 1024
 SAFE_IDENTIFIER = re.compile(r'[A-Za-z0-9_-]{1,128}')   # 작업 폴더 이름으로 쓸 수 있는 ID
+# Windows 예약 장치 이름(CON, NUL, COM1 …). 확장자가 붙어도(NUL.txt) 같은 장치를 가리킨다.
+# 업로드 원본 이름 거부(upload_storage)와 다운로드 이름 보정(download_names)이 함께 쓴다.
+WINDOWS_RESERVED_NAME = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', re.I)
 
 
 def is_link(path):

@@ -1,4 +1,25 @@
-"""Windows launcher for the offline Bangul Subtitle application."""
+"""
+run_windows.py - 방울자막 Windows 실행기. 서버 프로세스를 띄우고 Chrome 으로 화면을 연다.
+
+전체 흐름에서의 위치:
+  방울자막 실행.bat → start_windows.bat(환경·모델 확인) → `python run_windows.py`(이 파일, 실행기)
+    → 자식 프로세스 `python run_windows.py --serve PORT`(uvicorn + backend.app.main.create_app)
+    → Chrome 이 http://127.0.0.1:PORT/ 를 연다.
+
+실행기의 순서(main):
+  1. configure_environment: .state·workspace 폴더, 용어 사전 시드, 오프라인 환경 변수, 모델 경로.
+  2. launcher_lock: .state/launcher.lock 을 잡는다. 압축을 푼 폴더 하나에 실행기는 하나만 돈다.
+     못 잡으면 다른 실행기가 서버를 띄우는 중이다. 최대 30초 기다렸다가 그 서버를 Chrome 으로 연다.
+  3. 이미 떠 있는 방울자막(8000~8020 중 /api/config 가 응답하는 포트)이 있으면 그 주소를 연다.
+  4. 없으면 8000~8020 중 비어 있는 첫 포트로 자식 서버를 띄운다(서버 기록: .state/server.log).
+  5. .state/server.json 에 {실행기 pid, 서버 pid, 포트}를 쓴다.
+  6. /api/config 가 응답할 때까지 최대 120초 기다린 뒤 Chrome 을 연다.
+     Chrome 은 전용 프로필 .state/chrome-profile 로 열어 사용자의 평소 Chrome 설정과 섞이지 않게 한다.
+  7. 서버가 끝날 때까지 기다린다. Ctrl+C 나 화면의 서버 종료로 끝나면 stop_server 가 서버를
+     정상 종료(CTRL_BREAK → 15초 → terminate → 5초 → kill)시키고, 내가 쓴 server.json 만 지운다.
+
+의존: 표준 라이브러리, (자식에서만) uvicorn·backend.app.main
+"""
 
 from __future__ import annotations
 
@@ -24,12 +45,19 @@ WORKSPACE = ROOT / "workspace"
 LOG_PATH = STATE / "launcher.log"
 SERVER_LOG_PATH = STATE / "server.log"
 SERVER_INFO_PATH = STATE / "server.json"
-HOST = "127.0.0.1"
-PORTS = range(8000, 8021)
-STARTUP_TIMEOUT = 120
+HOST = "127.0.0.1"                          # 이 PC 안에서만 접속한다
+PORTS = range(8000, 8021)                   # 8000~8020 중 첫 빈 포트를 쓴다
+STARTUP_TIMEOUT = 120                       # 서버가 /api/config 에 응답할 때까지 기다리는 초
+OTHER_LAUNCHER_TIMEOUT = 30                 # 다른 실행기가 띄우는 서버를 기다리는 초
+DICTIONARY_SEED_MAX_BYTES = 1024 * 1024     # term_dictionary 의 1MiB 제한과 같다
 
+
+# ---------------------------------------------------------------------------
+# 환경 준비
+# ---------------------------------------------------------------------------
 
 def write_log(message: str) -> None:
+    """CMD 창에 보여 주고 .state/launcher.log 에 시각과 함께 남긴다."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     line = f"[{stamp}] {message}"
     print(message, flush=True)
@@ -38,7 +66,8 @@ def write_log(message: str) -> None:
 
 
 def _valid_dictionary_seed(raw: bytes) -> bool:
-    if not raw or len(raw) > 1024 * 1024:
+    """시드 CSV 가 'incorrect,correct' 머리 행과 2열 행으로만 되어 있는지(자세한 검증은 앱이 한다)."""
+    if not raw or len(raw) > DICTIONARY_SEED_MAX_BYTES:
         return False
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
@@ -50,7 +79,12 @@ def _valid_dictionary_seed(raw: bytes) -> bool:
 
 
 def prepare_term_dictionary() -> Path:
-    """Seed the ignored per-install dictionary without replacing user data."""
+    """설치본마다 쓰는 용어 사전 workspace/dictionaries/korean_terms.csv 를 처음 한 번만 만든다.
+
+    순서: 이미 있으면 그대로(사용자 데이터는 덮어쓰지 않음) → backend/dictionaries 의
+          korean_terms.csv, korean_terms.example.csv 중 올바른 첫 파일을 복사 → 둘 다 없으면 머리 행만.
+    출력: 사전 경로. configure_environment 가 SUBTITLE_TERM_DICTIONARY 로 앱에 알려 준다.
+    """
     dictionary = WORKSPACE / "dictionaries" / "korean_terms.csv"
     dictionary.parent.mkdir(parents=True, exist_ok=True)
     if dictionary.exists():
@@ -85,6 +119,13 @@ def prepare_term_dictionary() -> Path:
 
 
 def configure_environment() -> None:
+    """자식 서버가 물려받을 환경 변수를 정한다.
+
+    - 작업 폴더·용어 사전 경로, 허용 Host(이 PC 주소만)
+    - HF_HUB_OFFLINE 등: 실행 중에는 인터넷에서 모델을 받지 않는다(설치 단계에서만 받는다).
+    - SUBTITLE_MODEL_SMALL/MEDIUM/TURBO: models/<이름> 폴더
+    - SUBTITLE_CPU_THREADS: 사용자가 정하지 않았으면 CPU 논리 코어 수
+    """
     STATE.mkdir(parents=True, exist_ok=True)
     WORKSPACE.mkdir(parents=True, exist_ok=True)
     os.environ["SUBTITLE_WORKSPACE_ROOT"] = str(WORKSPACE)
@@ -101,9 +142,17 @@ def configure_environment() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# 실행기 잠금과 포트 선택
+# ---------------------------------------------------------------------------
+
 @contextmanager
 def launcher_lock():
-    """Keep one launcher process per extracted application directory."""
+    """앱 폴더 하나에 실행기 하나만. 잠금을 잡았으면 True, 다른 실행기가 잡고 있으면 False 를 내준다.
+
+    .state/launcher.lock 의 첫 1바이트를 OS 잠금(Windows msvcrt, 그 밖 fcntl)으로 잡는다.
+    프로세스가 비정상 종료돼도 OS 가 잠금을 풀어 준다.
+    """
     lock_path = STATE / "launcher.lock"
     with lock_path.open("a+b") as lock_file:
         lock_file.seek(0, os.SEEK_END)
@@ -134,6 +183,10 @@ def launcher_lock():
 
 
 def app_config(port: int, timeout: float = 0.8) -> dict | None:
+    """port 의 /api/config 가 방울자막 응답(capabilities·models 포함)이면 그 dict, 아니면 None.
+
+    시스템 프록시를 거치지 않는다(ProxyHandler({})). 같은 포트의 다른 프로그램과 구별하려고 내용을 본다.
+    """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(f"http://{HOST}:{port}/api/config", timeout=timeout) as response:
@@ -148,6 +201,7 @@ def app_config(port: int, timeout: float = 0.8) -> dict | None:
 
 
 def find_running_app() -> tuple[int, dict] | None:
+    """8000~8020 에서 이미 떠 있는 방울자막의 (포트, 설정)을 찾는다."""
     for port in PORTS:
         config = app_config(port)
         if config is not None:
@@ -156,6 +210,7 @@ def find_running_app() -> tuple[int, dict] | None:
 
 
 def find_port() -> int:
+    """8000~8020 중 지금 bind 할 수 있는 첫 포트."""
     for port in PORTS:
         with socket.socket() as sock:
             try:
@@ -166,7 +221,12 @@ def find_port() -> int:
     raise RuntimeError("8000~8020 포트를 사용할 수 없습니다. 다른 프로그램을 종료한 뒤 다시 실행하세요.")
 
 
+# ---------------------------------------------------------------------------
+# Chrome
+# ---------------------------------------------------------------------------
+
 def chrome_path() -> str | None:
+    """chrome.exe 경로. 순서: BANGUL_CHROME_BIN → Program Files·LocalAppData → PATH → 레지스트리 App Paths."""
     override = os.environ.get("BANGUL_CHROME_BIN")
     candidates = [override] if override else []
     for base in (
@@ -208,6 +268,7 @@ def chrome_path() -> str | None:
 
 
 def open_chrome(url: str) -> bool:
+    """전용 프로필(.state/chrome-profile)로 새 Chrome 창을 연다. 실패하면 주소를 로그로 안내하고 False."""
     chrome = chrome_path()
     if not chrome:
         write_log("Chrome을 찾지 못했습니다. Chrome 설치를 확인한 뒤 주소를 직접 여세요: " + url)
@@ -237,7 +298,12 @@ def open_chrome(url: str) -> bool:
     return True
 
 
+# ---------------------------------------------------------------------------
+# 서버 프로세스
+# ---------------------------------------------------------------------------
+
 def write_server_info(port: int, server_pid: int) -> None:
+    """.state/server.json 에 {실행기 pid, 서버 pid, 포트}를 임시 파일 → 바꿔치기로 쓴다."""
     temporary = SERVER_INFO_PATH.with_suffix(".tmp")
     temporary.write_text(
         json.dumps(
@@ -250,6 +316,7 @@ def write_server_info(port: int, server_pid: int) -> None:
 
 
 def remove_own_server_info() -> None:
+    """server.json 이 이 실행기가 쓴 것일 때만 지운다(다른 실행기의 기록은 남긴다)."""
     try:
         info = json.loads(SERVER_INFO_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -259,6 +326,7 @@ def remove_own_server_info() -> None:
 
 
 def start_server(port: int) -> subprocess.Popen:
+    """자식 프로세스 `run_windows.py --serve PORT` 를 새 프로세스 그룹으로 띄운다. 출력은 server.log."""
     env = os.environ.copy()
     log = SERVER_LOG_PATH.open("ab")
     try:
@@ -283,12 +351,13 @@ def start_server(port: int) -> subprocess.Popen:
 
 
 def stop_server(server: subprocess.Popen) -> None:
+    """서버를 정상 종료시킨다: CTRL_BREAK(Windows) 또는 terminate → 15초 → terminate → 5초 → kill."""
     if server.poll() is not None:
         return
     if os.name == "nt":
         try:
-            # The child has its own process group, so Ctrl+C in the launcher
-            # does not interrupt Uvicorn before its lifespan cleanup runs.
+            # 자식은 별도 프로세스 그룹이라 실행기의 Ctrl+C 가 닿지 않는다. 그래서 Uvicorn 이
+            # lifespan 정리를 끝내기 전에 끊기지 않도록, CTRL_BREAK 를 따로 보내 정상 종료시킨다.
             server.send_signal(signal.CTRL_BREAK_EVENT)
         except OSError:
             server.terminate()
@@ -306,6 +375,7 @@ def stop_server(server: subprocess.Popen) -> None:
 
 
 def wait_until_ready(server: subprocess.Popen, port: int) -> None:
+    """서버가 /api/config 에 응답할 때까지 0.25초 간격으로 기다린다. 먼저 죽거나 시간이 지나면 RuntimeError."""
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while time.monotonic() < deadline:
         if server.poll() is not None:
@@ -319,6 +389,10 @@ def wait_until_ready(server: subprocess.Popen, port: int) -> None:
     raise RuntimeError(f"서버 준비 시간이 초과됐습니다. {SERVER_LOG_PATH}를 확인하세요.")
 
 
+# ---------------------------------------------------------------------------
+# 실행 순서
+# ---------------------------------------------------------------------------
+
 def use_existing_app(port: int) -> int:
     url = f"http://{HOST}:{port}/"
     write_log(f"방울자막 서버가 이미 실행 중입니다: {url}")
@@ -327,6 +401,7 @@ def use_existing_app(port: int) -> int:
 
 
 def run_locked() -> int:
+    """잠금을 잡은 실행기의 본체: 기존 서버 재사용 또는 새 서버 → 준비 대기 → Chrome → 종료 대기."""
     existing = find_running_app()
     if existing:
         return use_existing_app(existing[0])
@@ -357,7 +432,8 @@ def run_locked() -> int:
         remove_own_server_info()
 
 
-def wait_for_existing_app(timeout: float = 30) -> tuple[int, dict] | None:
+def wait_for_existing_app(timeout: float = OTHER_LAUNCHER_TIMEOUT) -> tuple[int, dict] | None:
+    """잠금을 못 잡은 실행기: 다른 실행기가 띄우는 서버가 응답할 때까지 기다린다."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         app = find_running_app()
@@ -368,6 +444,7 @@ def wait_for_existing_app(timeout: float = 30) -> tuple[int, dict] | None:
 
 
 def main() -> int:
+    """실행기 진입점. 오류는 launcher.log 에 남기고 1을 돌려준다(start_windows.bat 이 안내 후 pause)."""
     configure_environment()
     try:
         with launcher_lock() as acquired:
@@ -387,6 +464,7 @@ def main() -> int:
 
 
 def serve(port: int) -> int:
+    """자식 프로세스: uvicorn 으로 앱을 띄운다. 화면의 서버 종료는 shutdown_callback 으로 should_exit 를 켠다."""
     import uvicorn
     from backend.app.main import create_app
 

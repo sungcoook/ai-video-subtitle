@@ -1,6 +1,12 @@
 @echo off
 setlocal
 chcp 65001 >nul
+REM =====================================================================
+REM download_models.bat - 모델만 따로 받는 수동 실행용. 방울자막 실행.bat 은 이 파일을 쓰지 않는다.
+REM 순서: 1. .venv 가 없으면 setup_windows.bat /auto
+REM       2. 음성 인식 모델 받기(기록: .state 폴더의 model-download.log)
+REM       3. prepare_analysis.bat /auto 로 요약과 목차 모델 받기
+REM =====================================================================
 cd /d "%~dp0"
 if not exist ".state" mkdir ".state"
 if not exist ".venv\Scripts\python.exe" (
@@ -15,6 +21,7 @@ if errorlevel 1 goto :failed
 echo 모델 준비가 완료됐습니다. 방울자막 실행.bat으로 실행하세요.
 pause
 exit /b 0
+REM failed: 받기 기록을 화면에 보여 주고 실패를 안내한다.
 :failed
 type ".state\model-download.log"
 echo 모델 준비에 실패했습니다. .state\model-download.log와 .state\setup.log를 확인하세요.
