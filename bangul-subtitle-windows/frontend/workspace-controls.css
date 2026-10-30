@@ -165,7 +165,7 @@
 :root[data-theme=light] .setup button:not(.primary):active:not(:disabled),:root[data-theme=light] .setup button:not(.primary):active:hover:not(:disabled) { background:var(--color-sidebar-pressed); border-color:var(--color-chip-border-hover); }
 :root[data-theme=light] .setup button:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-disabled-bg); border-color:var(--color-sidebar-disabled-border); }
 :root[data-theme=light] .setup #manage-history { border-color:var(--color-chip-border); }
-:root[data-theme=light] .setup .queue-name,:root[data-theme=light] .setup .queue-name:hover:not(:disabled),:root[data-theme=light] .setup .queue-name:disabled { background:transparent; border-color:transparent; }
+:root[data-theme=light] .setup button.queue-name,:root[data-theme=light] .setup button.queue-name:hover:not(:disabled),:root[data-theme=light] .setup button.queue-name:active:not(:disabled),:root[data-theme=light] .setup button.queue-name:disabled { background:transparent; border-color:transparent; }
 /* Selected model reads as a chosen chip whether or not the job is locked. */
 :root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-on-selected); background:var(--color-sidebar-active-surface); border-color:var(--color-sidebar-accent); }
 :root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { color:var(--color-sidebar-action-ink); background:var(--color-sidebar-action-surface); border-color:var(--color-sidebar-action-surface); }
@@ -179,7 +179,7 @@
 :root[data-theme=light] .setup .queue-row.selected .queue-name span { color:var(--color-on-selected); }
 :root[data-theme=light] .setup .queue { box-shadow:inset 0 0 0 1px var(--color-panel-border); }
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
-:root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid var(--color-sidebar-divider); box-shadow:none; }
+:root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid transparent; box-shadow:none; }
 :root[data-theme=light] .setup .processing-stage { background:transparent; }
 :root[data-theme=light] .setup .processing-stage[data-active=true] { background:var(--color-sidebar-active-surface); color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .processing-stage[data-error=true] { background:var(--color-sidebar-error-surface); color:var(--color-sidebar-error-ink); }
@@ -202,8 +202,9 @@
 .setup .model-field legend { float: left; padding: 0; margin: 0; }
 .setup .interval-field { grid-template-columns: 84px minmax(0,1fr); margin-top: 12px; }
 .setup .queue-section { padding-top: 16px; }
-.setup .queue { margin: 0 12px 12px; border-radius: 12px; background: var(--color-sidebar-well); }
-.setup .queue .queue-row,.setup .queue .queue-row.selected,.setup .queue .queue-row.selected:hover { padding-inline: 8px; }
+/* Rows are rounded tiles inset 4px inside the well, so selection and hover never cross its corners. */
+.setup .queue { margin: 4px 8px 12px; padding: 4px; border-radius: 12px; background: var(--color-sidebar-well); }
+.setup .queue .queue-row,.setup .queue .queue-row.selected,.setup .queue .queue-row.selected:hover { padding-inline: 8px; border-radius: 8px; border-bottom-color: transparent; }
 .setup .workflow-stages li[data-state] { color: var(--color-sidebar-ink); }
 .setup .workflow-stages li[data-state=done] small,.setup .workflow-stages li[data-state=active] small { color: var(--color-sidebar-success); }
 .setup .settings-action { padding: 16px 20px; }
