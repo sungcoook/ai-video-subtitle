@@ -83,8 +83,10 @@ for (const theme of ['light','dark']) test(`actual edit controls preserve source
   await page.route('**/api/clip-retries/*',r=>r.fulfill({json:{id:'fixture',status:'completed',result:{candidate:'재인식 후보 문구',context:'합성 문맥'}}}));
   await page.route('**/api/clip-retries/*/cancel',r=>{retryCancels++;return r.fulfill({json:{id:'fixture',status:'cancelled'}});});
   await page.locator('#edit').click();
-  // Known defect: a persisted draft ID is incorrectly blocked even after reload.
-  const savedStructural=page.locator('#subtitle-rows .segment').first();expect(await savedStructural.getAttribute('data-segment')).toMatch(/^draft:/);await savedStructural.locator('.segment-menu summary').click();await savedStructural.locator('.segment-menu').getByRole('button',{name:'구간 다시 인식',exact:true}).click();await expect(page.locator('#toast')).toContainText('구간 구조 변경을 저장한 뒤 다시 인식');
+  // A saved split/merge segment keeps its draft: id; after reload it must be retryable like any saved segment.
+  const savedStructural=page.locator('#subtitle-rows .segment').first(),savedId=await savedStructural.getAttribute('data-segment');expect(savedId).toMatch(/^draft:/);
+  const structuralRequest=page.waitForRequest(r=>r.url().endsWith('/clip-retry')&&r.method()==='POST');await savedStructural.locator('.segment-menu summary').click();await savedStructural.locator('.segment-menu').getByRole('button',{name:'구간 다시 인식',exact:true}).click();
+  expect((await structuralRequest).postDataJSON().segment_id).toBe(savedId);await expect(page.locator('.segment-dialog [role="status"]')).toContainText('검사용 재인식 오류');await page.locator('.segment-dialog').getByRole('button',{name:'닫기',exact:true}).click();
   async function openRetry(){const current=page.locator('#subtitle-rows .segment').last(),menu=current.locator('.segment-menu');if(!await menu.evaluate(e=>e.open))await menu.locator('summary').click();await menu.getByRole('button',{name:'구간 다시 인식',exact:true}).click();}
   await openRetry();await expect(page.locator('.segment-dialog [role="status"]')).toContainText('검사용 재인식 오류');await page.locator('.segment-dialog').getByRole('button',{name:'닫기',exact:true}).click();
   retryMode='pending';const queued=page.waitForResponse(r=>r.url().endsWith('/clip-retry')&&r.request().method()==='POST');await openRetry();await queued;await page.locator('.segment-dialog').getByRole('button',{name:'닫기',exact:true}).click();await expect.poll(()=>retryCancels).toBe(1);

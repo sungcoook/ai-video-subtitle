@@ -86,16 +86,20 @@ class Summaries:
                 except (DomainError,SourceContractError,ValueError,KeyError,TypeError): ready=False
             status = latest['state'] if latest else 'unavailable'
             if saved and not ready and status not in ('pending','queued','running','failed','cancelled'): status = 'stale'
+            # A request waiting for an older saved revision can never become current;
+            # its phase/block reason describe that obsolete request, not the current state.
+            outdated = status in ('pending','queued') and latest['source_revision'] != job['revision']
+            if outdated: status = 'stale'
             return dict(status='queued' if status=='pending' else status,
                 pipeline=PIPELINE, model=self.model.identity,
                 request_config_current=bool(latest and latest['config_fingerprint']==token),
                 available=ready, source_revision=job['revision'], requested_source_revision=latest['source_revision'] if latest else None,
                 freshness='current' if ready else 'stale' if saved or (latest and latest['source_revision']!=job['revision']) else 'none',
                 result=json.loads(saved['result']) if ready else None,
-                phase=latest['phase'] if latest else None, run_id=latest['id'] if latest else None,
+                phase=latest['phase'] if latest and not outdated else None, run_id=latest['id'] if latest else None,
                 progress=json.loads(latest['progress']) if latest else {},
                 error=latest['error'] if latest else None, error_code=latest['error_code'] if latest else None,
-                blocked_reason=latest['blocked_reason'] if latest else None, resource=self.model.readiness())
+                blocked_reason=latest['blocked_reason'] if latest and not outdated else None, resource=self.model.readiness())
 
     def request(self, job_id):
         self.worker.ensure_available()
@@ -110,7 +114,11 @@ class Summaries:
             previous = db.execute('SELECT * FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1', (job_id,)).fetchone()
             if previous:
                 same = previous['snapshot_hash'] == digest and previous['config_fingerprint'] == token
-                if previous['state'] in ('pending','queued','running'):
+                if previous['state'] in ('pending','queued') and not same:
+                    # Not started yet: supersede the outdated request with the current saved revision.
+                    db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',finished=? WHERE id=?", (time.time(), previous['id']))
+                    self.notified.discard(previous['id'])
+                elif previous['state'] in ('pending','queued','running'):
                     if not same: raise DomainError('진행 중인 전체 요약을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409)
                     return self.status(job_id)
                 if same and previous['state'] == 'completed' and binding==json.loads(previous['result']).get('diagnostics',{}).get('chapter_hash'):

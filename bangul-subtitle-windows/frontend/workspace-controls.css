@@ -105,8 +105,8 @@
 .setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-progress); }
 .progress-section .section-heading { margin-bottom: 6px; }
 .progress-section .progress-label { margin: 8px 0 4px; line-height: 18px; }
-.progress-section .progress-foot { margin-top: 6px; }
-.progress-section #batch-state { color: var(--color-primary); font-weight: 500; }
+/* Same right-side label treatment as the queue heading's completed count. */
+.progress-section #elapsed { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .progress-section #current-progress { height: 4px; accent-color: var(--color-sidebar-progress-fill); }
 .setup #current-progress::-webkit-progress-value { background: var(--color-sidebar-progress-fill); }
 .setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); border-radius: 6px; }

@@ -42,9 +42,7 @@
     const finished = [...jobs].reverse().find(job => ['completed', 'failed'].includes(job.state));
     const paused = jobs.find(job => ['stop_requested','stopped'].includes(job.state) && job.started);
     const current = processing || (running ? jobs.find(job => job.state==='completed'&&['queued','blocked'].includes(job.workflow_state))||jobs.find(job => job.state === 'queued') : paused || jobs.find(job=>job.state==='completed'&&job.workflow_state!=='completed')||finished);
-    el('batch-state').textContent = statusLabels[batch?.state] || '대기';
     el('queue-completed').textContent = `${batch?.workflow_completed || 0}개 완료`;
-    el('failed-count').textContent = `실패 ${batch?.workflow_failed ?? batch?.failed ?? 0}개`;
     el('current-name').title = current?.relative_path || '';
     const target = current ? (current.state === 'completed' ? 100 : Math.min(99, percentage(current.progress))) : 0;
     if (window.FileWaveforms) FileWaveforms.current(current);
@@ -61,7 +59,7 @@
     stage.dataset.active = 'false';
     stage.dataset.error = 'false';
     document.querySelector('.setup').dataset.uploadLocked = String(Boolean(batch && batch.state !== 'draft'));
-    if(batch?.state==='completed'&&batch.workflow_completed!==jobs.length)el('batch-state').textContent='분석 미완료';
+    if(!elapsed&&batch?.state==='completed'&&batch.workflow_completed!==jobs.length)el('elapsed').textContent='분석 미완료';
     if(el('workflow-stages')){
       el('workflow-stages').hidden=!current||batch?.state==='draft';
       const phase=current?.workflow_phase||'',done=current?.workflow_state==='completed';

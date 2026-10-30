@@ -173,6 +173,10 @@
 화면 표시와 상태:
 - 처리 단계 4개의 이름: 음성 인식 및 자막 생성 / 자막 내용 분석 및 목차 구성 / 목차별 제목 생성 / 영상 전체 요약 생성
 - 상태 표시는 대기·진행 중·완료 세 가지뿐이다.
+- 처리 현황 제목 오른쪽에는 `#elapsed`만 표시한다(확정, 2026-10-30).
+  - 처리 중에는 `경과 mm:ss`, 그 밖에는 작업 시작 전·일시중지됨·처리 종료·분석 미완료를 표시한다.
+  - 별도 묶음 상태 문구와 하단의 '실패 N개' 행은 두지 않는다. 실패는 영상 목록 상태와 오류 안내로 확인한다.
+- 헤더 설명 문구는 'AI 기반 영상 분석 프로그램 | 디지털러닝센터 제작'이다.
 - `jobs.state=completed`는 자막 저장 완료를 뜻한다.
 - 영상의 `완료` 표시와 완료 건수는 현재 저장 버전의 목차·제목·전체 요약이 모두 성공했을 때만 센다.
   - GET과 SSE 응답에 `workflow_state/phase/error/finished`를 제공한다.
@@ -288,6 +292,8 @@
 - **저장과 표시:**
   - 내부 요약은 체크포인트에만 보관한다.
   - 자막 revision·해시·목차가 일치하는 요약만 현재 결과로 표시한다.
+  - 이전 리비전 기준으로 아직 시작하지 않은 대기 요청은 `stale`(갱신 필요)로 보고한다.
+  - 갱신을 요청하면 그런 대기 요청을 취소하고 새 요청으로 대체한다. 이미 실행 중인 요청만 취소 후 갱신(409)을 요구한다.
 - **오류 진단:**
   - `.state/summary-errors.jsonl`에 단계·목차 ID·오류 코드·호출 시간·token 수를 기록한다. 자막과 응답 본문은 기록하지 않는다.
   - 4MiB에서 회전하고 이전 3개를 보존한다.
@@ -304,15 +310,32 @@
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
-| 브라우저 | `tests/run_*_browser.py`: 표준 라이브러리 CDP로 격리 Chrome을 조작<br>`tests/*.spec.cjs`: Playwright 1.62.1 |
+| 브라우저 | `tests/run_*_browser.py`: 표준 라이브러리 CDP로 격리 Chrome을 조작. 다크 테마는 `tests/run_whitebox_dark_browser.py <모듈명>`<br>`tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --config <설정>` |
+
+브라우저 검사 실행 조건:
+- `BANGUL_TEST_PYTHON`을 앱 `.venv`의 python으로 지정한다.
+- MP4 검사에는 libass가 있는 FFmpeg 경로를 `SUBTITLE_FFMPEG`로 지정한다.
+- 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
-- **관측 (2026-10-30):** Python unittest 372개 통과, 1개 스킵(FFmpeg 필요).
-- **미실행:** 이 PC에 Node.js가 없어 Node와 Playwright 검사는 실행하지 않았다.
+- **관측 (2026-10-30, 결함 수정 후):**
+  - Python unittest 373개 통과. 테스트 전용 FFmpeg 지정 시 스킵 0
+  - Node 7개 통과
+  - Playwright 11개 설정 23건 통과(양 테마)
+  - CDP 4종 라이트·다크 통과. analysis 다크는 연속 실행 중 1회 간헐 실패했고, 단독 재실행에서 통과
+  - 상세: [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)
+- **커버리지 (관측):**
+  - 백엔드 분기 포함 79%
+  - 화면 JS: 1,830줄 중 180줄 미실행
+  - 모든 독립 경로를 검사한 것은 아니며, 남은 범위는 검사 기록 문서에 있다.
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
-- 저장된 분할·병합 자막에서는 구간 다시 인식이 막힌다. 화면 코드가 저장된 ID의 `draft:` 접두사를 미저장으로 판정한다. 재현 기록은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)에 있다.
+- 현재 미해결 결함은 없다.
+- 2026-10-30에 수정한 결함:
+  - D1: 저장한 구조 자막의 구간 재인식 차단
+  - D2: 이전 리비전 대기 요청의 요약 상태 표시
+- 원인, 수정 내용, 검증은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절에 있다.
 
 ### 8.4 미검증 항목
 - 다양한 실제 한국어 영상에서 목차 경계·제목·요약을 사람이 평가하는 작업

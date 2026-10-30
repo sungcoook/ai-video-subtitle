@@ -112,7 +112,8 @@ window.SegmentEditor=(()=>{
   const hints=content.querySelector('.review-hints');if(hints)hints.before(actions);else content.append(actions);
  }
  async function retryClip(segmentId){
-  ensure();if(structureChanged()||segmentId.startsWith('draft:'))throw Error('구간 구조 변경을 저장한 뒤 다시 인식해주세요.');
+  // Saved split/merge segments keep their draft: id permanently, so judge by the saved revision.
+  ensure();if(structureChanged()||!state.result?.segments?.some(s=>s.id===segmentId))throw Error('구간 구조 변경을 저장한 뒤 다시 인식해주세요.');
   const root=show('구간 다시 인식'),id=state.selected,before=JSON.stringify(serialize()),token=revision;
   const current=rows().find(s=>s.id===segmentId);if(!current)throw Error('자막 구간을 찾지 못했습니다.');
   root.append(node('p','','앞뒤 음성을 함께 다시 인식합니다. 후보는 틀릴 수 있으므로 음성과 대조한 뒤 적용해주세요.'));

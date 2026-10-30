@@ -206,6 +206,21 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(self.store.job('summary-a')['state'],'completed')
         self.finish()
 
+    def test_pending_request_for_old_revision_reports_stale_and_is_superseded(self):
+        with patch.object(self.summaries.model,'readiness',return_value=dict(available=False,reason='모델 없음')):
+            self.summaries.recover()
+            row=self.store.result('summary-a')['segments'][0]
+            self.store.save('summary-a',0,[dict(id=row['id'],text='저장된 새로운 원문입니다.')])
+            value=self.summaries.status('summary-a')
+            self.assertEqual(value['status'],'stale'); self.assertEqual(value['requested_source_revision'],0)
+            self.assertIsNone(value['blocked_reason']); self.assertIsNone(value['phase'])
+            self.summaries.request('summary-a')
+        with self.store.connection() as db:
+            states=[(r['state'],r['source_revision']) for r in db.execute("SELECT state,source_revision FROM summary_runs WHERE job_id='summary-a' ORDER BY summary_revision")]
+        self.assertEqual(states,[('cancelled',0),('pending',1)])
+        value=self.finish()
+        self.assertTrue(value['available']); self.assertEqual(value['source_revision'],1)
+
     def test_pending_summary_blocks_destructive_reset(self):
         with self.store.connection() as db: db.execute("UPDATE batches SET state='stopped' WHERE id=?",(self.bid,))
         with self.assertRaises(DomainError) as error: self.client.app.state.resetter.manifest(self.bid)
@@ -255,11 +270,19 @@ class SummaryServiceTests(unittest.TestCase):
             self.finish()
         self.assertEqual(self.summaries.model.embedding.calls,0)
 
-    def test_active_source_conflict_can_be_cancelled_and_refreshed(self):
-        row=self.store.result('summary-a')['segments'][0]
-        self.store.save('summary-a',0,[dict(id=row['id'],text='갱신한 원문입니다.')])
-        with self.assertRaises(DomainError):self.summaries.request('summary-a')
-        self.summaries.cancel('summary-a');self.summaries.request('summary-a')
+    def test_running_source_conflict_can_be_cancelled_and_refreshed(self):
+        # Only a request that is already generating blocks a refresh; unstarted ones are superseded.
+        entered,release=threading.Event(),threading.Event()
+        original=self.summaries.model.generate
+        def held(*args):
+            entered.set();release.wait(3);return original(*args)
+        with patch.object(self.summaries.model,'generate',side_effect=held):
+            self.summaries.recover();self.assertTrue(entered.wait(3))
+            row=self.store.result('summary-a')['segments'][0]
+            self.store.save('summary-a',0,[dict(id=row['id'],text='갱신한 원문입니다.')])
+            with self.assertRaises(DomainError):self.summaries.request('summary-a')
+            self.summaries.cancel('summary-a');release.set();self.worker.queue.join()
+        self.summaries.request('summary-a')
         self.assertEqual(self.finish()['result']['source_revision'],1)
 
     def test_model_loading_failure_and_storage_recovery_preserve_stt(self):

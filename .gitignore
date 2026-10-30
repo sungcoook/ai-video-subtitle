@@ -41,6 +41,7 @@
 /.workflow-docs/
 /.claude/settings.local.json
 /.vscode/
+/bangul-subtitle-windows/tests/package-lock.json
 
 # Private developer request transcript
 /docs/history/prompt.md

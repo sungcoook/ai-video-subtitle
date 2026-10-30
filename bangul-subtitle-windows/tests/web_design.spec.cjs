@@ -55,7 +55,7 @@ test('blue workspace visual and interaction contracts', async () => {
         return {width:innerWidth,height:innerHeight,bodyHeight:r.height,fullCues:[...body.querySelectorAll('.segment')].filter(e=>{const b=e.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom}).length,
           overflow:document.documentElement.scrollWidth>innerWidth+1||body.scrollWidth>body.clientWidth+1,
           aligned:time.right<=text.left&&Math.abs(time.top-text.top)<=4,collapsed:document.querySelector('#player-content').hidden,
-          actionsInside:ar.bottom<=aside.bottom+1,progressClear:document.querySelector('.progress-foot').getBoundingClientRect().bottom<=document.querySelector('.setup-scroll').getBoundingClientRect().bottom+1,
+          actionsInside:ar.bottom<=aside.bottom+1,progressClear:document.querySelector('.progress-section').getBoundingClientRect().bottom<=document.querySelector('.setup-scroll').getBoundingClientRect().bottom+1,
           sideHeights:[...document.querySelector('.setup-scroll').children].map(e=>({className:e.className,height:e.getBoundingClientRect().height})),font:getComputedStyle(body).fontFamily, sideBackground:getComputedStyle(document.querySelector('.setup')).backgroundColor};
       });
       measurements.push(metric); check(width+': no horizontal overflow', !metric.overflow); check(width+': time aligned',metric.aligned); check(width+': player collapsed',metric.collapsed);
