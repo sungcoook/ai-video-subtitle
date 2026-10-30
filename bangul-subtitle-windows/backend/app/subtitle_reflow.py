@@ -270,7 +270,7 @@ def _select_sources(sources, mode, fragments, countdown):
         for neighbor in (index - 1, index + 1):
             if 0 <= neighbor < len(sources) and neighbor not in countdown:
                 first, second = sorted((index, neighbor))
-                if (second - first == 1 and not _hard_boundary(sources[first], sources[second])
+                if (not _hard_boundary(sources[first], sources[second])
                         and sources[second]['start'] - sources[first]['end'] < STRONG_PAUSE):
                     selected.add(neighbor)
     selected -= countdown

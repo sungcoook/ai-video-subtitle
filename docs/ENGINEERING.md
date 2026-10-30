@@ -24,7 +24,7 @@
 | 목차·목차 제목·전체 요약 | 구현됨. 다양한 실제 영상에 대한 사람 품질 평가는 예정 |
 | 텍스트 분석 모델 | Harrier 270M(경계) + 공용 Qwen3.5-4B Q4_K_M(제목·요약). Windows CPU에서 실행 확인 |
 | km101 호환 JSON | 목차 v4 투영 구현. v4 이전 결과는 '갱신 필요'로 표시하고 다시 생성한다 |
-| 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실제 실행 검증 전 |
+| 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실행 경로 구현(`start_linux.sh`, 2026-10-31). 실제 Rocky 기기 실행 검증 전 |
 
 ### 1.1 저장소와 작업 방식
 - **위치:** 작업 폴더 `C:\윈도우방울자막` 자체가 Git 작업 트리다(2026-10-30부터).
@@ -90,6 +90,13 @@
 - FFmpeg는 함께 배포하지 않는다. `subtitles/libass` 필터가 있는 FFmpeg가 PATH에 없으면 자막을 입힌 MP4 내보내기만 쓸 수 없다.
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
+
+Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)의 Rocky Linux 절에 있다.
+- 실행: `bash start_linux.sh`. Python 3.12(`dnf install python3.12`)가 필요하다. 시스템 Python(3.6/3.9)은 `av`가 지원하지 않는다.
+- llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
+- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
+- Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
+- 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(설치 필요)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
 ### 3.2 서버 종료
 - 헤더의 `서버 종료` 버튼은 `POST /api/server/shutdown`을 호출한다.
@@ -219,6 +226,7 @@
   - 원문을 새로 생성하거나 시각을 비례 보간하지 않는다.
   - 안전한 후보가 없으면 원래 구간을 유지하고 `분할 검토 필요`로 표시한다.
 - **audit:** v2 JSON audit에 원본 해시, 정책, 변환 span, 거부 이유를 저장한다. audit 저장이 실패하면 변환을 채택하지 않는다.
+- **시간 분할:** 길이 0인 단어(시점만 있는 단어)나 1ms 이내 겹침 단어로 새 구간을 열지 않는다. 길이 0 자막이 생겨 영상 전체 생성이 실패하던 결함을 2026-10-31에 고쳤다.
 - **기존 결과 복구:** 자막 수정 → 자막 자동 정리 → 확인하고 초안에 적용 → 변경 저장. 결과는 새 revision으로 저장되며 실행 취소를 지원한다.
 - **상세:** [SEGMENTATION_REPAIR](SEGMENTATION_REPAIR_20261026.md)
 
@@ -328,20 +336,35 @@
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
-- **관측 (2026-10-30, 결함 수정 후):**
-  - Python unittest 373개 통과. 테스트 전용 FFmpeg 지정 시 스킵 0
+- **관측 (2026-10-31, 읽기 좋은 코드 리팩토링과 main 화이트박스 수정을 합친 뒤):**
+  - Python unittest 737개 통과, 3 SKIP(테스트 FFmpeg를 지정하지 않은 MP4 검사 2, 실제 MP4 렌더 1)
   - Node 7개 통과
-  - Playwright 11개 설정 23건 통과(양 테마)
-  - CDP 4종 라이트·다크 통과. analysis 다크는 연속 실행 중 1회 간헐 실패했고, 단독 재실행에서 통과
-  - 상세: [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)
+  - Playwright 12개 설정 71건 통과(양 테마, whitebox-batch는 `SUBTITLE_FFMPEG`에 테스트 FFmpeg 지정)
+  - CDP: 분석 81, 파형 56(3회 연속), 검토·재구성, 다크 테마 4종 통과. JavaScript 예외 0
+  - 실제 모델 스모크(`tests/run_analysis_smoke.py`, Harrier + Qwen3.5-4B): 목차 1개 생성, 28초
+  - 격리 workspace에서 서버 시작과 `/api/config`·화면·분리된 JS 응답 확인
+  - 상세: [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md), [REFACTORING](REFACTORING.md)
 - **커버리지 (관측):**
-  - 백엔드 분기 포함 79%
-  - 화면 JS: 1,830줄 중 180줄 미실행
+  - 백엔드 분기 포함 79%(리팩토링 전 측정. 합친 뒤 다시 재지 않음)
+  - 화면 JS(2026-10-31, V8 block coverage): 함수 551개 중 542개 실행, 최상위 미실행 블록 268→77개. 남은 것은 늦은 응답 무시 등 방어 분기다. 신규 `tests/whitebox-frontend.spec.cjs`(설정 `whitebox-frontend.playwright.config.cjs`, 양 테마 46건)
   - 모든 독립 경로를 검사한 것은 아니며, 남은 범위는 검사 기록 문서에 있다.
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
+- 2026-10-31 화이트박스 검사로 수정한 주요 동작 변경(상세·회귀 테스트는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절):
+  - 업로드 파일명: Windows 예약 이름 변형(`CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$)과 255 UTF-16 단위 초과(Linux는 255바이트 초과)는 거부한다. 한 파일의 저장 오류는 그 파일만 거부하고 나머지는 유지한다.
+  - MP4 렌더 요청이 큐 제출 단계에서 실패하면 대기 상태로 남기지 않고 `failed`로 기록한다(단일·일괄 모두).
+  - 일괄 ZIP: 파일이 사라지면 대여를 즉시 반환하고 404, 중단된 다운로드는 파일을 닫은 뒤 정리한다.
+  - 휴지통 영상은 용어 검토·사전 후보·사전 등록에서 410, 없는 영상은 404다.
+  - 사전 후보는 이미 등록된 오인식 표현으로 바꾸는 쌍을 제외하고, 첫 저장이 구조 변경이어도 AI 원본과 비교해 후보를 만든다. 병합 CSV 충돌은 409다.
+  - 손상된 체크포인트·이전 목차 결과의 형식 오류는 500 대신 정해진 오류 코드로 응답한다.
+- 2026-10-31 화면 JS 화이트박스 검사로 수정(F1~F8, C1~C2):
+  - 연결 끊김·JSON이 아닌 오류 응답이 `Failed to fetch`·해석 오류 원문 대신 한국어 안내로 표시된다(요청·다운로드·용어 검토·파형).
+  - 구조 편집 적용·실행 취소 후 키보드 초점이 편집한 자막 입력칸에 남는다.
+  - 일괄 ZIP 취소 직후 늦게 온 상태 조회가 '취소됨'을 덮어쓰지 않는다.
+  - 겹침 검증 안내는 모든 구조 편집에 맞는 문구다. 요약 상태 조회 오류에는 이전 자원 사유를 붙이지 않는다. MP4 상태 조회가 계속 실패해도 같은 오류 토스트는 한 번만 표시한다(F9~F11).
+  - Chrome 94: `inert` 미지원 시 서버 종료 후 작업 영역 조작 요소를 비활성화하고, `::backdrop`에 배경 흐림 값을 직접 선언한다.
 - 2026-10-30에 수정한 결함:
   - D1: 저장한 구조 자막의 구간 재인식 차단
   - D2: 이전 리비전 대기 요청의 요약 상태 표시
@@ -352,13 +375,17 @@
 - 세 Whisper 모델의 속도·메모리·품질 비교
 - 시스템 전체 최대 RAM, 대량 큐와 장시간 사용, 발열
 - 완전히 빈 PC에서 `방울자막 실행.bat`으로 모든 모델을 처음부터 받는 과정
-- Rocky Linux, Chrome 94, OS 전체 폐쇄망 환경, 실제 FFmpeg/libass로 MP4 출력
+- Rocky Linux 실기 실행(실행 경로는 구현, 정적 검토만 함), Chrome 94 실기 실행(화면 코드 정적 호환 검토는 완료, [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)), OS 전체 폐쇄망 환경, 실제 FFmpeg/libass로 MP4 출력
 - 실제 IME 연속 입력, 보조기기, 폰트 확대
 - 전체 화이트박스 버튼 검사(진행 중)
 
 ## 9. 예정 작업
 
 - **전체 요약 파일 다운로드 (R-10 후속):** 아직 설계하지 않았다.
+- **영상별 객관식 문제 생성 (제안, 구현 전):**
+  - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
+  - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
+  - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
 - **reference 방법론 이식 (예정, 설계 전):**
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다. 읽는 법은 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)에 있다.
   - 이식 후보:

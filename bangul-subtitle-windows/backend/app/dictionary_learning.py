@@ -85,11 +85,13 @@ class DictionaryLearning:
         입력: excluded - 사용자가 '다시 묻지 않음'으로 고른 (오인식, 올바른 표현) 쌍 집합.
               문장 쌍이 들어 있어도 그 안에서 뽑히는 단어 쌍까지 함께 뺀다.
         출력: 오인식 표현 하나에 올바른 표현이 하나뿐인 경우만(서로 다르게 고친 표현은 애매해서 뺀다).
-        실패: 최신 저장본이 아님(409), revision>1 인데 이전 저장본이 없음(409).
+        실패: 없는 영상(404), 휴지통 영상(410), 최신 저장본이 아님(409), revision>1 인데 이전 저장본이 없음(409).
         """
         excluded = excluded | {pair for wrong, correct in excluded for pair in extract_pairs(wrong, correct)}
         with store.connection() as db:
             db.execute('BEGIN')
+            from .history import ensure_job_visible
+            ensure_job_visible(db, job_id)  # W14: 없는 영상 404, 휴지통 영상 410
             job = db.execute('SELECT state,revision FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed' or job['revision'] != revision or revision < 1:
                 raise DomainError('최신 저장본에서 다시 확인해주세요. 자막 저장 내용은 유지됩니다.', 409)
@@ -97,9 +99,12 @@ class DictionaryLearning:
             rows = current_segments(db, job_id)
             old = db.execute('SELECT content FROM revisions WHERE job_id=? AND revision=?',
                              (job_id, revision - 1)).fetchone()
+            # W10: 리비전 1은 첫 저장이 구조 변경이어도 AI 원본(original_text)과 비교한다
+            baseline = [] if old else [{**dict(row), 'saved_text': row['original_text']} for row in db.execute(
+                'SELECT id,start,end,original_text FROM segments WHERE job_id=?', (job_id,))]
         if revision > 1 and not old:
             raise DomainError('이전 저장본을 확인할 수 없어 사전 후보를 만들지 않았습니다.', 409)
-        previous_rows = {row['id']: row for row in json.loads(old['content'])} if old else {}
+        previous_rows = {row['id']: row for row in (json.loads(old['content']) if old else baseline)}
         previous = {segment_id: row['saved_text'] for segment_id, row in previous_rows.items()}
         found, examples = defaultdict(set), {}
         for row in rows:
@@ -134,7 +139,9 @@ class DictionaryLearning:
             edits = self.saved_edits(store, job_id, revision, excluded)
             correct_terms = dictionary.correct_terms()
             filtered = [item for item in edits if item['incorrect'] not in correct_terms
-                        and not dictionary.inspect(item['incorrect'])[0]]
+                        and not dictionary.inspect(item['incorrect'])[0]
+                        # W11: 올바른 표현이 이미 등록된 오인식 표현이면 등록이 실패하므로 후보에서 뺀다
+                        and not dictionary.inspect(item['correct'])[0]]
             return {'revision': revision, 'dictionary_version': version,
                     'candidates': filtered[:MAX_CANDIDATES], 'omitted': max(0, len(filtered) - MAX_CANDIDATES)}
 

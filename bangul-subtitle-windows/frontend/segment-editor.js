@@ -162,7 +162,8 @@ window.SegmentEditor = (() => {
       if (previous && segment.start < previous.start && !conflicts.length) throw Error(`${String(index+1).padStart(3,'0')}번 자막의 시작 시각이 앞선 자막보다 이릅니다. 자막 순서를 확인해주세요.`);
       previous = segment;
     }
-    if (conflicts.length) throw Error('시간 수정은 적용되지 않았습니다.\n' + conflicts.join('\n') + '\n겹치지 않도록 시작·종료 시각을 수정한 뒤 다시 미리보기를 눌러주세요.');
+    // F9: 병합·분할·자동 정리도 이 검사를 쓰므로 '시간 수정' 전용 문구가 아닌 공용 문구로
+    if (conflicts.length) throw Error('겹치는 자막이 있어 변경은 적용되지 않았습니다.\n' + conflicts.join('\n') + '\n겹치지 않도록 시작·종료 시각을 수정한 뒤 다시 미리보기를 눌러주세요.');
   }
 
   /** 편집 작업의 출발점: 지금 구간 목록 복사본에 초안 문구와 출처를 넣은 것. */
@@ -257,6 +258,14 @@ window.SegmentEditor = (() => {
       dialog.close();
       renderResult();
       toast('초안에 적용했습니다. 변경 저장 전까지는 저장되지 않습니다.');
+      // F5: 대화상자를 연 버튼은 다시 그려져 사라졌다 — 초점이 <body> 로 빠지지 않게 바뀐 첫 자막 입력칸으로
+      const edited = items.find(item => item._changed);
+      if (edited) {
+        [...$('subtitle-rows').querySelectorAll('.segment')]
+          .find(row => row.dataset.segment === edited.id)
+          ?.querySelector('textarea')
+          ?.focus({ preventScroll: true });
+      }
     }));
     root.append(area);
   }
@@ -394,6 +403,10 @@ window.SegmentEditor = (() => {
     revision++;
     renderResult();
     toast('구간 편집을 실행 취소했습니다. 직전 구조 작업 당시 문구로 복원됩니다.');
+    // F6: 다시 그린 실행 취소 버튼으로, 더 취소할 것이 없으면 첫 입력칸으로 초점을 옮긴다
+    const list = $('subtitle-rows');
+    (list.querySelector('[aria-label="구간 편집 실행 취소"]:not(:disabled)') || list.querySelector('.segment textarea'))
+      ?.focus({ preventScroll: true });
   }
 
   // ─── 자막 행 메뉴와 도구 막대 ───

@@ -100,7 +100,7 @@ class TermDictionary:
             self.entries, self.digest = entries, digest
             return digest
         except csv.Error:
-            raise DomainError(f'용어 사전 {self.path.name} CSV 오류: {reader.line_num}행의 따옴표·구분자를 확인해주세요. 편집·저장은 계속 가능합니다.', 503) from None
+            raise DomainError(f'용어 사전 {self.path.name} CSV 오류: {reader.line_num + 1}행의 따옴표·구분자를 확인해주세요. 편집·저장은 계속 가능합니다.', 503) from None
         except (OSError, UnicodeError, ValueError) as error:
             if isinstance(error, ValueError) and not isinstance(error, UnicodeError):
                 detail = str(error)
@@ -147,11 +147,14 @@ class TermDictionary:
         except OSError:
             raise DomainError('CSV를 읽지 못했습니다. Excel 파일 잠금·읽기 권한을 확인해주세요. 자막은 이미 저장되었습니다.', 503) from None
         current_version = hashlib.sha256(raw).hexdigest()
+        # W13: load() 뒤에 바뀐 바이트는 검증 전이므로 해석하지 않고 먼저 409 로 돌려보낸다
+        if current_version != self.digest:
+            raise DomainError('CSV가 변경되었습니다. 최신 후보를 다시 확인해주세요.', 409)
         rows = list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline='')))
         existing = {row['incorrect']: row['correct'] for row in rows}
         if all(existing.get(wrong) == correct for wrong, correct in pairs):
             return {'added': 0, 'already_present': len(pairs)}
-        if current_version != expected_version or current_version != self.digest:
+        if current_version != expected_version:
             raise DomainError('CSV가 변경되었습니다. 최신 후보를 다시 확인해주세요.', 409)
         for wrong, correct in pairs:
             if wrong in existing and existing[wrong] != correct:
@@ -170,7 +173,11 @@ class TermDictionary:
                                              delete=False) as file:
                 temporary = Path(file.name)
                 _write_synced(file, output)
-            TermDictionary(temporary).load()  # 기존·새 대응 전체를 다시 검증
+            try:
+                TermDictionary(temporary).load()  # 기존·새 대응 전체를 다시 검증
+            except DomainError as error:
+                # W12: 연쇄 쌍(A→B, B→C) 충돌은 임시 파일명이 아닌 실제 파일명으로, 503 이 아닌 409 로 알린다
+                raise DomainError(str(error).replace(temporary.name, self.path.name), 409) from None
             backup_dir = self.path.parent / 'backups'
             backup_dir.mkdir(exist_ok=True)
             backup = backup_dir / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:8] + '.csv')

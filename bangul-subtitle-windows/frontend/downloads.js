@@ -37,9 +37,13 @@ async function download(format) {
   const encoding = formatEncoding(format);
   setDownloadMenu(false);
   try {
-    const response = await fetch(appURL(`/api/videos/${state.selected}/download?format=${format}&encoding=${encoding}`));
+    // F2: 연결 실패는 F1 문구로, JSON 이 아닌 오류 본문(프록시 502 등)은 기본 문구로
+    const response = await fetch(appURL(`/api/videos/${state.selected}/download?format=${format}&encoding=${encoding}`))
+      .catch(() => {
+        throw new Error(OFFLINE_MESSAGE);
+      });
     if (!response.ok) {
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       throw new Error(typeof data.detail === 'string' ? data.detail : '다운로드에 실패했습니다.');
     }
     const blob = await response.blob();
@@ -109,6 +113,8 @@ async function renderMp4() {
 
 // 상태 확인 요청이 겹치지 않게 막는다(1초 주기와 renderMp4가 동시에 부를 수 있다).
 let renderPolling = false;
+// 마지막으로 알린 상태 확인 오류. 같은 오류는 한 번만 알린다(성공하면 비운다).
+let renderPollError = '';
 
 /**
  * 진행 중인 MP4 렌더 상태를 한 번 확인한다. app.js의 1초 주기와 init·renderMp4가 부른다.
@@ -120,6 +126,7 @@ async function pollRender() {
   renderPolling = true;
   try {
     const result = await api(`/api/renders/${state.render.id}`);
+    renderPollError = '';
     state.render.state = result.state;
     state.render.revision = result.revision;
     updateRenderLabel();
@@ -139,7 +146,9 @@ async function pollRender() {
       state.render = null;
       window.BangulStorage.removeItem('subtitle-render');
     }
-    toast(error.message, true);
+    // F11: 1초마다 다시 묻으므로 끊김이 계속돼도 같은 오류 알림을 반복하지 않는다
+    if (error.message !== renderPollError) toast(error.message, true);
+    renderPollError = error.message;
   } finally {
     renderPolling = false;
   }

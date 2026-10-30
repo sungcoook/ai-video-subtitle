@@ -34,6 +34,23 @@ class WindowsEnvironmentTests(unittest.TestCase):
             self.assertTrue(issues[0].startswith('first: 0.9'))
             self.assertTrue(issues[1].startswith('second:'))
 
+    def test_linux_cpu_torch_local_label_satisfies_pin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            requirements = Path(directory) / 'requirements.txt'
+            requirements.write_text('torch==2.8.0\n', encoding='utf-8')
+            with patch.object(importlib.metadata, 'version', return_value='2.8.0+cpu'):
+                self.assertEqual(environment.environment_issues(requirements), [])
+
+    def test_linux_install_uses_cpu_torch_index_and_windows_does_not(self):
+        for os_name, expected in (('posix', True), ('nt', False)):
+            with patch.object(environment, 'environment_issues', return_value=['missing']), \
+                    patch.object(environment.os, 'name', os_name), \
+                    patch.object(environment, 'stream_command', return_value=3) as run, \
+                    patch('sys.stdout', io.StringIO()):
+                self.assertEqual(environment.install(), 3)
+            command = run.call_args[0][0]
+            self.assertEqual('https://download.pytorch.org/whl/cpu' in command, expected)
+
     def test_ready_environment_does_not_call_pip_on_next_launch(self):
         with patch.object(environment, 'environment_issues', return_value=[]):
             with patch.object(environment, 'stream_command') as run, patch('sys.stdout', io.StringIO()):

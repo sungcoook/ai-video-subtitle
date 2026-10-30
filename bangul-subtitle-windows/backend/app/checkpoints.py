@@ -152,7 +152,8 @@ class Checkpoints:
                 raise ValueError('cursor')
             self.validate_raw(payload['raw'])
             return payload
-        except (ValueError, KeyError, TypeError, DomainError):
+        # W19: text 가 문자열이 아니면 AttributeError 가 난다 — 이것도 손상(409)이다
+        except (ValueError, KeyError, TypeError, AttributeError, DomainError):
             raise DomainError(CORRUPTED, 409) from None
 
     def write(self, job_id, payload):

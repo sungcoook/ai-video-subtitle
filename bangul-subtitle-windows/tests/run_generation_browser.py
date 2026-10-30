@@ -21,6 +21,8 @@ def serve(folder, port):
     # 모델 준비 상태와 큐 제출만 흉내 낸다. 모델은 불러오지 않는다.
     Settings.model_path = lambda self, name, repo_id=None: Path(folder) / 'fake-model'
     Worker.submit_batch = lambda self, batch_id: None
+    # 대기열이 빌 때 하는 재개 검사가 claim 만 하고 처리하지 않은 묶음을 실행해 '중단됨'으로 바꾸지 않게 막는다.
+    Worker.batch = lambda self, batch_id: None
     original = main.create_app
 
     def factory(*args, **kwargs):

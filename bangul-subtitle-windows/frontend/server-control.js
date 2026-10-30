@@ -77,7 +77,16 @@
     button.disabled = true;
     button.textContent = '종료 중…';
     document.body.classList.add('server-stopping');
-    document.querySelector('main').setAttribute('inert', '');
+    const main = document.querySelector('main');
+    main.setAttribute('inert', '');
+    // Chrome 102 미만(배포 Chrome 94)은 inert 를 모른다 — CSS pointer-events 는 마우스만 막으므로 키보드도 막는다.
+    if (!('inert' in main)) {
+      if (main.contains(document.activeElement)) document.activeElement.blur();
+      for (const control of main.querySelectorAll('button, input, select, textarea, [tabindex]')) {
+        control.disabled = true;
+        control.tabIndex = -1;
+      }
+    }
     toast('진행 중인 작업을 정리하고 서버를 종료합니다.');
     waitForExit();
   }

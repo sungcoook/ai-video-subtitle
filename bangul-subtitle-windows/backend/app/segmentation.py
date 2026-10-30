@@ -95,13 +95,15 @@ def regroup(segments, seconds):
         modes.add(mode)
         for atom in atoms:
             window = math.floor((max(0, atom['start']) + WINDOW_EPSILON) / seconds)
-            if current is None or window != bucket:
+            start = max(0, atom['start'], current['end'] if current else 0)
+            # W1: 길이 0 자막을 만들지 않는다 — 시점만 있거나 겹친 단어, 아직 길이 0인 자막 뒤의 단어는 현재 자막에 붙인다
+            if current is None or (window != bucket and atom['end'] > start
+                                   and current['end'] > current['start']):
                 if current:
                     current['text'] = current['text'].strip()
                     if current['text']:
                         result.append(current)
                 bucket = window
-                start = max(0, atom['start'], result[-1]['end'] if result else 0)
                 current = {'start': start, 'end': max(start, atom['end']), 'text': atom['text'],
                            'source_indices': [source_index]}
             else:
@@ -150,7 +152,9 @@ def _atoms(segment):
             result.append({'start': start, 'end': end, 'text': word['word']})
             previous = end
         else:
-            return result, 'word'
+            # W1: 단어 시각이 모두 시점(start=end)이면 자막 경계로 못 쓰므로 구간 추정 시각으로 넘어간다
+            if result[-1]['end'] > result[0]['start']:
+                return result, 'word'
     # 안전한 대체: 기존 공백에서만 나누고 시각은 비례로 추정한다.
     pieces = re.findall(r'\s*\S+', text)
     total = sum(len(piece) for piece in pieces)

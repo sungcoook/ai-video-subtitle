@@ -41,7 +41,7 @@ def prepare_chapters(source, chapters=None):
         # 단독 평가 스크립트 호환용. 제품 서비스는 저장된 목차를 반드시 넘기며 이 합성 목차를 쓰지 않는다.
         rows = [row for row in source.segments if row.text.strip()]
         chapters = [dict(id='chapter-001', title='영상 전체', owned_segment_ids=[row.id for row in rows],
-                         start_ms=rows[0].start_ms, end_ms=rows[-1].end_ms)]
+                         start_ms=rows[0].start_ms, end_ms=rows[-1].end_ms)] if rows else []  # W2: 빈 자막뿐이면 정해진 오류로
     if not isinstance(chapters, list) or not chapters:
         fail('SUMMARY_CHAPTERS_REQUIRED', '전체 요약에 사용할 목차와 제목을 먼저 준비해주세요.')
     result = []
@@ -71,11 +71,12 @@ def capture_chapters(db, source):
                      (source.media.job_id,)).fetchone()
     if not row:
         fail('SUMMARY_CHAPTERS_REQUIRED', '목차와 제목이 준비되면 전체 요약을 작성할 수 있습니다.')
-    try:
-        chapters = json.loads(row['result'])['chapters']
-    except (ValueError, TypeError, KeyError):
-        fail('SUMMARY_CHAPTERS_REQUIRED', '저장 목차를 읽지 못했습니다. 목차를 갱신해주세요.')
     # 문구만 바뀐 저장은 제목을 단서로 다시 쓸 수 있다. 바뀐 ID·시각·소유권을
     # 새 목차 경계로 몰래 재해석하지는 않는다(prepare_chapters 의 소유권 검사가 막는다).
-    return prepare_chapters(source, [dict(chapter, _source_revision=row['source_revision'])
-                                     for chapter in chapters])
+    # W3: 손상된 저장 목차(null·문자열 원소 등)도 같은 오류 코드로 처리하도록 dict() 까지 try 안에서 한다
+    try:
+        chapters = [dict(chapter, _source_revision=row['source_revision'])
+                    for chapter in json.loads(row['result'])['chapters']]
+    except (ValueError, TypeError, KeyError):
+        fail('SUMMARY_CHAPTERS_REQUIRED', '저장 목차를 읽지 못했습니다. 목차를 갱신해주세요.')
+    return prepare_chapters(source, chapters)

@@ -184,10 +184,11 @@ class Settings:
     def ffmpeg(self):
         """MP4 렌더에 쓸 FFmpeg 경로. 없으면 None (화면의 MP4 다운로드만 비활성화된다).
 
-        순서: 환경 변수 SUBTITLE_FFMPEG → (Windows) ROOT/tools/ffmpeg/bin/ffmpeg.exe → PATH
+        순서: 환경 변수 SUBTITLE_FFMPEG → ROOT/tools/ffmpeg/bin/ffmpeg(.exe) → PATH
         """
         configured = os.getenv('SUBTITLE_FFMPEG')
         if configured:
             return str(Path(configured).resolve()) if Path(configured).is_file() else None
-        bundled = ROOT / 'tools/ffmpeg/bin/ffmpeg.exe'
-        return str(bundled) if sys.platform == 'win32' and bundled.is_file() else shutil.which('ffmpeg')
+        # OS별 실행 파일 이름: Linux 에서도 tools/ffmpeg/bin/ffmpeg 를 동봉할 수 있다
+        bundled = ROOT / 'tools/ffmpeg/bin' / ('ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg')
+        return str(bundled) if bundled.is_file() else shutil.which('ffmpeg')

@@ -52,8 +52,6 @@ PUNCTUATION_TAGS = ('SF', 'SP', 'SS', 'SE', 'SO', 'SW', 'W_')
 
 # 예: "하나, 둘, 셋" — 숫자 세기 조각끼리는 끊지 않는다
 _COUNT = re.compile(r'^(?:하나|둘|셋|넷|다섯|여섯|일|이|삼|시작)[,~!?.…]*$')
-# 예: "첫 번째", "3번째" — 서수 뒤에서 끊지 않는다
-_ORDINAL = re.compile(r'(?:첫|두|세|네|다섯|여섯|\d+)\s*번째[,~]*$')
 _SENTENCE_PUNCTUATION = re.compile(r'[.!?。！？]["\'”’)]*$')
 
 kiwi_lock = threading.Lock()   # Kiwi 인스턴스는 한 번에 한 호출만 쓴다
@@ -142,7 +140,8 @@ def is_protected_pair(left, right):
     left, right = left.strip(), right.strip()
     if _COUNT.fullmatch(left) and _COUNT.fullmatch(right):
         return True
-    if _ORDINAL.search(left) or left.rstrip(',~').endswith('번째') or right.startswith('번째'):
+    # 서수("두 번째", "3번째"): '번째'로 끝나거나 '번째'로 시작하면 끊지 않는다
+    if left.rstrip(',~').endswith('번째') or right.startswith('번째'):
         return True
     # ASR 단어 경계에 걸친 숫자 시각·날짜 표현은 함께 둔다.
     return bool(re.search(r'\d+(?:시|분|년|월)?$', left)

@@ -69,7 +69,8 @@ def download_filename(job, extension, number=1):
 
     # ── 3. 바이트 상한: 꼬리는 지키고 줄기를 UTF-8 글자 경계에서 자른다 ──
     budget = NAME_MAX_BYTES - len((duplicate + tail).encode('utf-8'))
-    stem = stem.encode('utf-8')[:budget].decode('utf-8', errors='ignore') or FALLBACK_STEM
+    # W9: 중복 번호가 터무니없이 커도 음수 길이로 반대쪽부터 자르지 않는다
+    stem = stem.encode('utf-8')[:max(budget, 0)].decode('utf-8', errors='ignore') or FALLBACK_STEM
     return stem + duplicate + tail
 
 

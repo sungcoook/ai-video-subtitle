@@ -337,6 +337,10 @@ window.KoreanReview = (() => {
           headers: { 'Content-Type': 'application/json', 'X-Workspace-Token': state.config.token },
           body: JSON.stringify({ revision: state.result.job.revision, segments }),
           signal: controller.signal
+        }).catch(error => {
+          // F3: 연결 실패는 'Failed to fetch' 대신 검토 불가 안내로. 취소(AbortError)는 그대로 둔다
+          if (error.name === 'AbortError') throw error;
+          throw new Error('검토 불가 · 편집과 저장은 계속 가능합니다.');
         });
         if (response.status === 429 && retries++ < MAX_RETRIES) {
           await new Promise(resolve => setTimeout(resolve, RETRY_MS));

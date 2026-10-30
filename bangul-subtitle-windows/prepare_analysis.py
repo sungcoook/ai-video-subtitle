@@ -96,7 +96,9 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
                     raise RuntimeError('Invalid runtime archive entry.')
             bundle.extractall(runtime)
     elif not Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(runtime / 'llama-server'))).is_file():
-        raise RuntimeError('Prepare the Linux llama.cpp b11789 CPU llama-server and set SUBTITLE_ANALYSIS_RUNTIME.')
+        # 공식 ubuntu-x64 빌드는 Ubuntu 22.04 glibc 용이라 Rocky 에서는 소스에서 빌드한다
+        raise RuntimeError('Linux: build llama.cpp b11789 llama-server from source into tools/llama/llama-server '
+                           '(see README_DEPLOYMENT.md) or set SUBTITLE_ANALYSIS_RUNTIME.')
 
     # ── 2. 텍스트 모델(GGUF)과 출처 기록 ──
     folder = ROOT / 'models/text-analysis'
@@ -104,7 +106,9 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
           folder / spec.filename, spec.expected_bytes, spec.sha256)
     metadata = dict(model_repo=spec.artifact_repo, model_revision=spec.revision,
                     model_file=spec.filename, model_bytes=spec.expected_bytes, model_sha256=spec.sha256,
-                    quantization=spec.quantization, runtime_tag=RUNTIME_TAG, runtime_sha256=RUNTIME_SHA,
+                    quantization=spec.quantization, runtime_tag=RUNTIME_TAG,
+                    # RUNTIME_SHA 는 Windows 압축본의 해시다. Linux 에서는 쓰지 않은 파일을 가리키게 된다.
+                    runtime_sha256=RUNTIME_SHA if os.name == 'nt' else None,
                     base_model=spec.base_model, license=spec.license)
     (folder / 'resource.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
 

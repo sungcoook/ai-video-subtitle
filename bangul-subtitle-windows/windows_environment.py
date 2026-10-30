@@ -54,7 +54,8 @@ def environment_issues(requirements: Path | None = None) -> list[str]:
             installed = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             installed = '미설치'
-        if installed != expected:
+        # Linux CPU torch 는 로컬 표지(2.8.0+cpu)를 붙인다. pip 의 == 고정도 이를 무시한다.
+        if installed.split('+', 1)[0] != expected:
             issues.append(f'{name}: {installed} → {expected}')
     return issues
 
@@ -112,8 +113,11 @@ def install() -> int:
         return 0
     print('설치 또는 업데이트할 패키지:\n  ' + '\n  '.join(issues), flush=True)
     log = ROOT / '.state/setup.log'
+    # PyPI 의 Linux torch 는 약 3GB CUDA 휠을 함께 받는다. CPU 색인은 2.8.0+cpu 를 준다.
+    # 폐쇄망 설치(PIP_NO_INDEX·PIP_FIND_LINKS)에서는 이 색인이 쓰이지 않는다.
+    cpu_index = [] if os.name == 'nt' else ['--extra-index-url', 'https://download.pytorch.org/whl/cpu']
     code = stream_command([sys.executable, '-u', '-m', 'pip', 'install',
-                           '--disable-pip-version-check', '--progress-bar', 'on',
+                           '--disable-pip-version-check', '--progress-bar', 'on', *cpu_index,
                            '-r', str(ROOT / 'requirements-windows.txt')], log, '패키지 설치')
     if code:
         return code

@@ -298,3 +298,14 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+
+/* ─── ::backdrop 직접 값 ─── */
+/* Chrome 122 미만(배포 Chrome 94)은 ::backdrop 이 :root 의 사용자 정의 속성을 물려받지 않는다 → 위 값과 같게 직접 둔다. */
+::backdrop {
+  --backdrop-dialog: rgb(0 0 0 / 40%);
+  --backdrop-segment: rgb(0 0 0 / 25%);
+}
+:root[data-theme="dark"] ::backdrop {
+  --backdrop-dialog: rgb(0 0 0 / 60%);
+  --backdrop-segment: rgb(0 0 0 / 60%);
+}

@@ -76,5 +76,6 @@ def validate_coverage(chapters, segments):
     by_id = {segment.id: segment for segment in segments}
     for chapter in chapters:
         rows = [by_id[segment_id] for segment_id in chapter['owned_segment_ids']]
-        if chapter['start_ms'] != rows[0].start_ms or chapter['end_ms'] != rows[-1].end_ms:
+        # W21: 소유 구간이 빈 목차는 IndexError 대신 TIME_MISMATCH
+        if not rows or chapter['start_ms'] != rows[0].start_ms or chapter['end_ms'] != rows[-1].end_ms:
             fail('TIME_MISMATCH', '목차 시각이 원문 소유 범위와 맞지 않습니다.')

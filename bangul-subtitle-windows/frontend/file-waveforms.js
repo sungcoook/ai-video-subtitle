@@ -307,7 +307,9 @@
       if (inactive(item)) {
         for (const view of item.views) prepare(view);
       } else if (!controller.signal.aborted || [...item.views].some(view => view.visible)) {
-        item.error = error.name === 'AbortError' ? '파형 요청이 취소되어 기본 진행률을 표시합니다.' : error.message;
+        // F4: 직접 만든 Error 문구만 보이고, 'Failed to fetch'·JSON 해석 오류 같은 내부 예외는 기본 문구로
+        item.error = error.name === 'AbortError' ? '파형 요청이 취소되어 기본 진행률을 표시합니다.'
+          : error.name === 'Error' ? error.message : '이 파일의 파형 대신 기본 진행률을 표시합니다.';
         for (const view of item.views) prepare(view);
       }
     } finally {

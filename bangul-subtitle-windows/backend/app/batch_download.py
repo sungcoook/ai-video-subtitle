@@ -317,9 +317,14 @@ class BatchDownloads:
                 db.execute("INSERT INTO renders VALUES (?,?,?,'queued',NULL,NULL,?)",
                            (render_id, file['id'], file['revision'], time.time()))
         if owned:
-            content = (task['_folder'] / (file['id'] + '.caption')).read_bytes()
-            self.worker.submit_render(render_id, content, task['_cancel'],
-                                      self.settings.batch_max_bytes, self.settings.batch_reserve_bytes)
+            try:
+                content = (task['_folder'] / (file['id'] + '.caption')).read_bytes()
+                self.worker.submit_render(render_id, content, task['_cancel'],
+                                          self.settings.batch_max_bytes, self.settings.batch_reserve_bytes)
+            except Exception:
+                # W6: 제출 못 한 queued 행이 남으면 초기화와 이후 렌더가 모두 막힌다
+                self.store.update_render(render_id, 'failed', error='MP4 생성 요청을 시작하지 못했습니다. 다시 요청해주세요.')
+                raise
         else:
             self._update(task, reused=task['reused'] + 1)
         while True:

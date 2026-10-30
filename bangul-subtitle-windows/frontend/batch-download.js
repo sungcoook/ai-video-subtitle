@@ -180,16 +180,17 @@
   async function poll() {
     if (polling || !task) return;
     polling = true;
-    const id = task.id;
+    // F8: 작업 ID 가 아니라 객체로 비교한다 — 그사이 도착한 취소·받기 응답이 이 조회보다 최신이다
+    const id = task.id, current = task;
     try {
       const result = await api(`/api/batch-downloads/${id}`);
-      if (task?.id !== id) return;
+      if (task !== current) return;
       task = result;
       update();
       if (task.state === 'ready' && attempted !== task.id) receive();
       if (['failed', 'cancelled', 'downloaded', 'expired'].includes(task.state)) window.BangulStorage.removeItem('subtitle-batch-download');
     } catch (error) {
-      if (task?.id === id) {
+      if (task === current) {
         task = { ...task, state: 'failed', error: error.message };
         window.BangulStorage.removeItem('subtitle-batch-download');
         update();

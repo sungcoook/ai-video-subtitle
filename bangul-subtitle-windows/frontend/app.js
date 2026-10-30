@@ -72,6 +72,9 @@ const TOAST_MS = 5000;         // 일반 알림 표시 시간
 const ERROR_TOAST_MS = 10000;  // 오류 알림은 읽을 시간을 더 준다
 const TICK_MS = 1000;          // 진행 표시 갱신·MP4 상태 확인 주기
 
+// 서버에 닿지 못했을 때(서버 꺼짐·연결 끊김) 보이는 문구. downloads.js 도 쓴다.
+const OFFLINE_MESSAGE = '서버에 연결하지 못했습니다. 서버 실행 상태를 확인해주세요.';
+
 let toastTimer;
 
 /** 화면 아래 알림(#toast)을 띄운다. error면 빨간 모양으로 더 오래 보인다. */
@@ -99,12 +102,20 @@ function appURL(path) {
  * 서버 JSON API를 부른다. 작업 공간 토큰을 붙이고, 실패하면 서버의 detail 문구로 Error를 던진다.
  * 입력: path - '/api/...', options - fetch 옵션(body가 FormData가 아니면 JSON으로 보낸다)
  * 출력: 응답 JSON
- * 주의: 테스트가 전역 `api`를 바꿔 끼우므로 `function` 선언을 유지한다(const 금지).
+ * 주의: 연결 자체가 실패하면 OFFLINE_MESSAGE 로 바꾼다. 단 AbortError 는 그대로 던진다(취소 무시 로직이 이름으로 가린다).
+ *       테스트가 전역 `api`를 바꿔 끼우므로 `function` 선언을 유지한다(const 금지).
  */
 async function api(path, options = {}) {
   const headers = {'X-Workspace-Token': state.config?.token || '', ...options.headers};
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const response = await fetch(appURL(path), {...options, headers});
+  let response;
+  try {
+    response = await fetch(appURL(path), {...options, headers});
+  } catch (error) {
+    // F1: 연결 실패는 영어 'Failed to fetch' 대신 한국어 안내로
+    if (error.name === 'AbortError') throw error;
+    throw new Error(OFFLINE_MESSAGE);
+  }
   if (!response.ok) {
     let message = '요청에 실패했습니다.';
     try {

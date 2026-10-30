@@ -127,6 +127,9 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
 
         주의: 요청한 줄 ID 는 지금 저장본에 있는 줄이거나 저장 전 초안 줄(draft:...)이어야 한다.
         """
+        # W16: 휴지통 영상은 검토하지 않는다(없으면 404, 휴지통이면 410)
+        with app.state.store.connection() as db:
+            ensure_job_visible(db, job_id)
         job = app.state.store.job(job_id)
         if job['state'] != 'completed' or job['revision'] != body.revision:
             raise DomainError('최신 저장 결과를 불러온 후 검토해주세요.', 409)
@@ -198,9 +201,15 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
             app.state.worker.ensure_available()
             render, srt = app.state.store.create_render(job_id, body.revision)
             if srt is not None:
-                app.state.worker.submit_render(render['id'], srt,
-                                               max_bytes=settings.batch_max_bytes,
-                                               reserve_bytes=settings.batch_reserve_bytes)
+                try:
+                    app.state.worker.submit_render(render['id'], srt,
+                                                   max_bytes=settings.batch_max_bytes,
+                                                   reserve_bytes=settings.batch_reserve_bytes)
+                except Exception:
+                    # W18: 대기열에 못 넣은 행이 queued 로 남으면 초기화·기록 정리가 막힌다
+                    app.state.store.update_render(render['id'], 'failed',
+                                                  error='MP4 생성 요청을 작업 대기열에 넣지 못했습니다. 다시 시도해주세요.')
+                    raise
         return _public_render(render)
 
     @app.get('/api/renders/{render_id}')

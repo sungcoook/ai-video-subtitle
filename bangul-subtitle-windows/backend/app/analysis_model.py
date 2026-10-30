@@ -124,8 +124,17 @@ class LlamaTextModel:
     # ---------------------------------------------------------------------------
 
     def _record_memory(self):
-        """Windows 에서 llama-server 의 최대 작업 집합(peak RSS)을 metrics 에 남긴다. 다른 OS 는 건너뛴다."""
-        if os.name != 'nt' or not self.process:
+        """llama-server 의 최대 메모리(peak RSS)를 metrics 에 남긴다. Windows 는 작업 집합, Linux 는 /proc VmHWM."""
+        if not self.process:
+            return
+        if os.name != 'nt':
+            try:
+                status = Path(f'/proc/{self.process.pid}/status').read_text(encoding='utf-8')
+                line = next(line for line in status.splitlines() if line.startswith('VmHWM:'))
+                peak = int(line.split()[1]) * 1024   # kB → 바이트
+                self.metrics['peak_rss_bytes'] = max(self.metrics['peak_rss_bytes'], peak)
+            except (OSError, ValueError, IndexError, StopIteration):
+                pass   # 측정은 선택 사항이다 — 못 읽으면 건너뛴다
             return
         import ctypes
         from ctypes import wintypes
@@ -159,7 +168,7 @@ class LlamaTextModel:
         embedding = self.embedding.readiness()
         return {'available': available, 'model': self.identity['model'], 'spec_id': self.spec.spec_id,
                 'embedding': embedding,
-                'reason': None if available else '텍스트 분석 모델을 준비해주세요. prepare_analysis.bat을 실행한 뒤 다시 시도하세요.'}
+                'reason': None if available else '텍스트 분석 모델을 준비해주세요. prepare_analysis.bat(Linux: start_linux.sh)을 실행한 뒤 다시 시도하세요.'}
 
     # ---------------------------------------------------------------------------
     # 서버 수명
@@ -191,7 +200,7 @@ class LlamaTextModel:
                 check()
                 digest.update(block)
         if digest.hexdigest() != self.spec.sha256:
-            raise DomainError('텍스트 분석 모델 검증에 실패했습니다. prepare_analysis.bat으로 다시 준비해주세요.', 409)
+            raise DomainError('텍스트 분석 모델 검증에 실패했습니다. prepare_analysis.bat(Linux: start_linux.sh)으로 다시 준비해주세요.', 409)
         self.verified = signature
 
     def start(self, check):

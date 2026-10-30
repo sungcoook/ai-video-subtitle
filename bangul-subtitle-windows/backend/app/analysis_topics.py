@@ -66,7 +66,8 @@ def validate_new_chapters(chapters, source):
         fail('PARTITION_INVALID', '목차 소유 범위를 확인하지 못했습니다.')
     source_rows = {segment.id: segment for segment in source.segments}
     for number, chapter in enumerate(chapters, 1):
-        if (set(chapter) != CHAPTER_FIELDS or chapter['id'] != f'chapter-{number:03}'
+        # W20(v4 판): 저장 결과·체크포인트의 목차 원소가 dict 가 아니면(null·숫자) TypeError 대신 PARTITION_INVALID
+        if (not isinstance(chapter, dict) or set(chapter) != CHAPTER_FIELDS or chapter['id'] != f'chapter-{number:03}'
                 or not isinstance(chapter['owned_segment_ids'], list) or not chapter['owned_segment_ids']
                 or chapter['source_segment_ids'] != chapter['owned_segment_ids']
                 or type(chapter['start_ms']) is not int or type(chapter['end_ms']) is not int

@@ -12,30 +12,41 @@ upload_storage.py - 업로드 요청 하나가 만든 폴더·파일을 관리�
   2. 영상마다 전용 폴더를 배타적으로(mkdir) 만든다. 같은 묶음 안 같은 이름 영상도 덮어쓰지 않는다.
   3. 지울 때 재귀 삭제를 하지 않는다. 내가 만든 파일과 빈 폴더만 지운다.
 
-의존: file_safety.safe_directory·WINDOWS_RESERVED_NAME, errors.DomainError
+의존: file_safety.safe_directory, errors.DomainError
 """
 import errno
 import logging
+import os
+import re
 from pathlib import Path
 
 from .errors import DomainError
-from .file_safety import WINDOWS_RESERVED_NAME, safe_directory
+from .file_safety import safe_directory
 
 FORBIDDEN_NAME_CHARACTERS = '<>:"/\\|?*'   # Windows 파일명에 쓸 수 없는 문자
 DELETE_CHARACTER = 127
+# W5: 예전 Windows 는 첨자 포트(COM¹)·'CON .mp4'·CONIN$/CONOUT$ 도 장치로 해석한다.
+# 다운로드 이름 보정용 file_safety.WINDOWS_RESERVED_NAME 보다 넓게 거부한다.
+UPLOAD_RESERVED_NAME = re.compile(r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)', re.I)
+NTFS_NAME_MAX_UTF16_BYTES = 510   # NTFS 이름 한도 255 UTF-16 단위
+POSIX_NAME_MAX_BYTES = 255        # Linux 파일시스템 이름 한도 255바이트
 
 
 def validate_upload_name(name):
     """원본 파일명을 그대로 저장해도 안전하면 그대로 돌려주고, 아니면 DomainError(400).
 
     호출: UploadStorage.create, reset_jobs.ResetJobs.manifest(저장된 이름이 규칙을 지키는지 재확인)
-    거절: 빈 이름, '.'/'..', 끝이 공백·마침표, 금지 문자·제어 문자, Windows 예약 이름(CON, NUL.txt …)
+    거절: 빈 이름, '.'/'..', 끝이 공백·마침표, 금지 문자·제어 문자, Windows 예약 이름(CON, NUL.txt, CON .mp4 …),
+          파일시스템 이름 길이 한도 초과
     왜: 이름을 몰래 바꾸거나, ':' 로 대체 데이터 스트림(ADS)이 열리거나, 다른 파일을 덮어쓰지 않도록.
     """
     if (not name or name in ('.', '..') or name[-1:] in (' ', '.')
             or any(char in FORBIDDEN_NAME_CHARACTERS or ord(char) < 32 or ord(char) == DELETE_CHARACTER
                    for char in name)
-            or WINDOWS_RESERVED_NAME.match(name)):
+            or UPLOAD_RESERVED_NAME.match(name)
+            # W4: 너무 긴 이름 하나가 OSError(503)로 요청 전체를 버리지 않도록 미리 거부한다
+            or len(name.encode('utf-16-le')) > NTFS_NAME_MAX_UTF16_BYTES
+            or (os.name != 'nt' and len(name.encode('utf-8')) > POSIX_NAME_MAX_BYTES)):
         raise DomainError('원본 파일명을 안전하게 저장할 수 없습니다. 파일명을 확인해주세요.')
     return name
 

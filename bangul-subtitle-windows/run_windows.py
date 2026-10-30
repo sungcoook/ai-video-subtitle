@@ -226,7 +226,7 @@ def find_port() -> int:
 # ---------------------------------------------------------------------------
 
 def chrome_path() -> str | None:
-    """chrome.exe 경로. 순서: BANGUL_CHROME_BIN → Program Files·LocalAppData → PATH → 레지스트리 App Paths."""
+    """Chrome 실행 파일 경로. 순서: BANGUL_CHROME_BIN → Program Files·LocalAppData → PATH → 레지스트리 App Paths."""
     override = os.environ.get("BANGUL_CHROME_BIN")
     candidates = [override] if override else []
     for base in (
@@ -238,7 +238,18 @@ def chrome_path() -> str | None:
             candidates.append(
                 str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
             )
-    candidates.extend(shutil.which(name) for name in ("chrome.exe", "chrome"))
+    candidates.extend(
+        shutil.which(name)
+        for name in (
+            "chrome.exe",
+            "chrome",
+            # Linux(Rocky): google-chrome RPM, EPEL chromium-browser
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium-browser",
+            "chromium",
+        )
+    )
 
     if os.name == "nt":
         try:
@@ -290,6 +301,8 @@ def open_chrome(url: str) -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=flags,
+            # POSIX: 터미널의 Ctrl+C 가 브라우저까지 닫지 않도록 세션을 분리한다
+            start_new_session=os.name != "nt",
         )
     except OSError as exc:
         write_log(f"Chrome 실행에 실패했습니다 ({exc}). 브라우저에서 주소를 여세요: {url}")
@@ -344,6 +357,9 @@ def start_server(port: int) -> subprocess.Popen:
             stdout=log,
             stderr=log,
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            # POSIX 판 별도 프로세스 그룹: Ctrl+C 는 실행기만 받고, 실행기가 SIGTERM 을 한 번만 보낸다.
+            # 신호가 두 번 가면 Uvicorn 이 강제 종료해 lifespan 정리를 건너뛴다.
+            start_new_session=os.name != "nt",
         )
     finally:
         log.close()
@@ -443,8 +459,18 @@ def wait_for_existing_app(timeout: float = OTHER_LAUNCHER_TIMEOUT) -> tuple[int,
     return None
 
 
+def _interrupt_once(signum, frame) -> None:
+    """SIGTERM·SIGHUP 을 Ctrl+C 처럼 처리한다. 같은 신호가 또 와도 정리를 끊지 않게 무시로 바꾼다."""
+    signal.signal(signum, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main() -> int:
     """실행기 진입점. 오류는 launcher.log 에 남기고 1을 돌려준다(start_windows.bat 이 안내 후 pause)."""
+    if os.name != "nt":
+        # 터미널을 닫거나 kill 해도 Ctrl+C 와 같이 분리된 서버를 정상 종료한다
+        for name in ("SIGTERM", "SIGHUP"):
+            signal.signal(getattr(signal, name), _interrupt_once)
     configure_environment()
     try:
         with launcher_lock() as acquired:

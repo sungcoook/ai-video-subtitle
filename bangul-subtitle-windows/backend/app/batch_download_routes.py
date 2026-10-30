@@ -25,6 +25,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 from .api_models import BatchDownloadBody
+from .errors import DomainError
 
 # ZIP 을 읽어 보내는 조각 크기. 1MiB 는 경험적으로 정한 값이다.
 STREAM_CHUNK_BYTES = 1024 * 1024
@@ -61,7 +62,7 @@ def register_batch_download_routes(app, *, control, shutdown_requested):
         """완성된 ZIP 을 보낸다. 끝까지 보냈을 때만 '받음'으로 반납한다.
 
         주의: stream_zip 이 끝까지 돌지 못하고 응답이 끝나는 경우를 대비해, 응답 뒤
-              BackgroundTask 가 release(task, False) 를 한 번 더 부른다. 이미 반납했으면
+              BackgroundTask(finish) 가 생성기를 닫고 release(task, False) 를 한 번 더 부른다. 이미 반납했으면
               release 는 아무 일도 하지 않는다(BatchDownloads.release 의 _leases 검사).
         """
         manager = app.state.batch_downloads
@@ -71,7 +72,12 @@ def register_batch_download_routes(app, *, control, shutdown_requested):
                 return manager.acquire(download_id)
 
         task, path = await asyncio.to_thread(lease)
-        size = path.stat().st_size
+        try:
+            size = path.stat().st_size
+        except OSError:
+            # W7: 크기 확인이 실패해도 대여를 반납해야 만료 정리·초기화가 막히지 않는다
+            manager.release(task, False)
+            raise DomainError('ZIP 파일을 찾을 수 없습니다. 다시 요청해주세요.', 404) from None
 
         async def stream_zip():
             complete = False
@@ -88,8 +94,15 @@ def register_batch_download_routes(app, *, control, shutdown_requested):
             finally:
                 manager.release(task, complete)
 
+        body = stream_zip()
+
+        async def finish():
+            # W8: 중단된 생성기를 먼저 닫아야 Windows 가 열린 ZIP 을 지울 수 있다
+            await body.aclose()
+            manager.release(task, False)
+
         disposition = "attachment; filename*=UTF-8''" + quote(task['filename'], safe='')
-        return StreamingResponse(stream_zip(), media_type='application/zip',
+        return StreamingResponse(body, media_type='application/zip',
                                  headers={'Content-Length': str(size),
                                           'Content-Disposition': disposition},
-                                 background=BackgroundTask(manager.release, task, False))
+                                 background=BackgroundTask(finish))

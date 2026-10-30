@@ -25,6 +25,7 @@ upload_routes.py - 영상 등록(업로드)과 자막 생성 시작·중지·재
 """
 import hashlib
 import json
+import logging
 import uuid
 from pathlib import PurePosixPath
 
@@ -117,10 +118,16 @@ def register_upload_routes(app, *, settings, control, model_factory):
                         entries.append({'id': job_id, 'name': name, 'relative_path': relative,
                                         'path': path, 'duration': duration,
                                         'digest': digest.hexdigest()})
-                    except DomainError as exc:
-                        rejected.append({'name': display, 'reason': str(exc)})
-                        if path and path.is_file():
-                            storage.discard(path)
+                    except (DomainError, OSError) as exc:
+                        # W17: 한 파일의 OSError(경로 길이·백신 잠금·권한)는 그 파일만 거절하고 나머지는 받는다
+                        reason = (str(exc) if isinstance(exc, DomainError) else
+                                  '파일을 저장하지 못했습니다. 경로 길이·접근 권한·보안 프로그램을 확인해주세요.')
+                        rejected.append({'name': display, 'reason': reason})
+                        try:
+                            if path and path.is_file():
+                                storage.discard(path)
+                        except OSError:
+                            logging.error('Rejected upload cleanup failed')
                     finally:
                         upload.file.close()
 

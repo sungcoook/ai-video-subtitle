@@ -13,7 +13,6 @@
  * 다른 파일과의 연결 (window.WholeSummaryUI, app.js·analysis.js 뒤에 로드):
  *   sync() - analysis.js paint가 끝에 부른다(선택 영상·revision이 바뀌면 상태를 비우고 다시 불러옴).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
- *   progressFor(id) - 선택 영상의 요약 상태를 돌려준다(선택 영상이 아니면 undefined). 현재 프런트 안 호출처는 없다.
  *   window.AnalysisUI.legacySummary() - 아래 '과거 저장 요약' 참고.
  */
 'use strict';
@@ -77,7 +76,8 @@ window.WholeSummaryUI = (() => {
     if (dirty()) status += ' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
     if (data?.blocked_reason === 'CONFIG_CHANGED') status = '요약 설정이 바뀌었습니다. 진행 중인 요약을 취소한 뒤 다시 요청해주세요.';
     if (data?.blocked_reason === 'CHAPTERS_REQUIRED') status = '목차와 제목이 준비되면 전체 요약을 작성합니다.';
-    if (data?.resource && !data.resource.available) status += ' · ' + data.resource.reason;
+    // F10: 요청 오류일 때는 이전 응답의 자원 사유를 덧붙이지 않는다
+    if (!error && data?.resource && !data.resource.available) status += ' · ' + data.resource.reason;
     $('whole-summary-status').textContent = status;
     $('whole-summary-status').classList.toggle('error', Boolean(error || data?.error));
     const content = summary || '전체 자막을 바탕으로 요약하며, 작성 중에도 목차와 자막을 확인할 수 있습니다.';
@@ -183,9 +183,5 @@ window.WholeSummaryUI = (() => {
     version++;
   });
 
-  return {
-    sync,
-    refresh,
-    progressFor: id => id === selected ? (error ? null : data) : undefined
-  };
+  return { sync, refresh };
 })();

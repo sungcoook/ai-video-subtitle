@@ -71,7 +71,12 @@ PHASE_BY_JOB_STATE = {'completed': 'completed', 'failed': 'failed', 'waiting': '
 
 # MP4 렌더 자막 필터. 파일 이름은 서버가 만든 ASCII 이름을 cwd 기준으로 써서 Windows 경로 이스케이프를 피한다.
 SUBTITLE_FILTER = ("subtitles=filename=captions.srt:charenc=UTF-8:"
-                   "force_style='FontName=Malgun Gothic,FontSize=20,Outline=1,MarginV=18'")
+                   "force_style='FontName={font},FontSize=20,Outline=1,MarginV=18'")
+
+
+def subtitle_filter():
+    """렌더 시점의 OS 에 맞는 자막 필터. Windows 는 맑은 고딕, Linux(Rocky)는 Noto Sans CJK KR."""
+    return SUBTITLE_FILTER.format(font='Malgun Gothic' if os.name == 'nt' else 'Noto Sans CJK KR')
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +670,7 @@ class Worker:
         self.store.update_render(render_id, 'rendering')
         command = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
                    '-i', job['path'], '-map', '0:v:0', '-map', '0:a:0?',
-                   '-vf', SUBTITLE_FILTER,
+                   '-vf', subtitle_filter(),
                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
                    '-c:a', 'aac', '-movflags', '+faststart', str(partial)]
         try:

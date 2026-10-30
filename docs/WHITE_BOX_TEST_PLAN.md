@@ -1,6 +1,161 @@
 # 기초경로와 버튼 검사 — 진행 기록
 
-최종 갱신: 2026-10-30 (Asia/Seoul). 아래 첫 절이 최신 결과다. **모든 독립 경로의 검사는 미완료**다. 이 문서는 현재 확인한 결과와 남은 검사를 구분한다. 영상별 처리 결과를 다른 영상과 합치지 않는다.
+최종 갱신: 2026-10-31 (Asia/Seoul). 아래 첫 절이 최신 결과다. **모든 독립 경로의 검사는 미완료**다. 이 문서는 현재 확인한 결과와 남은 검사를 구분한다. 영상별 처리 결과를 다른 영상과 합치지 않는다.
+
+## 2026-10-31 리팩토링 브랜치와 합친 뒤의 상태
+
+아래 화이트박스 검사(W1~W21, F1~F11)는 리팩토링 전 구조에서 작성됐다. 리팩토링 브랜치(`refactor/readable-code`)와 합치면서 다음을 바꿨다. 자세한 내용은 [REFACTORING](REFACTORING.md)에 있다.
+- **결함 수정:** 모든 수정을 새 구조로 옮겼다. 예를 들어 main.py의 업로드·검토·렌더 수정은 `upload_routes.py`·`video_routes.py`로, app.js의 다운로드·렌더 상태 수정은 `downloads.js`로 갔다.
+  - 수정 전 코드로 되돌리면 회귀 테스트가 실패하는 것을 다시 확인했다(W1~W21 해당분).
+- **테스트를 지운 경우:** 리팩토링에서 삭제한 기능(qwen_asr, Korean Turbo·Qwen 정렬기 경로, 목차 v1~v3 읽기, analysis_legacy·analysis_wire, summary_source, 0.6B/0.8B 프로필)만 검사하던 테스트는 지웠다. 그 밖의 테스트는 import·patch 대상만 새 위치로 고쳤다.
+- **W20:** v2 결과 검증 대상이 삭제됐다. 대신 v4 목차 결과·체크포인트의 손상 원소(null·숫자)가 `PARTITION_INVALID`가 되는 회귀 테스트를 더했다.
+- **합친 뒤 결과(관측, 2026-10-31):** Python unittest 737개 통과(3 SKIP: 테스트 FFmpeg 미지정 2, 실제 MP4 1). Playwright·CDP 결과는 ENGINEERING 8.2에 있다.
+- **아래 표의 커버리지 수치:** 리팩토링 전에 잰 값이다. 합친 뒤 커버리지는 다시 재지 않았다.
+
+## 2026-10-31 전 모듈 화이트박스 검사 (Claude Code)
+
+### 방법
+- 백엔드 모든 모듈을 4개 묶음으로 나눠, 함수마다 McCabe V(G)만큼 독립 경로를 세고 경로마다 테스트를 작성했다.
+  - 모든 분기의 참·거짓을 실행했다.
+  - 복합 조건은 원자 조건마다 참·거짓을 실행했다.
+  - 경계값을 넣었다: 빈 값, 유니코드 NFC/NFD, CP949·UTF-16, 경로 조작, 예약 파일명, 크기 한도, 동시 요청, 상태 기계의 모든 전이.
+- 측정: coverage.py `--branch`. 도구는 앱 `.venv` 밖 임시 폴더에 설치했다.
+- 실제 모델·사용자 데이터·실행 중 서버(8000)는 쓰지 않았다. 모든 검사는 임시 폴더, 가짜 모델, 픽스처 서버만 사용한다.
+- 조건 커버리지는 도구(MC/DC)로 측정한 것이 아니다. 조건마다 사람이 따져서 확인했다.
+
+### 새 테스트 파일 (모두 `bangul-subtitle-windows/tests/`)
+| 파일 | 테스트 | 대상 |
+|---|---|---|
+| `test_whitebox_dictionary.py` | 56 | term_dictionary, dictionary_learning, korean_review |
+| `test_whitebox_batch_upload.py` | 64 | reset_jobs, batch_*, upload_*, file_safety, download_names |
+| `test_whitebox_text.py` | 81 | summary_source·diagnostics·context, *segmentation*, segment_edits, analysis_legacy, subtitle_* |
+| `test_whitebox_core_*.py` (8개) | 234 | main, store, worker, config, qwen_asr, checkpoints, clip_retry, history, media_probe, analysis_* 전부, summary_service·generation |
+
+### 결과 (관측)
+- Python unittest: 373개에서 810개로 늘었고 전부 통과했다. 테스트 전용 FFmpeg를 지정했을 때 스킵은 0이다.
+- 백엔드 분기 포함 커버리지: 76%에서 모듈별 98~100%가 되었다.
+  - 기존 0~70%대였던 모듈: term_dictionary 12→98%, dictionary_learning 14→100%, korean_review 23→100%, reset_jobs 16→100%, batch_routes 29→100%, summary_source 18→100%, sentence_segmentation 39→100%, analysis_legacy 54→100%
+  - 남은 분기는 앞 단계 검사로 막혀 도달할 수 없는 방어 코드, 한 줄 raise의 측정 부산물, Windows API 실패 경로다. 목록과 근거는 각 테스트 파일의 주석과 아래 결함 표에 있다.
+- 미사용 코드 삭제: `summary_source.py`의 사용처 없는 정책·순위·조립 함수, `sentence_segmentation._ordinal`, 항상 참인 조건 3곳, `config.model_path`의 도달 불가 Korean Turbo 분기. 출력은 바뀌지 않는다.
+
+### 발견 결함과 수정 (모두 회귀 테스트 포함)
+| ID | 위치 | 증상 | 수정 |
+|---|---|---|---|
+| W1 | `segmentation.regroup/_atoms` | 시간 분할에서 시점만 있는(start=end) 단어나 1ms 이내 겹침 단어가 새 창을 열어 길이 0 자막이 생기고, 검증이 영상 전체 생성을 실패시킴 | 길이 있는 단어만 새 구간을 열고, 단어 시각이 모두 시점이면 구간 추정 시각을 사용 |
+| W2 | `summary_context.prepare_chapters` | 모든 자막이 빈 글자면 IndexError | 정해진 `SUMMARY_CHAPTERS_REQUIRED` 오류 |
+| W3 | `summary_context.capture_chapters` | 저장 목차가 손상되면(null·문자열 등) TypeError/ValueError | 같은 오류 코드로 처리 |
+| W4 | `upload_storage.validate_upload_name` | 255자 초과 이름 하나가 OSError(503)로 요청 전체의 정상 파일까지 버림 | 255 UTF-16 단위(Linux 255바이트) 초과 거부 |
+| W5 | 같은 곳 | `CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$ 허용(예전 Windows에서 장치로 해석) | 거부 |
+| W6 | `batch_download._render` | MP4 일괄 렌더 제출 실패 시 `queued` 행이 재시작 전까지 남아 초기화·삭제를 막음 | 실패로 표시 후 오류 전달 |
+| W7 | `batch_download_routes` | ZIP 크기 확인 실패 시 대여가 반환되지 않음 | 대여 반환 후 404 |
+| W8 | 같은 곳 | 중단된 다운로드에서 열린 ZIP을 지우려다 실패해 폴더가 남음 | 생성기를 닫은 뒤 정리 |
+| W9 | `download_names` | 터무니없이 큰 중복 번호에서 이름을 반대쪽부터 자름 | 음수 길이 방지 |
+| W10 | `dictionary_learning.saved_edits` | 첫 저장이 구조 변경이면 고친 단어도 후보가 나오지 않음 | 리비전 1은 AI 원본과 비교 |
+| W11 | `dictionary_learning.candidates` | 이미 등록된 오인식 표현으로 바꾸는 후보가 나와 등록하면 실패 | 후보에서 제외 |
+| W12 | `term_dictionary.append_pairs` | 한 요청의 연쇄 쌍(A→B, B→C) 충돌이 임시 파일명을 담은 503 | 실제 파일명의 409, 원본·백업 무변경 |
+| W13 | 같은 곳 | 읽는 사이 CSV가 바뀌면 KeyError(500) | 버전 먼저 비교해 409 |
+| W14 | `dictionary_learning` 경로 | 없는 영상 409, 휴지통 영상으로 사전 쓰기 가능 | 404/410 |
+| W15 | `term_dictionary.load` | CSV 따옴표 오류 행 번호가 한 줄 앞을 가리킴 | 실제 행 번호 |
+| W16 | `main` 용어 검토 | 휴지통 영상도 검토 가능 | 404/410 |
+| W17 | `main.uploads` | 한 파일의 OSError가 요청 전체를 503으로 실패 | 그 파일만 거부, 나머지 유지 |
+| W18 | `main` 단일 렌더 | 큐 제출 실패 시 `queued` 행 잔류 | 실패로 표시 |
+| W19 | `checkpoints.read` | 문자열이 아닌 text를 가진 체크포인트가 500 | 손상(409)으로 처리 |
+| W20 | `analysis_compat` v2 | 형식이 어긋난 v2 결과가 500 | `RESULT_INVALID` |
+| W21 | `analysis_validation.validate_coverage` | 소유 구간이 빈 목차가 IndexError | `TIME_MISMATCH` |
+
+### Rocky Linux 이식 점검 (정적 검토, 실기 미실행)
+- WSL·Docker가 없어 실제 Linux 실행은 하지 못했다. PyPI·GitHub 메타데이터와 코드 검토로만 판단했다.
+- 실행 차단 요인과 해결:
+  - Linux 실행기 없음 → `start_linux.sh` 추가
+  - llama.cpp 공식 Linux 빌드가 glibc 2.35라 Rocky에서 실행 불가 → 소스 빌드 절차를 문서화하고 오류 안내를 보강
+- 주요 수정:
+  - CPU 전용 torch 색인
+  - Chrome 실행 파일 이름(google-chrome·chromium 계열)
+  - 서버·Chrome 프로세스 세션 분리와 SIGTERM·SIGHUP 정상 종료
+  - OS별 FFmpeg 실행 파일·자막 글꼴
+  - Linux 메모리 측정
+  - OS 중립 안내 문구
+- 확인된 호환:
+  - 모든 휠이 manylinux_2_28 이하다(kiwipiepy_model은 소스 배포).
+  - SQLite 기능은 3.24 이상이면 된다(Rocky 8은 3.26).
+  - 자원 경로에 대소문자 불일치가 없다.
+- 남은 검증: 실제 Rocky 8/9에서 설치·llama.cpp 빌드·실행·종료·MP4 글꼴 대체.
+
+## 2026-10-31 화면 JS 화이트박스 검사·Chrome 94 호환 점검 (Claude Code)
+
+### 방법
+- 대상: `frontend/*.js` 16개(벤더 WaveSurfer 제외). `quality-review.js`는 HTML에서 불러오지 않아 측정 대상이 아니다(미사용 파일).
+- 측정: Playwright `page.coverage` V8 block coverage(`resetOnNavigation:false`). 세션 임시 폴더의 `NODE_OPTIONS` preload가 `chromium.launch`를 감싸 모든 페이지에서 수집한다.
+  - 페이지 이동(`goto`·`reload`) 직전에도 저장한다. 이전 기록(2026-10-30)의 측정은 새로고침 전 실행분을 잃어, 실제로 실행된 `merge`·`timeEdit`·`undo` 등을 미실행으로 집계했다.
+  - 실행분은 문자 단위로 합집합을 낸다. "미실행 블록"은 어느 실행에서도 실행되지 않은 V8 범위 중 최상위 범위만 센다.
+- 기준선(수정 전): 커밋 `c51cd98`을 임시 폴더에 풀어 기존 Playwright 설정 11개를 같은 방식으로 실행했다.
+- 수정 후: 같은 11개 설정 + 신규 `whitebox-frontend` 설정. 모두 양 테마.
+- 서버 상태를 만들기 어려운 경로(409·422·500, 연결 끊김, 진행 단계, 재인식 폴링, 일괄 ZIP 상태 등)는 `page.route` 응답 대역을 썼다. 화면 코드의 반응을 검사한 것이며 서버 동작 검사가 아니다.
+
+### 결과 (관측)
+| 파일 | 함수(실행/전체) 전 → 후 | 미실행 블록 전 → 후 | 실행 문자 비율 전 → 후 |
+|---|---|---|---|
+| `analysis.js` | 38/44 → 47/47 | 24 → 12 | 83.5% → 99.4% |
+| `app.js` | 121/141 → 140/145 | 69 → 13 | 87.8% → 99.4% |
+| `batch-download.js` | 21/21 → 21/21 | 13 → 6 | 95% → 99.4% |
+| `brand-easter-egg.js` | 2/6 → 8/8 | 4 → 1 | 30.5% → 99.5% |
+| `dictionary-learning.js` | 16/16 → 16/16 | 5 → 3 | 97.9% → 99.5% |
+| `file-waveforms.js` | 22/26 → 23/26 | 5 → 4 | 92.4% → 98.7% |
+| `history.js` | 24/25 → 25/25 | 14 → 5 | 93.7% → 99.1% |
+| `korean-review.js` | 26/32 → 33/33 | 30 → 4 | 89.1% → 99.8% |
+| `progress-status.js` | 14/16 → 17/17 | 4 → 0 | 79.4% → 100% |
+| `quality-analysis.js` | 7/8 → 8/8 | 13 → 0 | 82.7% → 100% |
+| `segment-editor.js` | 102/114 → 115/116 | 58 → 18 | 87.9% → 98.5% |
+| `server-control.js` | 7/9 → 9/9 | 7 → 2 | 94.5% → 99.6% |
+| `subtitle-input-size.js` | 9/9 → 9/9 | 1 → 0 | 99.4% → 100% |
+| `theme.js` | 11/11 → 11/11 | 1 → 0 | 98.1% → 100% |
+| `video-review.js` | 41/45 → 46/46 | 15 → 8 | 85.6% → 98.8% |
+| `whole-summary.js` | 13/15 → 14/14 | 5 → 1 | 98.3% → 99.9% |
+| 합계 | 474/538 → 542/551 | 268 → 77 | — |
+
+- 남은 미실행 블록은 대부분 늦게 도착한 응답을 버리는 경합 방어(선택 영상이 바뀐 뒤의 응답 등), 앞 단계 검사로 막혀 도달할 수 없는 방어 코드, 8MiB 실행 취소 메모리 한도(최대 길이 자막 200개 이상 필요)다.
+- `processingTimeLabel`은 화면에서 쓰지 않지만 `tests/test_frontend_values.cjs`가 기준값으로 검사하므로 남겼다. `WholeSummaryUI.progressFor`는 사용처가 없어 삭제했다.
+
+### 신규 검사
+- `tests/whitebox-frontend.spec.cjs`(23개 × 양 테마 = 46건), 설정 `tests/whitebox-frontend.playwright.config.cjs`.
+- 실행: `tests`에서 `npx playwright test --config whitebox-frontend.playwright.config.cjs`(`BANGUL_TEST_PYTHON` 필요). 픽스처 서버는 종류·테마마다 임시 DB로 따로 띄운다.
+- 범위: API 오류·연결 끊김·동일 출처 검사, 모델 선택·등록 메뉴·툴팁 키보드 조작, 폴더 업로드·제외 목록·전송 실패·끌어놓기, 재시도·재시작의 "처음부터" 확인, 작업 초기화, 빈 상태·경고·긴 비교, MP4 렌더 폴링과 저장된 렌더 복구, 이벤트 스트림(원격 저장·기록 삭제·서버 종료), 저장소 거부, 테마 전환 중 배치 불변, 영상 80개·긴 파일명, 목차·전체 요약 상태 전부, 구조 편집(자동 정리·검증·미리보기 무효화·품질 제안·공백 행·실행 취소 30개 한도), 구간 재인식 폴링, 용어 교정 적용 분기, 사전 등록, 일괄 ZIP 상태, 기록 관리, 재생기 자막 트랙·영상 오류, 진행 표시 애니메이션, 늦은 응답 무시, 시작 실패.
+- 테마 전환 불변 검사: 화면의 모든 요소에 대해 위치·크기·글꼴·여백·테두리 두께를 비교한다(라이트↔다크↔라이트). 기본·메뉴 열림·편집·재생기·목차·비교 대화상자·초안 사이드바·390px 폭에서 차이 0. 그림자(`box-shadow`)는 테마별 디자인 값이 달라 비교에서 제외했다(레이아웃 영향 없음).
+
+### 발견 결함과 수정 (모두 회귀 테스트 포함)
+| ID | 위치 | 증상 | 원인 | 수정 | 회귀 검사 |
+|---|---|---|---|---|---|
+| F1 | `app.js` `api()` | 서버가 꺼지거나 연결이 끊기면 모든 요청 오류가 영어 `Failed to fetch`로 표시 | `fetch` 거부(TypeError)를 그대로 전달 | 연결 실패를 한국어 안내로 바꿈. `AbortError`는 그대로 전달(취소 무시 로직 유지) | `api errors…` |
+| F2 | `app.js` `download()` | 다운로드 오류 응답이 JSON이 아니면(프록시 502 등) `Unexpected token…` 표시 | 오류 본문을 무조건 JSON으로 해석 | 해석 실패 시 기본 문구, 연결 실패는 F1 문구 | `api errors…` |
+| F3 | `korean-review.js` | 용어 검토 중 연결이 끊기면 안내줄에 `Failed to fetch` | F1과 같음 | 기존 "검토 불가 · 편집과 저장은 계속 가능합니다." 사용 | `dictionary review hints…` |
+| F4 | `file-waveforms.js` | 파형 요청 실패 툴팁이 `Failed to fetch`·JSON 해석 오류 원문 | 내부 예외 메시지 노출 | 직접 만든 오류만 표시, 나머지는 기본 문구 | `progress:…` |
+| F5 | `segment-editor.js` 초안 적용 | 병합·분할·시간 수정·자동 정리·재인식 후보를 적용하면 키보드 초점이 `<body>`로 사라짐 | 대화상자를 연 버튼이 다시 그려져 사라짐 | 바뀐 첫 자막의 입력칸으로 초점 이동(스크롤 유지) | `structural editor…` |
+| F6 | `segment-editor.js` 실행 취소 | 실행 취소 후 초점이 `<body>`로 사라짐 | F5와 같음 | 다시 그린 실행 취소 버튼, 더 취소할 것이 없으면 첫 입력칸 | `structural editor…` |
+| F8 | `batch-download.js` `poll()` | 일괄 ZIP 준비 직후 취소하면 표시가 '취소됨'에서 'ZIP 준비 대기'로 되돌아감(`whitebox-batch` 간헐 실패로 관측) | 취소 전에 보낸 상태 조회 응답이 늦게 도착해 최신 취소 결과를 덮어씀(작업 ID만 비교) | 조회 시작 시점의 작업 객체와 같을 때만 반영 | `batch ZIP…`(조회를 붙잡은 채 취소, 수정 전 코드로 실패 확인) |
+| F9 | `segment-editor.js` 검증 | 자동 정리·병합·분할에서 겹침이 있으면 '시간 수정은 적용되지 않았습니다'라고 안내 | 시간 수정 전용 문구를 모든 구조 편집 검증에 사용 | '겹치는 자막이 있어 변경은 적용되지 않았습니다' | `structural editor…` |
+| F10 | `whole-summary.js` 상태 | 요약 상태 조회 실패 문구 뒤에 이전 응답의 자원 사유가 붙음 | 오류 여부와 관계없이 이전 `resource.reason`을 덧붙임 | 요청 오류일 때는 오류 문구만 표시 | `whole summary…` |
+| F11 | `app.js` `pollRender()` | MP4 처리 대기 중 연결이 끊기면 1초마다 같은 오류 토스트가 반복 | 조회 실패마다 토스트 | 같은 오류는 한 번만 표시하고 성공하면 다시 표시 가능 | `MP4 render polling…` |
+| F7 | `tests/run_generation_browser.py` | `generation-state` 검사가 기준선 커밋에서도 간헐 실패(일시중지 버튼 비활성, 시간 초과) | 대기 중인 작업 스레드의 5초 주기 점검이 검사가 직접 처리 중으로 바꾼 영상을 실행하지 못해 작업을 `interrupted`로 바꿈 | 픽스처에서 `Worker.batch`도 대역 처리 | `generation-state` 수정 후 단독 1회·전체 실행 2회 통과 |
+
+### Chrome 94 호환 (Rocky Linux 배포 대상, 정적 검토)
+- Chrome 94를 설치해 실행하지 못했다. 기능별 최소 지원 버전을 대조한 정적 검토이며, 아래 두 건은 최신 Chrome에서 해당 기능을 지워 대체 경로를 실행하는 방식으로만 확인했다.
+- 수정 2건:
+  - C1 `inert`(Chrome 102): 서버 종료 후 `main`에 `inert`를 걸어 조작을 막는데, Chrome 94는 무시한다. CSS `pointer-events:none`은 마우스만 막아 키보드로 버튼을 계속 누를 수 있었다. → `inert`를 지원하지 않으면 초점을 해제하고 `main`의 조작 요소를 비활성·탭 제외한다. 회귀: `quality heuristics…`(`HTMLElement.prototype.inert` 삭제 후 확인).
+  - C2 `::backdrop` 사용자 정의 속성 상속(Chrome 122): 이전 버전은 `::backdrop`이 `:root` 변수를 물려받지 않아 모든 대화상자 배경 흐림이 투명해진다. → `tokens.css`에서 `::backdrop`과 다크 테마 `::backdrop`에 같은 값을 직접 선언했다. 최신 Chrome의 표시는 같다. 회귀: `theme switch…`(두 규칙 존재 확인).
+- 문제없음으로 확인: `dvh` 12곳 모두 앞에 `vh` 대체값, `scrollbar-gutter`(94), `accent-color`(93), `:focus-visible`(86), `inset`(87), flex `gap`(84), `appearance`(84), `overflow-wrap:anywhere`(80), `clamp/min/max`(79), `Array.prototype.at`(92), `||=`(85), `?.`·`??`(80), `replaceChildren`(86), `matchAll`·`Object.fromEntries`(73).
+- 사용하지 않음: `:has()`, 컨테이너 쿼리, CSS 중첩, `color-mix()`, `text-wrap`, `@layer`, `subgrid`, 범위 미디어 쿼리, `structuredClone`, `findLast`, `toSorted`, `Object.groupBy`, `AbortSignal.timeout`, `Array.fromAsync`, 정규식 `/v`, 클래스 정적 블록·비공개 필드, 최상위 `await`.
+- WaveSurfer 7.12.12 묶음: 위 API를 쓰지 않는다. `roundRect`(99)는 기능 확인 후 `rect`로 대체한다.
+
+### 전체 재실행 (수정 후, 계측 포함)
+- Playwright 12개 설정 69건 모두 통과(기존 11개 설정 23건 + 신규 46건, 양 테마, 계측 포함 실행).
+- 수정 전 기준선 실행에서는 `generation-state`가 실패했다(F7). 수정 전 별도 실행에서 `theme.spec`이 1회 간헐 실패했고 이후 재실행은 통과했다(원인 미확정).
+- Node 단위 7개 통과.
+- 마지막 전체 실행 직전 F8을 고쳐 전체를 다시 실행했고, 위 수치는 그 실행 결과다.
+
+### 한계
+- 화면 코드의 분기 실행을 측정한 것이며 모든 경로 조합이나 MC/DC를 검사한 것은 아니다.
+- 대역 응답으로 만든 상태가 실제 서버에서 같은 순서로 나타나는지는 서버 검사가 따로 확인한다.
+- CDP 실행기(`tests/run_*_browser.py` 단독 실행)는 이번에 다시 실행하지 않았다.
 
 ## 2026-10-30 이어서 검사·결함 수정 (Claude Code)
 
