@@ -1,6 +1,21 @@
-"""S1 source/version/export contracts; isolated SQLite, no model or HTTP client."""
+"""
+test_analysis_compat.py - 목차·요약의 고정 입력(source snapshot)과 요청 스키마 계약(S1 단계).
+
+무엇을 고정하나:
+  1. revision 0 의 인식 원본(recognition_original)과 검토 기준 자막(segments)은 서로 다른 것이다.
+     이후 저장이 있어도 이미 붙잡은(capture) 입력과 원본 대본은 바뀌지 않는다.
+  2. 저장하지 않은 자막을 '수정됨'으로 꾸며 내지 않는다(saved 대본이 빈 값).
+  3. 입력 모델은 불변(frozen)이고 JSON 왕복이 같으며, 해시는 유니코드 정규화·순서·시간을 그대로 반영한다.
+     snapshot_hash 는 원본 대본과 영상 해시까지 묶는다.
+  4. 읽기 트랜잭션 안에서 다른 연결이 저장해도 섞인 revision 을 읽지 않는다.
+  5. 잘못된 revision·시간·id·형식은 명시적 오류이며, 오류 문구에 자막 본문이 새지 않는다.
+  6. analysis_requests 스키마 생성은 호출자의 트랜잭션을 커밋하지 않고, 추가만 하며 중복 생성에 안전하다.
+왜: 목차·요약은 "어느 revision 의 어떤 자막으로 만들었는가"로 최신 여부(stale)를 판정한다.
+    입력이 흔들리면 오래된 결과가 최신으로 보이거나 원본 비교가 깨진다.
+
+가짜 객체: 없다. 임시 폴더의 실제 SQLite Store 를 쓰고, 모델·HTTP 클라이언트는 쓰지 않는다.
+"""
 import copy
-import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -13,7 +28,8 @@ from backend.app.analysis_schema import (
     render_original_scripts, render_saved_scripts, snapshot_hash, source_hash,
     validate_source,
 )
-from backend.app.store import DomainError, Store
+from backend.app.errors import DomainError
+from backend.app.store import Store
 
 
 class SourceContractTests(unittest.TestCase):
@@ -43,7 +59,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertEqual(source.recognition_original[0].start_ms, 1234)
         self.assertEqual(source.segments[0].text, source.recognition_original[0].text)
         with self.store.connection() as db:
-            # A historical canonical partition may differ from raw STT cues.
+            # 과거에 저장된 기준 구간은 원래 STT 구간과 다를 수 있다.
             db.execute('UPDATE segments SET end=3.5 WHERE job_id=? AND sequence=1', ('video-a',))
         changed = self.store.analysis_source('video-a')
         self.assertEqual(changed.segments[0].end_ms, 3500)
@@ -182,11 +198,21 @@ class SourceContractTests(unittest.TestCase):
         cases = []
         for key, value in [('start_ms', True), ('end_ms', '4567'), ('end_ms', 1234),
                            ('end_ms', 21000), ('text', None)]:
-            item = copy.deepcopy(source);item['segments'][0][key] = value;cases.append(item)
-        item = copy.deepcopy(source);item['segments'][1]['id'] = item['segments'][0]['id'];cases.append(item)
-        item = copy.deepcopy(source);item['segments'][1]['start_ms'] = 4000;cases.append(item)
-        item = copy.deepcopy(source);item['correction_state'] = 'saved_manual';cases.append(item)
-        item = copy.deepcopy(source);item['snapshot_schema_version'] = True;cases.append(item)
+            item = copy.deepcopy(source)
+            item['segments'][0][key] = value
+            cases.append(item)
+        item = copy.deepcopy(source)
+        item['segments'][1]['id'] = item['segments'][0]['id']  # 중복 id
+        cases.append(item)
+        item = copy.deepcopy(source)
+        item['segments'][1]['start_ms'] = 4000  # 앞 구간과 겹치는 시간
+        cases.append(item)
+        item = copy.deepcopy(source)
+        item['correction_state'] = 'saved_manual'  # revision 0 인데 저장됨
+        cases.append(item)
+        item = copy.deepcopy(source)
+        item['snapshot_schema_version'] = True  # bool 은 정수가 아니다
+        cases.append(item)
         for item in cases:
             with self.subTest(item=item), self.assertRaises(SourceContractError) as error:
                 validate_source(item)
@@ -197,7 +223,8 @@ class SourceContractTests(unittest.TestCase):
 
     def test_s1_t06_no_speech_snapshot_is_storable_but_not_analyzable(self):
         body = self.store.analysis_source('video-a').model_dump(mode='json')
-        body['segments'] = [];body['recognition_original'] = []
+        body['segments'] = []
+        body['recognition_original'] = []
         source = validate_source(body)
         self.assertEqual(render_original_scripts(source), ('', ''))
         with self.assertRaises(SourceContractError) as error:
@@ -207,7 +234,8 @@ class SourceContractTests(unittest.TestCase):
 
 class RequestSchemaTests(unittest.TestCase):
     def test_schema_helper_does_not_commit_the_callers_transaction(self):
-        db = sqlite3.connect(':memory:');self.addCleanup(db.close)
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
         db.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY)')
         db.execute('BEGIN')
         db.execute("INSERT INTO jobs VALUES ('uncommitted')")
@@ -218,16 +246,19 @@ class RequestSchemaTests(unittest.TestCase):
         self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='analysis_requests'").fetchone())
 
     def test_additive_idempotent_schema_dedupe_cascade_and_rollback(self):
-        db = sqlite3.connect(':memory:');self.addCleanup(db.close)
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY)')
-        db.execute("INSERT INTO jobs VALUES ('a')");db.commit()
-        ensure_request_schema(db);ensure_request_schema(db)
-        args = ('r1', 'a', 0, 'stt_initial', 'a'*64, 'b'*64, 1, '{}', 'config-v1', 'dedupe-a', 'pending', 1)
+        db.execute("INSERT INTO jobs VALUES ('a')")
+        db.commit()
+        ensure_request_schema(db)
+        ensure_request_schema(db)  # 두 번 불러도 안전해야 한다.
+        args = ('r1', 'a', 0, 'stt_initial', 'a' * 64, 'b' * 64, 1, '{}', 'config-v1', 'dedupe-a', 'pending', 1)
         sql = '''INSERT INTO analysis_requests(id,job_id,source_revision,source_kind,input_hash,
                  snapshot_hash,snapshot_schema_version,source_snapshot,config_fingerprint,
                  dedupe_key,state,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'''
-        db.execute(sql,args)
+        db.execute(sql, args)
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute(sql, ('r2', *args[1:]))
         db.execute("DELETE FROM jobs WHERE id='a'")

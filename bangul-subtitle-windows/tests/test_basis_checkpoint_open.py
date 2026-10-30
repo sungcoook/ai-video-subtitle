@@ -1,4 +1,10 @@
-"""Independent paths through checkpoint opening with isolated files."""
+"""체크포인트 열기(Checkpoints.open)의 독립 경로를 격리된 임시 폴더로 고정한다.
+
+이어서 처리(재개)할 때 체크포인트가 없거나, 다른 작업·모델의 것이거나, 준비된 음성 파일(audio.npy)이
+없음·심볼릭 링크·해시 불일치이면 거부해야 한다. 잘못된 중간 결과로 이어 인식하는 것을 막는다.
+가짜 객체: identity·read·write 를 patch 해 디스크 JSON 대신 주어진 payload 를 읽게 하고,
+safe_directory 는 임시 폴더를, Path.is_symlink 는 지정한 값을 돌려주게 한다.
+"""
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -20,6 +26,7 @@ class CheckpointOpenBasisTests(unittest.TestCase):
         self.job = {'id': 'job'}
 
     def execute(self, payload, create=False, link=False):
+        """payload 를 저장된 체크포인트로 보고 open 을 실행해 (결과, write 호출 수)를 돌려준다."""
         with patch.object(self.manager, 'identity', return_value=self.identity), \
              patch.object(self.manager, 'read', return_value=payload), \
              patch.object(self.manager, 'write') as write, \
@@ -49,7 +56,8 @@ class CheckpointOpenBasisTests(unittest.TestCase):
         self.assertEqual(self.execute(payload), (payload, 0))
 
     def test_prepared_resume_with_valid_audio(self):
-        audio = self.folder / 'audio.npy'; audio.write_bytes(b'fixture')
+        audio = self.folder / 'audio.npy'
+        audio.write_bytes(b'fixture')
         payload = self.prepared(digest_file(audio))
         self.assertEqual(self.execute(payload), (payload, 0))
 

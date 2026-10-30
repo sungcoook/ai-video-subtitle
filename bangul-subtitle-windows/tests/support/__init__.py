@@ -1,1 +1,1 @@
-"""Self-contained support for isolated browser regression tests."""
+"""브라우저 회귀 검사 전용 보조 모듈 묶음(외부 자동화 패키지 없이 스스로 동작한다)."""

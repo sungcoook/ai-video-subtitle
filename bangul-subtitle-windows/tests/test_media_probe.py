@@ -1,4 +1,13 @@
-"""Real container fixtures for missing-audio uploads and historical retries."""
+"""실제로 만든 작은 MP4 로 오디오 없는 업로드와 과거 작업 재시도 경로를 고정한다.
+
+- 오디오 트랙이 없는 영상은 업로드 단계에서 거부하고 작업·임시 파일을 남기지 않는다(섞인 업로드는 정상 파일만 받는다).
+- 영상 스트림이 없거나 손상된 파일은 사용자가 이해할 수 있는 오류로 거부한다.
+- 폴더 업로드는 영상마다 독립된 상대 경로·작업 id 를 가진다(결과 단위는 영상 한 개).
+- 이 검사가 생기기 전에 등록된 오디오 없는 작업은 시작·재시도 때 모델·체크포인트를 건드리기 전에 실패한다.
+- 정상 오디오는 실제 디코더를 거쳐 자막으로 저장된다.
+가짜 객체: Model 이 faster-whisper WhisperModel(feature_extractor·max_length·transcribe)을 흉내 내고,
+VAD 는 고정 음성 구간을 돌려주도록 patch 한다. 영상은 PyAV 로 메모리에서 합성한다.
+"""
 import io
 import json
 import tempfile
@@ -19,6 +28,7 @@ from backend.app.worker import Worker
 
 
 def media_bytes(*, video=True, audio=True):
+    """1초짜리 검은 화면(160×90, 10fps)·무음(16kHz 모노 AAC) MP4 를 메모리에서 만든다."""
     buffer = io.BytesIO()
     with av.open(buffer, 'w', format='mp4') as output:
         audio_stream = output.add_stream('aac', rate=16000) if audio else None
@@ -29,13 +39,17 @@ def media_bytes(*, video=True, audio=True):
             stream.width, stream.height, stream.pix_fmt = 160, 90, 'yuv420p'
             for _ in range(10):
                 frame = av.VideoFrame.from_ndarray(np.zeros((90, 160, 3), dtype=np.uint8), format='rgb24')
-                for packet in stream.encode(frame): output.mux(packet)
-            for packet in stream.encode(): output.mux(packet)
+                for packet in stream.encode(frame):
+                    output.mux(packet)
+            for packet in stream.encode():
+                output.mux(packet)
         if audio:
             frame = av.AudioFrame.from_ndarray(np.zeros((1, 16000), dtype=np.float32), format='fltp', layout='mono')
             frame.sample_rate = 16000
-            for packet in audio_stream.encode(frame): output.mux(packet)
-            for packet in audio_stream.encode(): output.mux(packet)
+            for packet in audio_stream.encode(frame):
+                output.mux(packet)
+            for packet in audio_stream.encode():
+                output.mux(packet)
     return buffer.getvalue()
 
 
@@ -51,14 +65,18 @@ class MediaProbeTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
         self.model_loads = 0
+
         class Model:
             feature_extractor = SimpleNamespace(time_per_frame=.01)
             max_length = 448
+
             def transcribe(self, audio, **options):
-                assert audio.ndim == 1 and len(audio) > 0
+                assert audio.ndim == 1
+                assert len(audio) > 0
                 segment = SimpleNamespace(seek=0, start=.1, end=.8, text='합성 자막',
-                    words=None, tokens=[10], temperature=0)
+                                          words=None, tokens=[10], temperature=0)
                 return iter([segment]), SimpleNamespace(duration=1)
+
         def factory(_):
             self.model_loads += 1
             return Model()
@@ -70,20 +88,20 @@ class MediaProbeTests(unittest.TestCase):
 
     def upload(self, files):
         response = self.client.post('/api/uploads', headers=self.headers,
-            files=[('files', (name, content, 'video/mp4')) for name, content in files])
+                                    files=[('files', (name, content, 'video/mp4')) for name, content in files])
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
     def register_historical(self):
+        """업로드 검사를 거치지 않고 오디오 없는 영상을 직접 등록한다(검사 도입 전의 과거 작업 흉내)."""
         path = self.settings.root / 'historical.mp4'
         path.write_bytes(self.video_only)
-        bid = self.store.register([dict(id='historical', name=path.name, relative_path=path.name,
-            path=path, digest='fixture', duration=1)])
-        return bid
+        return self.store.register([dict(id='historical', name=path.name, relative_path=path.name,
+                                         path=path, digest='fixture', duration=1)])
 
-    def assert_no_audio_failure(self, bid):
+    def assert_no_audio_failure(self, batch_id):
         self.client.app.state.worker.queue.join()
-        job = self.store.batch(bid)['jobs'][0]
+        job = self.store.batch(batch_id)['jobs'][0]
         self.assertEqual((job['state'], job['error']), ('failed', NO_AUDIO_MESSAGE))
         self.assertEqual(self.model_loads, 0)
         self.assertEqual(job['processed'], 0)
@@ -101,11 +119,11 @@ class MediaProbeTests(unittest.TestCase):
         result = self.upload([('good.mp4', self.with_audio), ('bad.mp4', self.video_only)])
         self.assertEqual(result['accepted'], 1)
         self.assertEqual(result['rejected'], [{'name': 'bad.mp4', 'reason': NO_AUDIO_MESSAGE}])
-        self.assertEqual([j['name'] for j in result['batch']['jobs']], ['good.mp4'])
-        paths = [p for p in self.settings.uploads.rglob('*') if p.is_file()]
-        self.assertEqual([p.name for p in paths], ['good.mp4'])
+        self.assertEqual([job['name'] for job in result['batch']['jobs']], ['good.mp4'])
+        paths = [path for path in self.settings.uploads.rglob('*') if path.is_file()]
+        self.assertEqual([path.name for path in paths], ['good.mp4'])
         self.assertEqual(paths[0].read_bytes(), self.with_audio)
-        # AAC priming can extend the one-second fixture's container duration.
+        # AAC 앞부분 지연(priming) 때문에 1초 fixture 의 컨테이너 길이가 조금 늘 수 있다.
         self.assertGreaterEqual(probe(paths[0]), 1)
         self.assertLess(probe(paths[0]), 1.2)
 
@@ -115,14 +133,16 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(result['rejected'][0]['reason'], '영상 스트림이 없는 파일입니다.')
 
     def test_folder_upload_preserves_independent_relative_paths(self):
-        response = self.client.post('/api/uploads', headers=self.headers,
+        response = self.client.post(
+            '/api/uploads', headers=self.headers,
             files=[('files', (name, self.with_audio, 'video/mp4')) for name in ('a.mp4', 'b.mp4')],
             data={'relative_paths': json.dumps(['교육/첫째/a.mp4', '교육/둘째/b.mp4'])})
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
         self.assertEqual(result['accepted'], 2)
-        self.assertEqual({j['relative_path'] for j in result['batch']['jobs']}, {'교육/첫째/a.mp4', '교육/둘째/b.mp4'})
-        self.assertEqual(len({j['id'] for j in result['batch']['jobs']}), 2)
+        jobs = result['batch']['jobs']
+        self.assertEqual({job['relative_path'] for job in jobs}, {'교육/첫째/a.mp4', '교육/둘째/b.mp4'})
+        self.assertEqual(len({job['id'] for job in jobs}), 2)
 
     def test_corrupt_container_retains_actionable_error(self):
         result = self.upload([('broken.mp4', b'not a container')])
@@ -130,40 +150,41 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(result['rejected'][0]['reason'], '지원하지 않는 컨테이너이거나 손상된 영상입니다.')
 
     def test_historical_start_and_retry_fail_before_model_or_checkpoint(self):
-        bid = self.register_historical()
-        response = self.client.post(f'/api/batches/{bid}/start', headers=self.headers, json={})
+        batch_id = self.register_historical()
+        response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json={})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assert_no_audio_failure(bid)
+        self.assert_no_audio_failure(batch_id)
         response = self.client.post('/api/videos/historical/retry', headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assert_no_audio_failure(bid)
+        self.assert_no_audio_failure(batch_id)
         with self.store.connection() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM inference_checkpoints').fetchone()[0], 0)
 
     def test_historical_initialized_checkpoint_still_reports_no_audio(self):
-        bid = self.register_historical()
-        self.store.start(bid, 'turbo')
+        batch_id = self.register_historical()
+        self.store.start(batch_id, 'turbo')
         self.store.claim_job('historical')
         job = self.store.job('historical')
         Checkpoints(self.store, self.settings).open(job, Worker.inference_options(job), create=True)
         self.store.fail_job('historical', 'old generic error')
-        self.store.finish_batch(bid)
+        self.store.finish_batch(batch_id)
         response = self.client.post('/api/videos/historical/retry', headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assert_no_audio_failure(bid)
+        self.assert_no_audio_failure(batch_id)
 
     def test_valid_audio_reaches_decoder_and_saves_subtitles(self):
         result = self.upload([('normal.mp4', self.with_audio)])
-        bid = result['batch']['id']
-        # Controlled speech boundaries isolate container validation from VAD quality.
+        batch_id = result['batch']['id']
+        # 음성 구간을 고정해 컨테이너 검사 결과가 VAD 품질에 흔들리지 않게 한다.
         with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
-            response = self.client.post(f'/api/batches/{bid}/start', headers=self.headers, json={})
+            response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json={})
             self.assertEqual(response.status_code, 200, response.text)
             self.client.app.state.worker.queue.join()
-        job = self.store.batch(bid)['jobs'][0]
+        job = self.store.batch(batch_id)['jobs'][0]
         self.assertEqual(job['state'], 'completed', job['error'])
         self.assertEqual(self.model_loads, 1)
         self.assertEqual(self.store.result(job['id'])['recognition_original'][0]['text'], '합성 자막')
 
 
-if __name__ == '__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

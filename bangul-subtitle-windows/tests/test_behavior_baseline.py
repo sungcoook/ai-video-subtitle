@@ -1,4 +1,12 @@
-"""Observed b69106b contracts; fixtures are synthetic and contain no user data."""
+"""커밋 b69106b 시점에 관측한 출력·이름·오류·API 계약을 고정한다(기준선 회귀 검사).
+
+- 자막 내보내기 바이트(SRT·VTT·SMI 등 × 인코딩)와 미리보기 라벨이 기준선과 바이트 단위로 같아야 한다.
+- 다운로드·분석 파일 이름 규칙과 압축 파일 안 이름 충돌 처리 순서를 고정한다.
+- 내보내기 오류의 종류·문구·상태 코드·검사 순서를 고정한다.
+- 기존 API 경로·요청 스키마는 그대로이고, 요약·구간 재인식·재배치·기록 경로만 추가됐는지 본다.
+- 지원을 끝낸 모델로 만든 과거 기록도 계속 보고 고칠 수 있어야 한다(R-02).
+fixture(tests/fixtures/behavior_baseline.json)는 합성 데이터이며 사용자 데이터를 담지 않는다.
+"""
 import base64
 import json
 from pathlib import Path
@@ -15,49 +23,59 @@ from backend.app.batch_download import archive_names
 from backend.app.main import create_app, StartBody, SaveBody
 from backend.app.worker import Worker
 
-FIXTURE=json.loads((Path(__file__).parent/'fixtures/behavior_baseline.json').read_text(encoding='utf-8'))
+FIXTURE = json.loads((Path(__file__).parent / 'fixtures/behavior_baseline.json').read_text(encoding='utf-8'))
+
 
 class OutputBaselineTests(unittest.TestCase):
     def test_subtitle_bytes_and_preview_labels(self):
         for case in FIXTURE['exports']:
-            with self.subTest(case=case['case'],format=case['format'],encoding=case['encoding']):
-                rows=FIXTURE['cases'][case['case']]
-                self.assertEqual(export_text(rows,case['format'],case['encoding']),base64.b64decode(case['base64']))
-                self.assertEqual(preview_labels(rows,case['format']),case['preview'])
+            with self.subTest(case=case['case'], format=case['format'], encoding=case['encoding']):
+                rows = FIXTURE['cases'][case['case']]
+                self.assertEqual(export_text(rows, case['format'], case['encoding']),
+                                 base64.b64decode(case['base64']))
+                self.assertEqual(preview_labels(rows, case['format']), case['preview'])
 
     def test_filename_rules_are_distinct_and_collisions_keep_order(self):
-        jobs=FIXTURE['jobs']
-        self.assertEqual([download_filename(job,'srt') for job in jobs],FIXTURE['names'])
-        self.assertEqual([safe_stem(job['name']) for job in jobs],FIXTURE['stems'])
-        self.assertEqual(archive_names(jobs+jobs[:1],'srt'),FIXTURE['archive_names'])
+        jobs = FIXTURE['jobs']
+        self.assertEqual([download_filename(job, 'srt') for job in jobs], FIXTURE['names'])
+        self.assertEqual([safe_stem(job['name']) for job in jobs], FIXTURE['stems'])
+        # 첫 작업을 한 번 더 넣어 같은 이름이 생겼을 때의 번호 붙이기 순서를 본다.
+        self.assertEqual(archive_names(jobs + jobs[:1], 'srt'), FIXTURE['archive_names'])
 
     def test_export_error_types_messages_and_validation_order(self):
-        cases=[([], 'ass', 'cp949', 'CP949 인코딩은 SMI에서만 선택할 수 있습니다.'),
-               ([], 'ass', 'utf-8', '지원하지 않는 형식입니다.'),
-               ([dict(start=0,end=1,saved_text='😀')], 'smi', 'cp949', 'CP949로 표현할 수 없는 문자가 있습니다. UTF-8 인코딩을 선택해주세요.')]
-        for rows,fmt,encoding,message in cases:
-            with self.subTest(format=fmt,encoding=encoding):
-                with self.assertRaises(DomainError) as caught:export_text(rows,fmt,encoding)
-                self.assertIs(type(caught.exception),DomainError)
-                self.assertEqual((str(caught.exception),caught.exception.status),(message,400))
-        with self.assertRaisesRegex(DomainError,'유효하지 않은 자막 시각'):
-            timed_cues([dict(start=float('nan'),end=1,saved_text='합성')])
+        # 형식·인코딩 조합 검사가 내용 검사보다 먼저 일어나야 한다.
+        cases = [([], 'ass', 'cp949', 'CP949 인코딩은 SMI에서만 선택할 수 있습니다.'),
+                 ([], 'ass', 'utf-8', '지원하지 않는 형식입니다.'),
+                 ([dict(start=0, end=1, saved_text='😀')], 'smi', 'cp949',
+                  'CP949로 표현할 수 없는 문자가 있습니다. UTF-8 인코딩을 선택해주세요.')]
+        for rows, subtitle_format, encoding, message in cases:
+            with self.subTest(format=subtitle_format, encoding=encoding):
+                with self.assertRaises(DomainError) as caught:
+                    export_text(rows, subtitle_format, encoding)
+                self.assertIs(type(caught.exception), DomainError)
+                self.assertEqual((str(caught.exception), caught.exception.status), (message, 400))
+        with self.assertRaisesRegex(DomainError, '유효하지 않은 자막 시각'):
+            timed_cues([dict(start=float('nan'), end=1, saved_text='합성')])
 
     def test_existing_routes_and_schemas_preserved_with_additive_summary_routes(self):
-        routes=[dict(path=r.path,methods=sorted(getattr(r,'methods',[]) or [])) for r in create_app().routes]
-        additions=[dict(path='/api/videos/{job_id}/summary',methods=['GET']),
-                   dict(path='/api/videos/{job_id}/summary',methods=['POST']),
-                   dict(path='/api/videos/{job_id}/summary/cancel',methods=['POST']),
-                   dict(path='/api/videos/{job_id}/clip-retry',methods=['POST']),
-                   dict(path='/api/clip-retries/{retry_id}',methods=['GET']),
-                   dict(path='/api/clip-retries/{retry_id}/cancel',methods=['POST']),
-                   dict(path='/api/videos/{job_id}/reflow',methods=['POST'])]
-        self.assertEqual([r for r in routes if r['path'] in {x['path'] for x in additions}],additions)
-        history=[dict(path='/api/history',methods=['GET']),dict(path='/api/history',methods=['POST'])]
-        self.assertEqual([r for r in routes if r['path']=='/api/history'],history)
-        self.assertEqual([r for r in routes if r not in additions+history],FIXTURE['routes'])
-        self.assertEqual(StartBody.model_json_schema(),FIXTURE['schemas']['start'])
-        self.assertEqual(SaveBody.model_json_schema(),FIXTURE['schemas']['save'])
+        routes = [dict(path=route.path, methods=sorted(getattr(route, 'methods', []) or []))
+                  for route in create_app().routes]
+        additions = [dict(path='/api/videos/{job_id}/summary', methods=['GET']),
+                     dict(path='/api/videos/{job_id}/summary', methods=['POST']),
+                     dict(path='/api/videos/{job_id}/summary/cancel', methods=['POST']),
+                     dict(path='/api/videos/{job_id}/clip-retry', methods=['POST']),
+                     dict(path='/api/clip-retries/{retry_id}', methods=['GET']),
+                     dict(path='/api/clip-retries/{retry_id}/cancel', methods=['POST']),
+                     dict(path='/api/videos/{job_id}/reflow', methods=['POST'])]
+        added_paths = {addition['path'] for addition in additions}
+        self.assertEqual([route for route in routes if route['path'] in added_paths], additions)
+        history = [dict(path='/api/history', methods=['GET']), dict(path='/api/history', methods=['POST'])]
+        self.assertEqual([route for route in routes if route['path'] == '/api/history'], history)
+        # 추가 경로를 뺀 나머지는 기준선 경로 목록과 순서까지 같아야 한다.
+        self.assertEqual([route for route in routes if route not in additions + history], FIXTURE['routes'])
+        self.assertEqual(StartBody.model_json_schema(), FIXTURE['schemas']['start'])
+        self.assertEqual(SaveBody.model_json_schema(), FIXTURE['schemas']['save'])
+
 
 class RetiredModelTests(unittest.TestCase):
     """지원을 끝낸 모델(qwen3-asr·komix 등)로 만든 과거 기록도 목록·결과 보기·수정 저장은 되어야 한다.
@@ -98,4 +116,5 @@ class RetiredModelTests(unittest.TestCase):
                              ('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409))
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

@@ -1,10 +1,18 @@
-"""Real SQLite/API history cleanup; no inference or user data."""
+"""작업 기록 정리(휴지통 삭제·복원) API 와 실제 SQLite 동작을 고정한다. 추론·사용자 데이터는 쓰지 않는다.
+
+- 삭제는 기록을 숨길 뿐 원본 영상·결과·인식 원본을 지우지 않고, 복원하면 그대로 돌아온다.
+- 여러 기록 삭제는 하나라도 처리 중이거나 없으면 전부 거부한다(원자성).
+- 분석 요청·렌더·ZIP·구간 재인식이 진행 중이면 정리를 막고, 휴지통의 기록은 시작·저장·재요청할 수 없다(410).
+- 토큰·같은 출처·요청 형식 검사, 그리고 시작과 삭제가 동시에 와도 SQLite 가 하나만 통과시키는지 본다.
+- 예전 스키마의 batches 행도 마이그레이션 뒤에 보인다.
+"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
 import tempfile
 import threading
 import unittest
+import uuid
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -32,94 +40,98 @@ class HistoryTests(unittest.TestCase):
     def batch(self, name='合成.mp4'):
         source = self.root / name
         source.write_bytes(b'synthetic source retained verbatim')
-        import uuid
-        jid = uuid.uuid4().hex
-        bid = self.store.register([dict(id=jid, name=name, relative_path=name,
-            path=source, digest='a' * 64, duration=2)])
-        return bid, jid, source
+        job_id = uuid.uuid4().hex
+        batch_id = self.store.register([dict(id=job_id, name=name, relative_path=name,
+                                             path=source, digest='a' * 64, duration=2)])
+        return batch_id, job_id, source
 
     def completed(self):
-        bid, jid, source = self.batch()
-        self.store.start(bid, 'turbo')
-        self.store.complete(jid, [dict(start=0, end=2, text='보존할 합성 자막')])
-        self.store.finish_batch(bid)
-        return bid, jid, source
+        batch_id, job_id, source = self.batch()
+        self.store.start(batch_id, 'turbo')
+        self.store.complete(job_id, [dict(start=0, end=2, text='보존할 합성 자막')])
+        self.store.finish_batch(batch_id)
+        return batch_id, job_id, source
 
     def change(self, ids, action='delete', **headers):
+        """기록 정리 API 를 확인(confirm=True) 상태로 부른다. headers 로 Origin 등을 덧붙인다."""
         return self.client.post('/api/history', headers={**self.headers, **headers},
-            json=dict(action=action, batch_ids=ids, confirm=True))
+                                json=dict(action=action, batch_ids=ids, confirm=True))
 
     def test_delete_restore_keeps_sources_results_and_original_immutability(self):
-        bid, jid, source = self.completed()
-        original = self.store.result(jid)
+        batch_id, job_id, source = self.completed()
+        original = self.store.result(job_id)
         contents = source.read_bytes()
-        self.assertEqual(self.change([bid]).status_code, 200)
+        self.assertEqual(self.change([batch_id]).status_code, 200)
         self.assertEqual(self.store.batches(), [])
-        self.assertEqual(self.client.get('/api/batches/' + bid).status_code, 410)
-        self.assertEqual(self.client.get('/api/history?trash=true').json()['items'][0]['id'], bid)
-        self.assertEqual(self.store.result(jid), original)
+        self.assertEqual(self.client.get('/api/batches/' + batch_id).status_code, 410)
+        self.assertEqual(self.client.get('/api/history?trash=true').json()['items'][0]['id'], batch_id)
+        self.assertEqual(self.store.result(job_id), original)
         self.assertEqual(source.read_bytes(), contents)
         with self.store.connection() as db:
             with self.assertRaises(sqlite3.IntegrityError):
-                db.execute('DELETE FROM recognition_originals WHERE job_id=?', (jid,))
-        self.assertEqual(self.change([bid], 'restore').status_code, 200)
-        self.assertEqual(self.store.batch(bid)['jobs'][0]['id'], jid)
-        self.assertEqual(self.store.result(jid), original)
+                db.execute('DELETE FROM recognition_originals WHERE job_id=?', (job_id,))
+        self.assertEqual(self.change([batch_id], 'restore').status_code, 200)
+        self.assertEqual(self.store.batch(batch_id)['jobs'][0]['id'], job_id)
+        self.assertEqual(self.store.result(job_id), original)
 
     def test_bulk_is_atomic_when_one_target_is_busy_or_missing(self):
-        a, _, _ = self.batch('one.mp4')
-        b, _, _ = self.batch('two.mp4')
-        self.store.start(b, 'turbo')
-        for ids in ([a, b], [a, 'missing']):
+        idle, _, _ = self.batch('one.mp4')
+        running, _, _ = self.batch('two.mp4')
+        self.store.start(running, 'turbo')
+        for ids in ([idle, running], [idle, 'missing']):
             self.assertEqual(self.change(ids).status_code, 409)
             self.assertEqual(len(self.store.batches()), 2)
         items = self.client.get('/api/history').json()['items']
-        self.assertFalse(next(r for r in items if r['id'] == b)['can_delete'])
-        self.assertEqual(self.change([a]).status_code, 200)
-        self.assertEqual(self.store.batch(b)['state'], 'running')
+        self.assertFalse(next(item for item in items if item['id'] == running)['can_delete'])
+        self.assertEqual(self.change([idle]).status_code, 200)
+        self.assertEqual(self.store.batch(running)['state'], 'running')
 
     def test_active_derived_requests_and_renders_block_cleanup(self):
-        bid, jid, _ = self.completed()
-        with patch.object(self.client.app.state.analyses.model, 'readiness', return_value={'available': False, 'reason': 'synthetic model disabled'}):
-            # Real service registration commits a pending request when the local analysis model is unavailable.
-            self.client.app.state.analyses.request(jid)
-            self.assertEqual(self.change([bid]).status_code, 409)
+        batch_id, job_id, _ = self.completed()
+        unavailable = {'available': False, 'reason': 'synthetic model disabled'}
+        with patch.object(self.client.app.state.analyses.model, 'readiness', return_value=unavailable):
+            # 로컬 분석 모델을 쓸 수 없어도 실제 서비스는 대기 상태 요청을 DB 에 남긴다.
+            self.client.app.state.analyses.request(job_id)
+            self.assertEqual(self.change([batch_id]).status_code, 409)
         with self.store.connection() as db:
-            db.execute("UPDATE analysis_requests SET state='cancelled' WHERE job_id=?", (jid,))
-            db.execute("INSERT INTO renders(id,job_id,revision,state,created) VALUES ('test-render',?,0,'queued',0)", (jid,))
-        self.assertEqual(self.change([bid]).status_code, 409)
+            db.execute("UPDATE analysis_requests SET state='cancelled' WHERE job_id=?", (job_id,))
+            db.execute("INSERT INTO renders(id,job_id,revision,state,created) "
+                       "VALUES ('test-render',?,0,'queued',0)", (job_id,))
+        self.assertEqual(self.change([batch_id]).status_code, 409)
         with self.store.connection() as db:
             db.execute("UPDATE renders SET state='failed' WHERE id='test-render'")
-        self.assertEqual(self.change([bid]).status_code, 200)
+        self.assertEqual(self.change([batch_id]).status_code, 200)
 
     def test_runtime_zip_and_clip_operations_block_cleanup(self):
-        bid, jid, _ = self.completed()
-        for kwargs in (dict(batches={bid}), dict(jobs={jid})):
+        batch_id, job_id, _ = self.completed()
+        # 실행 중인 ZIP 묶음(batches)·구간 재인식(jobs) 목록에 걸려 있으면 막는다.
+        for kwargs in (dict(batches={batch_id}), dict(jobs={job_id})):
             with self.assertRaises(DomainError) as error:
-                self.history.change('delete', [bid], **kwargs)
+                self.history.change('delete', [batch_id], **kwargs)
             self.assertEqual(error.exception.status, 409)
         manager = self.client.app.state.batch_downloads
         with manager.lock:
-            manager.tasks['history-probe'] = dict(state='ready', batch_id=bid, _leases=1)
+            manager.tasks['history-probe'] = dict(state='ready', batch_id=batch_id, _leases=1)
         try:
-            self.assertEqual(self.change([bid]).status_code, 409)
+            self.assertEqual(self.change([batch_id]).status_code, 409)
         finally:
             with manager.lock:
                 manager.tasks.pop('history-probe')
 
     def test_archived_records_cannot_be_started_saved_or_requeued(self):
-        bid, jid, _ = self.completed()
-        self.assertEqual(self.change([bid]).status_code, 200)
-        for operation in (lambda: self.store.save(jid, 0, []),
-                lambda: self.store.create_render(jid, 0),
-                lambda: self.client.app.state.analyses.request(jid),
-                lambda: self.client.app.state.summaries.request(jid)):
+        batch_id, job_id, _ = self.completed()
+        self.assertEqual(self.change([batch_id]).status_code, 200)
+        for operation in (lambda: self.store.save(job_id, 0, []),
+                          lambda: self.store.create_render(job_id, 0),
+                          lambda: self.client.app.state.analyses.request(job_id),
+                          lambda: self.client.app.state.summaries.request(job_id)):
             with self.assertRaises(DomainError) as error:
                 operation()
             self.assertEqual(error.exception.status, 410)
-        self.assertEqual(self.client.post(f'/api/videos/{jid}/clip-retry', headers=self.headers,
-            json=dict(revision=0, segment_id='anything')).status_code, 410)
-        self.assertEqual(self.client.get(f'/api/batches/{bid}/download-plan?format=srt').status_code, 410)
+        retry = self.client.post(f'/api/videos/{job_id}/clip-retry', headers=self.headers,
+                                 json=dict(revision=0, segment_id='anything'))
+        self.assertEqual(retry.status_code, 410)
+        self.assertEqual(self.client.get(f'/api/batches/{batch_id}/download-plan?format=srt').status_code, 410)
         draft, _, _ = self.batch('draft.mp4')
         self.history.change('delete', [draft])
         with self.assertRaises(DomainError) as error:
@@ -127,29 +139,33 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(error.exception.status, 410)
 
     def test_security_validation_and_stale_restore(self):
-        bid, _, _ = self.batch()
-        payload = dict(action='delete', batch_ids=[bid], confirm=True)
+        batch_id, _, _ = self.batch()
+        payload = dict(action='delete', batch_ids=[batch_id], confirm=True)
         self.assertEqual(self.client.post('/api/history', json=payload).status_code, 403)
-        self.assertEqual(self.change([bid], origin='https://other.example').status_code, 403)
+        self.assertEqual(self.change([batch_id], origin='https://other.example').status_code, 403)
         for invalid in (dict(action='delete', batch_ids=[], confirm=True),
-                        dict(action='delete', batch_ids=[bid], confirm=False),
-                        dict(action='purge', batch_ids=[bid], confirm=True),
-                        dict(action='delete', batch_ids=[bid], confirm=True, path='anything')):
+                        dict(action='delete', batch_ids=[batch_id], confirm=False),
+                        dict(action='purge', batch_ids=[batch_id], confirm=True),
+                        dict(action='delete', batch_ids=[batch_id], confirm=True, path='anything')):
             self.assertEqual(self.client.post('/api/history', json=invalid, headers=self.headers).status_code, 422)
-        self.assertEqual(self.change([bid, bid]).status_code, 400)
-        self.assertEqual(self.change([bid], 'restore').status_code, 409)
-        self.assertEqual(self.change([bid]).status_code, 200)
-        self.assertEqual(self.change([bid]).status_code, 409)
-        self.assertEqual(self.change([bid], 'restore').status_code, 200)
+        self.assertEqual(self.change([batch_id, batch_id]).status_code, 400)
+        self.assertEqual(self.change([batch_id], 'restore').status_code, 409)
+        self.assertEqual(self.change([batch_id]).status_code, 200)
+        self.assertEqual(self.change([batch_id]).status_code, 409)
+        self.assertEqual(self.change([batch_id], 'restore').status_code, 200)
 
     def test_start_and_delete_are_serialized_by_sqlite(self):
         for _ in range(5):
-            bid, _, _ = self.batch()
+            batch_id, _, _ = self.batch()
             barrier = threading.Barrier(2)
+
             def run(kind):
                 barrier.wait()
                 try:
-                    self.store.start(bid, 'turbo') if kind == 'start' else self.history.change('delete', [bid])
+                    if kind == 'start':
+                        self.store.start(batch_id, 'turbo')
+                    else:
+                        self.history.change('delete', [batch_id])
                     return kind
                 except DomainError:
                     return 'blocked'
@@ -157,11 +173,11 @@ class HistoryTests(unittest.TestCase):
                 results = list(pool.map(run, ['start', 'delete']))
             self.assertEqual(results.count('blocked'), 1, results)
             with self.store.connection() as db:
-                row = db.execute('SELECT state,history_deleted_at FROM batches WHERE id=?', (bid,)).fetchone()
+                row = db.execute('SELECT state,history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
                 self.assertFalse(row['state'] == 'running' and row['history_deleted_at'] is not None)
-                # End this synthetic attempt before the next race.
-                db.execute("UPDATE jobs SET state='failed' WHERE batch_id=?", (bid,))
-                db.execute("UPDATE batches SET state='failed' WHERE id=?", (bid,))
+                # 다음 경쟁 시도 전에 이번 합성 배치를 끝낸다.
+                db.execute("UPDATE jobs SET state='failed' WHERE batch_id=?", (batch_id,))
+                db.execute("UPDATE batches SET state='failed' WHERE id=?", (batch_id,))
 
 
 class HistoryMigrationTests(unittest.TestCase):

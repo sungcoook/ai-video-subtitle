@@ -1,8 +1,14 @@
-"""Installer failures, streaming output, and repeated launches without downloads."""
+"""Windows 설치 단계(windows_environment)의 실패 처리·실시간 출력·재실행 동작을 고정한다.
+
+배포 요구사항: git pull 뒤 bat 을 한 번 실행하면 필요한 패키지를 스스로 설치해야 하고,
+이미 준비된 환경에서는 다시 내려받지 않아야 한다. 설치 실패는 종료 코드를 그대로 보존해
+성공으로 보고하지 않아야 하고, 내려받는 동안의 출력은 끝날 때까지 모아 두지 않고 바로 보여야 한다.
+가짜 객체: importlib.metadata.version 으로 설치된 패키지 버전을, stream_command patch 로 pip 실행을 흉내 낸다.
+출력 검사는 실제 자식 파이썬 프로세스를 띄워 확인한다.
+"""
 import importlib.metadata
 import io
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,10 +22,12 @@ class WindowsEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             requirements = Path(directory) / 'requirements.txt'
             requirements.write_text('# pins\nfirst==1.0\nsecond==2.0\n', encoding='utf-8')
+
             def version(name):
                 if name == 'first':
                     return '0.9'
                 raise importlib.metadata.PackageNotFoundError(name)
+
             with patch.object(importlib.metadata, 'version', side_effect=version):
                 issues = environment.environment_issues(requirements)
             self.assertEqual(len(issues), 2)
@@ -61,15 +69,18 @@ class WindowsEnvironmentTests(unittest.TestCase):
             self.assertEqual(console.getvalue(), log.read_text(encoding='utf-8'))
 
     def test_output_is_visible_before_child_finishes(self):
-        # Child waits for the output consumer, so buffering until completion fails.
+        # 자식 프로세스는 출력을 받은 쪽이 ack 파일을 만들 때까지 기다린다.
+        # 끝날 때까지 출력을 모아 두는 구현이면 ack 가 생기지 않아 종료 코드 8 로 실패한다.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ack = root / 'ack'
+
             class Console(io.StringIO):
                 def write(self, value):
                     if 'ready-to-download' in value:
                         ack.touch()
                     return super().write(value)
+
             child = ('import pathlib,time,sys; '
                      'p=pathlib.Path(sys.argv[1]); print("ready-to-download", flush=True); '
                      'deadline=time.monotonic()+5\n'

@@ -1,4 +1,19 @@
-"""Default model selection, installer consistency and stored-result compatibility."""
+"""
+test_analysis_default.py - 기본 텍스트 모델 선택·자동 설치 일치·저장된 옛 결과와의 호환 계약.
+
+무엇을 고정하나:
+  1. 자동 설치(prepare_analysis.prepare)가 받는 모델 파일·해시·리비전이 기본 사양(DEFAULT_SPEC)과 같고,
+     실행 bat 가 `prepare_analysis.py --check` 로 그것을 확인한다(R-15 자동 설치 경로).
+  2. 생성 요청의 샘플링 값은 선택된 사양 그대로다.
+  3. 샘플링만 다른 옛 사양으로 만든 결과는 지우지 않고 그대로 두며 '갱신 필요(stale)'로 보인다.
+     새 요청은 공용 4B 사양으로 analysis_revision 을 하나 올려 만든다.
+  4. 옛 사양의 pending 요청은 자동 실행하지 않고(CONFIG_CHANGED) 사용자가 다시 요청해야 한다.
+왜: 모델·설정을 바꾸는 배포 뒤에도 사용자 결과가 사라지거나 옛 설정으로 몰래 다시 돌면 안 된다.
+
+가짜 객체:
+  prepare_analysis.fetch·ZipFile·prepare_embedding 을 patch 로 막아 네트워크·압축 해제 없이 설치 흐름만 본다.
+  test_analysis_model.FakeModel(HTTP 응답 대역), test_analysis_requests.TextModel·Worker 를 쓴다.
+"""
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -18,92 +33,120 @@ import test_analysis_requests as request_fixture
 
 class AnalysisDefaultTests(unittest.TestCase):
     def test_automatic_preparation_matches_default_model_and_launcher(self):
+        """설치 스크립트가 기록한 resource.json 이 기본 사양과 같고, 실행 bat 가 설치 확인을 부른다."""
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            (root/'models/text-analysis').mkdir(parents=True)
-            with patch.object(prepare_analysis,'ROOT',root), patch.object(prepare_analysis,'fetch') as fetch, patch.object(prepare_analysis.zipfile,'ZipFile'), patch.object(prepare_analysis,'prepare_embedding'):
+            root = Path(folder)
+            (root / 'models/text-analysis').mkdir(parents=True)
+            with patch.object(prepare_analysis, 'ROOT', root), \
+                    patch.object(prepare_analysis, 'fetch') as fetch, \
+                    patch.object(prepare_analysis.zipfile, 'ZipFile'), \
+                    patch.object(prepare_analysis, 'prepare_embedding'):
                 prepare_analysis.prepare()
-            resource=json.loads((root/'models/text-analysis/resource.json').read_text())
-            self.assertEqual(resource['model_file'],DEFAULT_SPEC.filename)
-            self.assertEqual(resource['model_sha256'],DEFAULT_SPEC.sha256)
-            self.assertEqual(resource['base_model'],'Qwen/Qwen3.5-4B')
-            urls=[call.args[0] for call in fetch.call_args_list]
+            resource = json.loads((root / 'models/text-analysis/resource.json').read_text())
+            self.assertEqual(resource['model_file'], DEFAULT_SPEC.filename)
+            self.assertEqual(resource['model_sha256'], DEFAULT_SPEC.sha256)
+            self.assertEqual(resource['base_model'], 'Qwen/Qwen3.5-4B')
+            urls = [call.args[0] for call in fetch.call_args_list]
             self.assertTrue(any(DEFAULT_SPEC.revision in url for url in urls))
-            self.assertFalse((root/'models/text-analysis/resource-summary.json').exists())
-            self.assertEqual(prepare_analysis.MODEL_FILE,DEFAULT_SPEC.filename)
-        root=Path(__file__).resolve().parents[1]
-        launcher=(root/'start_windows.bat').read_text(encoding='utf-8')
-        self.assertIn('prepare_analysis.py --check',launcher)
-        model=LlamaTextModel(SimpleNamespace(cpu_threads=2))
-        self.assertEqual(model.identity,DEFAULT_SPEC.identity)
-        self.assertEqual(model.model.name,resource['model_file'])
+            self.assertFalse((root / 'models/text-analysis/resource-summary.json').exists())
+            self.assertEqual(prepare_analysis.MODEL_FILE, DEFAULT_SPEC.filename)
+
+        project_root = Path(__file__).resolve().parents[1]
+        launcher = (project_root / 'start_windows.bat').read_text(encoding='utf-8')
+        self.assertIn('prepare_analysis.py --check', launcher)
+        model = LlamaTextModel(SimpleNamespace(cpu_threads=2))
+        self.assertEqual(model.identity, DEFAULT_SPEC.identity)
+        self.assertEqual(model.model.name, resource['model_file'])
 
     def test_generation_uses_the_selected_profile_sampling(self):
+        """추론 요청 본문의 temperature·top_p·top_k·presence_penalty 가 사양 값과 같다."""
         for spec in (DEFAULT_SPEC,):
             with self.subTest(profile=spec.spec_id):
-                model=model_fixture.FakeModel(SimpleNamespace(cpu_threads=2),spec=spec)
-                model.generate('합성 자막',model_fixture.SCHEMA,lambda:None)
-                body=model.requests[-1][1]
-                self.assertEqual(body['temperature'],spec.temperature)
-                self.assertEqual(body['top_p'],spec.top_p)
-                self.assertEqual(body.get('top_k'),spec.top_k)
-                self.assertEqual(body.get('presence_penalty'),spec.presence_penalty)
+                model = model_fixture.FakeModel(SimpleNamespace(cpu_threads=2), spec=spec)
+                model.generate('합성 자막', model_fixture.SCHEMA, lambda: None)
+                body = model.requests[-1][1]
+                self.assertEqual(body['temperature'], spec.temperature)
+                self.assertEqual(body['top_p'], spec.top_p)
+                self.assertEqual(body.get('top_k'), spec.top_k)
+                self.assertEqual(body.get('presence_penalty'), spec.presence_penalty)
                 self.assertFalse(body['chat_template_kwargs']['enable_thinking'])
 
     def setup_store(self):
-        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        store=Store(Path(temp.name)/'workspace.sqlite3')
-        settings=SimpleNamespace(cpu_threads=2)
+        """옛 사양으로 만든 Analyses 와 STT 가 끝난 영상 하나가 있는 저장소를 만든다.
+
+        반환: (store, manager(spec) 생성 함수, 옛 사양 Analyses, 그 Worker 대역)
+        """
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = Store(Path(temp.name) / 'workspace.sqlite3')
+        settings = SimpleNamespace(cpu_threads=2)
+
         def manager(spec):
             def factory(settings):
-                model=request_fixture.TextModel(settings)
-                model.spec=spec;model.identity=spec.identity;model.fingerprint=spec.fingerprint(2)
+                model = request_fixture.TextModel(settings)
+                model.spec = spec
+                model.identity = spec.identity
+                model.fingerprint = spec.fingerprint(2)
                 return model
-            worker=request_fixture.Worker()
-            return Analyses(store,settings,worker,factory),worker
+            worker = request_fixture.Worker()
+            return Analyses(store, settings, worker, factory), worker
+
         # 설정이 바뀐 상황을 만들기 위해, 지금 기본 프로필에서 샘플링만 다른 옛 프로필을 쓴다.
-        old,worker=manager(replace(DEFAULT_SPEC,top_k=None,presence_penalty=None))
-        bid=store.register([dict(id='a',name='합성.mp4',relative_path='합성.mp4',path=Path(temp.name)/'unused.mp4',digest='a'*64,duration=30)])
-        store.start(bid,'turbo')
-        store.complete('a',[dict(start=0,end=10,text='작업 전 장비를 점검한다.'),dict(start=15,end=25,text='이상 시 작업하지 않는다.')])
-        store.finish_batch(bid)
-        return store,manager,old,worker
+        old, worker = manager(replace(DEFAULT_SPEC, top_k=None, presence_penalty=None))
+        batch_id = store.register([dict(
+            id='a', name='합성.mp4', relative_path='합성.mp4',
+            path=Path(temp.name) / 'unused.mp4', digest='a' * 64, duration=30)])
+        store.start(batch_id, 'turbo')
+        store.complete('a', [
+            dict(start=0, end=10, text='작업 전 장비를 점검한다.'),
+            dict(start=15, end=25, text='이상 시 작업하지 않는다.'),
+        ])
+        store.finish_batch(batch_id)
+        return store, manager, old, worker
 
     def test_old_title_result_is_preserved_and_new_request_uses_shared_4b(self):
-        store,manager,old,worker=self.setup_store()
-        old.recover();old.execute(worker.ids[0])
+        """옛 결과 행은 한 글자도 바뀌지 않고, 새 결과는 새 지문·다음 revision 으로 생긴다."""
+        store, manager, old, worker = self.setup_store()
+        old.recover()
+        old.execute(worker.ids[0])
         self.assertTrue(old.status('a')['available'])
         with store.connection() as db:
-            saved=dict(db.execute('SELECT * FROM analysis_runs').fetchone())
-        active,new_worker=manager(DEFAULT_SPEC)
-        status=active.status('a')
-        self.assertEqual(status['freshness'],'stale')
+            saved = dict(db.execute('SELECT * FROM analysis_runs').fetchone())
+
+        active, new_worker = manager(DEFAULT_SPEC)
+        status = active.status('a')
+        self.assertEqual(status['freshness'], 'stale')
         self.assertFalse(status['available'])
-        active.request('a');active.execute(new_worker.ids[0])
+        active.request('a')
+        active.execute(new_worker.ids[0])
         self.assertTrue(active.status('a')['available'])
         with store.connection() as db:
-            previous=dict(db.execute('SELECT * FROM analysis_runs WHERE id=?',(saved['id'],)).fetchone())
-            current=dict(db.execute('SELECT * FROM analysis_runs ORDER BY analysis_revision DESC LIMIT 1').fetchone())
-        self.assertEqual(previous,saved)
-        self.assertEqual(json.loads(current['identity']),DEFAULT_SPEC.identity)
-        self.assertNotEqual(current['config_fingerprint'],saved['config_fingerprint'])
-        self.assertEqual(current['analysis_revision'],saved['analysis_revision']+1)
-        self.assertEqual(store.job('a')['model'],'turbo')
+            previous = dict(db.execute('SELECT * FROM analysis_runs WHERE id=?', (saved['id'],)).fetchone())
+            current = dict(db.execute(
+                'SELECT * FROM analysis_runs ORDER BY analysis_revision DESC LIMIT 1').fetchone())
+        self.assertEqual(previous, saved)
+        self.assertEqual(json.loads(current['identity']), DEFAULT_SPEC.identity)
+        self.assertNotEqual(current['config_fingerprint'], saved['config_fingerprint'])
+        self.assertEqual(current['analysis_revision'], saved['analysis_revision'] + 1)
+        self.assertEqual(store.job('a')['model'], 'turbo')
 
     def test_old_pending_request_requires_explicit_refresh(self):
-        store,manager,old,worker=self.setup_store()
-        active,new_worker=manager(DEFAULT_SPEC)
+        """옛 사양의 pending 요청은 CONFIG_CHANGED 로 막히고, 사용자가 다시 요청하면 취소 후 새로 만든다."""
+        store, manager, _, _ = self.setup_store()
+        active, new_worker = manager(DEFAULT_SPEC)
         active.recover()
-        self.assertEqual(new_worker.ids,[])
+        self.assertEqual(new_worker.ids, [])
         with store.connection() as db:
-            previous=dict(db.execute('SELECT * FROM analysis_requests').fetchone())
-        self.assertEqual(previous['blocked_reason'],'CONFIG_CHANGED')
+            previous = dict(db.execute('SELECT * FROM analysis_requests').fetchone())
+        self.assertEqual(previous['blocked_reason'], 'CONFIG_CHANGED')
         active.request('a')
         with store.connection() as db:
-            state=db.execute('SELECT state FROM analysis_requests WHERE id=?',(previous['id'],)).fetchone()['state']
-        self.assertEqual(state,'cancelled')
-        self.assertEqual(len(new_worker.ids),1)
-        self.assertEqual(store.job('a')['state'],'completed')
+            state = db.execute('SELECT state FROM analysis_requests WHERE id=?',
+                               (previous['id'],)).fetchone()['state']
+        self.assertEqual(state, 'cancelled')
+        self.assertEqual(len(new_worker.ids), 1)
+        self.assertEqual(store.job('a')['state'], 'completed')
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

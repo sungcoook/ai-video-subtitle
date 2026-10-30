@@ -1,10 +1,35 @@
-"""Isolated analysis lifecycle, version and export contracts; no real model."""
+"""
+test_analysis.py - 목차 생성의 API 수명주기·버전(stale) 판정·내보내기 계약(실제 모델 없음).
+
+무엇을 고정하나:
+  1. 인증: 토큰 없는 POST 는 403, 모르는 형식은 400, 결과가 없으면 다운로드 409.
+  2. 저장 결과는 원본 revision·영상 해시·밀리초 시각을 담고, 작업 폴더 절대 경로를 담지 않는다.
+  3. 완료된 요청을 다시 보내면 같은 결과를 돌려주고 모델을 다시 부르지 않는다(멱등).
+  4. 자막을 저장하거나 모델 identity 가 바뀌면 결과는 '갱신 필요(stale)'가 되고 내보내기가 막힌다.
+     생성 중에 저장이 끼어들면 완료된 결과는 revision 0 그대로 남고 stale 로 보인다.
+  5. TXT(BOM·CRLF)·JSON(schema v4)·VTT·km101(BOM 없음)·ZIP 은 같은 결과 하나(snapshot)를 공유한다.
+  6. 잘못된 커버리지·근거 없는 목차는 저장하지 않고 failed, 취소는 cancelled.
+  7. 묶음 ZIP 은 영상마다 001_·002_ 폴더와 manifest 를 두고, 계획 이후 상태가 바뀌면 409 로 거부한다.
+  8. 제목 단계에서 실패해도 경계 체크포인트는 남아, 다시 하면 임베딩 없이 같은 프롬프트부터 이어 한다.
+  9. 모델 자원이 없으면 waiting_resource 로 기다리고 자막 상태는 그대로다. 영상 삭제 시 목차 기록도 지워진다.
+ 10. 자동 실행: 영상마다 STT → 목차 순서로, 모두 같은 Worker 스레드에서 돈다.
+ 11. 옛 schema(v1~v3) 결과는 읽지 않고 stale 로 숨기며, 다시 만들면 v4 가 된다(2026-10-31 결정).
+왜: 결과 단위는 영상 한 개이며(AGENTS.md), 사용자가 고친 자막과 어긋난 목차가 최신처럼 내보내지면 안 된다.
+
+가짜 객체:
+  Model - test_analysis_topics.Model 에 identity·fingerprint(identity 의 해시)·readiness·close 를 더한
+          목차 모델. identity 를 바꾸면 지문이 바뀌어 '모델 변경'을 흉내 낸다.
+  실제 앱(create_app)과 TestClient, 임시 폴더 SQLite 를 쓴다. STT 모델은 없거나(model_factory=None)
+  마지막 테스트에서만 지역 ASR 대역을 쓴다.
+
+다른 테스트가 import 하는 이름이라 바꾸면 안 된다: Model (test_summary 의 OriginalModel)
+"""
+import hashlib
 import io
 import json
 from pathlib import Path
 import tempfile
 import threading
-import time
 import unittest
 import wave
 import zipfile
@@ -13,303 +38,411 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.analysis_exports import export_files, safe_stem
-from backend.app.store import DomainError
-from backend.app.analysis_model_spec import DEFAULT_SPEC
-import hashlib
-
+from backend.app.analysis_exports import safe_stem
+from backend.app.errors import DomainError
 
 from test_analysis_topics import Model as PipelineModel
 
+
 class Model(PipelineModel):
-    identity={'model':'synthetic-test-model','revision':'v1'}
+    """앱이 쓰는 목차 모델 대역. 지문은 identity 에서 계산하므로 identity 를 바꾸면 지문도 바뀐다."""
+
+    identity = {'model': 'synthetic-test-model', 'revision': 'v1'}
+
     @property
     def fingerprint(self):
-        return hashlib.sha256(json.dumps(self.identity,sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(self.identity, sort_keys=True).encode()).hexdigest()
+
     @fingerprint.setter
-    def fingerprint(self,value):pass
-    def __init__(self,settings):
-        super().__init__();self.closed=False
-    def readiness(self):return dict(available=True,reason=None)
-    def close(self):self.closed=True
+    def fingerprint(self, value):
+        pass  # 부모 __init__ 의 대입을 무시한다(지문은 항상 identity 에서 계산).
+
+    def __init__(self, settings):
+        super().__init__()
+        self.closed = False
+
+    def readiness(self):
+        return dict(available=True, reason=None)
+
+    def close(self):
+        self.closed = True
 
 
 class AnalysisTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.settings=Settings(root=Path(self.temp.name))
-        self.client=TestClient(create_app(self.settings,model_factory=lambda _:None,analysis_factory=Model))
-        self.client.__enter__();self.addCleanup(lambda:self.client.__exit__(None,None,None))
-        self.store=self.client.app.state.store
-        self.manager=self.client.app.state.analyses
-        self.headers={'X-Workspace-Token':self.client.get('/api/config').json()['token']}
-        self.bid=self.make('a')
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.settings = Settings(root=Path(self.temp.name))
+        self.client = TestClient(create_app(self.settings, model_factory=lambda _: None, analysis_factory=Model))
+        self.client.__enter__()
+        self.addCleanup(lambda: self.client.__exit__(None, None, None))
+        self.store = self.client.app.state.store
+        self.manager = self.client.app.state.analyses
+        self.headers = {'X-Workspace-Token': self.client.get('/api/config').json()['token']}
+        self.batch_id = self.make('a')
 
-    def make(self,jid,name='교육.mp4',batch=None):
-        source=self.settings.root/(jid+'.mp4');source.write_bytes(b'isolated fixture')
-        bid=self.store.register([dict(id=jid,name=name,relative_path=name,path=source,digest=jid*64,duration=60)],batch_id=batch)
-        if batch is None:self.store.start(bid,'turbo')
-        self.store.complete(jid,[dict(start=2,end=20,text='작업 전 장비를 점검합니다.'),dict(start=25,end=50,text='작업 후 도구를 정리합니다.')])
-        self.store.finish_batch(bid)
-        return bid
+    # ---------------------------------------------------------------------------
+    # 도우미
+    # ---------------------------------------------------------------------------
 
-    def generate(self,jid='a'):
-        response=self.client.post(f'/api/videos/{jid}/analysis',headers=self.headers)
-        self.assertEqual(response.status_code,200,response.text)
+    def make(self, job_id, name='교육.mp4', batch=None):
+        """자막 두 줄이 저장된 완료 영상을 등록한다. batch 를 주면 그 묶음에 넣고 시작은 하지 않는다."""
+        source = self.settings.root / (job_id + '.mp4')
+        source.write_bytes(b'isolated fixture')
+        batch_id = self.store.register(
+            [dict(id=job_id, name=name, relative_path=name, path=source, digest=job_id * 64, duration=60)],
+            batch_id=batch)
+        if batch is None:
+            self.store.start(batch_id, 'turbo')
+        self.store.complete(job_id, [
+            dict(start=2, end=20, text='작업 전 장비를 점검합니다.'),
+            dict(start=25, end=50, text='작업 후 도구를 정리합니다.'),
+        ])
+        self.store.finish_batch(batch_id)
+        return batch_id
+
+    def generate(self, job_id='a'):
+        """목차 생성을 요청하고 Worker 가 끝날 때까지 기다린 뒤 상태를 돌려준다."""
+        response = self.client.post(f'/api/videos/{job_id}/analysis', headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
         self.client.app.state.worker.queue.join()
-        value=self.client.get(f'/api/videos/{jid}/analysis').json()
-        self.assertTrue(value['available'],value)
+        value = self.client.get(f'/api/videos/{job_id}/analysis').json()
+        self.assertTrue(value['available'], value)
         return value
 
+    def request_and_wait(self, job_id='a'):
+        """결과를 검사하지 않고 목차 생성만 요청해 끝까지 기다린다(실패·취소 경로용)."""
+        self.client.post(f'/api/videos/{job_id}/analysis', headers=self.headers)
+        self.client.app.state.worker.queue.join()
+
+    def move_into_batch(self, job_id):
+        """두 번째 영상을 첫 묶음의 두 번째 자리로 옮긴다(같은 이름 충돌 검사용)."""
+        with self.store.connection() as db:
+            db.execute('UPDATE jobs SET batch_id=?,position=1 WHERE id=?', (self.batch_id, job_id))
+
+    # ---------------------------------------------------------------------------
+    # 테스트
+    # ---------------------------------------------------------------------------
+
     def test_auth_and_unsupported_download(self):
-        self.assertEqual(self.client.post('/api/videos/a/analysis').status_code,403)
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=bad').status_code,400)
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code,409)
+        """토큰 없는 요청 403, 모르는 형식 400, 결과 없음 409."""
+        self.assertEqual(self.client.post('/api/videos/a/analysis').status_code, 403)
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=bad').status_code, 400)
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code, 409)
 
     def test_stored_result_has_source_identity_and_valid_times(self):
-        data=self.generate()['result']
-        self.assertEqual(data['source_revision'],0)
-        self.assertEqual(data['media']['sha256'],'a'*64)
-        self.assertEqual(data['chapters'][0]['start_ms'],2000)
-        self.assertEqual(data['chapters'][0]['end_ms'],50000)
-        self.assertNotIn(str(self.settings.root),json.dumps(data))
+        """결과에 revision·영상 해시·ms 시각이 있고 작업 폴더 경로는 없다."""
+        data = self.generate()['result']
+        self.assertEqual(data['source_revision'], 0)
+        self.assertEqual(data['media']['sha256'], 'a' * 64)
+        self.assertEqual(data['chapters'][0]['start_ms'], 2000)
+        self.assertEqual(data['chapters'][0]['end_ms'], 50000)
+        self.assertNotIn(str(self.settings.root), json.dumps(data))
 
     def test_completed_request_is_idempotent(self):
-        a=self.generate();calls=list(self.manager.model.calls)
-        b=self.generate()
-        self.assertEqual(a['result']['analysis_id'],b['result']['analysis_id'])
-        self.assertEqual(calls,self.manager.model.calls)
+        """완료 후 같은 요청은 같은 analysis_id 를 주고 모델을 다시 부르지 않는다."""
+        first = self.generate()
+        calls = list(self.manager.model.calls)
+        second = self.generate()
+        self.assertEqual(first['result']['analysis_id'], second['result']['analysis_id'])
+        self.assertEqual(calls, self.manager.model.calls)
 
     def test_saved_edit_marks_stale_and_blocks_export(self):
-        old=self.generate()['result']
-        row=self.store.result('a')['segments'][0]
-        self.store.save('a',0,[{'id':row['id'],'text':'작업 전 보호구를 확인합니다.'}])
-        state=self.client.get('/api/videos/a/analysis').json()
-        self.assertEqual(state['status'],'stale')
+        """자막 저장 후 결과는 stale·다운로드 409, 다시 만들면 revision 1 결과가 하나 더 생긴다."""
+        old = self.generate()['result']
+        row = self.store.result('a')['segments'][0]
+        self.store.save('a', 0, [{'id': row['id'], 'text': '작업 전 보호구를 확인합니다.'}])
+        state = self.client.get('/api/videos/a/analysis').json()
+        self.assertEqual(state['status'], 'stale')
         self.assertIsNone(state['result'])
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code,409)
-        new=self.generate()['result']
-        self.assertEqual(new['source_revision'],1)
-        self.assertGreater(new['analysis_revision'],old['analysis_revision'])
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code, 409)
+        new = self.generate()['result']
+        self.assertEqual(new['source_revision'], 1)
+        self.assertGreater(new['analysis_revision'], old['analysis_revision'])
         with self.store.connection() as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM analysis_runs WHERE state='completed'").fetchone()[0],2)
+            completed = db.execute("SELECT count(*) FROM analysis_runs WHERE state='completed'").fetchone()[0]
+            self.assertEqual(completed, 2)
 
     def test_model_identity_change_invalidates_result(self):
-        old=self.generate()['result']
-        self.manager.model.identity={'model':'synthetic-test-model','revision':'v2'}
-        self.assertEqual(self.manager.status('a')['status'],'stale')
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code,409)
-        new=self.generate()['result']
-        self.assertNotEqual(old['analysis_id'],new['analysis_id'])
+        """모델 identity 가 바뀌면 결과는 stale 이고, 다시 만들면 새 analysis_id 다."""
+        old = self.generate()['result']
+        self.manager.model.identity = {'model': 'synthetic-test-model', 'revision': 'v2'}
+        self.assertEqual(self.manager.status('a')['status'], 'stale')
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download').status_code, 409)
+        new = self.generate()['result']
+        self.assertNotEqual(old['analysis_id'], new['analysis_id'])
 
     def test_revision_change_during_generation_preserves_completed_stale_snapshot(self):
-        original=self.manager.model.generate
+        """생성 도중 사용자가 저장하면 결과는 revision 0 으로 완료되고 stale, 저장한 자막은 그대로다."""
+        original = self.manager.model.generate
+
         def changed(*args):
-            value=original(*args)
-            row=self.store.result('a')['segments'][0]
-            if self.store.job('a')['revision']==0:self.store.save('a',0,[{'id':row['id'],'text':'수정된 저장 자막입니다.'}])
+            value = original(*args)
+            row = self.store.result('a')['segments'][0]
+            if self.store.job('a')['revision'] == 0:
+                self.store.save('a', 0, [{'id': row['id'], 'text': '수정된 저장 자막입니다.'}])
             return value
-        self.manager.model.generate=changed
-        self.client.post('/api/videos/a/analysis',headers=self.headers)
-        self.client.app.state.worker.queue.join()
-        status=self.manager.status('a')
-        self.assertFalse(status['available']);self.assertEqual(status['freshness'],'stale')
+
+        self.manager.model.generate = changed
+        self.request_and_wait()
+        status = self.manager.status('a')
+        self.assertFalse(status['available'])
+        self.assertEqual(status['freshness'], 'stale')
         with self.store.connection() as db:
-            run=db.execute("SELECT * FROM analysis_runs WHERE job_id='a'").fetchone()
-        self.assertEqual(run['state'],'completed')
-        self.assertEqual(json.loads(run['result'])['source_revision'],0)
-        self.assertEqual(self.store.result('a')['segments'][0]['saved_text'],'수정된 저장 자막입니다.')
+            run = db.execute("SELECT * FROM analysis_runs WHERE job_id='a'").fetchone()
+        self.assertEqual(run['state'], 'completed')
+        self.assertEqual(json.loads(run['result'])['source_revision'], 0)
+        self.assertEqual(self.store.result('a')['segments'][0]['saved_text'], '수정된 저장 자막입니다.')
 
     def test_txt_json_and_vtt_share_snapshot(self):
-        result=self.generate()['result']
-        txt=self.client.get('/api/videos/a/analysis/download?format=txt')
+        """TXT(BOM·CRLF)·JSON(v4, 요약 없음)·ZIP 안의 JSON·km101·VTT 가 같은 결과에서 나온다."""
+        result = self.generate()['result']
+        txt = self.client.get('/api/videos/a/analysis/download?format=txt')
         self.assertTrue(txt.content.startswith(b'\xef\xbb\xbf'))
-        self.assertIn(b'\r\n',txt.content)
-        json_response=self.client.get('/api/videos/a/analysis/download?format=json')
-        self.assertEqual(json_response.status_code,200)
-        downloaded=json_response.json()
-        self.assertEqual(downloaded['schema_version'],4)
-        self.assertEqual(downloaded['analysis_id'],result['analysis_id'])
-        self.assertNotIn('summary',downloaded)
-        self.assertNotIn('summary_evidence',downloaded)
+        self.assertIn(b'\r\n', txt.content)
+
+        json_response = self.client.get('/api/videos/a/analysis/download?format=json')
+        self.assertEqual(json_response.status_code, 200)
+        downloaded = json_response.json()
+        self.assertEqual(downloaded['schema_version'], 4)
+        self.assertEqual(downloaded['analysis_id'], result['analysis_id'])
+        self.assertNotIn('summary', downloaded)
+        self.assertNotIn('summary_evidence', downloaded)
         self.assertTrue(downloaded['chapters'])
         self.assertEqual(set(downloaded['chapters'][0]),
-            {'id','title','start_ms','end_ms','owned_segment_ids','source_segment_ids'})
-        body=self.client.get('/api/videos/a/analysis/download?format=zip')
+                         {'id', 'title', 'start_ms', 'end_ms', 'owned_segment_ids', 'source_segment_ids'})
+
+        body = self.client.get('/api/videos/a/analysis/download?format=zip')
         with zipfile.ZipFile(io.BytesIO(body.content)) as archive:
-            self.assertEqual(len(archive.namelist()),4)
-            data=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.analysis.json'))))
-            self.assertEqual(data['schema_version'],4)
-            self.assertEqual(data,downloaded)
-            compat=json.loads(archive.read(next(n for n in archive.namelist() if n.endswith('.km101.json'))))
-            self.assertEqual(len(compat['local']),1)
-            vtt=archive.read(next(n for n in archive.namelist() if n.endswith('.vtt'))).decode()
-            self.assertEqual(data['analysis_id'],result['analysis_id'])
-            self.assertIn('00:00:02.000 --> 00:00:50.000',vtt)
+            names = archive.namelist()
+
+            def member(suffix):
+                return archive.read(next(name for name in names if name.endswith(suffix)))
+
+            self.assertEqual(len(names), 4)
+            data = json.loads(member('.analysis.json'))
+            self.assertEqual(data['schema_version'], 4)
+            self.assertEqual(data, downloaded)
+            compat = json.loads(member('.km101.json'))
+            self.assertEqual(len(compat['local']), 1)
+            vtt = member('.vtt').decode()
+            self.assertEqual(data['analysis_id'], result['analysis_id'])
+            self.assertIn('00:00:02.000 --> 00:00:50.000', vtt)
 
     def test_invalid_coverage_and_number_not_saved(self):
-        self.manager.model.generate=lambda *a:{'chapters':[{'end_index':1,'title':'작업','summary':'원문','source_indices':[1]}]}
-        self.client.post('/api/videos/a/analysis',headers=self.headers)
-        self.client.app.state.worker.queue.join()
-        self.assertEqual(self.manager.status('a')['status'],'failed')
+        """자막 전체를 덮지 않는 목차 응답은 저장하지 않고 failed 다."""
+        self.manager.model.generate = lambda *args: {'chapters': [
+            {'end_index': 1, 'title': '작업', 'summary': '원문', 'source_indices': [1]}]}
+        self.request_and_wait()
+        self.assertEqual(self.manager.status('a')['status'], 'failed')
 
     def test_cancel_running_work(self):
-        entered=threading.Event();release=threading.Event()
-        def blocked(prompt,schema,check):
+        """실행 중 취소하면 모델의 check() 에서 멈추고 cancelled 가 된다."""
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocked(prompt, schema, check):
             entered.set()
-            while not release.wait(.01):check()
+            while not release.wait(.01):
+                check()
             check()
-        self.manager.model.generate=blocked
-        self.client.post('/api/videos/a/analysis',headers=self.headers)
+
+        self.manager.model.generate = blocked
+        self.client.post('/api/videos/a/analysis', headers=self.headers)
         self.assertTrue(entered.wait(3))
-        self.client.post('/api/videos/a/analysis/cancel',headers=self.headers)
-        release.set();self.client.app.state.worker.queue.join()
-        self.assertEqual(self.manager.status('a')['status'],'cancelled')
+        self.client.post('/api/videos/a/analysis/cancel', headers=self.headers)
+        release.set()
+        self.client.app.state.worker.queue.join()
+        self.assertEqual(self.manager.status('a')['status'], 'cancelled')
 
     def test_missing_video_and_safe_names(self):
-        self.assertEqual(self.client.get('/api/videos/missing/analysis').status_code,404)
-        self.assertEqual(safe_stem('CON.mp4'),'영상')
-        self.assertNotIn('/',safe_stem('../unsafe/name.mp4'))
+        """없는 영상은 404, Windows 예약 이름·경로 구분자는 안전한 파일 이름으로 바꾼다."""
+        self.assertEqual(self.client.get('/api/videos/missing/analysis').status_code, 404)
+        self.assertEqual(safe_stem('CON.mp4'), '영상')
+        self.assertNotIn('/', safe_stem('../unsafe/name.mp4'))
 
     def test_batch_analysis_zip_uses_per_video_folders_and_manifest(self):
-        self.make('b',name='교육.mp4')
-        # Move the second synthetic job into the same batch to exercise collisions.
-        with self.store.connection() as db:
-            db.execute("UPDATE jobs SET batch_id=?,position=1 WHERE id='b'",(self.bid,))
-        self.generate('a');self.generate('b')
-        path=f'/api/batches/{self.bid}'
-        plan=self.client.get(path+'/download-plan?format=analysis').json()
-        self.assertEqual(plan['available'],2,plan)
-        response=self.client.post(path+'/downloads',headers=self.headers,json={
-            'format':'analysis','encoding':'utf-8','plan_key':plan['plan_key'],'allow_partial':False})
-        self.assertEqual(response.status_code,200,response.text)
-        rid=response.json()['id'];self.client.app.state.batch_downloads.queue.join()
-        status=self.client.get('/api/batch-downloads/'+rid).json()
-        self.assertEqual(status['state'],'ready',status)
-        content=self.client.get('/api/batch-downloads/'+rid+'/file')
-        with zipfile.ZipFile(io.BytesIO(content.content)) as z:
-            manifest=json.loads(z.read('manifest.json'))
-            self.assertEqual(len(manifest['videos']),2)
-            self.assertEqual(len(z.namelist()),9)
-            self.assertTrue(any(n.startswith('001_') for n in z.namelist()))
-            self.assertTrue(any(n.startswith('002_') for n in z.namelist()))
-            self.assertEqual(len([n for n in z.namelist() if n.endswith('.km101.json')]),2)
+        """같은 이름 영상 두 개의 묶음 ZIP 은 001_·002_ 폴더, manifest, km101 두 개로 9개 항목이다."""
+        self.make('b', name='교육.mp4')
+        # 두 번째 합성 영상을 같은 묶음으로 옮겨 이름 충돌을 일으킨다.
+        self.move_into_batch('b')
+        self.generate('a')
+        self.generate('b')
+        path = f'/api/batches/{self.batch_id}'
+        plan = self.client.get(path + '/download-plan?format=analysis').json()
+        self.assertEqual(plan['available'], 2, plan)
+        response = self.client.post(path + '/downloads', headers=self.headers, json={
+            'format': 'analysis', 'encoding': 'utf-8', 'plan_key': plan['plan_key'], 'allow_partial': False})
+        self.assertEqual(response.status_code, 200, response.text)
+        download_id = response.json()['id']
+        self.client.app.state.batch_downloads.queue.join()
+        status = self.client.get('/api/batch-downloads/' + download_id).json()
+        self.assertEqual(status['state'], 'ready', status)
+        content = self.client.get('/api/batch-downloads/' + download_id + '/file')
+        with zipfile.ZipFile(io.BytesIO(content.content)) as archive:
+            names = archive.namelist()
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertEqual(len(manifest['videos']), 2)
+            self.assertEqual(len(names), 9)
+            self.assertTrue(any(name.startswith('001_') for name in names))
+            self.assertTrue(any(name.startswith('002_') for name in names))
+            self.assertEqual(len([name for name in names if name.endswith('.km101.json')]), 2)
 
     def test_km101_download_uses_immutable_source_without_bom(self):
-        result=self.generate()['result']
-        response=self.client.get('/api/videos/a/analysis/download?format=km101')
-        self.assertEqual(response.status_code,200)
+        """km101 다운로드는 BOM 없음, 요약 없음, 교정 대본 비어 있음, 제목은 결과와 같다."""
+        result = self.generate()['result']
+        response = self.client.get('/api/videos/a/analysis/download?format=km101')
+        self.assertEqual(response.status_code, 200)
         self.assertFalse(response.content.startswith(b'\xef\xbb\xbf'))
-        value=response.json();local=value['local'][0]
-        self.assertNotIn('summary_all_text',value)
-        self.assertNotIn('summary',local)
-        self.assertEqual(local['timestamp_script_correction'],'')
-        self.assertEqual(local['contents_text'][0]['main_title'],result['chapters'][0]['title'])
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').json()['schema_version'],4)
+        value = response.json()
+        local = value['local'][0]
+        self.assertNotIn('summary_all_text', value)
+        self.assertNotIn('summary', local)
+        self.assertEqual(local['timestamp_script_correction'], '')
+        self.assertEqual(local['contents_text'][0]['main_title'], result['chapters'][0]['title'])
+        json_download = self.client.get('/api/videos/a/analysis/download?format=json').json()
+        self.assertEqual(json_download['schema_version'], 4)
 
     def test_old_schema_result_is_hidden_as_stale_and_regenerates_v4(self):
         """2026-10-31: v1~v3 목차는 더 읽지 않는다. 옛 결과는 '갱신 필요'로 보이고 다시 생성하면 v4가 된다."""
-        result=self.generate()['result'];legacy={**result,'schema_version':3}
+        result = self.generate()['result']
+        legacy = {**result, 'schema_version': 3}
         with self.store.connection() as db:
             # 실제 옛 결과처럼 파이프라인 이름과 설정 지문도 옛 값으로 바꾼다.
-            db.execute("UPDATE analysis_runs SET result=?,pipeline='harrier270m-qwen35-titles-whole-summary-v3-1',config_fingerprint='old' WHERE id=?",
-                       (json.dumps(legacy),result['analysis_id']))
+            db.execute(
+                "UPDATE analysis_runs SET result=?,"
+                "pipeline='harrier270m-qwen35-titles-whole-summary-v3-1',config_fingerprint='old' WHERE id=?",
+                (json.dumps(legacy), result['analysis_id']))
             db.execute("UPDATE analysis_requests SET config_fingerprint='old' WHERE job_id='a'")
-        status=self.manager.status('a')
-        self.assertFalse(status['available']);self.assertEqual(status['status'],'stale')
-        self.assertIsNone(status['result']);self.assertEqual(status['freshness'],'stale')
-        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').status_code,409)
-        self.assertEqual(self.generate()['result']['schema_version'],4)
+        status = self.manager.status('a')
+        self.assertFalse(status['available'])
+        self.assertEqual(status['status'], 'stale')
+        self.assertIsNone(status['result'])
+        self.assertEqual(status['freshness'], 'stale')
+        self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').status_code, 409)
+        self.assertEqual(self.generate()['result']['schema_version'], 4)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):
+        """목차 없는 영상은 계획에서 제외로 세고, 계획 뒤 상태가 바뀌면 다운로드 요청은 409 다."""
         self.make('b')
-        with self.store.connection() as db:db.execute("UPDATE jobs SET batch_id=?,position=1 WHERE id='b'",(self.bid,))
+        self.move_into_batch('b')
         self.manager.cancel('b')
         self.generate('a')
-        path=f'/api/batches/{self.bid}'
-        plan=self.client.get(path+'/download-plan?format=analysis').json()
-        self.assertEqual(plan['available'],1);self.assertEqual(plan['excluded_count'],1)
+        path = f'/api/batches/{self.batch_id}'
+        plan = self.client.get(path + '/download-plan?format=analysis').json()
+        self.assertEqual(plan['available'], 1)
+        self.assertEqual(plan['excluded_count'], 1)
         self.generate('b')
-        response=self.client.post(path+'/downloads',headers=self.headers,json={
-            'format':'analysis','encoding':'utf-8','plan_key':plan['plan_key'],'allow_partial':True})
-        self.assertEqual(response.status_code,409)
+        response = self.client.post(path + '/downloads', headers=self.headers, json={
+            'format': 'analysis', 'encoding': 'utf-8', 'plan_key': plan['plan_key'], 'allow_partial': True})
+        self.assertEqual(response.status_code, 409)
 
     def test_checkpoint_reuses_boundaries_after_title_failure(self):
+        """제목 단계 일시 실패 뒤 체크포인트에는 경계만 있고, 재시도는 임베딩 없이 같은 프롬프트로 시작한다."""
         self.manager.cancel('a')
-        source=self.settings.root/'long.mp4';source.write_bytes(b'fixture')
-        bid=self.store.register([dict(id='long',name='long.mp4',relative_path='long.mp4',path=source,digest='c'*64,duration=120)])
-        self.store.start(bid,'turbo')
-        self.store.complete('long',[dict(start=i*20,end=i*20+15,text='점검 내용을 확인합니다. '*150+f'고유 항목 {i} 확인.') for i in range(6)])
-        self.store.finish_batch(bid)
-        original=self.manager.model.generate;attempts=[]
-        def fail_once(prompt,schema,check):
+        source = self.settings.root / 'long.mp4'
+        source.write_bytes(b'fixture')
+        batch_id = self.store.register([dict(
+            id='long', name='long.mp4', relative_path='long.mp4', path=source, digest='c' * 64, duration=120)])
+        self.store.start(batch_id, 'turbo')
+        self.store.complete('long', [
+            dict(start=i * 20, end=i * 20 + 15, text='점검 내용을 확인합니다. ' * 150 + f'고유 항목 {i} 확인.')
+            for i in range(6)
+        ])
+        self.store.finish_batch(batch_id)
+
+        original = self.manager.model.generate
+        attempts = []
+
+        def fail_once(prompt, schema, check):
             attempts.append(prompt)
-            if len(attempts)==1:raise DomainError('synthetic temporary failure',503)
-            value=original(prompt,schema,check)
-            return value
-        self.manager.model.generate=fail_once
-        self.client.post('/api/videos/long/analysis',headers=self.headers)
-        self.client.app.state.worker.queue.join()
-        self.assertEqual(self.manager.status('long')['status'],'failed')
+            if len(attempts) == 1:
+                raise DomainError('synthetic temporary failure', 503)
+            return original(prompt, schema, check)
+
+        self.manager.model.generate = fail_once
+        self.request_and_wait('long')
+        self.assertEqual(self.manager.status('long')['status'], 'failed')
         with self.store.connection() as db:
-            saved=json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
-        self.assertNotIn('chapters',saved,self.manager.status('long'))
-        self.assertIn('boundaries',saved)
-        calls_before=len(attempts)
-        embeddings_before=self.manager.model.embedding.calls
-        result=self.generate('long')['result']
-        self.assertEqual([sid for c in result['chapters'] for sid in c['owned_segment_ids']],[r['id'] for r in self.store.result('long')['segments']])
-        self.assertEqual(attempts[calls_before],attempts[0])
-        self.assertEqual(self.manager.model.embedding.calls,embeddings_before)
+            saved = json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
+        self.assertNotIn('chapters', saved, self.manager.status('long'))
+        self.assertIn('boundaries', saved)
+
+        calls_before = len(attempts)
+        embeddings_before = self.manager.model.embedding.calls
+        result = self.generate('long')['result']
+        owned = [segment_id for chapter in result['chapters'] for segment_id in chapter['owned_segment_ids']]
+        self.assertEqual(owned, [row['id'] for row in self.store.result('long')['segments']])
+        self.assertEqual(attempts[calls_before], attempts[0])
+        self.assertEqual(self.manager.model.embedding.calls, embeddings_before)
 
     def test_missing_resources_does_not_change_subtitle_state(self):
-        self.manager.model.readiness=lambda:{'available':False,'reason':'fixture unavailable'}
-        response=self.client.post('/api/videos/a/analysis',headers=self.headers)
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()['phase'],'waiting_resource')
-        self.assertEqual(self.store.job('a')['state'],'completed')
+        """모델 자원이 없으면 waiting_resource 로 응답하고 영상 상태는 completed 그대로다."""
+        self.manager.model.readiness = lambda: {'available': False, 'reason': 'fixture unavailable'}
+        response = self.client.post('/api/videos/a/analysis', headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['phase'], 'waiting_resource')
+        self.assertEqual(self.store.job('a')['state'], 'completed')
 
     def test_deleted_video_cascades_analysis_records(self):
+        """초기화 intent 아래에서 영상을 지우면 analysis_runs 도 함께 지워진다."""
         self.generate()
         with self.store.connection() as db:
-            db.execute("INSERT INTO reset_intents(batch_id,state,content) VALUES (?,'deleting','{}')",(self.bid,))
-            for table in ('recognition_originals','segments','revisions'):
+            db.execute("INSERT INTO reset_intents(batch_id,state,content) VALUES (?,'deleting','{}')",
+                       (self.batch_id,))
+            for table in ('recognition_originals', 'segments', 'revisions'):
                 db.execute(f"DELETE FROM {table} WHERE job_id='a'")
             db.execute("DELETE FROM jobs WHERE id='a'")
-            self.assertEqual(db.execute('SELECT count(*) FROM analysis_runs').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT count(*) FROM analysis_runs').fetchone()[0], 0)
 
     def test_negative_or_unbacked_chapters_not_published(self):
-        self.manager.model.generate=lambda *a:{'chapters':[dict(end_index=2,title='점검',summary='점검',source_indices=[99])]}
-        self.client.post('/api/videos/a/analysis',headers=self.headers)
-        self.client.app.state.worker.queue.join()
-        self.assertEqual(self.manager.status('a')['status'],'failed')
+        """없는 자막 번호(99)를 근거로 든 목차 응답은 게시하지 않고 failed 다."""
+        self.manager.model.generate = lambda *args: {'chapters': [
+            dict(end_index=2, title='점검', summary='점검', source_indices=[99])]}
+        self.request_and_wait()
+        self.assertEqual(self.manager.status('a')['status'], 'failed')
 
     def test_automatic_analysis_runs_per_video_on_same_thread(self):
-        events=[]
+        """묶음 시작 시 영상마다 STT → 목차 순서이며 네 단계 모두 같은 스레드에서 돈다."""
+        events = []
+
         class ASR:
-            def transcribe(self,*args,**kwargs):
-                events.append(('asr',threading.get_ident()))
-                return iter([SimpleNamespace(start=0,end=2,text='작업 내용을 확인합니다.',words=None)]),SimpleNamespace(duration=60)
+            """Faster Whisper 대역: 2초짜리 문장 하나를 돌려준다."""
+
+            def transcribe(self, *args, **kwargs):
+                events.append(('asr', threading.get_ident()))
+                segment = SimpleNamespace(start=0, end=2, text='작업 내용을 확인합니다.', words=None)
+                return iter([segment]), SimpleNamespace(duration=60)
+
         class Text(Model):
-            def generate(self,*args):
-                events.append(('analysis',threading.get_ident()))
+            def generate(self, *args):
+                events.append(('analysis', threading.get_ident()))
                 return super().generate(*args)
+
         with tempfile.TemporaryDirectory() as folder:
-            settings=Settings(root=Path(folder))
-            with TestClient(create_app(settings,model_factory=lambda _:ASR(),analysis_factory=Text)) as client:
-                store=client.app.state.store;source=Path(folder)/'fixture.wav'
-                with wave.open(str(source),'wb') as wav:
-                    wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(16000)
-                    wav.writeframes(b'\0\0'*16000)
-                bid=store.register([dict(id=j,name=j+'.mp4',relative_path=j+'.mp4',path=source,digest=j*64,duration=60) for j in ('a','b')])
-                headers={'X-Workspace-Token':client.get('/api/config').json()['token']}
-                response=client.post(f'/api/batches/{bid}/start',headers=headers,json={})
-                self.assertEqual(response.status_code,200,response.text)
+            settings = Settings(root=Path(folder))
+            with TestClient(create_app(settings, model_factory=lambda _: ASR(), analysis_factory=Text)) as client:
+                store = client.app.state.store
+                source = Path(folder) / 'fixture.wav'
+                with wave.open(str(source), 'wb') as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(16000)
+                    wav.writeframes(b'\0\0' * 16000)  # 1초 무음
+                batch_id = store.register([
+                    dict(id=job_id, name=job_id + '.mp4', relative_path=job_id + '.mp4',
+                         path=source, digest=job_id * 64, duration=60)
+                    for job_id in ('a', 'b')
+                ])
+                headers = {'X-Workspace-Token': client.get('/api/config').json()['token']}
+                response = client.post(f'/api/batches/{batch_id}/start', headers=headers, json={})
+                self.assertEqual(response.status_code, 200, response.text)
                 client.app.state.worker.queue.join()
-                self.assertEqual([x[0] for x in events],['asr','analysis','asr','analysis'])
-                self.assertEqual(len({x[1] for x in events}),1)
+                self.assertEqual([kind for kind, _ in events], ['asr', 'analysis', 'asr', 'analysis'])
+                self.assertEqual(len({thread for _, thread in events}), 1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])
                 self.assertTrue(client.app.state.analyses.status('b')['available'])
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

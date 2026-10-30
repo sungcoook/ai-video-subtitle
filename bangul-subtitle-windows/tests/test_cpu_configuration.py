@@ -1,4 +1,12 @@
-"""Launcher overrides and loaded-model CPU diagnostics; no real inference."""
+"""실행기(run_windows)의 CPU 스레드 설정과 불러온 모델의 CPU 진단값을 고정한다. 실제 추론은 하지 않는다.
+
+- 실행기와 서버가 같은 논리 CPU 수를 쓰고, 운영자가 SUBTITLE_CPU_THREADS 로 준 값은 실행기가 덮어쓰지 않는다.
+- CPU 수를 알 수 없어도 스레드 1개로 시작한다.
+- 설정 스레드 수(configured)와 이미 불러온 모델의 스레드 수(loaded)는 따로 보고하고,
+  설정이 바뀌면 다음 load_model 에서 모델을 새로 만든다.
+가짜 객체: model_factory 가 object() 를 모델 대역으로 돌려주고, run_windows 의 경로 상수와
+사전 준비 함수는 임시 폴더로 바꾼다.
+"""
 import os
 from pathlib import Path
 import tempfile
@@ -16,6 +24,7 @@ from backend.app.worker import Worker
 
 class CpuConfigurationTests(unittest.TestCase):
     def configure(self, root):
+        """실행기의 환경 설정 단계만 임시 폴더에서 실행한다."""
         with patch.multiple(run_windows, ROOT=root, STATE=root / '.state',
                             WORKSPACE=root / 'workspace'):
             with patch.object(run_windows, 'prepare_term_dictionary', return_value=root / 'terms.csv'):
@@ -41,14 +50,17 @@ class CpuConfigurationTests(unittest.TestCase):
     def test_loaded_thread_diagnostics_and_model_cache_follow_configuration(self):
         settings = SimpleNamespace(cpu_threads=8, model_path=lambda *args: None)
         created = []
+
         def factory(name):
             model = object()
             created.append(model)
             return model
+
         worker = Worker(None, settings, model_factory=factory)
         first = worker.load_model('turbo')
         self.assertEqual(worker.health()['cpu']['loaded_model_threads'], 8)
         settings.cpu_threads = 16
+        # 설정만 바뀐 상태: 진단은 설정값 16, 불러온 모델은 아직 8.
         self.assertEqual(worker.health()['cpu']['configured_threads'], 16)
         self.assertEqual(worker.health()['cpu']['loaded_model_threads'], 8)
         self.assertIsNot(worker.load_model('turbo'), first)

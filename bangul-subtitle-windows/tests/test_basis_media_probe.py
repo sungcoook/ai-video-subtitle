@@ -1,4 +1,10 @@
-"""Media probe paths with controlled container metadata, no user files."""
+"""영상 검사(media_probe.probe)의 분기를 통제된 컨테이너 메타데이터로 고정한다. 사용자 파일은 쓰지 않는다.
+
+업로드 단계에서 확장자·컨테이너 형식 불일치·영상/오디오 스트림 없음·길이 없음/음수/NaN·열기 실패를
+각각 알맞은 한국어 오류로 거부하고, 컨테이너 길이가 없으면 영상 스트림 길이로 대신하는지 본다.
+가짜 객체: container() 가 PyAV 컨테이너(format.name, duration[마이크로초], streams.video/audio)를 흉내 내고,
+av.open 은 그 값을 그대로 돌려주는 nullcontext 로 바꾼다.
+"""
 from contextlib import nullcontext
 from types import SimpleNamespace
 import unittest
@@ -10,6 +16,7 @@ from backend.app.media_probe import NO_AUDIO_MESSAGE, probe
 
 def container(*, format_name='mov,mp4', video=True, audio=True, duration=2_000_000,
               video_duration=50, time_base=.1):
+    """PyAV 컨테이너 흉내. 기본값은 컨테이너 길이 2초, 영상 스트림 길이 50×0.1=5초."""
     stream = SimpleNamespace(duration=video_duration, time_base=time_base)
     return SimpleNamespace(format=SimpleNamespace(name=format_name), duration=duration,
                            streams=SimpleNamespace(video=[stream] if video else [],

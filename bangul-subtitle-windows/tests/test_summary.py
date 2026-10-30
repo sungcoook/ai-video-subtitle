@@ -1,4 +1,30 @@
-"""Whole-summary contracts; isolated SQLite/model doubles, no operational data."""
+"""
+test_summary.py - 영상 한 개의 전체 요약(summary_generation·summary_service) 계약. 격리 SQLite·모델 대역만 쓴다.
+
+무엇을 고정하나(생성, SummaryGenerationTests):
+  1. 짧은 영상도 실제 전체 자막으로 요약하고, 근거(summary_evidence)는 원래 자막 id 를 가리킨다.
+     단계 표시는 loading → chunking → chapter_summary → summary 순서다.
+  2. 검증된 체크포인트가 있으면 추론을 반복하지 않고, 입력이 바뀌었으면 체크포인트를 거부한다.
+  3. 내용 검사는 비지 않은 응답을 거부하거나 재시도하지 않는다(품질은 사람이 본다, 무한 보완 루프 금지).
+  4. 취소 검사는 chunking 단계에서도 동작한다.
+무엇을 고정하나(서비스, SummaryServiceTests):
+  5. STT 완료 트랜잭션에서 요약 요청이 함께 등록되고, 요약 모델은 목차 모델과 다른 객체다.
+  6. 저장·제목 변경·소유 구간 변경은 요약을 stale 로 만들고 묶음의 workflow_completed 도 0 이 된다.
+  7. 요약 실패·취소는 목차·자막·JSON 내보내기를 건드리지 않는다. 종료로 끊기면 queued 로 돌아가 이어 한다.
+  8. 취소 후 재시도는 완료된 목차별 메모(chapter notes)를 재사용한다. 게시 실패 뒤에도 체크포인트로 이어 한다.
+  9. 요청 시점의 목차 제목을 고정(freeze)하며, 상태 조회·화면 이동은 절대 생성을 시작하지 않는다.
+ 10. 진행 중 요약이 있으면 파괴적 초기화를 막고, 동시 요청은 실행 하나를 공유한다.
+ 11. 목차가 없으면 SUMMARY_CHAPTERS_REQUIRED 로 실패하고, 목차 실패 시 대기 사유를 풀어 준다.
+왜: 요약은 목차(제목·소유 구간)와 자막 revision 둘 다에 묶인 결과다. 어느 하나가 바뀌면 최신이 아니다.
+
+가짜 객체:
+  Model         - test_analysis.Model(앱용 목차 대역)에 요약 스키마('selected'·'summary'·'note') 응답을
+                  summary_fixtures.answer 로 돌려주는 기능을 더했다. 앱의 목차·요약 모델로 함께 쓴다.
+  PipelineModel - test_analysis_topics.Model 기반, 모든 생성 요청에 answer 로 답한다(생성 함수 직접 시험용).
+
+다른 테스트가 import 하는 이름이라 바꾸면 안 된다:
+  Model (test_video_workflow), PipelineModel (test_summary_titles), SummaryServiceTests (test_summary_roles)
+"""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -12,370 +38,545 @@ from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.main import create_app
-from backend.app.summary_generation import generate, fingerprint
+from backend.app.summary_generation import generate, sentence_count
+from backend.app.summary_service import Summaries
+from summary_fixtures import answer
 from test_analysis import Model as OriginalModel
 from test_analysis_topics import Model as OriginalPipelineModel, source
 
 
-from summary_fixtures import answer
-from backend.app.summary_generation import sentence_count
-from backend.app.summary_context import prepare_chapters
+SUMMARY_SCHEMA_KEYS = ('selected', 'summary', 'note')  # 요약 단계의 응답 스키마 표지
 
 
 class Model(OriginalModel):
-    def generate(self,prompt,schema,check):
-        if 'selected' in schema['properties'] or 'summary' in schema['properties'] or 'note' in schema['properties']:
-            check();self.calls.append(prompt);return answer(prompt,schema)
-        return super().generate(prompt,schema,check)
+    """앱용 모델 대역: 요약 스키마면 answer 로, 목차 스키마면 부모(목차 대역)로 답한다."""
+
+    def generate(self, prompt, schema, check):
+        if any(key in schema['properties'] for key in SUMMARY_SCHEMA_KEYS):
+            check()
+            self.calls.append(prompt)
+            return answer(prompt, schema)
+        return super().generate(prompt, schema, check)
 
 
 class PipelineModel(OriginalPipelineModel):
-    def generate(self,prompt,schema,check):
-        check();self.calls.append(prompt);return answer(prompt,schema)
+    """생성 함수 직접 시험용 대역: 모든 요청에 answer 로 답한다."""
+
+    def generate(self, prompt, schema, check):
+        check()
+        self.calls.append(prompt)
+        return answer(prompt, schema)
+
+
+def evidence_ids(value):
+    """요약 결과의 근거 자막 id 집합."""
+    return {segment_id for claim in value['summary_evidence'] for segment_id in claim['evidence_ids']}
 
 
 class SummaryGenerationTests(unittest.TestCase):
     def test_short_summary_uses_actual_whole_text_and_original_evidence(self):
-        s=source(['장비를 점검합니다.','작업 후 도구 3개를 정리합니다.']);m=PipelineModel();phases=[]
-        value=generate(s,m,lambda:None,phase=phases.append)
-        self.assertIn('3개',value['summary']);self.assertEqual(sentence_count(value['summary']),3)
-        self.assertEqual({sid for c in value['summary_evidence'] for sid in c['evidence_ids']},{'s0','s1'})
-        self.assertEqual(value['diagnostics']['generation_calls'],2)
-        self.assertNotIn('chapters',value);self.assertEqual(phases,['loading','chunking','chunking','chapter_summary','summary'])
+        """짧은 영상 요약은 원문의 숫자를 담고 세 문장이며, 근거는 두 자막 모두다."""
+        sample = source(['장비를 점검합니다.', '작업 후 도구 3개를 정리합니다.'])
+        model = PipelineModel()
+        phases = []
+        value = generate(sample, model, lambda: None, phase=phases.append)
+        self.assertIn('3개', value['summary'])
+        self.assertEqual(sentence_count(value['summary']), 3)
+        self.assertEqual(evidence_ids(value), {'s0', 's1'})
+        self.assertEqual(value['diagnostics']['generation_calls'], 2)
+        self.assertNotIn('chapters', value)
+        self.assertEqual(phases, ['loading', 'chunking', 'chunking', 'chapter_summary', 'summary'])
 
     def test_checkpoint_reuses_validated_generation_and_rejects_changed_input(self):
-        s=source(['장비를 점검합니다.','도구를 정리합니다.']);saved=[];m=PipelineModel()
-        value=generate(s,m,lambda:None,save=lambda v:saved.append(deepcopy(v)))
-        with patch.object(m,'generate',side_effect=AssertionError('inference repeated')):
-            resumed=generate(s,m,lambda:None,checkpoint=saved[-1])
-        self.assertEqual(resumed['summary'],value['summary'])
-        with self.assertRaises(DomainError):generate(source(['바뀐 자막입니다.']),m,lambda:None,checkpoint=saved[-1])
+        """체크포인트로 이어 하면 추론하지 않고, 다른 입력에 옛 체크포인트를 쓰면 거부한다."""
+        sample = source(['장비를 점검합니다.', '도구를 정리합니다.'])
+        saved = []
+        model = PipelineModel()
+        value = generate(sample, model, lambda: None, save=lambda state: saved.append(deepcopy(state)))
+        with patch.object(model, 'generate', side_effect=AssertionError('inference repeated')):
+            resumed = generate(sample, model, lambda: None, checkpoint=saved[-1])
+        self.assertEqual(resumed['summary'], value['summary'])
+        with self.assertRaises(DomainError):
+            generate(source(['바뀐 자막입니다.']), model, lambda: None, checkpoint=saved[-1])
 
     def test_content_checks_never_reject_a_nonempty_response_or_retry_it(self):
-        s=source(['장비를 점검합니다.','전원 차단 확인 전에는 작업을 시작하면 안 됩니다.','원본 파일을 보관합니다.'])
-        for wrong in ('장비 99개를 점검합니다. 전원을 켜면 안 됩니다. 원본 파일을 보관합니다.',
-                      'Check equipment. Keep the original file. Do not start work.',
-                      '장비를 점검합니다. 원본 파일을 보관합니다.'):
-            m=PipelineModel();original=m.generate
-            def invalid(prompt,schema,check):
-                m.calls.append(prompt)
-                return {next(iter(schema['properties'])):wrong}
-            m.generate=invalid
-            result=generate(s,m,lambda:None)
-            self.assertEqual(result['summary'],wrong)
-            self.assertEqual(len(m.calls),2)
+        """틀린 숫자·영어·조건 누락이 있어도 비지 않은 응답은 그대로 쓰고 다시 묻지 않는다."""
+        sample = source(['장비를 점검합니다.', '전원 차단 확인 전에는 작업을 시작하면 안 됩니다.', '원본 파일을 보관합니다.'])
+        wrong_answers = (
+            '장비 99개를 점검합니다. 전원을 켜면 안 됩니다. 원본 파일을 보관합니다.',
+            'Check equipment. Keep the original file. Do not start work.',
+            '장비를 점검합니다. 원본 파일을 보관합니다.',
+        )
+        for wrong in wrong_answers:
+            model = PipelineModel()
+
+            def invalid(prompt, schema, check):
+                model.calls.append(prompt)
+                return {next(iter(schema['properties'])): wrong}
+
+            model.generate = invalid
+            result = generate(sample, model, lambda: None)
+            self.assertEqual(result['summary'], wrong)
+            self.assertEqual(len(model.calls), 2)
 
     def test_cancel_check_during_chunking(self):
-        with self.assertRaises(InterruptedError):generate(source(['자막 원문입니다.']),PipelineModel(),lambda:(_ for _ in ()).throw(InterruptedError()))
+        """첫 단계(chunking)의 취소 검사에서 InterruptedError 가 그대로 올라온다."""
+        def cancel():
+            raise InterruptedError()
+
+        with self.assertRaises(InterruptedError):
+            generate(source(['자막 원문입니다.']), PipelineModel(), cancel)
 
     def test_conditions_are_prompt_guidance_not_a_blocking_repair_loop(self):
-        s=source(['장비를 점검합니다.','확인 전에는 전원을 켜면 안 됩니다.','도구를 정리합니다.']);m=PipelineModel()
-        attempts=[]
-        def omit(prompt,schema,check):
+        """메모가 조건 문장을 빠뜨려도 '검증 보완' 재요청 없이 두 번 호출로 끝나고 근거에는 남는다."""
+        sample = source(['장비를 점검합니다.', '확인 전에는 전원을 켜면 안 됩니다.', '도구를 정리합니다.'])
+        model = PipelineModel()
+        attempts = []
+
+        def omit(prompt, schema, check):
             attempts.append(prompt)
-            if 'note' in schema['properties']:return dict(note='장비를 점검하고 도구를 정리합니다.')
-            return answer(prompt,schema)
-        m.generate=omit
-        value=generate(s,m,lambda:None)
-        self.assertIn('s1',{sid for c in value['summary_evidence'] for sid in c['evidence_ids']})
-        self.assertFalse(any('검증 보완:' in p for p in attempts))
-        self.assertEqual(len(attempts),2)
+            if 'note' in schema['properties']:
+                return dict(note='장비를 점검하고 도구를 정리합니다.')
+            return answer(prompt, schema)
+
+        model.generate = omit
+        value = generate(sample, model, lambda: None)
+        self.assertIn('s1', evidence_ids(value))
+        self.assertFalse(any('검증 보완:' in prompt for prompt in attempts))
+        self.assertEqual(len(attempts), 2)
 
 
 class SummaryServiceTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        """자막 두 줄 영상의 STT 와 목차를 끝내 두고, 요약 모델 호출 기록을 비운다."""
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
         self.client = TestClient(create_app(self.settings, model_factory=lambda _: None,
-                                           analysis_factory=Model, summary_factory=Model, summary_auto_enabled=True))
-        self.client.__enter__(); self.addCleanup(lambda: self.client.__exit__(None,None,None))
-        self.store, self.worker = self.client.app.state.store, self.client.app.state.worker
+                                            analysis_factory=Model, summary_factory=Model,
+                                            summary_auto_enabled=True))
+        self.client.__enter__()
+        self.addCleanup(lambda: self.client.__exit__(None, None, None))
+        self.store = self.client.app.state.store
+        self.worker = self.client.app.state.worker
         self.summaries = self.client.app.state.summaries
-        self.headers = {'X-Workspace-Token':self.client.get('/api/config').json()['token']}
-        path = self.settings.root/'synthetic.mp4'; path.write_bytes(b'fixture')
-        self.bid = self.store.register([dict(id='summary-a',name='합성.mp4',relative_path='합성.mp4',path=path,digest='a'*64,duration=60)])
+        self.headers = {'X-Workspace-Token': self.client.get('/api/config').json()['token']}
+        path = self.settings.root / 'synthetic.mp4'
+        path.write_bytes(b'fixture')
+        self.bid = self.store.register([dict(
+            id='summary-a', name='합성.mp4', relative_path='합성.mp4', path=path, digest='a' * 64, duration=60)])
         self.store.start(self.bid, 'turbo')
-        self.store.complete('summary-a', [dict(start=0,end=20,text='작업 전에 장비를 점검합니다.'),
-                                          dict(start=25,end=50,text='작업 후에는 도구 3개를 정리합니다.')])
+        self.store.complete('summary-a', [
+            dict(start=0, end=20, text='작업 전에 장비를 점검합니다.'),
+            dict(start=25, end=50, text='작업 후에는 도구 3개를 정리합니다.'),
+        ])
         self.store.finish_batch(self.bid)
-        analyses=self.client.app.state.analyses
-        for rid in analyses.recover('summary-a',enqueue=False):analyses.execute(rid)
+        analyses = self.client.app.state.analyses
+        for run_id in analyses.recover('summary-a', enqueue=False):
+            analyses.execute(run_id)
         self.assertTrue(analyses.status('summary-a')['available'])
-        self.summaries.model.calls.clear();self.summaries.model.embedding.calls=0
+        self.summaries.model.calls.clear()
+        self.summaries.model.embedding.calls = 0
+
+    # ---------------------------------------------------------------------------
+    # 도우미
+    # ---------------------------------------------------------------------------
 
     def finish(self):
-        self.summaries.recover(); self.worker.queue.join()
+        """요약 요청을 복구·실행하고 끝날 때까지 기다린 뒤, 결과가 있는지 확인해 상태를 돌려준다."""
+        self.summaries.recover()
+        self.worker.queue.join()
         value = self.summaries.status('summary-a')
         self.assertTrue(value['available'], value)
         return value
 
+    def run_and_wait(self):
+        """결과를 검사하지 않고 요약을 복구·실행해 끝까지 기다린다(실패·취소 경로용)."""
+        self.summaries.recover()
+        self.worker.queue.join()
+
+    def save_first_row(self, text):
+        row = self.store.result('summary-a')['segments'][0]
+        self.store.save('summary-a', 0, [dict(id=row['id'], text=text)])
+
+    def held_generation(self, timeout=3):
+        """생성 호출을 release 신호까지 붙잡는 side_effect 와 (entered, release) 이벤트를 만든다."""
+        entered = threading.Event()
+        release = threading.Event()
+        original = self.summaries.model.generate
+
+        def held(*args):
+            entered.set()
+            release.wait(timeout)
+            return original(*args)
+
+        return held, entered, release
+
+    def replace_summaries(self):
+        """앱 재시작처럼 같은 저장소·모델로 Summaries 를 새로 만들어 앱 전역에 끼운다."""
+        resumed = Summaries(self.store, self.worker, self.summaries.model, auto_enabled=False)
+        self.summaries = self.worker.summaries = self.client.app.state.summaries = resumed
+
+    def rewrite_latest_chapters(self, mutate):
+        """가장 최근 완료된 목차 결과를 mutate(value) 로 고쳐 DB 에 다시 쓴다. mutate 의 반환값을 돌려준다."""
+        with self.store.connection() as db:
+            row = db.execute(
+                "SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed' "
+                "ORDER BY analysis_revision DESC LIMIT 1").fetchone()
+            value = json.loads(row['result'])
+            returned = mutate(value)
+            db.execute('UPDATE analysis_runs SET result=? WHERE id=?',
+                       (json.dumps(value, ensure_ascii=False), row['id']))
+        return returned
+
+    # ---------------------------------------------------------------------------
+    # 테스트
+    # ---------------------------------------------------------------------------
+
     def test_stt_registers_atomically_and_uses_distinct_summary_model(self):
+        """STT 완료와 함께 요약 행 하나(revision 0)가 있고, 요약 모델은 목차 모델과 다르다."""
         with self.store.connection() as db:
             rows = db.execute('SELECT * FROM summary_runs').fetchall()
-        self.assertEqual(len(rows),1); self.assertEqual(rows[0]['source_revision'],0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['source_revision'], 0)
         self.assertIsNot(self.summaries.model, self.client.app.state.analyses.model)
         result = self.finish()['result']
         self.assertIn('정리', result['summary'])
-        self.assertEqual(result['source_revision'],0)
-        self.assertNotIn('chapter_summary',json.dumps(result))
+        self.assertEqual(result['source_revision'], 0)
+        self.assertNotIn('chapter_summary', json.dumps(result))
 
     def test_auth_missing_video_and_idempotent_request(self):
-        self.assertEqual(self.client.post('/api/videos/summary-a/summary').status_code,403)
-        self.assertEqual(self.client.get('/api/videos/missing/summary').status_code,404)
-        first = self.finish()['result']; calls = list(self.summaries.model.calls)
+        """토큰 없음 403, 없는 영상 404, 완료 뒤 같은 요청은 같은 summary_id 이고 모델 호출이 없다."""
+        self.assertEqual(self.client.post('/api/videos/summary-a/summary').status_code, 403)
+        self.assertEqual(self.client.get('/api/videos/missing/summary').status_code, 404)
+        first = self.finish()['result']
+        calls = list(self.summaries.model.calls)
         response = self.client.post('/api/videos/summary-a/summary', headers=self.headers)
-        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.status_code, 200)
         self.worker.queue.join()
-        self.assertEqual(response.json()['result']['summary_id'],first['summary_id'])
-        self.assertEqual(self.summaries.model.calls,calls)
+        self.assertEqual(response.json()['result']['summary_id'], first['summary_id'])
+        self.assertEqual(self.summaries.model.calls, calls)
 
     def test_save_invalidates_summary_and_refresh_uses_saved_whole_text(self):
-        old = self.finish()['result']; row = self.store.result('summary-a')['segments'][-1]
-        self.store.save('summary-a',0,[dict(id=row['id'],text='마지막에는 보호구 2개를 정리합니다.')])
+        """저장하면 stale, 다시 요청하면 저장한 자막(2개)으로 revision 1 요약을 만든다."""
+        old = self.finish()['result']
+        row = self.store.result('summary-a')['segments'][-1]
+        self.store.save('summary-a', 0, [dict(id=row['id'], text='마지막에는 보호구 2개를 정리합니다.')])
         value = self.summaries.status('summary-a')
-        self.assertEqual(value['status'],'stale'); self.assertIsNone(value['result'])
-        self.summaries.request('summary-a'); value = self.finish()['result']
-        self.assertEqual(value['source_revision'],1)
-        self.assertGreater(value['summary_revision'],old['summary_revision'])
-        self.assertIn('2개',value['summary'])
+        self.assertEqual(value['status'], 'stale')
+        self.assertIsNone(value['result'])
+        self.summaries.request('summary-a')
+        value = self.finish()['result']
+        self.assertEqual(value['source_revision'], 1)
+        self.assertGreater(value['summary_revision'], old['summary_revision'])
+        self.assertIn('2개', value['summary'])
 
     def test_failure_does_not_invalidate_chapters_subtitles_or_json(self):
-        self.client.app.state.analyses.request('summary-a'); self.worker.queue.join()
+        """요약이 실패해도 목차 JSON·영상 상태·자막 TXT 다운로드는 그대로이고, 다시 요청하면 끝난다."""
+        self.client.app.state.analyses.request('summary-a')
+        self.worker.queue.join()
         before = self.client.get('/api/videos/summary-a/analysis/download?format=json').content
-        with patch.object(self.summaries.model,'generate',side_effect=DomainError('격리 요약 실패',503)):
-            self.summaries.recover(); self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'failed')
-        self.assertEqual(self.client.get('/api/videos/summary-a/analysis/download?format=json').content,before)
-        self.assertEqual(self.store.job('summary-a')['state'],'completed')
-        self.assertEqual(self.client.get('/api/videos/summary-a/download?format=txt').status_code,200)
-        self.summaries.request('summary-a'); self.finish()
+        with patch.object(self.summaries.model, 'generate', side_effect=DomainError('격리 요약 실패', 503)):
+            self.run_and_wait()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'failed')
+        self.assertEqual(self.client.get('/api/videos/summary-a/analysis/download?format=json').content, before)
+        self.assertEqual(self.store.job('summary-a')['state'], 'completed')
+        self.assertEqual(self.client.get('/api/videos/summary-a/download?format=txt').status_code, 200)
+        self.summaries.request('summary-a')
+        self.finish()
 
     def test_cancel_running_summary_cannot_publish_or_cancel_chapters(self):
-        entered, release = threading.Event(), threading.Event()
-        original = self.summaries.model.generate
-        def held(*args):
-            entered.set(); release.wait(3); return original(*args)
-        with patch.object(self.summaries.model,'generate',side_effect=held):
-            self.summaries.recover(); self.assertTrue(entered.wait(3))
-            self.client.post('/api/videos/summary-a/summary/cancel',headers=self.headers)
-            release.set(); self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'cancelled')
+        """실행 중 취소하면 결과 없이 cancelled 이고 영상 상태는 그대로다."""
+        held, entered, release = self.held_generation()
+        with patch.object(self.summaries.model, 'generate', side_effect=held):
+            self.summaries.recover()
+            self.assertTrue(entered.wait(3))
+            self.client.post('/api/videos/summary-a/summary/cancel', headers=self.headers)
+            release.set()
+            self.worker.queue.join()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'cancelled')
         self.assertFalse(self.summaries.status('summary-a')['available'])
-        self.assertEqual(self.store.job('summary-a')['state'],'completed')
+        self.assertEqual(self.store.job('summary-a')['state'], 'completed')
 
     def test_changed_revision_during_generation_stays_stale(self):
+        """생성 도중 저장되면 결과는 stale 로 남고 저장한 자막은 그대로다."""
         original = self.summaries.model.generate
+
         def changed(*args):
-            value=original(*args)
-            row=self.store.result('summary-a')['segments'][0]
-            self.store.save('summary-a',0,[dict(id=row['id'],text='저장된 새로운 원문입니다.')])
+            value = original(*args)
+            self.save_first_row('저장된 새로운 원문입니다.')
             return value
-        with patch.object(self.summaries.model,'generate',side_effect=changed):
-            self.summaries.recover(); self.worker.queue.join()
-        value=self.summaries.status('summary-a')
-        self.assertFalse(value['available']); self.assertEqual(value['freshness'],'stale')
-        self.assertEqual(self.store.result('summary-a')['segments'][0]['saved_text'],'저장된 새로운 원문입니다.')
+
+        with patch.object(self.summaries.model, 'generate', side_effect=changed):
+            self.run_and_wait()
+        value = self.summaries.status('summary-a')
+        self.assertFalse(value['available'])
+        self.assertEqual(value['freshness'], 'stale')
+        self.assertEqual(self.store.result('summary-a')['segments'][0]['saved_text'], '저장된 새로운 원문입니다.')
 
     def test_cancelled_request_reuses_completed_chapter_notes_on_retry(self):
-        entered,release=threading.Event(),threading.Event()
-        original=self.summaries.model.generate
-        def held(prompt,schema,check):
+        """최종 요약 단계에서 취소한 뒤 다시 하면 목차 메모는 캐시로 재사용해 호출이 한 번뿐이다."""
+        entered = threading.Event()
+        release = threading.Event()
+        original = self.summaries.model.generate
+
+        def held(prompt, schema, check):
             if 'summary' in schema['properties']:
-                entered.set();release.wait(3)
-            return original(prompt,schema,check)
-        with patch.object(self.summaries.model,'generate',side_effect=held):
-            self.summaries.recover();self.assertTrue(entered.wait(3))
-            self.summaries.cancel('summary-a');release.set();self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'cancelled')
+                entered.set()
+                release.wait(3)
+            return original(prompt, schema, check)
+
+        with patch.object(self.summaries.model, 'generate', side_effect=held):
+            self.summaries.recover()
+            self.assertTrue(entered.wait(3))
+            self.summaries.cancel('summary-a')
+            release.set()
+            self.worker.queue.join()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'cancelled')
         self.summaries.model.calls.clear()
-        self.summaries.request('summary-a');value=self.finish()['result']
-        self.assertGreater(value['diagnostics']['cache_hits'],0)
-        self.assertEqual(value['diagnostics']['generation_calls'],1)
-        self.assertEqual(len(self.summaries.model.calls),1)
+        self.summaries.request('summary-a')
+        value = self.finish()['result']
+        self.assertGreater(value['diagnostics']['cache_hits'], 0)
+        self.assertEqual(value['diagnostics']['generation_calls'], 1)
+        self.assertEqual(len(self.summaries.model.calls), 1)
 
     def test_missing_resources_keep_request_pending_without_touching_stt(self):
-        with patch.object(self.summaries.model,'readiness',return_value=dict(available=False,reason='모델 없음')):
+        """모델이 없으면 MODEL_MISSING 으로 기다리고 영상 상태는 그대로, 모델이 생기면 끝난다."""
+        unavailable = dict(available=False, reason='모델 없음')
+        with patch.object(self.summaries.model, 'readiness', return_value=unavailable):
             self.summaries.recover()
-            self.assertEqual(self.summaries.status('summary-a')['blocked_reason'],'MODEL_MISSING')
-        self.assertEqual(self.store.job('summary-a')['state'],'completed')
+            self.assertEqual(self.summaries.status('summary-a')['blocked_reason'], 'MODEL_MISSING')
+        self.assertEqual(self.store.job('summary-a')['state'], 'completed')
         self.finish()
 
     def test_pending_request_for_old_revision_reports_stale_and_is_superseded(self):
-        with patch.object(self.summaries.model,'readiness',return_value=dict(available=False,reason='모델 없음')):
+        """옛 revision 의 pending 요청은 stale 로 보이고, 새 요청이 오면 cancelled 로 대체된다."""
+        unavailable = dict(available=False, reason='모델 없음')
+        with patch.object(self.summaries.model, 'readiness', return_value=unavailable):
             self.summaries.recover()
-            row=self.store.result('summary-a')['segments'][0]
-            self.store.save('summary-a',0,[dict(id=row['id'],text='저장된 새로운 원문입니다.')])
-            value=self.summaries.status('summary-a')
-            self.assertEqual(value['status'],'stale'); self.assertEqual(value['requested_source_revision'],0)
-            self.assertIsNone(value['blocked_reason']); self.assertIsNone(value['phase'])
+            self.save_first_row('저장된 새로운 원문입니다.')
+            value = self.summaries.status('summary-a')
+            self.assertEqual(value['status'], 'stale')
+            self.assertEqual(value['requested_source_revision'], 0)
+            self.assertIsNone(value['blocked_reason'])
+            self.assertIsNone(value['phase'])
             self.summaries.request('summary-a')
         with self.store.connection() as db:
-            states=[(r['state'],r['source_revision']) for r in db.execute("SELECT state,source_revision FROM summary_runs WHERE job_id='summary-a' ORDER BY summary_revision")]
-        self.assertEqual(states,[('cancelled',0),('pending',1)])
-        value=self.finish()
-        self.assertTrue(value['available']); self.assertEqual(value['source_revision'],1)
+            states = [(row['state'], row['source_revision']) for row in db.execute(
+                "SELECT state,source_revision FROM summary_runs WHERE job_id='summary-a' ORDER BY summary_revision")]
+        self.assertEqual(states, [('cancelled', 0), ('pending', 1)])
+        value = self.finish()
+        self.assertTrue(value['available'])
+        self.assertEqual(value['source_revision'], 1)
 
     def test_pending_summary_blocks_destructive_reset(self):
-        with self.store.connection() as db: db.execute("UPDATE batches SET state='stopped' WHERE id=?",(self.bid,))
-        with self.assertRaises(DomainError) as error: self.client.app.state.resetter.manifest(self.bid)
-        self.assertIn('전체 요약',str(error.exception))
+        """끝나지 않은 요약이 있으면 묶음 초기화 manifest 가 '전체 요약' 사유로 거부된다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='stopped' WHERE id=?", (self.bid,))
+        with self.assertRaises(DomainError) as error:
+            self.client.app.state.resetter.manifest(self.bid)
+        self.assertIn('전체 요약', str(error.exception))
 
     def test_status_and_navigation_never_generate(self):
-        before=list(self.summaries.model.calls)
-        for _ in range(3): self.client.get('/api/videos/summary-a/summary')
-        self.assertEqual(self.summaries.model.calls,before)
+        """상태 조회를 여러 번 해도 모델 호출이 생기지 않는다."""
+        before = list(self.summaries.model.calls)
+        for _ in range(3):
+            self.client.get('/api/videos/summary-a/summary')
+        self.assertEqual(self.summaries.model.calls, before)
 
     def test_shutdown_recovery_resumes_running_snapshot(self):
-        from backend.app.summary_service import Summaries
-        with self.store.connection() as db: db.execute("UPDATE summary_runs SET state='running'")
-        resumed=Summaries(self.store,self.worker,self.summaries.model,auto_enabled=False)
-        self.summaries=self.worker.summaries=self.client.app.state.summaries=resumed
+        """running 으로 남은 요약은 재시작한 Summaries 가 이어서 끝낸다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET state='running'")
+        self.replace_summaries()
         self.finish()
 
     def test_native_io_error_during_shutdown_is_queued_and_resumable(self):
+        """종료 중 모델 프로세스 OSError 는 실패가 아니라 queued 이고, 재시작 뒤 끝난다."""
         def interrupted(check):
-            self.summaries.stopping.set();raise OSError('owned model stopped')
-        with patch.object(self.summaries.model,'start',side_effect=interrupted):
-            self.summaries.recover();self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'queued')
-        from backend.app.summary_service import Summaries
-        resumed=Summaries(self.store,self.worker,self.summaries.model,auto_enabled=False)
-        self.summaries=self.worker.summaries=self.client.app.state.summaries=resumed
+            self.summaries.stopping.set()
+            raise OSError('owned model stopped')
+
+        with patch.object(self.summaries.model, 'start', side_effect=interrupted):
+            self.run_and_wait()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'queued')
+        self.replace_summaries()
         self.finish()
 
     def test_failed_publication_reuses_validated_checkpoint_on_retry(self):
-        original=self.summaries.update
-        def fail_publish(rid,**values):
-            if values.get('state')=='completed': raise DomainError('격리된 저장 실패',503)
-            return original(rid,**values)
-        with patch.object(self.summaries,'update',side_effect=fail_publish):
-            self.summaries.recover();self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'failed')
-        self.assertEqual(self.summaries.status('summary-a')['error_code'],'STORAGE_FAILED')
-        with patch.object(self.summaries.model,'generate',side_effect=AssertionError('inference repeated')):
-            self.summaries.request('summary-a');self.finish()
+        """게시 저장이 실패하면 STORAGE_FAILED, 다시 요청하면 추론 없이 체크포인트로 끝난다."""
+        original = self.summaries.update
+
+        def fail_publish(run_id, **values):
+            if values.get('state') == 'completed':
+                raise DomainError('격리된 저장 실패', 503)
+            return original(run_id, **values)
+
+        with patch.object(self.summaries, 'update', side_effect=fail_publish):
+            self.run_and_wait()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'failed')
+        self.assertEqual(self.summaries.status('summary-a')['error_code'], 'STORAGE_FAILED')
+        with patch.object(self.summaries.model, 'generate', side_effect=AssertionError('inference repeated')):
+            self.summaries.request('summary-a')
+            self.finish()
 
     def test_other_stt_work_precedes_summary_and_embedding_is_not_required(self):
-        with self.store.connection() as db: db.execute("UPDATE jobs SET state='queued' WHERE id='summary-a'")
-        self.summaries.recover();self.worker.queue.join()
-        self.assertEqual(self.summaries.model.calls,[])
-        with self.store.connection() as db: db.execute("UPDATE jobs SET state='completed' WHERE id='summary-a'")
-        with patch.object(self.summaries.model,'readiness',return_value=dict(available=True,embedding=dict(available=False))):
+        """영상이 STT 대기 중이면 요약을 시작하지 않고, 요약에는 임베딩 모델이 필요 없다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET state='queued' WHERE id='summary-a'")
+        self.run_and_wait()
+        self.assertEqual(self.summaries.model.calls, [])
+        with self.store.connection() as db:
+            db.execute("UPDATE jobs SET state='completed' WHERE id='summary-a'")
+        without_embedding = dict(available=True, embedding=dict(available=False))
+        with patch.object(self.summaries.model, 'readiness', return_value=without_embedding):
             self.finish()
-        self.assertEqual(self.summaries.model.embedding.calls,0)
+        self.assertEqual(self.summaries.model.embedding.calls, 0)
 
     def test_running_source_conflict_can_be_cancelled_and_refreshed(self):
-        # Only a request that is already generating blocks a refresh; unstarted ones are superseded.
-        entered,release=threading.Event(),threading.Event()
-        original=self.summaries.model.generate
-        def held(*args):
-            entered.set();release.wait(3);return original(*args)
-        with patch.object(self.summaries.model,'generate',side_effect=held):
-            self.summaries.recover();self.assertTrue(entered.wait(3))
-            row=self.store.result('summary-a')['segments'][0]
-            self.store.save('summary-a',0,[dict(id=row['id'],text='갱신한 원문입니다.')])
-            with self.assertRaises(DomainError):self.summaries.request('summary-a')
-            self.summaries.cancel('summary-a');release.set();self.worker.queue.join()
+        """생성 중인 요청만 갱신을 막는다. 취소한 뒤에는 저장한 revision 1 로 다시 만든다."""
+        # 아직 시작하지 않은 요청은 새 요청에 대체되고, 이미 생성 중인 요청만 갱신을 막는다.
+        held, entered, release = self.held_generation()
+        with patch.object(self.summaries.model, 'generate', side_effect=held):
+            self.summaries.recover()
+            self.assertTrue(entered.wait(3))
+            self.save_first_row('갱신한 원문입니다.')
+            with self.assertRaises(DomainError):
+                self.summaries.request('summary-a')
+            self.summaries.cancel('summary-a')
+            release.set()
+            self.worker.queue.join()
         self.summaries.request('summary-a')
-        self.assertEqual(self.finish()['result']['source_revision'],1)
+        self.assertEqual(self.finish()['result']['source_revision'], 1)
 
     def test_model_loading_failure_and_storage_recovery_preserve_stt(self):
-        with patch.object(self.summaries.model,'start',side_effect=DomainError('모델 로딩 실패',503)):
-            self.summaries.recover();self.worker.queue.join()
-        self.assertEqual(self.summaries.status('summary-a')['status'],'failed')
-        self.assertEqual(self.store.job('summary-a')['state'],'completed')
+        """모델 로딩 실패는 요약만 failed 로 만들고, storage_failed 는 STORAGE_FAILED 를 기록한다."""
+        with patch.object(self.summaries.model, 'start', side_effect=DomainError('모델 로딩 실패', 503)):
+            self.run_and_wait()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'failed')
+        self.assertEqual(self.store.job('summary-a')['state'], 'completed')
         with self.store.connection() as db:
             db.execute("UPDATE summary_runs SET state='queued'")
-            rid=db.execute('SELECT id FROM summary_runs').fetchone()['id']
-        self.summaries.storage_failed(rid)
-        self.assertEqual(self.summaries.status('summary-a')['error_code'],'STORAGE_FAILED')
+            run_id = db.execute('SELECT id FROM summary_runs').fetchone()['id']
+        self.summaries.storage_failed(run_id)
+        self.assertEqual(self.summaries.status('summary-a')['error_code'], 'STORAGE_FAILED')
 
     def test_concurrent_requests_share_one_active_run(self):
-        entered,release=threading.Event(),threading.Event();original=self.summaries.model.generate
-        def held(*args):
-            entered.set();release.wait(5);return original(*args)
-        responses=[]
-        with patch.object(self.summaries.model,'generate',side_effect=held):
-            self.summaries.recover();self.assertTrue(entered.wait(3))
-            threads=[threading.Thread(target=lambda:responses.append(self.client.post('/api/videos/summary-a/summary',headers=self.headers))) for _ in range(2)]
-            for thread in threads:thread.start()
-            for thread in threads:thread.join(3)
-            release.set();self.worker.queue.join()
-        self.assertEqual(len(responses),2)
-        self.assertTrue(all(response.status_code==200 for response in responses))
-        self.assertEqual(len({response.json()['run_id'] for response in responses}),1)
-        self.assertEqual(len(self.summaries.model.calls),2)
+        """생성 중 동시에 온 두 요청은 같은 run_id 를 받고 모델 호출은 두 번(메모+요약)뿐이다."""
+        held, entered, release = self.held_generation(timeout=5)
+        responses = []
+
+        def post_request():
+            responses.append(self.client.post('/api/videos/summary-a/summary', headers=self.headers))
+
+        with patch.object(self.summaries.model, 'generate', side_effect=held):
+            self.summaries.recover()
+            self.assertTrue(entered.wait(3))
+            threads = [threading.Thread(target=post_request) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(3)
+            release.set()
+            self.worker.queue.join()
+        self.assertEqual(len(responses), 2)
+        self.assertTrue(all(response.status_code == 200 for response in responses))
+        self.assertEqual(len({response.json()['run_id'] for response in responses}), 1)
+        self.assertEqual(len(self.summaries.model.calls), 2)
 
     def test_title_only_change_marks_summary_and_workflow_stale(self):
+        """목차 제목만 바뀌어도 요약은 stale, 묶음 workflow_completed 는 0, 새 요약의 chapter_hash 가 다르다."""
         old = self.finish()['result']
-        with self.store.connection() as db:
-            row = db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed' ORDER BY analysis_revision DESC LIMIT 1").fetchone()
-            value = json.loads(row['result']); value['chapters'][0]['title'] = '장비 점검과 도구 정리'
-            db.execute('UPDATE analysis_runs SET result=? WHERE id=?', (json.dumps(value,ensure_ascii=False),row['id']))
+
+        def retitle(value):
+            value['chapters'][0]['title'] = '장비 점검과 도구 정리'
+
+        self.rewrite_latest_chapters(retitle)
         self.assertEqual(self.summaries.status('summary-a')['status'], 'stale')
-        batch = self.client.get('/api/batches/'+self.bid).json()
+        batch = self.client.get('/api/batches/' + self.bid).json()
         self.assertEqual(batch['workflow_completed'], 0)
-        self.summaries.request('summary-a'); fresh = self.finish()['result']
+        self.summaries.request('summary-a')
+        fresh = self.finish()['result']
         self.assertNotEqual(old['diagnostics']['chapter_hash'], fresh['diagnostics']['chapter_hash'])
 
     def test_request_freezes_titles_before_execution_and_detects_later_changes(self):
+        """요청 시점의 제목으로 프롬프트를 만들고, 그 뒤 바뀐 제목 때문에 결과는 최신이 아니다."""
         self.summaries.cancel('summary-a')
-        with patch.object(self.worker,'submit_summary'):
-            requested=self.summaries.request('summary-a')
-        with self.store.connection() as db:
-            row=db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed'").fetchone()
-            value=json.loads(row['result']);old_title=value['chapters'][0]['title']
-            value['chapters'][0]['title']='새로 바뀐 목차 제목'
-            db.execute('UPDATE analysis_runs SET result=? WHERE id=?',(json.dumps(value,ensure_ascii=False),row['id']))
+        with patch.object(self.worker, 'submit_summary'):
+            requested = self.summaries.request('summary-a')
+
+        def retitle(value):
+            old_title = value['chapters'][0]['title']
+            value['chapters'][0]['title'] = '새로 바뀐 목차 제목'
+            return old_title
+
+        old_title = self.rewrite_latest_chapters(retitle)
         self.summaries.execute(requested['run_id'])
-        self.assertIn(old_title,self.summaries.model.calls[0])
-        self.assertNotIn('새로 바뀐 목차 제목',self.summaries.model.calls[0])
+        self.assertIn(old_title, self.summaries.model.calls[0])
+        self.assertNotIn('새로 바뀐 목차 제목', self.summaries.model.calls[0])
         self.assertFalse(self.summaries.status('summary-a')['available'])
 
     def test_changed_chapter_ownership_marks_completed_summary_stale(self):
-        old=self.finish()['result']
-        with self.store.connection() as db:
-            row=db.execute("SELECT id,result FROM analysis_runs WHERE job_id='summary-a' AND state='completed' ORDER BY analysis_revision DESC LIMIT 1").fetchone()
-            value=json.loads(row['result']);original=value['chapters'][0]
-            ids=original['owned_segment_ids']
-            self.assertEqual(len(ids),2)
-            value['chapters']=[dict(original,owned_segment_ids=ids[:1],source_segment_ids=ids[:1],end_ms=20000),
-                dict(original,id='chapter-002',owned_segment_ids=ids[1:],source_segment_ids=ids[1:],start_ms=25000)]
-            db.execute('UPDATE analysis_runs SET result=? WHERE id=?',(json.dumps(value,ensure_ascii=False),row['id']))
-        self.assertEqual(self.summaries.status('summary-a')['status'],'stale')
-        self.assertEqual(self.client.get('/api/batches/'+self.bid).json()['workflow_completed'],0)
-        self.summaries.request('summary-a');fresh=self.finish()['result']
-        self.assertNotEqual(old['diagnostics']['chapter_hash'],fresh['diagnostics']['chapter_hash'])
-        self.assertEqual(fresh['source_revision'],old['source_revision'])
+        """목차 하나를 둘로 나누면(소유 구간 변경) 요약은 stale, 새 요약은 같은 revision·다른 chapter_hash."""
+        old = self.finish()['result']
+
+        def split_first_chapter(value):
+            original = value['chapters'][0]
+            ids = original['owned_segment_ids']
+            self.assertEqual(len(ids), 2)
+            value['chapters'] = [
+                dict(original, owned_segment_ids=ids[:1], source_segment_ids=ids[:1], end_ms=20000),
+                dict(original, id='chapter-002', owned_segment_ids=ids[1:], source_segment_ids=ids[1:],
+                     start_ms=25000),
+            ]
+
+        self.rewrite_latest_chapters(split_first_chapter)
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'stale')
+        self.assertEqual(self.client.get('/api/batches/' + self.bid).json()['workflow_completed'], 0)
+        self.summaries.request('summary-a')
+        fresh = self.finish()['result']
+        self.assertNotEqual(old['diagnostics']['chapter_hash'], fresh['diagnostics']['chapter_hash'])
+        self.assertEqual(fresh['source_revision'], old['source_revision'])
 
     def test_status_exposes_chapter_progress_without_internal_notes(self):
-        original=self.summaries.model.generate;seen=[]
+        """진행 중 상태는 chapter_summary 단계와 목차 번호·개수를 보여 주되 내부 메모는 숨긴다."""
+        original = self.summaries.model.generate
+        seen = []
+
         def observe(*args):
             seen.append(self.summaries.status('summary-a'))
             return original(*args)
-        with patch.object(self.summaries.model,'generate',side_effect=observe):self.finish()
-        first=seen[0]
-        self.assertEqual(first['phase'],'chapter_summary')
-        self.assertEqual(first['progress']['chapter_index'],1)
-        self.assertGreater(first['progress']['chapter_count'],0)
-        self.assertNotIn('chapter_notes',json.dumps(first))
+
+        with patch.object(self.summaries.model, 'generate', side_effect=observe):
+            self.finish()
+        first = seen[0]
+        self.assertEqual(first['phase'], 'chapter_summary')
+        self.assertEqual(first['progress']['chapter_index'], 1)
+        self.assertGreater(first['progress']['chapter_count'], 0)
+        self.assertNotIn('chapter_notes', json.dumps(first))
 
     def test_missing_chapters_fails_summary_without_removing_subtitles(self):
+        """목차 결과가 없으면 SUMMARY_CHAPTERS_REQUIRED 로 실패하고 자막은 그대로다."""
         before = self.store.result('summary-a')
-        with self.store.connection() as db: db.execute("DELETE FROM analysis_runs WHERE job_id='summary-a'")
-        self.summaries.recover(); self.worker.queue.join()
+        with self.store.connection() as db:
+            db.execute("DELETE FROM analysis_runs WHERE job_id='summary-a'")
+        self.run_and_wait()
         self.assertEqual(self.summaries.status('summary-a')['error_code'], 'SUMMARY_CHAPTERS_REQUIRED')
         self.assertEqual(self.store.result('summary-a'), before)
 
     def test_failed_chapters_release_summary_wait_reason(self):
-        with self.store.connection() as db: db.execute("UPDATE analysis_runs SET state='queued' WHERE job_id='summary-a'")
+        """목차 대기 중이면 CHAPTERS_REQUIRED, 목차가 실패하면 요약도 failed 이고 대기 사유는 지운다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE analysis_runs SET state='queued' WHERE job_id='summary-a'")
         self.summaries.recover(enqueue=False)
         self.assertEqual(self.summaries.status('summary-a')['blocked_reason'], 'CHAPTERS_REQUIRED')
-        with self.store.connection() as db: db.execute("UPDATE analysis_runs SET state='failed' WHERE job_id='summary-a'")
+        with self.store.connection() as db:
+            db.execute("UPDATE analysis_runs SET state='failed' WHERE job_id='summary-a'")
         self.summaries.recover(enqueue=False)
         result = self.summaries.status('summary-a')
         self.assertEqual(result['status'], 'failed')
         self.assertIsNone(result['blocked_reason'])
 
 
-if __name__ == '__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

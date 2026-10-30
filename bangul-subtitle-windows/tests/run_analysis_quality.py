@@ -1,4 +1,27 @@
-"""Explicit bounded CPU analysis evaluation. No semantic pass or downloads."""
+"""
+run_analysis_quality.py - 실제 로컬 CPU 텍스트 모델로 하는 명시적·제한된 평가 하네스. 의미 품질 합격을 주장하지 않는다.
+
+전체 흐름에서의 위치:
+  사람이 직접 실행하는 수동 검증 도구다(자동 테스트가 부르지 않는다). 다만 test_analysis_model 이
+  EvaluationManifest·evaluate·load_manifest·own_workspace 를 import 해 계약을 시험하므로 이름을 바꾸면 안 된다.
+
+처리 순서:
+  1. manifest(JSON)를 검증한다: 프로필은 MODEL_SPECS 에 있어야 하고, 사례마다 시간·메모리 예산이 필수다.
+  2. 각 사례의 고정 입력 파일을 읽어 snapshot_hash 가 manifest 와 같은지 확인한다(다르면 ValueError).
+  3. --run 이 없으면 검증 결과만 출력하고 모델을 띄우지 않는다.
+  4. --run 이면 앱과 같은 작업 폴더 잠금(instance.lock)을 잡아 STT 와 겹치지 않게 한 뒤,
+     프로필 × 반복 × 사례마다 생성하고 형식만 검사한다. 모든 행은 human_review_required=True 다.
+  5. 보고서에는 semantic_quality_assessed=False, production_model_selected=False 를 고정으로 적는다.
+
+명령줄:
+  --manifest PATH   평가 manifest (필수)
+  --run             실제 CPU 생성을 수행한다(없으면 검증만)
+  --workspace PATH  앱 작업 폴더(--run 에 필수, 잠금 대상)
+  --output PATH     보고서 경로(--run 에 필수, 저장소 안이면 .state 아래만, 이미 있으면 거부)
+
+의존: backend.app.analysis_model(LlamaTextModel), analysis_model_spec(MODEL_SPECS),
+      analysis_schema(검증·해시), analysis_topics(topics_v3 파이프라인일 때)
+"""
 import argparse
 from contextlib import contextmanager
 import json
@@ -16,10 +39,19 @@ sys.path.insert(0, str(ROOT))
 from backend.app.analysis_model import LlamaTextModel
 from backend.app.analysis_model_spec import MODEL_SPECS
 from backend.app.analysis_schema import Nonempty, snapshot_hash, validate_source
-from backend.app.store import DomainError
+from backend.app.errors import DomainError
 
+# --help 에 보이는 설명. 명령줄 출력을 바꾸지 않으려고 예전 영어 문구를 그대로 둔다.
+DESCRIPTION = 'Explicit bounded CPU analysis evaluation. No semantic pass or downloads.'
+METRIC_KEYS = ('calls', 'prompt_tokens', 'completion_tokens', 'generation_seconds')  # 실행별 증가분을 기록할 지표
+
+
+# ---------------------------------------------------------------------------
+# manifest 형식
+# ---------------------------------------------------------------------------
 
 class EvaluationCase(BaseModel):
+    """평가 사례 하나. source_path 는 manifest 파일 기준 상대 경로다."""
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     case_id: Annotated[str, Field(min_length=1)]
     source_path: Annotated[str, Field(min_length=1)]
@@ -29,6 +61,7 @@ class EvaluationCase(BaseModel):
 
 
 class EvaluationManifest(BaseModel):
+    """평가 manifest. 시간(max_case_seconds)·메모리(max_model_rss_bytes) 예산은 생략할 수 없다."""
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     schema_version: Annotated[int, Field(ge=1, le=1)]
     profiles: Annotated[tuple[str, ...], Field(min_length=1)]
@@ -41,16 +74,21 @@ class EvaluationManifest(BaseModel):
 
     @model_validator(mode='after')
     def known_profiles_and_cases(self):
-        if any(p not in MODEL_SPECS for p in self.profiles):
+        if any(profile not in MODEL_SPECS for profile in self.profiles):
             raise ValueError('unknown model profile')
         if len(set(self.profiles)) != len(self.profiles):
             raise ValueError('duplicate model profile')
-        if len({c.case_id for c in self.cases}) != len(self.cases):
+        if len({case.case_id for case in self.cases}) != len(self.cases):
             raise ValueError('duplicate case ID')
         return self
 
 
+# ---------------------------------------------------------------------------
+# 공개 함수
+# ---------------------------------------------------------------------------
+
 def load_manifest(path):
+    """manifest 와 사례 입력을 읽어 (manifest, {case_id: source}) 를 돌려준다. 모델은 띄우지 않는다."""
     path = Path(path).resolve()
     manifest = EvaluationManifest.model_validate_json(path.read_bytes())
     sources = {}
@@ -64,7 +102,10 @@ def load_manifest(path):
 
 @contextmanager
 def own_workspace(workspace):
-    """Use the application's instance lock so evaluation cannot overlap its STT."""
+    """앱과 같은 인스턴스 잠금(data/instance.lock)을 잡아, 평가가 앱의 STT 와 겹치지 않게 한다.
+
+    이미 잠겨 있으면 OSError 가 난다. Windows 는 msvcrt 1바이트 잠금, 그 밖은 fcntl.flock 을 쓴다.
+    """
     folder = Path(workspace).resolve() / 'data'
     folder.mkdir(parents=True, exist_ok=True)
     lock = (folder / 'instance.lock').open('a+b')
@@ -74,7 +115,9 @@ def own_workspace(workspace):
             import msvcrt
             lock.seek(0)
             if not lock.read(1):
-                lock.write(b'0');lock.flush()
+                # 빈 파일은 1바이트를 잠글 수 없으므로 한 바이트를 써 둔다.
+                lock.write(b'0')
+                lock.flush()
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         else:
@@ -86,7 +129,8 @@ def own_workspace(workspace):
         if acquired:
             if os.name == 'nt':
                 import msvcrt
-                lock.seek(0);msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_UN)
@@ -94,6 +138,10 @@ def own_workspace(workspace):
 
 
 def evaluate(manifest, sources, *, model_factory=LlamaTextModel):
+    """프로필 × 반복 × 사례마다 생성하고 형식만 검사한 보고서 dict 를 돌려준다.
+
+    한 사례가 실패하면 모델 프로세스를 닫고 다음 사례로 간다. 메모리 예산을 넘으면 그 프로필을 멈춘다.
+    """
     schema = {'type': 'object', 'properties': {'summary': {'type': 'string'}},
               'required': ['summary'], 'additionalProperties': False}
     report = {'scope': manifest.pipeline, 'semantic_quality_assessed': False,
@@ -107,45 +155,7 @@ def evaluate(manifest, sources, *, model_factory=LlamaTextModel):
                 continue
             for repeat in range(manifest.repeats):
                 for case in manifest.cases:
-                    started = time.monotonic()
-                    model.deadline = started + manifest.max_case_seconds
-                    source = sources[case.case_id]
-                    text = json.dumps([{'id': s.id, 'text': s.text} for s in source.segments], ensure_ascii=False)
-                    row = dict(profile=profile, case_id=case.case_id, split=case.split, repeat=repeat,
-                               fingerprint=model.fingerprint, human_review_required=True,
-                               source_revision=source.source_revision, snapshot_hash=snapshot_hash(source))
-                    def check():
-                        if time.monotonic() >= model.deadline:
-                            raise DomainError('평가 시간 예산을 초과했습니다.', 409)
-                    try:
-                        check()
-                        before=dict(model.metrics)
-                        if manifest.pipeline=='topics_v3':
-                            from backend.app.analysis_topics import analyze
-                            output=analyze(source,model,check)
-                        else:
-                            output = model.generate('다음 자막의 핵심 사실·부정·조건을 보존해 한국어로 요약하라. 자료:\n' + text, schema, check)
-                        check()
-                        if not isinstance(output,dict):
-                            raise DomainError('평가 출력 형식이 유효하지 않습니다.', 409)
-                        if manifest.pipeline=='topics_v3':
-                            if output.get('analysis_kind')!='chapters_only' or not output.get('chapters'):
-                                raise DomainError('목차 평가 출력 형식이 유효하지 않습니다.',409)
-                        elif (set(output)!={'summary'} or not isinstance(output['summary'],str)
-                                or not output['summary'].strip()):
-                            raise DomainError('평가 출력 형식이 유효하지 않습니다.',409)
-                        peak = model.metrics.get('peak_rss_bytes') or None
-                        row.update(status='generated', output=output, peak_model_rss_bytes=peak,
-                                   memory_budget_assessed=peak is not None)
-                        row['execution']={k:model.metrics.get(k,0)-before.get(k,0) for k in
-                            ('calls','prompt_tokens','completion_tokens','generation_seconds')}
-                        if peak is not None and peak > manifest.max_model_rss_bytes:
-                            row['status'] = 'memory_budget_exceeded'
-                    except Exception as exc:
-                        row.update(status='failed', error_type=type(exc).__name__)
-                        # Reset the owned process after a failure before another case.
-                        model.close()
-                    row['elapsed_seconds'] = time.monotonic() - started
+                    row = run_case(model, manifest, profile, case, sources[case.case_id], repeat, schema)
                     report['runs'].append(row)
                     if row['status'] == 'memory_budget_exceeded':
                         memory_exceeded = True
@@ -157,8 +167,63 @@ def evaluate(manifest, sources, *, model_factory=LlamaTextModel):
     return report
 
 
+# ---------------------------------------------------------------------------
+# 내부 보조 함수
+# ---------------------------------------------------------------------------
+
+def run_case(model, manifest, profile, case, source, repeat, schema):
+    """사례 하나를 시간 예산 안에서 생성하고 보고서 행 하나를 만든다."""
+    started = time.monotonic()
+    model.deadline = started + manifest.max_case_seconds
+    text = json.dumps([{'id': segment.id, 'text': segment.text} for segment in source.segments],
+                      ensure_ascii=False)
+    row = dict(profile=profile, case_id=case.case_id, split=case.split, repeat=repeat,
+               fingerprint=model.fingerprint, human_review_required=True,
+               source_revision=source.source_revision, snapshot_hash=snapshot_hash(source))
+
+    def check():
+        if time.monotonic() >= model.deadline:
+            raise DomainError('평가 시간 예산을 초과했습니다.', 409)
+
+    try:
+        check()
+        before = dict(model.metrics)
+        if manifest.pipeline == 'topics_v3':
+            from backend.app.analysis_topics import analyze
+            output = analyze(source, model, check)
+        else:
+            output = model.generate(
+                '다음 자막의 핵심 사실·부정·조건을 보존해 한국어로 요약하라. 자료:\n' + text, schema, check)
+        check()
+        validate_output(manifest.pipeline, output)
+        peak = model.metrics.get('peak_rss_bytes') or None
+        row.update(status='generated', output=output, peak_model_rss_bytes=peak,
+                   memory_budget_assessed=peak is not None)
+        row['execution'] = {key: model.metrics.get(key, 0) - before.get(key, 0) for key in METRIC_KEYS}
+        if peak is not None and peak > manifest.max_model_rss_bytes:
+            row['status'] = 'memory_budget_exceeded'
+    except Exception as exc:
+        row.update(status='failed', error_type=type(exc).__name__)
+        # 실패한 뒤에는 다음 사례 전에 소유한 모델 프로세스를 새로 시작하도록 닫는다.
+        model.close()
+    row['elapsed_seconds'] = time.monotonic() - started
+    return row
+
+
+def validate_output(pipeline, output):
+    """출력 형식만 검사한다(의미 품질은 사람이 본다). 틀리면 DomainError."""
+    if not isinstance(output, dict):
+        raise DomainError('평가 출력 형식이 유효하지 않습니다.', 409)
+    if pipeline == 'topics_v3':
+        if output.get('analysis_kind') != 'chapters_only' or not output.get('chapters'):
+            raise DomainError('목차 평가 출력 형식이 유효하지 않습니다.', 409)
+    elif (set(output) != {'summary'} or not isinstance(output['summary'], str)
+            or not output['summary'].strip()):
+        raise DomainError('평가 출력 형식이 유효하지 않습니다.', 409)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--run', action='store_true', help='Explicitly perform local CPU generation')
     parser.add_argument('--workspace', type=Path)
@@ -170,6 +235,7 @@ def main():
         return
     if not args.workspace or not args.output:
         parser.error('--run requires the app --workspace and an explicit --output')
+    # 저장소 안에 쓰는 보고서는 Git 에 들어가지 않는 .state 아래만 허용한다.
     if args.output.resolve().is_relative_to(ROOT) and '.state' not in args.output.resolve().parts:
         parser.error('In-repository reports must be stored inside .state')
     if args.output.exists():

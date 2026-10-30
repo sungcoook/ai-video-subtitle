@@ -1,6 +1,16 @@
+"""파형(Waveforms)이 실제 음성 세기를 반영하고, 자원 사용이 제한되며, 파형 API 가 읽기 전용인지 고정한다.
+
+- 구간별 세기가 다른 실제 WAV 의 파형 봉우리가 그 세기를 따라가고, 원본 파일은 바뀌지 않는다.
+- 같은 파일은 다시 디코딩하지 않고(캐시), 수정 시각이 바뀌면 새로 만든다. 캐시 개수는 CACHE_SIZE 로 제한한다.
+- 동시에 하나만 추출하며(바쁘면 429), 너무 긴 영상은 디코딩 전에 422, 취소는 499, 닫은 뒤에는 거부한다.
+- 오디오 없음·손상 파일은 안전한 오류로 끝나고, 파형 API 는 작업 상태·체크포인트를 바꾸지 않는다.
+- 파형 스타일 nonce 가 엄격한 CSP 와 맞고 페이지마다 바뀐다. FFmpeg 없이도 자막 내보내기·편집은 된다.
+가짜 객체: 없음(실제 WAV·MP4 를 만들어 쓴다). 디코딩이 일어나면 안 되는 곳은 av.open 을 AssertionError 로 막는다.
+"""
 from contextlib import contextmanager
-"""Actual audio envelopes, bounded resources and read-only waveform API."""
 import hashlib
+import os
+import re
 import tempfile
 import threading
 import unittest
@@ -13,28 +23,33 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.store import DomainError
+from backend.app.errors import DomainError
 from backend.app.waveforms import Waveforms, BINS, CACHE_SIZE
 from test_media_probe import media_bytes
 
 
 def signal_file(path):
+    """2초 440Hz 사인파 WAV. 0.5초마다 세기가 .1 → .85 → .35 → .6 으로 바뀐다."""
     rate = 16000
-    t = np.arange(rate * 2) / rate
+    seconds = np.arange(rate * 2) / rate
     envelope = np.repeat([.1, .85, .35, .6], rate // 2)
-    samples = (np.sin(2 * np.pi * 440 * t) * envelope * 32767).astype('<i2')
+    samples = (np.sin(2 * np.pi * 440 * seconds) * envelope * 32767).astype('<i2')
     with wave.open(str(path), 'wb') as wav:
-        wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(rate)
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
         wav.writeframes(samples.tobytes())
 
 
 class WaveformTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'actual-audio.wav'
         signal_file(self.path)
         self.job = {'id': 'audio', 'path': str(self.path), 'digest': 'fixture', 'duration': 2}
-        self.service = Waveforms(); self.addCleanup(self.service.close)
+        self.service = Waveforms()
+        self.addCleanup(self.service.close)
 
     def test_actual_nonuniform_signal_and_source_preserved(self):
         before = hashlib.sha256(self.path.read_bytes()).hexdigest()
@@ -44,7 +59,8 @@ class WaveformTests(unittest.TestCase):
         self.assertEqual(len(data['peaks']), 16384)
         self.assertTrue(np.isfinite(peaks).all())
         levels = [np.max(np.abs(part)) for part in np.array_split(peaks, 4)]
-        for actual, expected in zip(levels, [.1, .85, .35, .6]): self.assertAlmostEqual(actual, expected, delta=.025)
+        for actual, expected in zip(levels, [.1, .85, .35, .6]):
+            self.assertAlmostEqual(actual, expected, delta=.025)
         self.assertGreater(len(np.unique(peaks)), 100)
         self.assertEqual(before, hashlib.sha256(self.path.read_bytes()).hexdigest())
 
@@ -52,48 +68,59 @@ class WaveformTests(unittest.TestCase):
         first = self.service.get(self.job)
         with patch('backend.app.waveforms.av.open', side_effect=AssertionError('decoded again')):
             self.assertIs(self.service.get(self.job), first)
-        import os
-        stat = self.path.stat(); os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000))
+        stat = self.path.stat()
+        os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000))
         self.assertIsNot(self.service.get(self.job), first)
 
     def test_memory_cache_is_bounded(self):
-        for i in range(CACHE_SIZE + 2): self.service.get({**self.job, 'id': str(i)})
+        for index in range(CACHE_SIZE + 2):
+            self.service.get({**self.job, 'id': str(index)})
         self.assertEqual(len(self.service.cache), CACHE_SIZE)
 
     def test_busy_extractor_returns_429(self):
         self.service.lock.acquire()
         try:
-            with self.assertRaises(DomainError) as error: self.service.get(self.job)
+            with self.assertRaises(DomainError) as error:
+                self.service.get(self.job)
             self.assertEqual(error.exception.status, 429)
-        finally: self.service.lock.release()
+        finally:
+            self.service.lock.release()
 
     def test_overlong_file_returns_fallback_error(self):
         with patch('backend.app.waveforms.av.open', side_effect=AssertionError('unbounded decode')):
-            with self.assertRaises(DomainError) as error: self.service.get({**self.job, 'duration': 10801})
+            with self.assertRaises(DomainError) as error:
+                self.service.get({**self.job, 'duration': 10801})
             self.assertEqual(error.exception.status, 422)
         self.assertFalse(self.service.lock.locked())
 
     def test_cancel_and_close_release_resources(self):
-        cancelled = threading.Event(); cancelled.set()
-        with self.assertRaises(DomainError) as error: self.service.get(self.job, cancelled)
+        cancelled = threading.Event()
+        cancelled.set()
+        with self.assertRaises(DomainError) as error:
+            self.service.get(self.job, cancelled)
         self.assertEqual(error.exception.status, 499)
         self.assertFalse(self.service.lock.locked())
         self.service.close()
-        with self.assertRaises(DomainError): self.service.get(self.job)
+        with self.assertRaises(DomainError):
+            self.service.get(self.job)
 
     def test_video_only_and_corrupt_audio_fail_safely(self):
-        path = Path(self.temp.name) / 'no-audio.mp4'; path.write_bytes(media_bytes(audio=False))
-        with self.assertRaises(DomainError) as error: self.service.get({**self.job, 'path': str(path)})
+        path = Path(self.temp.name) / 'no-audio.mp4'
+        path.write_bytes(media_bytes(audio=False))
+        with self.assertRaises(DomainError) as error:
+            self.service.get({**self.job, 'path': str(path)})
         self.assertIn('오디오 트랙이 없는', str(error.exception))
         path.write_bytes(b'broken container')
-        with self.assertRaises(DomainError) as error: self.service.get({**self.job, 'path': str(path)})
+        with self.assertRaises(DomainError) as error:
+            self.service.get({**self.job, 'path': str(path)})
         self.assertEqual(error.exception.status, 422)
 
     def test_api_does_not_mutate_job_or_create_checkpoints(self):
         settings = Settings(root=Path(self.temp.name))
         with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
             store = client.app.state.store
-            store.register([dict(id='audio', path=self.path, name='audio.mp4', relative_path='audio.mp4', duration=2, digest='fixture')])
+            store.register([dict(id='audio', path=self.path, name='audio.mp4', relative_path='audio.mp4',
+                                 duration=2, digest='fixture')])
             before = store.job('audio')
             response = client.get('/api/videos/audio/waveform')
             self.assertEqual(response.status_code, 200, response.text)
@@ -104,7 +131,6 @@ class WaveformTests(unittest.TestCase):
             self.assertEqual(client.get('/api/videos/missing/waveform').status_code, 404)
 
     def test_waveform_style_nonce_matches_strict_csp_and_changes_per_page(self):
-        import re
         with TestClient(create_app(Settings(root=Path(self.temp.name)), model_factory=lambda _: None)) as client:
             first, second = client.get('/'), client.get('/')
             nonce = re.search(r'name="wave-style-nonce" content="([^"]+)"', first.text).group(1)
@@ -114,25 +140,30 @@ class WaveformTests(unittest.TestCase):
 
     @contextmanager
     def export_client(self):
+        """완료된 작업 하나에 수정본(revision 1)을 저장한 상태의 클라이언트와 인증 헤더를 준다."""
         settings = Settings(root=Path(self.temp.name))
-        path = settings.root / 'fixture.mp4'; path.write_bytes(media_bytes())
+        path = settings.root / 'fixture.mp4'
+        path.write_bytes(media_bytes())
         with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
             store = client.app.state.store
-            bid = store.register([dict(id='render', path=path, name=path.name, relative_path=path.name, duration=1.064, digest='fixture')])
-            store.start(bid, 'turbo'); store.claim_job('render')
-            store.complete('render', [dict(start=.1, end=.8, text='합성 자막입니다.')]); store.finish_batch(bid)
+            batch_id = store.register([dict(id='render', path=path, name=path.name, relative_path=path.name,
+                                            duration=1.064, digest='fixture')])
+            store.start(batch_id, 'turbo')
+            store.claim_job('render')
+            store.complete('render', [dict(start=.1, end=.8, text='합성 자막입니다.')])
+            store.finish_batch(batch_id)
             headers = {'X-Workspace-Token': client.get('/api/config').json()['token']}
             row = store.result('render')['segments'][0]
             saved = client.put('/api/videos/render/subtitles', headers=headers,
-                json={'revision': 0, 'changes': [{'id': row['id'], 'text': '저장한 자막입니다.'}]})
+                               json={'revision': 0, 'changes': [{'id': row['id'], 'text': '저장한 자막입니다.'}]})
             self.assertEqual(saved.status_code, 200, saved.text)
             yield client, headers
 
     def test_existing_exports_and_editing_without_ffmpeg(self):
         with self.export_client() as (client, headers):
             self.assertEqual(client.get('/api/videos/render/waveform').status_code, 200)
-            for fmt in ('txt', 'srt', 'vtt', 'smi'):
-                response = client.get('/api/videos/render/download?format=' + fmt)
+            for subtitle_format in ('txt', 'srt', 'vtt', 'smi'):
+                response = client.get('/api/videos/render/download?format=' + subtitle_format)
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertIn('저장한 자막'.encode(), response.content)
 
@@ -150,4 +181,5 @@ class WaveformTests(unittest.TestCase):
             self.assertIn(b'ftyp', result.content[:32])
 
 
-if __name__ == '__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

@@ -1,16 +1,24 @@
-"""Real upload/start/stop/restart routes with isolated SQLite and no inference."""
+"""실제 업로드·시작·중지·재시작 API 를 격리된 SQLite 로 띄우는 브라우저 검사 서버. 추론은 하지 않는다.
+
+run_review_browser 의 합성 서버에 '/api/qa/generation-step' 을 덧붙여, 검사가 작업 상태를
+claim(처리 시작)·ack(중지 확인)·complete(완료)·fail(실패) 단계로 직접 넘길 수 있게 한다.
+모델 경로는 가짜 경로로, 큐 제출은 아무것도 하지 않게 바꿔 모델을 불러오지 않는다.
+Playwright spec(generation-state, whitebox-status, whitebox-upload)이
+`python run_generation_browser.py --serve <폴더> <포트>` 로 띄운다.
+"""
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
 
 
 def serve(folder, port):
     from backend.app import main
     from backend.app.config import Settings
     from backend.app.worker import Worker
-    # Synthetic readiness and queue submission only; no model is loaded.
+    # 모델 준비 상태와 큐 제출만 흉내 낸다. 모델은 불러오지 않는다.
     Settings.model_path = lambda self, name, repo_id=None: Path(folder) / 'fake-model'
     Worker.submit_batch = lambda self, batch_id: None
     original = main.create_app

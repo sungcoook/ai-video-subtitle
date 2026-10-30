@@ -1,4 +1,26 @@
-"""Real service/SQLite workflow with deterministic models; no user media touched."""
+"""
+test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 흐름(STT → 경계 → 제목 → 메모 → 요약)을 고정한다.
+
+무엇을 고정하나:
+  1. 영상 하나가 모든 단계를 끝낸 뒤에야 다음 영상의 STT 가 시작된다. 텍스트 모델은 동시에 하나만 올라와 있고,
+     다음 STT 전에 반드시 내려간다. 인라인 실행이라 큐에 중복 작업을 넣지 않는다.
+  2. 화면 진행 표시(workflow_phase)는 chapter_waiting → chapter_boundaries → chapter_titles → summary_generation
+     순서이며, 자막 완료(completed)와 전체 완료(workflow_completed)를 따로 센다.
+  3. 목차 모델이 없으면 다음 영상을 기다리게 하고, 다시 시작해도 STT 를 반복하지 않는다.
+  4. 마지막 영상 제목 단계에서 일시정지하면 재시작 후 남은 요약만 한다. 일시정지 중에는 복구가 대기를 우회하지 못한다.
+  5. 요약·제목 실패는 자막·목차를 지우지 않고 다음 영상으로 넘어가며 완료로 세지 않는다.
+  6. 자막을 저장하면 그 영상은 결과를 다시 만들 때까지 완료에서 빠진다(chapter_stale).
+  7. 진행 상태를 읽다 DB 오류가 나면 완료를 지어내지 않고 storage_error 를 알린다.
+  8. 유휴 재개 실패·인라인 요약 저장 실패는 같은 묶음 복구 경로로 처리되고 Worker 는 고장(fault) 상태가 아니다.
+왜: 사용자가 확정한 처리 순서다(영상 단위 완결, ENGINEERING.md 의 Worker 순서). 메모리 한도 때문에 모델을 동시에 올리지 않는다.
+
+가짜 객체:
+  test_summary.Model - 목차·요약 응답을 결정적으로 돌려주는 텍스트 모델 대역.
+  Worker._process_job 를 stt() 로 바꿔 실제 디코딩·Whisper 없이 두 줄 자막을 저장한다.
+  각 모델의 generate·start·close 와 임베딩 encode 를 감싸 단계 순서(self.events),
+  그 시점의 진행 상태(self.snapshots), 메모리에 올라온 모델(self.resident)을 기록한다.
+  self.hook(phase) 로 특정 단계에서 일시정지·실패를 끼워 넣는다.
+"""
 from pathlib import Path
 import queue
 import tempfile
@@ -14,160 +36,238 @@ from backend.app.worker import Worker
 from test_summary import Model
 
 
+ALL_STAGES = ('stt', 'boundaries', 'titles', 'chapter_note', 'summary')  # 영상 하나의 단계 순서
+
+
+def phase_of(schema):
+    """응답 스키마로 어느 단계의 생성 요청인지 판별한다."""
+    properties = schema['properties']
+    if 'titles' in properties:
+        return 'titles'
+    if 'note' in properties:
+        return 'chapter_note'
+    return 'summary'
+
+
 class VideoWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.settings=Settings(root=Path(self.temp.name))
-        self.store=Store(self.settings.data/'workspace.sqlite3')
-        self.worker=Worker(self.store,self.settings)
-        self.analyses=Analyses(self.store,self.settings,self.worker,Model)
-        self.summaries=Summaries(self.store,self.worker,Model(self.settings),auto_enabled=True)
-        self.worker.analyses,self.worker.summaries=self.analyses,self.summaries
-        self.events=[];self.snapshots=[];self.current=None;self.hook=lambda phase:None
-        source=Path(self.temp.name)/'fixture.mp4';source.write_bytes(b'never decoded')
-        self.bid=self.store.register([dict(id=jid,name=jid+'.mp4',relative_path=jid+'.mp4',path=source,digest=jid*64,duration=60) for jid in ('a','b')])
-        self.store.start(self.bid,'turbo')
-        self.resident=set()
-        for label,model in (('titles',self.analyses.model),('summary',self.summaries.model)):
-            generate=model.generate
-            def model_generate(prompt,schema,check,original=generate):
-                phase='titles' if 'titles' in schema['properties'] else 'chapter_note' if 'note' in schema['properties'] else 'summary'
-                self.events.append((self.current,phase));self.snapshots.append(self.snapshot())
-                self.hook(phase)
-                return original(prompt,schema,check)
-            model.generate=model_generate
-            def start(check,key=label):
-                check();self.resident.add(key);self.assertEqual(len(self.resident),1)
-            def close(key=label):self.resident.discard(key)
-            model.start=start;model.close=close
-        encode=self.analyses.model.embedding.encode
-        def embed(texts,check):
-            self.events.append((self.current,'boundaries'));self.snapshots.append(self.snapshot())
-            return encode(texts,check)
-        self.analyses.model.embedding.encode=embed
-        def stt(job):
-            self.assertFalse(self.resident,'A text model must be released before the next STT')
-            self.current=job['id'];self.events.append((self.current,'stt'))
-            self.store.complete(job['id'],[dict(start=0,end=20,text='작업 전에 안전 점검을 합니다.'),dict(start=25,end=50,text='작업 후 도구를 정리합니다.')])
-            self.snapshots.append(self.snapshot())
-        self.stub=patch.object(self.worker,'_process_job',side_effect=stt)
-        self.stub.start();self.addCleanup(self.stub.stop)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.settings = Settings(root=Path(self.temp.name))
+        self.store = Store(self.settings.data / 'workspace.sqlite3')
+        self.worker = Worker(self.store, self.settings)
+        self.analyses = Analyses(self.store, self.settings, self.worker, Model)
+        self.summaries = Summaries(self.store, self.worker, Model(self.settings), auto_enabled=True)
+        self.worker.analyses = self.analyses
+        self.worker.summaries = self.summaries
+        self.events = []
+        self.snapshots = []
+        self.current = None
+        self.hook = lambda phase: None
+        source = Path(self.temp.name) / 'fixture.mp4'
+        source.write_bytes(b'never decoded')
+        self.bid = self.store.register([
+            dict(id=job_id, name=job_id + '.mp4', relative_path=job_id + '.mp4',
+                 path=source, digest=job_id * 64, duration=60)
+            for job_id in ('a', 'b')
+        ])
+        self.store.start(self.bid, 'turbo')
+        self.resident = set()
 
-    def snapshot(self):return self.worker.progress_snapshot(self.store.batch(self.bid))
+        # ── 1. 텍스트 모델: 단계 기록 + 동시에 하나만 올라오는지 검사 ──
+        for label, model in (('titles', self.analyses.model), ('summary', self.summaries.model)):
+            generate = model.generate
+
+            # 기본 인자로 반복 변수를 묶는다(늦은 바인딩 방지).
+            def model_generate(prompt, schema, check, original=generate):
+                phase = phase_of(schema)
+                self.events.append((self.current, phase))
+                self.snapshots.append(self.snapshot())
+                self.hook(phase)
+                return original(prompt, schema, check)
+
+            def start(check, key=label):
+                check()
+                self.resident.add(key)
+                self.assertEqual(len(self.resident), 1)
+
+            def close(key=label):
+                self.resident.discard(key)
+
+            model.generate = model_generate
+            model.start = start
+            model.close = close
+
+        # ── 2. 임베딩: 경계 단계 기록 ──
+        encode = self.analyses.model.embedding.encode
+
+        def embed(texts, check):
+            self.events.append((self.current, 'boundaries'))
+            self.snapshots.append(self.snapshot())
+            return encode(texts, check)
+
+        self.analyses.model.embedding.encode = embed
+
+        # ── 3. STT: 디코딩 없이 두 줄 자막 저장 ──
+        def stt(job):
+            self.assertFalse(self.resident, 'A text model must be released before the next STT')
+            self.current = job['id']
+            self.events.append((self.current, 'stt'))
+            self.store.complete(job['id'], [
+                dict(start=0, end=20, text='작업 전에 안전 점검을 합니다.'),
+                dict(start=25, end=50, text='작업 후 도구를 정리합니다.'),
+            ])
+            self.snapshots.append(self.snapshot())
+
+        self.stub = patch.object(self.worker, '_process_job', side_effect=stt)
+        self.stub.start()
+        self.addCleanup(self.stub.stop)
+
+    def snapshot(self):
+        return self.worker.progress_snapshot(self.store.batch(self.bid))
+
+    def fail_at(self, job_id, phase, message):
+        """job_id 영상의 phase 단계에서 DomainError 를 내도록 hook 을 건다."""
+        def fail(current_phase):
+            if self.current == job_id and current_phase == phase:
+                raise DomainError(message)
+        self.hook = fail
 
     def test_every_video_finishes_all_stages_before_next_stt(self):
+        """a 의 다섯 단계가 끝난 뒤 b 가 시작되고, 진행 표시 순서와 완료 집계가 맞는다."""
         self.worker.batch(self.bid)
-        self.assertEqual(self.events,[(j,p) for j in ('a','b') for p in ('stt','boundaries','titles','chapter_note','summary')])
-        self.assertEqual(self.snapshot()['workflow_completed'],2)
+        self.assertEqual(self.events, [(job_id, phase) for job_id in ('a', 'b') for phase in ALL_STAGES])
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
         self.assertFalse(self.resident)
-        self.assertTrue(self.worker.queue.empty(),'Inline execution must not enqueue duplicate work')
-        self.assertEqual(self.snapshots[0]['completed'],1) # subtitle contract preserved
-        self.assertEqual(self.snapshots[0]['workflow_completed'],0)
-        self.assertEqual([s['jobs'][0]['workflow_phase'] for s in self.snapshots[:5]],
-                         ['chapter_waiting','chapter_boundaries','chapter_titles','summary_generation','summary_generation'])
-        self.assertTrue(all(s['workflow_completed']==0 for s in self.snapshots[:5]))
-        self.assertEqual(self.snapshots[5]['workflow_completed'],1)
-        self.assertTrue(all(j['workflow_finished']>=j['finished'] for j in self.snapshot()['jobs']))
+        self.assertTrue(self.worker.queue.empty(), 'Inline execution must not enqueue duplicate work')
+        self.assertEqual(self.snapshots[0]['completed'], 1)  # 자막 완료 집계 계약은 그대로다.
+        self.assertEqual(self.snapshots[0]['workflow_completed'], 0)
+        self.assertEqual([snapshot['jobs'][0]['workflow_phase'] for snapshot in self.snapshots[:5]],
+                         ['chapter_waiting', 'chapter_boundaries', 'chapter_titles',
+                          'summary_generation', 'summary_generation'])
+        self.assertTrue(all(snapshot['workflow_completed'] == 0 for snapshot in self.snapshots[:5]))
+        self.assertEqual(self.snapshots[5]['workflow_completed'], 1)
+        self.assertTrue(all(job['workflow_finished'] >= job['finished'] for job in self.snapshot()['jobs']))
 
     def test_model_missing_holds_next_video_and_resumes_without_repeating_stt(self):
-        self.analyses.model.readiness=lambda:dict(available=False,reason='fixture missing')
+        """목차 모델이 없으면 a 의 STT 뒤에서 멈추고(chapter_blocked), 모델이 생기면 STT 반복 없이 끝난다."""
+        self.analyses.model.readiness = lambda: dict(available=False, reason='fixture missing')
         self.worker.batch(self.bid)
-        self.assertEqual(self.events,[('a','stt')])
-        value=self.snapshot();self.assertEqual(value['state'],'running')
-        self.assertEqual(value['jobs'][0]['workflow_phase'],'chapter_blocked')
-        self.assertEqual(value['workflow_completed'],0)
-        self.analyses.model.readiness=lambda:dict(available=True,reason=None)
+        self.assertEqual(self.events, [('a', 'stt')])
+        value = self.snapshot()
+        self.assertEqual(value['state'], 'running')
+        self.assertEqual(value['jobs'][0]['workflow_phase'], 'chapter_blocked')
+        self.assertEqual(value['workflow_completed'], 0)
+        self.analyses.model.readiness = lambda: dict(available=True, reason=None)
         self.worker.batch(self.bid)
-        self.assertEqual(sum(p=='stt' for _,p in self.events),2)
-        self.assertEqual(self.snapshot()['workflow_completed'],2)
+        self.assertEqual(sum(phase == 'stt' for _, phase in self.events), 2)
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
 
     def test_pause_during_last_video_titles_resumes_only_remaining_summary(self):
+        """b 제목 단계에서 일시정지하면 b 요약 전에 멈추고, 재시작 뒤 b 의 각 단계는 한 번씩만 돈다."""
         def pause(phase):
-            if self.current=='b' and phase=='titles':self.store.request_stop(self.bid)
-        self.hook=pause
+            if self.current == 'b' and phase == 'titles':
+                self.store.request_stop(self.bid)
+
+        self.hook = pause
         self.worker.batch(self.bid)
-        self.assertEqual(self.store.batch(self.bid)['state'],'stopped')
-        self.assertNotIn(('b','summary'),self.events)
-        self.assertEqual(self.snapshot()['workflow_completed'],1)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.assertNotIn(('b', 'summary'), self.events)
+        self.assertEqual(self.snapshot()['workflow_completed'], 1)
         self.assertTrue(self.store.restart(self.bid))
-        self.hook=lambda phase:None
+        self.hook = lambda phase: None
         self.worker.batch(self.bid)
-        self.assertEqual(self.events.count(('b','stt')),1)
-        self.assertEqual(self.events.count(('b','titles')),1)
-        self.assertEqual(self.events.count(('b','summary')),1)
-        self.assertEqual(self.snapshot()['workflow_completed'],2)
+        self.assertEqual(self.events.count(('b', 'stt')), 1)
+        self.assertEqual(self.events.count(('b', 'titles')), 1)
+        self.assertEqual(self.events.count(('b', 'summary')), 1)
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
 
     def test_pause_resource_wait_cannot_be_bypassed_by_recovery(self):
-        self.analyses.model.readiness=lambda:dict(available=False,reason='missing')
-        self.worker.batch(self.bid);self.store.request_stop(self.bid)
-        self.analyses.model.readiness=lambda:dict(available=True,reason=None)
-        self.assertEqual(self.analyses.recover(),[])
-        self.assertEqual(self.summaries.recover(),[])
-        self.assertEqual(self.store.batch(self.bid)['state'],'stopped')
-        self.store.restart(self.bid);self.worker.batch(self.bid)
-        self.assertEqual(self.snapshot()['workflow_completed'],2)
+        """자원 대기 중 일시정지하면 모델이 생겨도 recover() 가 아무것도 실행하지 않는다."""
+        self.analyses.model.readiness = lambda: dict(available=False, reason='missing')
+        self.worker.batch(self.bid)
+        self.store.request_stop(self.bid)
+        self.analyses.model.readiness = lambda: dict(available=True, reason=None)
+        self.assertEqual(self.analyses.recover(), [])
+        self.assertEqual(self.summaries.recover(), [])
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.store.restart(self.bid)
+        self.worker.batch(self.bid)
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
 
     def test_summary_failure_keeps_subtitles_and_does_not_report_completion(self):
-        def fail(phase):
-            if self.current=='a' and phase=='summary':raise DomainError('fixture summary failed')
-        self.hook=fail;self.worker.batch(self.bid)
-        self.assertEqual(self.snapshot()['workflow_completed'],1)
-        self.assertEqual(self.snapshot()['workflow_failed'],1)
-        self.assertEqual(self.snapshot()['jobs'][0]['workflow_phase'],'summary_failed')
-        self.assertEqual(self.store.job('a')['state'],'completed')
+        """a 요약 실패 시 자막·원본·목차는 남고 a 는 summary_failed, b 는 끝까지 간다."""
+        self.fail_at('a', 'summary', 'fixture summary failed')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.snapshot()['workflow_completed'], 1)
+        self.assertEqual(self.snapshot()['workflow_failed'], 1)
+        self.assertEqual(self.snapshot()['jobs'][0]['workflow_phase'], 'summary_failed')
+        self.assertEqual(self.store.job('a')['state'], 'completed')
         self.assertTrue(self.store.result('a')['recognition_original'])
         self.assertTrue(self.analyses.status('a')['available'])
-        self.assertEqual(self.events[-1],('b','summary'))
+        self.assertEqual(self.events[-1], ('b', 'summary'))
 
     def test_saved_edit_removes_completion_until_results_are_refreshed(self):
+        """저장하면 a 는 chapter_stale 로 바뀌어 완료 집계에서 빠진다."""
         self.worker.batch(self.bid)
-        row=self.store.result('a')['segments'][0]
-        self.store.save('a',0,[dict(id=row['id'],text='작업 전에 안전 점검 결과를 기록합니다.')])
-        value=self.snapshot()
-        self.assertEqual(value['workflow_completed'],1)
-        self.assertEqual(value['jobs'][0]['workflow_phase'],'chapter_stale')
+        row = self.store.result('a')['segments'][0]
+        self.store.save('a', 0, [dict(id=row['id'], text='작업 전에 안전 점검 결과를 기록합니다.')])
+        value = self.snapshot()
+        self.assertEqual(value['workflow_completed'], 1)
+        self.assertEqual(value['jobs'][0]['workflow_phase'], 'chapter_stale')
 
     def test_progress_storage_failure_does_not_invent_completion(self):
+        """workflow_status.snapshot 이 실패하면 workflow_completed 는 0, storage_error 는 참이다."""
         self.worker.batch(self.bid)
-        with patch('backend.app.workflow_status.snapshot',side_effect=OSError('fixture DB failure')):
-            value=self.snapshot()
-        self.assertEqual(value['completed'],2)
-        self.assertEqual(value['workflow_completed'],0)
+        with patch('backend.app.workflow_status.snapshot', side_effect=OSError('fixture DB failure')):
+            value = self.snapshot()
+        self.assertEqual(value['completed'], 2)
+        self.assertEqual(value['workflow_completed'], 0)
         self.assertTrue(value['storage_error'])
 
     def test_title_failure_preserves_boundary_completion_and_continues(self):
-        def fail(phase):
-            if self.current=='a' and phase=='titles':raise DomainError('fixture title failed')
-        self.hook=fail;self.worker.batch(self.bid)
-        self.assertEqual(self.snapshot()['jobs'][0]['workflow_phase'],'chapter_titles_failed')
-        self.assertEqual(self.snapshot()['workflow_completed'],1)
+        """a 제목 실패는 chapter_titles_failed 로 표시되고 b 는 끝까지 간다."""
+        self.fail_at('a', 'titles', 'fixture title failed')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.snapshot()['jobs'][0]['workflow_phase'], 'chapter_titles_failed')
+        self.assertEqual(self.snapshot()['workflow_completed'], 1)
 
     def test_idle_resume_failure_uses_same_batch_recovery(self):
+        """유휴 상태에서 묶음 재개가 실패하면 묶음이 failed 가 되고 Worker 는 fault 가 아니다."""
         self.worker.queue.put(None)
-        original=self.worker.queue.get
-        first=True
-        def get(*args,**kwargs):
+        original = self.worker.queue.get
+        first = True
+
+        def get(*args, **kwargs):
             nonlocal first
-            if first:first=False;raise queue.Empty()
-            return original(*args,**kwargs)
-        with patch.object(self.worker.queue,'get',side_effect=get),patch.object(self.worker,'batch',side_effect=OSError('fixture resume failure')):
+            if first:
+                first = False
+                raise queue.Empty()  # 첫 대기는 비어 있어 유휴 재개 경로로 간다.
+            return original(*args, **kwargs)
+
+        with patch.object(self.worker.queue, 'get', side_effect=get), \
+                patch.object(self.worker, 'batch', side_effect=OSError('fixture resume failure')):
             self.worker.run()
-        self.assertEqual(self.store.batch(self.bid)['state'],'failed')
+        self.assertEqual(self.store.batch(self.bid)['state'], 'failed')
         self.assertFalse(self.worker.fault)
 
     def test_inline_summary_storage_failure_is_recovered_as_summary_and_batch(self):
-        def broken(rid):
+        """인라인 요약 저장 실패를 복구하면 a 요약은 failed, 남은 b 는 failed, a 자막은 completed 다."""
+        def broken(run_id):
             with self.store.connection() as db:
-                db.execute("UPDATE summary_runs SET state='running' WHERE id=?",(rid,))
+                db.execute("UPDATE summary_runs SET state='running' WHERE id=?", (run_id,))
             raise OSError('fixture summary write failure')
-        with patch.object(self.summaries,'execute',side_effect=broken):
-            with self.assertRaises(OSError):self.worker.batch(self.bid)
-        self.worker._recover_safely(('batch',self.bid),OSError())
+
+        with patch.object(self.summaries, 'execute', side_effect=broken):
+            with self.assertRaises(OSError):
+                self.worker.batch(self.bid)
+        self.worker._recover_safely(('batch', self.bid), OSError())
         self.assertIsNone(self.worker.inline_operation)
-        self.assertEqual(self.summaries.status('a')['status'],'failed')
-        self.assertEqual(self.store.job('a')['state'],'completed')
-        self.assertEqual(self.store.job('b')['state'],'failed')
+        self.assertEqual(self.summaries.status('a')['status'], 'failed')
+        self.assertEqual(self.store.job('a')['state'], 'completed')
+        self.assertEqual(self.store.job('b')['state'], 'failed')
         self.assertFalse(self.worker.fault)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()
