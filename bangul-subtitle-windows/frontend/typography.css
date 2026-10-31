@@ -24,7 +24,6 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
   line-height: var(--leading-caption);
 }
 .queue-name span, .download-menu button, .file-preview summary { font-size: var(--text-label); line-height: 20px; }
-.progress-label, .progress-label strong { font-size: var(--text-caption); }
 .segment-text, .segment textarea, .diff-cell {
   font-family: var(--font-ui);
   font-size: var(--text-subtitle);
@@ -39,7 +38,7 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
 }
 .segment-time, .diff-meta, .segment-number { color: var(--color-muted); }
 .segment-number { font-size: var(--text-caption); line-height: 18px; }
-.progress-label strong, .queue-number, .segment-number,
+.queue-number, .segment-number,
 #file-position, #interval-custom, .segment-time, .diff-meta { font-variant-numeric: tabular-nums; }
 .empty-state p { font-size: var(--text-body); line-height: 22px; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }

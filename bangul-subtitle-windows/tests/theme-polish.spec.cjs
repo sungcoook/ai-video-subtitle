@@ -113,7 +113,12 @@ test('themes share geometry and typography with an accessible sun moon switch', 
         renderResult();
         updateControls();
       }, mode);
-      if (['completed', 'edit', 'video', 'menu'].includes(mode)) await page.waitForFunction(() => document.querySelector('#current-waveform').dataset.ready === 'true');
+      // 검토 파형은 화면에 보일 때만 불러온다. 좁은 화면에서 검토 영역이 아래에 있으면 기다리지 않는다.
+      if (['completed', 'edit', 'video', 'menu'].includes(mode)) await page.waitForFunction(() => {
+        const host = document.querySelector('#review-waveform'),
+          box = host.getBoundingClientRect();
+        return host.dataset.ready === 'true' || !host.getClientRects().length || box.bottom < 0 || box.top > innerHeight;
+      });
       if (mode === 'edit') await page.locator('#edit').click();
       if (mode === 'video') await page.waitForFunction(() => document.querySelector('#review-video').readyState >= 2);
       if (mode === 'menu') await page.locator('#download-toggle').click();
@@ -179,7 +184,7 @@ test('themes share geometry and typography with an accessible sun moon switch', 
         if (theme === 'light') check(`${width} ${mode}: light sidebar stage text uses card ink or done blue and pulse uses the progress color`, await page.evaluate(() => {
           const es = [...document.querySelectorAll('.setup .workflow-stages li,.setup .workflow-stages small')].filter(e => e.getClientRects().length),
             root = getComputedStyle(document.documentElement);
-          return es.every(e => ['rgb(25, 31, 40)', 'rgb(16, 101, 204)'].includes(getComputedStyle(e).color)) && root.getPropertyValue('--color-stage-pulse').trim().toLowerCase() === root.getPropertyValue('--color-progress').trim().toLowerCase();
+          return es.every(e => ['rgb(25, 31, 40)', 'rgb(16, 101, 204)', 'rgb(103, 108, 124)'].includes(getComputedStyle(e).color)) && root.getPropertyValue('--color-stage-pulse').trim().toLowerCase() === root.getPropertyValue('--color-progress').trim().toLowerCase();
         }));
         if (theme === 'dark') check(`${width} ${mode}: both neutral panels are gently brighter than canvas`, await page.evaluate(() => {
           const a = getComputedStyle(document.querySelector('.setup')),

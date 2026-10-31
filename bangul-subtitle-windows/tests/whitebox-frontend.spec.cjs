@@ -1548,34 +1548,6 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#queue .queue-empty')).toHaveCount(1);
       await page.evaluate(() => renderQueue());
       await expect(page.locator('#queue .queue-empty')).toHaveCount(1);
-      // 브랜드 이스터에그: 키보드식 클릭(detail 0)과 열 번 미만 클릭은 아무 일 없고, 실제 클릭 열 번이면 한 번 춤춘다.
-      const logo = page.locator('.brand-character');
-      await logo.evaluate(e => e.click());
-      for (let i = 0; i < 9; i++) await logo.click();
-      await expect(logo).not.toHaveClass(/dancing/);
-      await logo.click();
-      await expect(logo).toHaveClass(/brand-character-dancing/);
-      await logo.click();
-      await expect(logo).not.toHaveClass(/brand-character-dancing/, {
-        timeout: 5000
-      });
-      // 10초보다 긴 쉼은 횟수를 처음부터 센다.
-      await page.evaluate(() => {
-        const real = performance.now.bind(performance);
-        let shift = 0;
-        performance.now = () => real() + shift;
-        window.__shift = v => {
-          shift = v;
-        };
-      });
-      for (let i = 0; i < 5; i++) await logo.click();
-      await page.evaluate(() => __shift(11000));
-      for (let i = 0; i < 5; i++) await logo.click();
-      await expect(logo).not.toHaveClass(/dancing/);
-      await logo.dispatchEvent('dragstart');
-      await logo.click({
-        button: 'right'
-      });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -3655,8 +3627,11 @@ for (const theme of ['light', 'dark']) {
       const t0 = Date.now() / 1000 - 3700,
         render = batch => page.evaluate(b => {
           state.batch = b;
+          // 파형은 검토 영역의 선택 영상에 그린다(2026-11-01). 첫 영상을 선택해 파형 칸에 연결한다.
+          if (b?.jobs?.length) state.selected = b.jobs[0].id;
           renderQueue();
           renderProgress();
+          ReviewPlayer.sync();
         }, batch);
       const base = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
       const job = over => ({
@@ -3692,7 +3667,7 @@ for (const theme of ['light', 'dark']) {
           progress: 0
         }]
       });
-      await page.waitForFunction(() => document.querySelector('#current-waveform').dataset.value === '60');
+      await page.waitForFunction(() => document.querySelector('#review-waveform').dataset.value === '60');
       await expect(page.locator('#elapsed')).toHaveText(/^경과 01:01:\d\d$/);
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       // 일시중지 상태는 진행 중인 파형 요청을 중단하고 일시중지 표시를 보인다.
@@ -3810,7 +3785,8 @@ for (const theme of ['light', 'dark']) {
           started: Date.now() / 1000
         })]
       });
-      await expect(page.locator('#current-waveform')).toHaveAttribute('title', '이 파일의 파형 대신 기본 진행률을 표시합니다.');
+      await expect(page.locator('#review-waveform')).toHaveAttribute('title', '이 파일의 파형을 표시할 수 없습니다.');
+      await expect(page.locator('#review-wave-status')).toHaveText('음성 인식 20% · 파형을 표시할 수 없습니다');
       await render({
         ...base,
         state: 'running',
@@ -3820,7 +3796,7 @@ for (const theme of ['light', 'dark']) {
           progress: .2
         })]
       });
-      // 파형 모듈이 없으면 숫자 대체 표시가 진행률을 움직인다.
+      // 파형 모듈이 없어도 화면 갱신은 깨지지 않는다. 사이드바에는 진행률 숫자·막대를 두지 않는다(2026-11-01).
       await page.evaluate(() => {
         window.__fw = window.FileWaveforms;
         delete window.FileWaveforms;
@@ -3845,7 +3821,7 @@ for (const theme of ['light', 'dark']) {
           started: 1
         })]
       });
-      await expect(page.locator('#current-percent')).toHaveText('50%');
+      expect(await page.locator('#current-percent, #current-progress, #current-waveform').count()).toBe(0);
       await render({
         ...base,
         state: 'running',
@@ -3856,13 +3832,61 @@ for (const theme of ['light', 'dark']) {
           started: 1
         })]
       });
-      await expect(page.locator('#current-percent')).toHaveText('20%');
       await render(null);
-      await expect(page.locator('#current-percent')).toHaveText('—');
       await expect(page.locator('#elapsed')).toHaveText('작업 시작 전');
       await page.evaluate(() => {
         window.FileWaveforms = window.__fw;
       });
+      // 완료 영상: 검토 영역 파형이 재생 위치 막대가 된다. 누르면 그 시각, 방향키는 5초씩 이동한다.
+      waveform = 'ok';
+      // 실제 원본 영상이 있는 첫 영상 ID를 써야 <video>가 불러와진다.
+      const done = job({
+        state: 'completed',
+        progress: 1
+      });
+      await render({
+        ...base,
+        state: 'completed',
+        jobs: [done]
+      });
+      await page.waitForFunction(() => {
+        const host = document.querySelector('#review-waveform');
+        return host.dataset.mode === 'playback' && host.getAttribute('role') === 'slider' && document.querySelector('#review-video').readyState >= 1;
+      });
+      await page.evaluate(() => {
+        const video = document.querySelector('#review-video');
+        video.muted = true;
+        video.currentTime = video.duration / 4;
+      });
+      await page.waitForFunction(() => Math.abs(+document.querySelector('#review-waveform').dataset.value - 25) < 1.5 && /^재생 위치 /.test(document.querySelector('#review-wave-status').textContent));
+      const waveBox = await page.locator('#review-waveform').boundingBox();
+      await page.mouse.click(waveBox.x + waveBox.width / 2, waveBox.y + waveBox.height / 2);
+      expect(await page.evaluate(() => {
+        const video = document.querySelector('#review-video');
+        return Math.abs(video.currentTime / video.duration - .5) < .02;
+      })).toBe(true);
+      const beforeKey = await page.evaluate(() => document.querySelector('#review-video').currentTime);
+      await page.locator('#review-waveform').focus();
+      await page.keyboard.press('ArrowRight');
+      expect(await page.evaluate(start => Math.abs(document.querySelector('#review-video').currentTime - start - 5) < .3, beforeKey)).toBe(true);
+      await page.keyboard.press('Home');
+      expect(await page.evaluate(() => document.querySelector('#review-video').currentTime)).toBe(0);
+      // 사이드바 처리 현황: 진행 막대·%·파형 없이 단계 목록만, 행 간격 10px. 단계가 많아지면 칸 안에서만 스크롤한다.
+      expect(await page.evaluate(() => {
+        const section = document.querySelector('.progress-section');
+        const list = document.querySelector('#workflow-stages');
+        const gap = getComputedStyle(list).rowGap;
+        const noProgress = !section.querySelector('progress, .file-waveform, #current-percent');
+        const extra = [];
+        for (let i = 0; i < 14; i++) {
+          const item = list.lastElementChild.cloneNode(true);
+          list.append(item);
+          extra.push(item);
+        }
+        const scrolls = section.scrollHeight > section.clientHeight && section.getBoundingClientRect().height <= innerHeight * .4 + 1;
+        for (const item of extra) item.remove();
+        return [gap, noProgress, scrolls];
+      })).toEqual(['10px', true, true]);
       await render(base);
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
       expect(errors).toEqual([]);
@@ -4178,8 +4202,6 @@ for (const theme of ['light', 'dark']) {
       });
       const base = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
       await page.evaluate(b => {
-        window.__fw = window.FileWaveforms;
-        delete window.FileWaveforms;
         const j = {
           ...b.jobs[0],
           id: 'h',
@@ -4192,16 +4214,16 @@ for (const theme of ['light', 'dark']) {
           state: 'running',
           jobs: [j]
         };
-        renderProgress();
+        FileWaveforms.sync(state.batch.jobs);
+        FileWaveforms.review(j, document.querySelector('#review-video'));
         state.batch.jobs[0] = {
           ...j,
           progress: .9
         };
-        renderProgress();
+        FileWaveforms.sync(state.batch.jobs);
       }, base);
-      await expect(page.locator('#current-percent')).toHaveText('90%');
+      await expect(page.locator('#review-wave-status')).toHaveText('음성 인식 90%');
       await page.evaluate(() => {
-        window.FileWaveforms = window.__fw;
         Object.defineProperty(document, 'hidden', {
           configurable: true,
           get: () => false

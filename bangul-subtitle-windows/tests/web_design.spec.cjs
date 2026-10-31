@@ -96,7 +96,7 @@ test('blue workspace visual and interaction contracts', async () => {
         height
       });
       await open(servers[0].url);
-      await page.waitForFunction(() => document.querySelector('#current-waveform .wave-canvas:not([hidden])') || document.querySelector('#current-waveform .wave-hint')?.textContent);
+      await page.waitForFunction(() => document.querySelector('#review-waveform .wave-canvas:not([hidden])') || document.querySelector('#review-waveform .wave-hint')?.textContent);
       await page.locator('.results').scrollIntoViewIfNeeded();
       check(width + ': player expanded by default', await page.locator('#player-content').isVisible() && (await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true');
       // 자막 밀도·정렬 기준은 영상을 접은 배치로 잰다(펼친 영상 높이만큼 자막이 덜 보이는 것은 의도된 기본 상태).

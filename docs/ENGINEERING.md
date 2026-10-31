@@ -146,7 +146,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
   - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
-  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `brand-easter-egg.js`
+  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
   - 라이트(2026-10-31, 토스 디자인 시스템 TDS 팔레트): 바탕 grey-100 `#F2F4F6`, 흰 카드(그림자 없음, 8% 헤어라인), 글자 grey-900·grey-700·fg-tertiary, 선택 면 blue-50 `#E8F3FF`, 주요 버튼 blue-600 `#1065CC`, 초점·선택 테두리·진행 blue-500 `#3182F6`. 자간은 TDS 타입 램프(양 테마 공통). 상세는 [DESIGN](../DESIGN.md) 2절
@@ -273,7 +273,13 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 병합·분할한 저장본은 `source_ids`로 불변 원본에 연결해, 연결 묶음 단위로 비교한다.
   - 인덱스나 시간 근접도로 대응을 추정하지 않는다. 상세는 [SUBTITLE_COMPARISON_FIX](SUBTITLE_COMPARISON_FIX_20261029.md)에 있다.
 - **파형:**
-  - 처리 현황의 현재 영상에만 실제 오디오 파형을 표시한다.
+  - 검토 영역의 선택 영상에 실제 오디오 파형을 표시한다(2026-11-01, 사이드바 처리 현황에서 옮김).
+    - 위치: 영상 오른쪽 도구 칸의 파형 카드(`#review-waveform`, 높이 64px). 사이드바 처리 현황에는 진행 막대·%·파형을 두지 않고 단계 목록만 둔다(사용자 지시).
+    - 처리 중인 영상: 서버가 확인한 음성 인식 진행률을 칠하고 상태 줄에 `음성 인식 N%`를 보인다(`role=progressbar`).
+    - 처리가 끝난 영상: 영상 재생 위치를 칠하고 1px 위치선을 보인다. 파형을 누르면 그 시각으로, ←/→는 5초, Home/End는 처음·끝으로 이동한다(`role=slider`, 사용자 결정). 이전 원칙('재생 위치가 파형을 움직이지 않는다')은 처리 중 영상에만 남는다.
+    - 대기·일시중지·실패 영상도 회색 파형을 받아 보인다. 파형을 못 그리면 상태 줄에 '파형을 표시할 수 없습니다'를 붙인다(처리 중이면 진행률 글자는 남김).
+    - 근거: 영상 오른쪽 빈 공간을 쓰므로 검토 목록 높이가 줄지 않고, 끝난 영상에서는 말소리·무음 구간을 보고 바로 이동하는 탐색 도구가 된다. 한계: 처리 중인 영상과 다른 영상을 보고 있으면 퍼센트는 보이지 않는다(단계 목록의 진행 중 빛과 영상 목록 배지로 확인).
+    - `tests/run_waveform_browser.py`의 단독 CDP 검사 모드는 옛 사이드바 파형(#current-waveform)과 이전 라임 색을 기준으로 작성돼 있어 이번 구조에 맞게 다시 써야 한다(이번 작업에서 실행하지 않음). 서버 모드(`--serve`)는 theme.spec이 그대로 쓴다.
     - 서버가 8kHz mono로 스트리밍 디코딩해 8,192개 버킷마다 RMS(평균 음량)를 구하고, 가장 큰 버킷 RMS를 1로 맞춰 `[-v, v]` 쌍으로 보낸다(응답 `version` 2). 무음이면 모두 0이다.
     - 근거(2026-10-31 측정): 예전 방식(버킷별 최소·최대 봉우리)에서는 크게 녹음돼 샘플의 4.6%가 잘린(클리핑) 강의 영상(서양철학, 31분, 버킷 0.225초)의 말소리 버킷마다 봉우리가 최대치에 닿았다. 그래서 높이 중앙값 1.0, 최대의 80% 이상 버킷 61%로 사각형처럼 보였다.
     - 새 방식에서 그 영상은 버킷 중앙값 0.23·80% 이상 2.1%다. 다른 평가 영상 3개(클리핑 0%)는 0.13~0.24·0~0.4%다.
@@ -281,7 +287,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
     - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
   - 색은 테마 토큰(`--color-wave`, `--color-progress`)이다: 라이트 미진행 `#B0B8C1`·진행 `#3182F6`, 다크 미진행 `#64748B`·진행 `#3485FA`. 테마를 바꾸면 불러온 파형은 다시 받지 않고 색만 다시 칠한다. 진행률은 확인된 서버 값까지만 650ms 동안 보간한다.
-  - 지원하지 않는 경우에는 임의 파형 대신 일반 진행 막대를 쓴다.
+  - 지원하지 않는 경우에는 임의 파형을 만들지 않고 '파형을 표시할 수 없습니다'를 보인다.
   - WaveSurfer의 Shadow DOM 스타일에는 응답마다 만든 CSP nonce만 허용한다.
 - **테마:**
   - 라이트·다크를 전환하는 `role=switch` 버튼이 있다.

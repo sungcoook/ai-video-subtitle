@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="light">
 <head>
   <base href="/">
-  <link rel="icon" href="assets/images/bangwooli_favicon.png?v=20261029-ratio" type="image/png" sizes="64x64">
+  <link rel="icon" href="assets/images/bangwooli_favicon.png?v=20261101-clapboard" type="image/png" sizes="64x64">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>방울스튜디오</title>
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
@@ -10,22 +10,22 @@
   <script src="assets/theme.js?v=20261029-parity"></script>
   <!-- 글꼴과 스타일 -->
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/tokens.css?v=20261101-stop"><link rel="stylesheet" href="assets/style.css?v=20261030-status"><link rel="stylesheet" href="assets/portal.css?v=20261101-stop"><link rel="stylesheet" href="assets/typography.css?v=20261031-tds-layout"><link rel="stylesheet" href="assets/header.css?v=20261031-shutdown">
-  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261101-stop">
+  <link rel="stylesheet" href="assets/tokens.css?v=20261101-stop"><link rel="stylesheet" href="assets/style.css?v=20261030-status"><link rel="stylesheet" href="assets/portal.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/typography.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/header.css?v=20261101-no-mascot">
+  <link rel="stylesheet" href="assets/workspace-controls.css?v=20261101-review-wave">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
-  <link rel="stylesheet" href="assets/progress-status.css?v=20261031-pulse-fix">
+  <link rel="stylesheet" href="assets/progress-status.css?v=20261101-review-wave">
   <!-- 화면 스크립트: 모두 defer라 문서 순서대로 실행된다. 아래 모듈들은 app.js보다 먼저 실린다. -->
   <script src="assets/quality-analysis.js?v=20261101-tone" defer></script>
   <script src="assets/segment-editor.js?v=20261031-whitebox2" defer></script>
   <link rel="stylesheet" href="assets/segment-editor.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/batch-download.css?v=20261028-blue-harmony">
   <link rel="stylesheet" href="assets/korean-review.css?v=20261028-theme">
-  <link rel="stylesheet" href="assets/file-waveforms.css?v=20261028-open-waveform">
+  <link rel="stylesheet" href="assets/file-waveforms.css?v=20261101-review-wave">
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
-  <script src="assets/file-waveforms.js?v=20261031-general-copy" defer></script>
-  <script src="assets/progress-status.js?v=20261101-stop" defer></script>
-  <script src="assets/video-review.js?v=20261101-stopping-cc" defer></script>
+  <script src="assets/file-waveforms.js?v=20261101-review-wave" defer></script>
+  <script src="assets/progress-status.js?v=20261101-review-wave" defer></script>
+  <script src="assets/video-review.js?v=20261101-review-wave" defer></script>
   <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
   <!-- 작업 화면 본체: app.js(공용 상태·도구·SSE) 다음에 화면 조각을 순서대로 싣는다. 함수는 서로를 실행 시점에만 부르고,
        첫 실행 init()은 마지막 조각 downloads.js 끝에서 부른다. progress-status·video-review는 이보다 먼저 와야 한다. -->
@@ -46,8 +46,7 @@
   <script src="assets/korean-review.js?v=20261031-whitebox" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
-  <script src="assets/brand-easter-egg.js?v=20261015-10s" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261101-stop-mark">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261101-stage-status">
 </head>
 <body>
 <!-- 아이콘 심볼(<use href="#i-…">로 쓴다) -->
@@ -67,7 +66,6 @@
 <header class="app-header">
  <div class="header-inner">
   <div class="brand">
-   <img class="brand-character" src="assets/images/bangwooli_logo.png" alt="방울이" width="64" height="62">
    <div class="brand-copy"><h1 title="방울스튜디오">방울스튜디오</h1><span class="subtitle">AI 기반 영상 분석 프로그램 | 디지털러닝센터 제작</span></div>
   </div>
   <div class="connection">
@@ -100,8 +98,7 @@
   <!-- 처리 현황: 단계·파형·진행률(progress-status.js, file-waveforms.js) -->
   <section class="progress-section"><div class="section-heading"><h2>처리 현황</h2><span id="elapsed" class="small-label">작업 시작 전</span></div>
    <div id="processing-stage" class="processing-stage" role="status" hidden><span id="processing-stage-text"></span></div>
-   <ol id="workflow-stages" class="workflow-stages" aria-label="영상 처리 단계"><li>음성 인식 및 자막 생성<small>대기</small></li><li>자막 내용 분석 및 목차 구성<small>대기</small></li><li>목차별 제목 생성<small>대기</small></li><li>영상 전체 요약 생성<small>대기</small></li></ol><div class="progress-label"><span id="current-name">오디오 파형 및 진행률</span><strong id="current-percent">—</strong></div><div id="current-waveform" hidden></div><progress id="current-progress" max="1" value="0"></progress>
-   <p class="sr-only">진행률 숫자와 파형은 자막 추론에만 해당합니다. 이후 목차·제목·전체 요약 단계는 상태 문구로 표시합니다. 확인된 진행률 범위 안에서 화면을 갱신하며 임의의 진행률을 만들지 않습니다.</p>
+   <ol id="workflow-stages" class="workflow-stages" aria-label="영상 처리 단계"><li>음성 인식 및 자막 생성<small>대기</small></li><li>자막 내용 분석 및 목차 구성<small>대기</small></li><li>목차별 제목 생성<small>대기</small></li><li>영상 전체 요약 생성<small>대기</small></li></ol>
   </section>
   </div>
   <!-- 자막 생성 시작·일시중지·작업 초기화(generation-controls.js) -->
@@ -122,7 +119,11 @@
      <div id="inline-captions" class="inline-captions" aria-hidden="true" hidden></div>
     </div>
     <div class="player-tools">
+     <div class="player-head"><strong class="player-title">원본 영상</strong><span id="review-duration" class="player-duration"></span></div>
      <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
+     <!-- 선택 영상의 실제 오디오 파형(file-waveforms.js review): 처리 중이면 인식 진행률, 완료면 재생 위치 -->
+     <div class="review-wave-card"><div id="review-waveform"></div><p id="review-wave-status" class="review-wave-status"></p></div>
+     <p class="sr-only">파형의 진행률은 음성 인식 단계에만 해당합니다. 처리가 끝난 영상에서는 재생 위치를 표시하며, 파형을 누르거나 왼쪽·오른쪽 방향키로 이동할 수 있습니다.</p>
      <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="true" disabled>자막 끄기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
      <p id="cc-version" class="help" role="status" aria-live="polite"></p>
     </div>

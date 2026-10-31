@@ -14,6 +14,8 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   2. 동시 추출은 1개(다른 요청은 429), 결과는 LRU 캐시 16개.
   3. 영상 길이 3시간 이하만 지원한다. 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 추출을 멈춘다(499).
+  5. 작업 초기화가 옮길 영상은 추출을 멈추고 새로 시작하지 않는다(release). 추출이 영상을 연 동안
+     Windows 는 그 폴더를 옮기지 못해 '작업 중단' 첫 시도가 실패했다(WinError 5).
 
 의존:
     av(PyAV)    - 디코딩. 테스트가 backend.app.waveforms.av.open 을 patch 한다.
@@ -23,7 +25,9 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
 import asyncio
 import math
 import threading
+import time
 from collections import OrderedDict
+from pathlib import Path
 
 import av
 import numpy as np
@@ -39,12 +43,15 @@ MAX_DURATION = 3 * 3600       # 지원하는 최대 영상 길이(초)
 DECODE_SLACK_SECONDS = 60     # 디코딩 샘플이 영상 길이보다 이만큼 길어지면 중단(초)
 DISCONNECT_POLL_SECONDS = .15 # 브라우저 연결 끊김 확인 간격(초)
 PEAK_DECIMALS = 5             # 응답 JSON 크기를 줄이려고 반올림하는 자릿수
+RELEASE_TIMEOUT_SECONDS = 5   # release 가 추출이 파일을 놓기를 기다리는 최대 시간(초). 취소는 프레임마다 확인해 보통 즉시다
+RELEASE_POLL_SECONDS = .05    # release 가 추출 종료를 확인하는 간격(초)
 
 
 class Waveforms:
     """파형 추출기. 앱에 하나만 두고 여러 요청 스레드가 함께 쓴다.
 
     lock - 동시 추출 1개 제한(기다리지 않고 바로 429), cache_lock - 캐시 보호, closing - 서버 종료 신호
+    released - 작업 초기화가 옮길 경로(폴더·파일) 묶음, active - 지금 추출 중인 영상 경로
     """
 
     def __init__(self):
@@ -52,6 +59,31 @@ class Waveforms:
         self.cache_lock = threading.Lock()
         self.cache = OrderedDict()
         self.closing = threading.Event()
+        self.released = ()   # 통째로 바꿔 끼운다(추출 스레드가 잠금 없이 읽는다)
+        self.active = None
+
+    def release(self, paths, timeout=RELEASE_TIMEOUT_SECONDS):
+        """작업 초기화가 옮길 경로 아래 영상의 파형 추출을 멈추고 새 추출을 막는다. 추출이 파일을 놓을 때까지 기다린다.
+
+        호출: ResetJobs.finish (파일을 옮기기 직전)
+        입력: paths - 옮길 폴더·파일 경로들
+        출력: 제한 시간 안에 그 경로의 추출이 끝났으면 True
+        왜: 추출(PyAV 디코딩)이 영상 파일을 여는 동안 Windows 는 그 폴더를 옮기지 못한다(WinError 5).
+        """
+        self.released = self.released + tuple(Path(path).absolute() for path in paths)
+        deadline = time.monotonic() + timeout
+        while True:
+            active = self.active   # 추출 스레드가 바꿀 수 있어 한 번만 읽는다
+            if active is None or not self.is_released(active):
+                return True
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(RELEASE_POLL_SECONDS)
+
+    def is_released(self, path):
+        """path 가 작업 초기화가 옮길 경로(또는 그 아래)인가."""
+        path = Path(path).absolute()
+        return any(path == root or path.is_relative_to(root) for root in self.released)
 
     def close(self):
         self.closing.set()
@@ -84,6 +116,8 @@ class Waveforms:
         duration = float(job['duration'])
         if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION:
             raise DomainError('긴 영상은 파형 대신 기본 진행률을 표시합니다.', 422)
+        if self.is_released(path):
+            raise DomainError('작업 초기화 중인 영상이라 파형 대신 기본 진행률을 표시합니다.', 422)
         key = (job['id'], job['digest'], str(path), info.st_size, info.st_mtime_ns)
         with self.cache_lock:
             if key in self.cache:
@@ -91,9 +125,11 @@ class Waveforms:
                 return self.cache[key]
         if not self.lock.acquire(blocking=False):
             raise DomainError('다른 파형을 준비 중입니다. 잠시 후 다시 요청해주세요.', 429)
+        # 첫 check() 전에 기록한다. 그래야 release 가 이 추출을 놓치지 않는다(파일을 열기 전에 멈추거나, 연 뒤면 기다린다).
+        self.active = path
 
         def check():
-            if self.closing.is_set() or (cancelled and cancelled.is_set()):
+            if self.closing.is_set() or (cancelled and cancelled.is_set()) or self.is_released(path):
                 raise DomainError('파형 요청이 취소되었습니다.', 499)
 
         try:
@@ -154,4 +190,5 @@ class Waveforms:
         except Exception:
             raise DomainError('이 파일의 파형을 만들 수 없어 기본 진행률을 표시합니다.', 422) from None
         finally:
+            self.active = None   # with av.open 을 빠져나와 파일을 닫은 뒤다
             self.lock.release()

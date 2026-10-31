@@ -334,6 +334,8 @@
     const job = state.batch?.jobs.find(item => item.id === state.selected);
     el('review-player').hidden = !job;
     el('player-toggle').disabled = !job;
+    // 선택 영상의 파형: 같은 영상이어도 상태(처리 중 → 완료)가 바뀌면 칠하는 방식이 바뀐다.
+    window.FileWaveforms?.review(job || null, video);
     if ((job?.id || null) === jobId) return;
     setExpanded(Boolean(job));
     generation++;
@@ -354,7 +356,7 @@
   }
 
   video.addEventListener('loadedmetadata', () => {
-    if (currentMedia()) status('원본 영상 · 시간 버튼으로 해당 자막 구간을 확인하세요.');
+    if (currentMedia()) status('시간 버튼이나 파형을 누르면 그 구간으로 이동합니다');
   });
   video.addEventListener('timeupdate', () => {
     if (currentMedia()) highlight();

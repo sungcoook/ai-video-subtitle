@@ -445,16 +445,19 @@ test('themes preserve workspace state and restore explicit preferences', async (
       renderQueue();
       renderProgress();
       updateControls();
+      // 파형은 검토 영역의 선택 영상에 붙는다(2026-11-01). 선택을 바꾼 뒤 플레이어를 다시 맞춘다.
+      ReviewPlayer.sync();
     });
-    await page.waitForFunction(() => document.querySelector('#current-waveform').dataset.ready === 'true');
+    await page.locator('#review-waveform').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector('#review-waveform').dataset.ready === 'true');
     await page.evaluate(() => {
-      window.__waveNode = document.querySelector('#current-waveform');
+      window.__waveNode = document.querySelector('#review-waveform');
       window.__waveHTML = window.__waveNode.innerHTML;
       window.__waveProgress = state.batch.jobs[0].progress;
     });
     const requestStart = requests.length;
     for (let i = 0; i < 4; i++) await page.locator('#theme-toggle').click();
-    check('actual waveform/processing progress remain unchanged without re-extraction', (await page.evaluate(() => window.__waveNode === document.querySelector('#current-waveform') && window.__waveHTML === window.__waveNode.innerHTML && state.batch.jobs[0].progress === window.__waveProgress)) && !requests.slice(requestStart).some(r => r.url.includes('/waveform')));
+    check('actual waveform/processing progress remain unchanged without re-extraction', (await page.evaluate(() => window.__waveNode === document.querySelector('#review-waveform') && window.__waveHTML === window.__waveNode.innerHTML && state.batch.jobs[0].progress === window.__waveProgress)) && !requests.slice(requestStart).some(r => r.url.includes('/waveform')));
     // 색 팔레트와 빠른 이동 관문: 실제 계산된 표면 색과 실시간 키보드 동작.
     await page.setViewportSize({
       width: 1440,

@@ -25,36 +25,8 @@
   gap: var(--space-3);
   min-width: 0;
 }
-.brand-character {
-  width: 48px;
-  height: 54px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-/* The mascot PNG is cropped to its silhouette and fills its box height, so the copy column ends at its feet.
-   Bundled Pretendard puts Hangul ink .094em below the baseline; the subtitle margin trims its line box to that
-   ink on any OS. The title sits directly above, sized to fill the column. */
-.brand-copy { min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
-.brand-character { user-select: none; }
-.brand-character-dancing {
-  transform-origin: center;
-  animation: bangwooli-dance 3s ease-in-out;
-}
-/* Shrinking before movement keeps the dance inside the original image box. */
-@keyframes bangwooli-dance {
-  0%, 100% { transform: none; }
-  8%, 28%, 48%, 68%, 88% { transform: translateY(-1px) rotate(-4deg) scale(.86); }
-  18%, 38%, 58%, 78% { transform: translateY(1px) rotate(4deg) scale(.86); }
-  96% { transform: scale(.94); }
-}
-@media (prefers-reduced-motion: reduce) {
-  /* Deliberately triggered by ten clicks: retain a gentler, stationary dance. */
-  @keyframes bangwooli-dance {
-    0%, 100% { transform: none; }
-    10%, 30%, 50%, 70%, 90% { transform: rotate(-2deg) scale(.9); }
-    20%, 40%, 60%, 80% { transform: rotate(2deg) scale(.9); }
-  }
-}
+/* 마스코트 없이 제목·문구 두 줄을 헤더 높이 가운데에 둔다(2026-11-01). 제목 왼쪽 끝은 아래 작업 카드의 왼쪽 세로선과 같다. */
+.brand-copy { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .brand h1 {
   margin: 0;
   font-size: 30px;
@@ -111,7 +83,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 @media(max-width:760px) {
   .header-inner { gap: var(--space-3); }
   .brand { gap: var(--space-2); }
-  .brand-character { width: 54px; height: 58px; }
   .brand h1 { font-size: 24px; }
   .connection { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 }
@@ -121,7 +92,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 @media(max-width:440px) { .brand h1 { font-size: 20px; } }
 @media(max-width:420px) {
   .connection { max-width: 110px; row-gap: 4px; }
-  .brand-character { width: 50px; height: 54px; }
   .brand h1 { font-size: 20px; }
   .brand .subtitle { white-space: normal; font-size: 11px; }
 }
@@ -153,7 +123,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 @media(max-width:360px) {
  .app-header { padding-inline:8px; }
  .header-inner { gap:8px; }
- .brand-character { width:40px; height:46px; }
  .brand h1 { font-size:17px; }
 }
 
@@ -183,3 +152,9 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 .connection .server-shutdown::before { display: none; }
 @media(max-width:760px) { .connection .server-shutdown { padding: 0 8px; font-size: 12px; } }
 @media(max-width:360px) { .connection .server-shutdown { height: 26px; min-height: 26px; } }
+
+/* 헤더 좌우 여백 = 작업 영역 좌우 여백(넓은 화면 24px, 761~1200px 16px, 760px 이하 12px).
+   그래서 '방울스튜디오' 첫 글자와 작업 설정 카드의 왼쪽 끝이 같은 세로선에 놓인다. */
+.app-header { padding-inline: 24px; }
+@media (max-width: 1200px) and (min-width: 761px) { .app-header { padding-inline: 16px; } }
+@media (max-width: 760px) { .app-header { padding-inline: 12px; } }

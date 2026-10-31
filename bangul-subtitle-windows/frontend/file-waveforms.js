@@ -1,19 +1,20 @@
 /*
- * file-waveforms.js - 처리 현황 목록과 현재 영상 칸에 실제 오디오 파형을 그리고, 그 위에 자막 생성 진행률을 칠한다.
+ * file-waveforms.js - 검토 영역에서 선택한 영상의 실제 오디오 파형을 그린다.
+ *   처리 중이면 음성 인식 진행률을, 처리가 끝났으면 영상 재생 위치를 파형 위에 칠한다.
  *
- * 화면에서 맡는 부분: 처리 현황 목록의 영상별 파형 칸, #current-waveform(현재 영상 파형).
- *   파형을 쓸 수 없으면 기존 <progress> 막대(fallback)를 보여 준다.
+ * 화면에서 맡는 부분: #review-waveform(파형), #review-wave-status(아래 상태 글자), #review-duration(영상 길이).
+ *   파형을 쓸 수 없으면 '파형을 표시할 수 없습니다'를 보인다.
  * API: GET /api/videos/{id}/waveform → {duration: 초, peaks: [-1~1 실수, 최대 16384개]}
  *   전역 fetch를 이름으로 부른다(테스트가 window.fetch를 바꿔 끼운다). 429(서버 혼잡)는 3번까지 다시 시도한다.
- * 원칙: 파형은 실제 오디오 봉우리 값만 쓴다. 영상 재생 위치가 이 표시를 움직이지 않는다.
- *   진행률은 서버가 확인한 값까지만 부드럽게(EASE_MS) 따라간다.
+ * 원칙: 파형은 실제 오디오 봉우리 값만 쓴다. 처리 중인 영상의 진행률은 서버가 확인한 값까지만 부드럽게(EASE_MS) 따라간다.
+ *   처리가 끝난 영상에서만 재생 위치를 칠하고, 파형을 누르거나 방향키(5초)·Home/End로 영상을 이동한다(2026-11-01 사용자 결정).
  * 로드 순서: app.js보다 먼저 로드되므로 전역 $ 대신 document.getElementById를 쓴다.
  *   appURL은 실제 요청 시점(app.js 로드 뒤)에만 부른다.
  * 의존: vendor/wavesurfer (window.WaveSurfer), CSP nonce <meta name=wave-style-nonce>.
  * 다른 파일과의 연결 (window.FileWaveforms):
- *   attach(host, fallback, label, job) - 처리 현황 목록이 영상 행마다 부른다.
- *   sync(jobs) - 목록이 갱신될 때 부른다(사라진 영상 정리).
- *   current(job) - progress-status.js가 현재 영상 칸에 부른다.
+ *   attach(host, fallback, label, job) - 파형 칸을 영상에 연결한다(review가 쓴다).
+ *   sync(jobs) - 목록이 갱신될 때 부른다(사라진 영상 정리, 진행률 갱신).
+ *   review(job, video) - video-review.js가 선택 영상이 바뀌거나 상태가 바뀔 때 부른다.
  */
 (() => {
   'use strict';
@@ -32,7 +33,8 @@
   const inactive = item => ['failed', 'stopped', 'stop_requested', 'resetting', 'reset_failed'].includes(item.job.state);
   let active = null; // 진행 중인 파형 요청 {item, controller}. 한 번에 하나만 받는다.
   let frame = 0; // 예약된 requestAnimationFrame ID
-  let current = null; // 현재 영상 칸의 view
+  let current = null; // 검토 영역 파형 칸의 view
+  const SEEK_STEP = 5; // 방향키 한 번에 이동하는 초
   let instances = 0; // 살아 있는 WaveSurfer 수
   // 완료 전에는 99%를 넘기지 않는다(progress-status.js와 같은 규칙).
   const targetOf = job => job.state === 'completed' ? 100 : Math.min(99, Math.floor(Math.max(0, Math.min(1, Number(job.progress) || 0)) * 100));
@@ -66,7 +68,7 @@
         since: 0, // 보간 시작 시각(performance.now 기준 ms)
         moving: false,
         views: new Set(),
-        error: '', // 파형을 쓸 수 없는 이유(있으면 기본 진행률 막대 표시)
+        error: '', // 파형을 쓸 수 없는 이유(있으면 '파형을 표시할 수 없습니다')
         retries: 0
       };
       entries.set(job.id, item);
@@ -83,8 +85,63 @@
       view.host.setAttribute('aria-valuenow', String(Math.floor(value + 1e-6)));
       if (view.label) view.label.textContent = `${Math.floor(value + 1e-6)}%`;
       if (view.fallback) view.fallback.value = value / 100;
-      if (view.wave) view.wave.setTime(value / 100 * view.duration);
+      if (view.review) describe(view, value);
+      else if (view.wave) view.wave.setTime(value / 100 * view.duration);
     }
+  }
+
+  /** 초 → 'MM:SS' 또는 'H:MM:SS' */
+  function clock(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), sec = total % 60;
+    const two = n => String(n).padStart(2, '0');
+    return h ? `${h}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`;
+  }
+
+  /**
+   * 검토 파형 칸의 칠하기·상태 글자·접근성 역할을 선택 영상 상태에 맞춘다.
+   *   완료: 재생 위치(slider, 누르기·방향키 이동) / 처리 중: 인식 진행률(progressbar) / 그 밖: 회색 파형과 상태 글자
+   */
+  function describe(view, value) {
+    const job = view.item.job;
+    const video = view.video;
+    const duration = view.duration || (Number.isFinite(video?.duration) ? video.duration : 0);
+    const playback = job.state === 'completed';
+    if (view.playback !== playback) {
+      view.playback = playback;
+      view.host.setAttribute('role', playback ? 'slider' : 'progressbar');
+      view.host.tabIndex = playback ? 0 : -1;
+      view.host.setAttribute('aria-label', playback ? `${job.name} 재생 위치` : `${job.name} 음성 인식 진행률`);
+      view.host.dataset.mode = playback ? 'playback' : 'progress';
+    }
+    // 재생 모드에서만 1px 위치선을 보인다. 파형이 나중에 만들어져도 한 번 맞춘다.
+    if (view.wave && (view.cursorWave !== view.wave || view.cursorMode !== playback)) {
+      view.cursorWave = view.wave;
+      view.cursorMode = playback;
+      view.wave.setOptions({ cursorWidth: playback ? 1 : 0, cursorColor: playback ? waveColors(view.host).progressColor : 'transparent' });
+    }
+    document.getElementById('review-duration').textContent = duration ? clock(duration) : '';
+    let text;
+    if (playback) {
+      const time = Math.min(duration || 0, video?.currentTime || 0);
+      if (view.wave) view.wave.setTime(time);
+      view.host.dataset.value = String(duration ? time / duration * 100 : 0);
+      view.host.setAttribute('aria-valuemax', String(Math.round(duration)));
+      view.host.setAttribute('aria-valuenow', String(Math.round(time)));
+      view.host.setAttribute('aria-valuetext', `${clock(time)} / ${clock(duration)}`);
+      text = `재생 위치 ${clock(time)} / ${clock(duration)}`;
+    } else {
+      if (view.wave) view.wave.setTime(value / 100 * view.duration);
+      view.host.setAttribute('aria-valuemax', '100');
+      view.host.removeAttribute('aria-valuetext');
+      text = job.state === 'processing' ? `음성 인식 ${Math.floor(value + 1e-6)}%`
+        : job.state === 'queued' ? '대기'
+        : ['stopped', 'stop_requested'].includes(job.state) ? '일시중지'
+        : job.state === 'failed' ? '실패' : '';
+    }
+    // 파형을 못 그려도 처리 중 진행률 글자는 남긴다.
+    if (view.item.error && !view.wave) text = text ? `${text} · 파형을 표시할 수 없습니다` : '파형을 표시할 수 없습니다';
+    if (view.status) view.status.textContent = text;
   }
 
   /**
@@ -128,7 +185,7 @@
       item.retries = 0;
     }
     // 멈춘 영상의 파형 요청은 취소한다.
-    if (inactive(item) && active?.item === item) active.controller.abort();
+    if (inactive(item) && active?.item === item && ![...item.views].some(view => view.review)) active.controller.abort();
     if (reset || terminal || reduced.matches || document.hidden) {
       item.value = item.target = target;
       item.moving = false;
@@ -145,7 +202,7 @@
 
   // ─── 파형 칸 연결과 해제 ───
 
-  /** 칸의 WaveSurfer를 없애고 기본 진행률 막대로 되돌린다(데이터 캐시는 남긴다). */
+  /** 칸의 WaveSurfer를 없앤다(데이터 캐시는 남긴다). */
   function release(view) {
     if (view.wave) {
       view.wave.destroy();
@@ -209,19 +266,20 @@
   /**
    * 데이터가 준비된 보이는 칸에 WaveSurfer를 만든다.
    * 데이터가 아직 없으면 그냥 돌아간다(pump가 받은 뒤 다시 부른다).
-   * 실패하면 칸을 해제하고 '기본 진행률 표시'로 남긴다.
+   * 실패하면 칸을 해제하고 '파형을 표시할 수 없습니다'로 남긴다.
    */
   async function prepare(view) {
     if (!view.visible || view.wave || !views.has(view.host)) return;
     const item = view.item;
     const data = cache.get(item.id);
-    if (inactive(item) && !data) {
-      view.hint.textContent = '기본 진행률 표시';
+    if (inactive(item) && !data && !view.review) {
+      view.hint.textContent = '파형을 표시할 수 없습니다';
       return;
     }
     if (!window.WaveSurfer || item.error) {
-      view.hint.textContent = '기본 진행률 표시';
+      view.hint.textContent = '파형을 표시할 수 없습니다';
       view.host.title = item.error || '파형 실행기를 불러오지 못했습니다.';
+      paint(item);
       return;
     }
     if (!data || instances >= MAX_WAVE_INSTANCES) return;
@@ -233,7 +291,7 @@
     try {
       wave = WaveSurfer.create({
         container: view.canvas,
-        height: view.host.id === 'current-waveform' ? 52 : 38,
+        height: view.review ? 64 : 38,
         cspNonce: document.querySelector('meta[name=wave-style-nonce]')?.content,
         ...waveColors(view.host),
         cursorWidth: 0,
@@ -254,7 +312,7 @@
       wave.on('error', () => {
         if (view.wave === wave) {
           release(view);
-          view.hint.textContent = '기본 진행률 표시';
+          view.hint.textContent = '파형을 표시할 수 없습니다';
         }
       });
       // 오디오 파일 없이(빈 URL) 미리 계산한 봉우리 값으로만 그린다.
@@ -262,14 +320,14 @@
       // 기다리는 동안 칸이 해제·교체됐으면 아무것도 하지 않는다.
       if (view.wave !== wave || !views.has(view.host)) return;
       view.host.dataset.ready = 'true';
-      view.host.title = '실제 오디오 파형 · 음성 인식 진행률';
+      view.host.title = '실제 오디오 파형';
       view.hint.textContent = '';
       if (view.fallback) view.fallback.hidden = true;
       paint(item);
     } catch {
       if (views.has(view.host) && view.wave === wave) {
         release(view);
-        view.hint.textContent = '기본 진행률 표시';
+        view.hint.textContent = '파형을 표시할 수 없습니다';
       }
     }
   }
@@ -297,7 +355,7 @@
    */
   async function pump() {
     if (active || document.hidden || !window.WaveSurfer) return;
-    const item = [...entries.values()].find(candidate => !inactive(candidate) && !cache.has(candidate.id) && !candidate.error && [...candidate.views].some(view => view.visible));
+    const item = [...entries.values()].find(candidate => (!inactive(candidate) || [...candidate.views].some(view => view.review)) && !cache.has(candidate.id) && !candidate.error && [...candidate.views].some(view => view.visible));
     if (!item) return;
     const controller = new AbortController();
     active = { item, controller };
@@ -308,7 +366,7 @@
         retry = true;
         return;
       }
-      if (!response.ok) throw new Error('이 파일의 파형 대신 기본 진행률을 표시합니다.');
+      if (!response.ok) throw new Error('이 파일의 파형을 표시할 수 없습니다.');
       const data = await response.json();
       if (!Number.isFinite(data.duration) || data.duration <= 0 || !Array.isArray(data.peaks) || data.peaks.length > MAX_PEAKS || data.peaks.length < 2 || data.peaks.some(peak => !Number.isFinite(peak) || Math.abs(peak) > 1)) throw new Error('파형 데이터가 유효하지 않습니다.');
       if (!entries.has(item.id) || controller.signal.aborted) return;
@@ -320,8 +378,8 @@
         for (const view of item.views) prepare(view);
       } else if (!controller.signal.aborted || [...item.views].some(view => view.visible)) {
         // F4: 직접 만든 Error 문구만 보이고, 'Failed to fetch'·JSON 해석 오류 같은 내부 예외는 기본 문구로
-        item.error = error.name === 'AbortError' ? '파형 요청이 취소되어 기본 진행률을 표시합니다.'
-          : error.name === 'Error' ? error.message : '이 파일의 파형 대신 기본 진행률을 표시합니다.';
+        item.error = error.name === 'AbortError' ? '파형 요청이 취소되었습니다.'
+          : error.name === 'Error' ? error.message : '이 파일의 파형을 표시할 수 없습니다.';
         for (const view of item.views) prepare(view);
       }
     } finally {
@@ -349,23 +407,62 @@
     pump();
   }
 
-  /** 현재 영상 칸(#current-waveform)에 job을 연결한다. job이 없으면 칸을 비우고 '—'로 표시한다. */
-  function showCurrent(job) {
-    const host = document.getElementById('current-waveform');
-    const fallback = document.getElementById('current-progress');
-    const label = document.getElementById('current-percent');
+  /**
+   * 검토 영역 파형 칸(#review-waveform)에 선택 영상(job)과 그 <video>를 연결한다. job이 없으면 칸을 비운다.
+   * 같은 영상이면 상태(처리 중 → 완료 등)만 다시 반영한다.
+   */
+  function showReview(job, video) {
+    const host = document.getElementById('review-waveform');
+    const status = document.getElementById('review-wave-status');
     if (!job) {
       dispose(host);
       host.replaceChildren();
-      host.hidden = true;
-      fallback.hidden = false;
-      fallback.value = 0;
-      label.textContent = '—';
+      status.textContent = '';
+      document.getElementById('review-duration').textContent = '';
       return;
     }
-    host.hidden = false;
-    current = attach(host, fallback, label, job);
+    const view = attach(host, null, null, job);
+    view.review = true;
+    view.video = video;
+    view.status = status;
+    current = view;
+    paint(view.item);
   }
+
+  /** 완료 영상의 파형 칸에서 비율(0~1) 위치로 영상을 옮긴다. */
+  function seekReview(ratio) {
+    const view = current;
+    const video = view?.video;
+    const duration = view?.duration || video?.duration;
+    if (!view?.playback || !video || !Number.isFinite(duration) || duration <= 0) return;
+    video.currentTime = Math.max(0, Math.min(duration, ratio * duration));
+    paint(view.item);
+  }
+
+  const reviewHost = document.getElementById('review-waveform');
+  reviewHost?.addEventListener('click', event => {
+    const box = reviewHost.getBoundingClientRect();
+    if (box.width > 0) seekReview((event.clientX - box.left) / box.width);
+  });
+  reviewHost?.addEventListener('keydown', event => {
+    const view = current;
+    const video = view?.video;
+    const duration = view?.duration || video?.duration;
+    if (!view?.playback || !video || !duration) return;
+    const steps = { ArrowLeft: -SEEK_STEP, ArrowDown: -SEEK_STEP, ArrowRight: SEEK_STEP, ArrowUp: SEEK_STEP };
+    let time = null;
+    if (event.key in steps) time = video.currentTime + steps[event.key];
+    else if (event.key === 'Home') time = 0;
+    else if (event.key === 'End') time = duration;
+    if (time === null) return;
+    event.preventDefault();
+    seekReview(time / duration);
+  });
+  // 재생 위치가 바뀌면 완료 영상의 파형 칠하기를 따라 옮긴다.
+  const reviewVideo = document.getElementById('review-video');
+  for (const name of ['timeupdate', 'seeked', 'loadedmetadata', 'emptied']) reviewVideo?.addEventListener(name, () => {
+    if (current?.review) paint(current.item);
+  });
 
   /** 탭이 숨겨졌거나 '움직임 줄이기'가 켜지면 남은 보간을 끝내고 목표값으로 바로 그린다. */
   function finishMotion() {
@@ -390,5 +487,5 @@
     if (frame) cancelAnimationFrame(frame);
   });
 
-  window.FileWaveforms = { attach, sync, current: showCurrent };
+  window.FileWaveforms = { attach, sync, review: showReview };
 })();

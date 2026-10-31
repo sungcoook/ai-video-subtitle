@@ -349,3 +349,34 @@ dialog { border-radius: 20px; }
 .empty-state p { white-space: pre-line; }
 /* 작업 중단 아이콘의 빨간 네모. CSP가 인라인 style을 막으므로 클래스로 칠한다(<use> 복제본에도 적용됨). */
 .stop-mark { fill: var(--color-stop-mark); stroke: none; }
+
+/* 처리 현황: 진행 막대·파형 없이 단계 목록만 여유 있게 보인다(13px·줄높이 20px·행 간격 10px).
+   단계가 늘어나면 처리 현황 칸 안에서만 세로로 스크롤한다. 낮은 화면은 행 간격 6px. */
+.setup .workflow-stages { gap: 10px; --stage-gap: 10px; margin: 12px 0 4px; }
+.setup .workflow-stages li, .setup .workflow-stages li small { font-size: 13px; line-height: 20px; }
+.setup .progress-section { max-height: 40vh; overflow-y: auto; }
+@media (max-height: 820px) and (min-width: 761px) {
+  .setup .workflow-stages { gap: 6px; --stage-gap: 6px; margin-block: 8px 2px; }
+  .setup .workflow-stages li { line-height: 20px; }
+}
+
+/* 검토 영역 플레이어: [영상] [도구 칸]. 도구 칸은 머리(원본 영상·길이)·안내 / 파형 카드 / 자막 선택 줄을 세로로 쌓는다.
+   파형 카드는 TDS 카드(1px 헤어라인·모서리 12px·안쪽 12px)이고 파형 높이는 64px이다. 760px 이하는 한 칸으로 쌓는다. */
+.player-content { grid-template-columns: clamp(300px, 36%, 520px) minmax(0, 1fr); align-items: stretch; gap: 20px; }
+.player-tools { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.player-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.player-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--color-ink); }
+.player-duration { font-size: 12px; line-height: 20px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.player-tools #player-status { margin-top: -8px; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.player-tools #player-status.error { color: var(--color-danger); }
+.review-wave-card { padding: 12px; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-surface); }
+#review-waveform { min-height: 64px; }
+#review-waveform[data-mode=playback]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; border-radius: 4px; }
+.review-wave-status { margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.review-wave-status:empty { display: none; }
+.player-tools .player-options { margin-top: 0; }
+@media (max-width: 760px) { .player-content { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+/* 단계 상태 글자(같은 13px): 진행 중이 가장 또렷하고(파랑·700), 완료는 파랑·500, 대기는 보조색·500으로 물러선다(TDS 강조 위계). */
+.setup .workflow-stages li small { font-weight: 500; color: var(--color-sidebar-muted); }
+.setup .workflow-stages li[data-state=done] small { color: var(--color-sidebar-success); }
+.setup .workflow-stages li[data-state=active] small { color: var(--color-sidebar-success); font-weight: 700; }
