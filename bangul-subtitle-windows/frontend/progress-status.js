@@ -2,7 +2,7 @@
  * progress-status.js - 처리 현황의 경과 시간·단계 표시·오류 문구와 영상 목록의 완료 개수를 그린다.
  *
  * 화면에서 맡는 부분: #queue-completed,
- *   #elapsed, #processing-stage(오류 띠), #workflow-stages(자막 → 목차 → 제목 → 요약 단계 목록).
+ *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 단계 목록).
  * API 호출 없음. app.js가 SSE/폴링으로 받은 묶음(batch) 상태를 넘겨주면 그대로 그린다.
  * 원칙: 서버가 확인한 상태만 보여 준다. 추론이 언제 끝날지 예측해 표시를 앞당기지 않는다.
  * 로드 순서: app.js보다 먼저 로드된다(app.js가 window.ProgressStatus를 바로 쓴다).
@@ -67,13 +67,19 @@
     document.querySelector('.setup').dataset.uploadLocked = String(Boolean(batch && batch.state !== 'draft'));
     if (!elapsed && batch?.state === 'completed' && batch.workflow_completed !== jobs.length) el('elapsed').textContent = '분석 미완료';
 
-    // ── 4. 단계 목록: 자막(0) → 목차(1) → 제목(2) → 요약(3) ──
+    // ── 4. 단계 목록: 음성 추출(0) → 자막 생성(1) → 목차 구성(2) → 내용 요약(3) ──
     if (el('workflow-stages')) {
       // 영상이 없거나 등록만 한 작업도 단계 목록을 늘 보인다(모두 '대기').
       const idle = !current || batch?.state === 'draft';
       const phase = current?.workflow_phase || '';
       const done = current?.workflow_state === 'completed';
-      const index = current?.state !== 'completed' ? 0 : phase.startsWith('summary') ? 3 : phase.startsWith('chapter_titles') ? 2 : 1;
+      // 음성 추출: 모델 준비·오디오 디코딩·음성 구간 검출(model_loading·audio_analysis). 모델 준비를 여기에 두어야
+      // 단계가 거꾸로 움직이지 않는다. 자막 생성: 인식 창이 진행되기 시작한 뒤. 멈추거나 실패한 영상은
+      // processing_phase 가 상태 이름이 되므로 progress>0(인식이 한 번이라도 진행됨)으로 가린다.
+      const transcribing = ['transcription', 'saving'].includes(current?.processing_phase) || current?.progress > 0;
+      let index = transcribing ? 1 : 0;
+      // 목차 구성: 경계 계산. 내용 요약: 목차별 제목과 영상 전체 요약(제목 실패·취소도 여기).
+      if (current?.state === 'completed') index = phase.startsWith('summary') || phase.startsWith('chapter_titles') ? 3 : 2;
       el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
         const pausedBatch = PAUSED_STATES.includes(batch?.state);
         const status = idle ? 'waiting' : done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
@@ -89,10 +95,10 @@
     const workerError = batch?.storage_error || (batch?.worker && !batch.worker.accepting ? batch.worker.error || '작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.' : null);
     const phaseErrors = {
       chapter_titles_failed: '목차별 제목 생성 실패',
-      chapter_failed: '목차 생성 실패',
+      chapter_failed: '목차 구성 실패',
       summary_failed: '전체 요약 생성 실패',
       chapter_titles_cancelled: '목차별 제목 생성 취소',
-      chapter_cancelled: '목차 생성 취소',
+      chapter_cancelled: '목차 구성 취소',
       summary_cancelled: '전체 요약 생성 취소',
       chapter_blocked: '목차 모델 준비 필요',
       summary_blocked: '요약 모델 준비 필요',

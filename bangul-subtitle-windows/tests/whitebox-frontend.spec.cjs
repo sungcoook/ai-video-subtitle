@@ -3711,7 +3711,24 @@ for (const theme of ['light', 'dark']) {
         }]
       });
       await expect(page.locator('#elapsed')).toHaveText('다음 영상 준비 중');
-      await expect(page.locator('#workflow-stages li').nth(1)).toHaveAttribute('data-state', 'queued');
+      await expect(page.locator('#workflow-stages li').nth(2)).toHaveAttribute('data-state', 'queued');   // 목차 구성
+      // 4단계 판정(2026-11-01): 음성 추출 → 자막 생성 → 목차 구성 → 내용 요약.
+      await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/]);
+      const stageStates = () => page.locator('#workflow-stages li').evaluateAll(items => items.map(item => item.dataset.state));
+      for (const [batchState, over, expected] of [
+        ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'model_loading', progress: 0}, ['active', 'waiting', 'waiting', 'waiting']],
+        ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'audio_analysis', progress: 0}, ['active', 'waiting', 'waiting', 'waiting']],
+        ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'transcription', progress: .2}, ['done', 'active', 'waiting', 'waiting']],
+        ['running', {state: 'completed', workflow_state: 'processing', workflow_phase: 'chapter_boundaries', progress: 1}, ['done', 'done', 'active', 'waiting']],
+        ['running', {state: 'completed', workflow_state: 'processing', workflow_phase: 'chapter_titles', progress: 1}, ['done', 'done', 'done', 'active']],
+        ['running', {state: 'completed', workflow_state: 'processing', workflow_phase: 'summary_generation', progress: 1}, ['done', 'done', 'done', 'active']],
+        ['completed', {state: 'completed', workflow_state: 'failed', workflow_phase: 'chapter_titles_failed', progress: 1}, ['done', 'done', 'done', 'failed']],
+        // 인식이 진행된 뒤 멈춘 영상은 자막 생성 단계에서 멈춘 것으로 보인다.
+        ['stopped', {state: 'stopped', started: 1, processing_phase: 'stopped', progress: .3}, ['done', 'waiting', 'waiting', 'waiting']]
+      ]) {
+        await render({...base, state: batchState, jobs: [job(over), {...base.jobs[1], state: 'queued'}]});
+        expect(await stageStates(), JSON.stringify(over)).toEqual(expected);
+      }
       // 작업 스레드·저장소 오류, 단계 오류, 묶음 종료 오류는 단계 줄에 보인다.
       for (const [b, text] of [[{
         ...base,
