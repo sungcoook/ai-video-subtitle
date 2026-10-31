@@ -169,7 +169,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       await step('ack');
       await page.waitForFunction(() => state.batch?.state === 'stopped');
       await phase(theme, 'stopped', true, true, false);
-      await expect(start).toContainText('재시작');
+      await expect(start).toHaveText('시작');
       await expect(pause).toContainText('작업 초기화');
       page.once('dialog', d => d.accept());
       await start.click();

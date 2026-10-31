@@ -284,8 +284,22 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           // 맥박은 TDS 단계 노드(li::before)가 맡는다.
           const active = document.querySelector('.workflow-stages [data-pulsing=true]'),
             p = getComputedStyle(active, '::before');
-          return !!active && document.querySelectorAll('.workflow-stages [data-pulsing=true]').length === 1 && getComputedStyle(active.querySelector('small'), '::before').content === 'none' && p.backgroundColor === (theme === 'light' ? 'rgb(49, 130, 246)' : 'rgb(120, 175, 255)') && p.animationName === 'processing-pulse' && p.animationDuration === '1.5s' && p.animationTimingFunction === 'ease-in-out';
+          return !!active && document.querySelectorAll('.workflow-stages [data-pulsing=true]').length === 1 && getComputedStyle(active.querySelector('small'), '::before').content === 'none' && p.backgroundColor === (theme === 'light' ? 'rgb(49, 130, 246)' : 'rgb(120, 175, 255)') && p.animationName === 'stage-glow' && p.animationDuration === '1.5s' && p.animationTimingFunction === 'ease-in-out';
         }, theme));
+        // 이름만 붙고 키프레임이 없으면(앞 규칙의 CSS 문법 오류 등) 실제로는 깜빡이지 않는다. 실제 실행과 밝기 변화를 확인한다.
+        check(width + ' ' + theme + ': active stage glow actually runs and changes opacity and halo', await page.evaluate(async () => {
+          const active = document.querySelector('.workflow-stages [data-pulsing=true]');
+          const running = document.getAnimations().some(a => a.animationName === 'stage-glow' && a.playState === 'running' && a.effect?.target === active);
+          const seen = new Set(), glow = new Set();
+          for (let i = 0; i < 8; i++) {
+            const style = getComputedStyle(active, '::before');
+            seen.add((+style.opacity).toFixed(1));
+            glow.add(style.boxShadow);
+            await new Promise(r => setTimeout(r, 120));
+          }
+          // 밝기와 둘레 빛(box-shadow)이 함께 변해야 '빛나며 깜빡임'이다.
+          return running && seen.size >= 3 && glow.size >= 3;
+        }));
         await page.emulateMedia({
           reducedMotion: 'reduce'
         });

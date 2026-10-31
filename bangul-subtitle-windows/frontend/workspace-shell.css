@@ -257,10 +257,16 @@ dialog { border-radius: 20px; }
 .setup .workflow-stages li:not(:last-child)::after { content: ''; position: absolute; left: 6.5px; top: calc(50% + 5px); width: 1px; height: calc(100% + var(--stage-gap, 4px) - 10px); background: var(--color-step-idle); }
 .setup .workflow-stages li[data-state=done]::before { border-color: var(--color-sidebar-success); background: var(--color-sidebar-success); }
 .setup .workflow-stages li[data-state=done]:not(:last-child)::after { background: var(--color-sidebar-success); }
-.setup .workflow-stages li[data-state=active]::before { border-color: var(--color-stage-pulse); background: var(--color-stage-pulse); box-shadow: 0 0 0 3px var(--color-step-glow); }
+.setup .workflow-stages li[data-state=active]::before { border-color: var(--color-stage-pulse); background: var(--color-stage-pulse); box-shadow: 0 0 0 3px var(--color-step-glow), 0 0 8px 2px var(--color-step-halo); }
 .setup .workflow-stages li[data-state=failed]::before, .setup .workflow-stages li[data-state=blocked]::before { border-color: var(--color-danger); background: var(--color-danger); }
-/* 맥박은 단계 노드가 맡는다(상태 글자 옆 점은 쓰지 않는다). */
-.setup .workflow-stages [data-pulsing=true]::before { animation: processing-pulse 1.5s ease-in-out infinite; }
+/* 진행 중 노드의 빛: 노드는 늘 또렷하게 두고, 둘레의 링(2→4px)과 번지는 빛(흐림 2→12px)이 1.5초마다 부드럽게 숨 쉰다.
+   밝기도 0.7↔1로 함께 오르내린다. 색은 테마별 --color-step-glow(링)·--color-step-halo(빛)라 흰 바탕·검은 바탕 모두에서 보인다.
+   box-shadow라 크기·위치는 바뀌지 않는다. 상태 글자 옆 점은 쓰지 않는다. */
+@keyframes stage-glow {
+  0%, 100% { opacity: .7; box-shadow: 0 0 0 2px var(--color-step-glow), 0 0 2px 0 var(--color-step-halo); }
+  50% { opacity: 1; box-shadow: 0 0 0 4px var(--color-step-glow), 0 0 12px 3px var(--color-step-halo); }
+}
+.setup .workflow-stages [data-pulsing=true]::before { animation: stage-glow 1.5s ease-in-out infinite; }
 .setup .workflow-stages [data-pulsing=true] small::before { content: none; }
 @media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true]::before { animation: none; } }
 

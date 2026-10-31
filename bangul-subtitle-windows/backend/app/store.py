@@ -548,7 +548,7 @@ class Store:
             if batch['state'] in STOP_IGNORED_BATCH_STATES:
                 return False
             if batch['state'] != 'running':
-                raise DomainError('시작된 자막 생성 작업만 중지할 수 있습니다.', 409)
+                raise DomainError('시작한 작업만 일시중지할 수 있습니다.', 409)
             now = time.time()
             db.execute("UPDATE jobs SET state='stopped',finished=?,error=NULL WHERE batch_id=? AND state='queued'",
                        (now, batch_id))
@@ -585,7 +585,7 @@ class Store:
             if batch['state'] != 'stopped':
                 raise DomainError('중지 완료된 작업만 재시작할 수 있습니다. 중지 요청 중이면 기다려주세요.', 409)
             if _any_batch_active(db):
-                raise DomainError('다른 자막 생성 작업이 끝난 후 재시작해주세요.', 409)
+                raise DomainError('다른 작업이 끝난 뒤 다시 시작해주세요.', 409)
             jobs = db.execute("SELECT id,path FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchall()
             if not jobs and not self._derived_pending(db, batch_id):
                 raise DomainError('재시작할 중지 영상이 없습니다.', 409)

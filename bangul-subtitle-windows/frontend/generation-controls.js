@@ -209,13 +209,12 @@ function updateControls() {
 
 // ─── 시작·일시중지·재시작·초기화 ───
 
-/** 시작 버튼 글자. */
-function startLabel(status) {
-  if (status === 'running') return '자막 생성 중';
-  if (status === 'stop_requested') return '일시중지 처리 중';
-  if (status === 'stopped') return '재시작';
-  if (status === 'resetting') return '작업 초기화 중';
-  return '자막 생성 시작';
+/**
+ * 시작 버튼 글자. 처리 단계(자막·목차·요약 등)가 늘어도 상태와 관계없이 '시작' 하나로 둔다(사용자 지시).
+ * 진행 상태는 처리 현황이 보여 주고, 일시중지된 작업에서는 이 버튼이 재시작 동작을 한다.
+ */
+function startLabel() {
+  return '시작';
 }
 
 /**
@@ -228,7 +227,7 @@ function startLabel(status) {
 function updateGenerationControls(workerError) {
   const status = state.batch?.state;
   const supported = state.config?.capabilities?.checkpoint_control === 1;
-  $('start-label').textContent = startLabel(status);
+  $('start-label').textContent = startLabel();
   const reset = status === 'stopped' || status === 'reset_failed';
   let controlLabel = '일시중지';
   if (status === 'stop_requested') controlLabel = '일시중지 중';
@@ -267,7 +266,7 @@ async function start() {
     renderQueue();
     renderProgress();
     renderResult();
-    toast('자막 생성을 시작했습니다.');
+    toast('시작했어요. 진행 상황은 처리 현황에서 볼 수 있어요.');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -298,7 +297,7 @@ async function restartGeneration() {
       state.batch = result;
       renderQueue();
       renderProgress();
-      toast('체크포인트를 확인하고 자막 생성을 재개했습니다.');
+      toast('멈춘 곳부터 다시 시작했어요.');
     }
   } catch (error) {
     toast(error.message, true);

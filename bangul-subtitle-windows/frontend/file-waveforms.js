@@ -185,7 +185,7 @@
     const item = update(job);
     host.classList.add('file-waveform');
     host.setAttribute('role', 'progressbar');
-    host.setAttribute('aria-label', `${job.name} 자막 생성 진행률`);
+    host.setAttribute('aria-label', `${job.name} 음성 인식 진행률`);
     host.setAttribute('aria-valuemin', '0');
     host.setAttribute('aria-valuemax', '100');
     const canvas = document.createElement('div');
@@ -194,7 +194,7 @@
     canvas.setAttribute('aria-hidden', 'true');
     const hint = document.createElement('span');
     hint.className = 'wave-hint';
-    hint.textContent = '오디오 파형 준비 중';
+    hint.textContent = '오디오 추출 중';
     host.replaceChildren(canvas, hint);
     const view = { host, canvas, hint, label, fallback, item, wave: null, visible: !observer };
     views.set(host, view);
@@ -262,7 +262,7 @@
       // 기다리는 동안 칸이 해제·교체됐으면 아무것도 하지 않는다.
       if (view.wave !== wave || !views.has(view.host)) return;
       view.host.dataset.ready = 'true';
-      view.host.title = '실제 오디오 파형 · 자막 생성 진행률';
+      view.host.title = '실제 오디오 파형 · 음성 인식 진행률';
       view.hint.textContent = '';
       if (view.fallback) view.fallback.hidden = true;
       paint(item);

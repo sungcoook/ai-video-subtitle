@@ -705,7 +705,7 @@ for (const theme of ['light', 'dark']) {
       expect(JSON.parse(restarts[1])).toEqual({
         allow_from_beginning: true
       });
-      await toast(page, '자막 생성을 재개했습니다');
+      await toast(page, '멈춘 곳부터 다시 시작했어요');
       await page.unroute('**/api/batches/*/restart');
       await page.locator('#generation-control').click();
       await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
@@ -773,7 +773,7 @@ for (const theme of ['light', 'dark']) {
         state.batch.state = 'resetting';
         updateControls();
       });
-      await expect(page.locator('#start-label')).toHaveText('작업 초기화 중');
+      await expect(page.locator('#start-label')).toHaveText('시작');
       await expect(page.locator('#generation-control-label')).toHaveText('초기화 중');
       // 작업 스레드 오류·저장소 오류는 각자의 이유로 시작을 막는다.
       await page.evaluate(() => {
@@ -1017,9 +1017,9 @@ for (const theme of ['light', 'dark']) {
         error: '합성 실패 사유'
       }, '영상 처리에 실패했습니다'], [{
         state: 'processing'
-      }, '방울이가 영상을 보면서 자막을 만드는 중이에요'], [{
+      }, '방울이가 영상을 보면서 열심히 작업하고 있어요'], [{
         state: 'queued'
-      }, '자막 생성 대기 중'], [{
+      }, '대기 중'], [{
         state: 'stop_requested'
       }, '방울이가 하던 일을 정리하고 있어요'], [{
         state: 'stopped'

@@ -40,16 +40,16 @@ function reviewCaptionText(value) {
 
 /** 결과가 없을 때 보일 빈 화면 제목·설명. 일시중지 계열 상태가 영상 상태 문구보다 우선한다. */
 function emptyStateText(job) {
-  let title = '검토할 자막을 기다리고 있습니다';
-  let text = '왼쪽에서 동영상을 등록하고 자막 생성을 시작해주세요. 완료된 영상은 처리 중에도 검토할 수 있습니다.';
+  let title = '아직 검토할 자막이 없어요';
+  let text = '왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요. 처리가 끝난 영상부터 바로 검토할 수 있어요.';
   if (job) {
     if (job.state === 'completed') title = '인식된 자막이 없습니다';
     else if (job.state === 'failed') title = '영상 처리에 실패했습니다';
-    else if (job.state === 'processing') title = '방울이가 영상을 보면서 자막을 만드는 중이에요';
-    else title = '자막 생성 대기 중';
-    let detail = '작업을 시작하면 이름순으로 처리됩니다.';
+    else if (job.state === 'processing') title = '방울이가 영상을 보면서 열심히 작업하고 있어요';
+    else title = '대기 중';
+    let detail = '시작 버튼을 누르면 이름순으로 처리해요.';
     if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다.';
-    else if (job.state === 'processing') detail = '왼쪽 처리 현황에서 실제 진행 상태를 확인할 수 있습니다.';
+    else if (job.state === 'processing') detail = '진행 상황은 왼쪽 처리 현황에서 볼 수 있어요.';
     text = job.error || detail;
   }
   // 일시중지 문구는 어느 처리 단계에서 멈췄든 같다. 서버 안내문(체크포인트 설명) 대신 해요체로 짧게 쓴다.
@@ -67,7 +67,7 @@ function emptyStateText(job) {
 /** 빈 화면 방울이 그림. 처리 중이면 일하는 모습, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다. */
 function emptyStateMascot(job) {
   const pictures = {
-    processing: ['bangwooli_working.png?v=c17a20eb', '노트북으로 자막을 만드는 방울이'],
+    processing: ['bangwooli_working.png?v=c17a20eb', '노트북으로 일하는 방울이'],
     stop_requested: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이'],
     stopped: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이']
   };

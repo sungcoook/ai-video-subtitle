@@ -182,7 +182,8 @@
   /* Light-only roles: visible chip edges and body-ink text on light-blue selections (Toss reference). */
   /* TDS 컴포넌트 색(라이트): 단계 표시·상태 배지·개수 배지·앱 바 경계 */
   --color-step-idle: #d1d6db;
-  --color-step-glow: #e8f3ff;
+  --color-step-glow: rgb(49 130 246 / 28%);
+  --color-step-halo: rgb(49 130 246 / 60%);
   --color-badge-done-bg: #e8f3ff;
   --color-badge-active-bg: #1065cc;
   --color-badge-active-ink: #ffffff;
@@ -311,7 +312,8 @@
   --color-panel-border: #363636;
   /* TDS 컴포넌트 색(다크) */
   --color-step-idle: #4a4a4a;
-  --color-step-glow: rgb(52 133 250 / 25%);
+  --color-step-glow: rgb(120 175 255 / 30%);
+  --color-step-halo: rgb(120 175 255 / 75%);
   --color-badge-done-bg: rgb(120 175 255 / 14%);
   --color-badge-active-bg: #1965d3;
   --color-badge-active-ink: #ffffff;

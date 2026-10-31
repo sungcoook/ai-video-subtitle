@@ -180,7 +180,7 @@ window.AnalysisUI = (() => {
 
   const labels = {
     unavailable: '자막 생성 후 목차를 준비할 수 있습니다.',
-    queued: '목차 생성 대기 중 · 다른 영상의 자막 처리를 먼저 마칩니다.',
+    queued: '목차 생성 대기 중 · 다른 영상의 앞 단계를 먼저 마칩니다.',
     running: '영상 내용을 분석하고 있습니다.',
     completed: '목차 준비 완료',
     failed: '목차 생성 실패',
