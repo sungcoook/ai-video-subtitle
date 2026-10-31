@@ -67,6 +67,8 @@ const statusLabels = {
 // 일시중지·초기화 계열 작업 상태. 이 상태에서는 영상이 '진행 중'으로 보이지 않는다.
 // progress-status.js와 file-waveforms.js는 이 파일보다 먼저 로드되어 같은 목록을 따로 갖고 있다.
 const PAUSED_STATES = ['stopped', 'stop_requested', 'resetting', 'reset_failed'];
+// 작업 기록 선택칸 맨 위 '작업 기록 편집' 항목 값. 작업 id와 겹치지 않는다.
+const MANAGE_HISTORY = '__manage_history__';
 
 const TOAST_MS = 5000;         // 일반 알림 표시 시간
 const ERROR_TOAST_MS = 10000;  // 오류 알림은 읽을 시간을 더 준다
@@ -193,12 +195,22 @@ function setConnected(yes) {
 async function refreshHistory() {
   state.batches = await api('/api/batches');
   const select = $('batch-select');
-  select.replaceChildren(new Option('새 작업', ''));
+  // 펼친 목록 맨 위: '작업 기록' 머리와 [편집] 버튼 모양의 항목(고르면 관리 대화상자를 연다. history.js가 사용 가능 여부를 맞춘다).
+  const manage = new Option('', MANAGE_HISTORY);
+  manage.id = 'manage-history';
+  const edit = node('span', 'picker-edit');
+  edit.innerHTML = '<svg aria-hidden="true"><use href="#i-pencil"/></svg>';
+  edit.append('편집');
+  manage.append(node('span', 'picker-title', '작업 기록'), ' ', edit);
+  // 선택칸 글자 상자(button > selectedcontent)는 남기고 항목만 다시 만든다.
+  const trigger = select.querySelector(':scope > .select-trigger');
+  select.replaceChildren(...(trigger ? [trigger] : []), manage, document.createElement('hr'), new Option('새 작업', ''));
   for (const batch of state.batches) {
     const date = new Date(batch.created * 1000).toLocaleString('ko-KR', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
     select.add(new Option(`${date} · ${statusLabels[batch.state]||batch.state}`, batch.id));
   }
   select.value = state.batch?.id || '';
+  window.HistoryUI?.update();
 }
 
 /**
@@ -363,7 +375,6 @@ async function init() {
   try {
     state.config = await api('/api/config');
     setConnected(true);
-    $('limits').textContent = `MP4 · MOV · MKV · AVI · WEBM / 파일당 ${state.config.max_file_bytes/1024/1024}MiB · 1회 합계 ${state.config.upload_max_bytes/1024/1024}MiB · 작업당 ${state.config.max_files}개`;
     $('ffmpeg-help').textContent = state.config.ffmpeg.available ? '마지막 저장본을 영상에 삽입합니다.' : state.config.ffmpeg.reason;
     await refreshHistory();
     let batchId = window.BangulStorage.getItem('subtitle-batch');
@@ -383,7 +394,15 @@ async function init() {
 
 // ─── 이벤트 연결 ───
 
-$('batch-select').onchange = event => openBatch(event.target.value).catch(error => toast(error.message, true));
+$('batch-select').onchange = event => {
+  // '작업 기록 편집'은 작업이 아니다. 선택을 지금 작업으로 되돌리고 관리 대화상자만 연다.
+  if (event.target.value === MANAGE_HISTORY) {
+    event.target.value = state.batch?.id || '';
+    window.HistoryUI?.open();
+    return;
+  }
+  openBatch(event.target.value).catch(error => toast(error.message, true));
+};
 $('new-batch').onclick = () => openBatch('').then(() => refreshHistory()).catch(error => toast(error.message, true));
 $('previous').onclick = () => {
   const index = state.batch.jobs.findIndex(job => job.id === state.selected);

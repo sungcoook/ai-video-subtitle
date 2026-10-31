@@ -129,7 +129,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         height,
         levels
       });
-      check(width + ': shared sidebar typography follows dark baseline', levels.every((s, i) => s.size === ['15px', '12px', '13px', '12px', '15px', '15px', '13px', '12px', '12px', '12px', '11px', '11px', '11px'][i] && s.weight === ['600', '400', '600', '600', '600', '600', '400', '400', '600', '600', '600', '400', '400'][i]), levels);
+      check(width + ': shared sidebar typography follows dark baseline', levels.every((s, i) => s.size === ['17px', '13px', '13px', '13px', '17px', '17px', '13px', '12px', '12px', '12px', '11px', '11px', '11px'][i] && s.weight === ['700', '500', '500', '500', '700', '700', '400', '400', '600', '600', '600', '400', '400'][i]), levels);
       check(width + ': all models lock after start, Large remains checked', await page.locator('[data-model]').evaluateAll(es => es.every(e => e.disabled) && es.find(e => e.dataset.model === 'turbo').getAttribute('aria-checked') === 'true'));
       check(width + ': locked model and interval keep 1px borders without shadows; video rows have no white enclosure (only the selected row carries its blue ring)', await page.evaluate(() => {
         const es = ['[data-model=turbo]', '#interval-select'].map(q => getComputedStyle(document.querySelector(q)));
@@ -146,7 +146,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       await page.waitForFunction(() => state.batch === null);
       check(width + ': all prepared model entries are selectable in a new task', await page.locator('[data-model]').evaluateAll(es => es.every(e => !e.disabled)));
       {
-        const off = await page.locator('.setup button:not(:disabled):not([aria-checked=true]):not(.primary):not(.queue-name)').evaluateAll(es => es.filter(e => e.getClientRects().length && !e.matches(':hover')).map(e => {
+        const off = await page.locator('.setup button:not(:disabled):not([aria-checked=true]):not(.primary):not(.queue-name):not(.select-trigger)').evaluateAll(es => es.filter(e => e.getClientRects().length && !e.matches(':hover')).map(e => {
           const s = getComputedStyle(e);
           return [e.id || e.className || e.textContent.trim(), s.backgroundColor, s.borderColor, s.boxShadow];
         }).filter(([, b, c, sh]) => !(b === 'rgb(242, 244, 246)' && c === 'rgb(209, 214, 219)' && sh === 'none')));

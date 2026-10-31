@@ -71,6 +71,8 @@ window.WholeSummaryUI = (() => {
     };
     $('whole-summary-state').textContent = data?.status === 'queued' ? '대기 중' : busy() ? '작성 중' : stale ? '갱신 필요' : summary ? (dirty() ? '저장본 기준 · 미저장 수정 있음' : '준비 완료') : data?.status === 'failed' ? '작성 실패' : data?.status === 'cancelled' ? '취소됨' : '준비 전';
     let status = error || data?.error || (busy() ? phases[data?.phase] : null) || labels[data?.status] || '전체 요약 상태를 확인하고 있습니다.';
+    // 일시중지된 작업의 차례 대기는 '기다림'이 아니라 '쉬는 중'으로 알린다(재시작하면 이어서 작성).
+    if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) status = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 전체 요약을 이어서 작성해요.';
     if (data?.status === 'failed' && data?.request_config_current === false && !error) status = '이전 요약 방식에서 실패했습니다. 새 전체 요약 방식으로 다시 생성해주세요.';
     if (stale) status += ' · 현재 저장본으로 갱신이 필요합니다.';
     if (dirty()) status += ' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
@@ -88,7 +90,7 @@ window.WholeSummaryUI = (() => {
     generate.textContent = stale ? '전체 요약 갱신' : data?.status === 'failed' || data?.status === 'cancelled' ? '전체 요약 다시 시도' : ready ? '전체 요약 준비됨' : '전체 요약 생성';
     $('summary-cancel').hidden = !busy();
     $('summary-cancel').disabled = loading;
-    $('whole-summary-version').textContent = ready ? '자동 생성 초안: 원문과 대조해주세요.' : legacy ? '과거 저장 요약 · 현재 저장 자막 기준' : '';
+    $('whole-summary-version').textContent = ready ? '' : legacy ? '과거 저장 요약 · 현재 저장 자막 기준' : '';
   }
 
   // ─── 폴링 (analysis.js와 같은 구조) ───

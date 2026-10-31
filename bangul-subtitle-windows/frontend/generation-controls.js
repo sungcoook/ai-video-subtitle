@@ -310,8 +310,8 @@ async function restartGeneration() {
 
 /** 일시중지 결과 알림 문구. */
 function stopResultText(result) {
-  if (result.state === 'stop_requested') return '일시중지를 요청했습니다. 현재 처리 단계가 정리되면 중지됩니다.';
-  if (result.state === 'stopped') return '일시중지되었습니다.';
+  if (result.state === 'stop_requested') return '방울이가 지금 단계만 마무리하고 쉴게요.';
+  if (result.state === 'stopped') return '일시중지되어 방울이가 쉬고 있어요.';
   return '현재 작업은 이미 종료되었습니다.';
 }
 

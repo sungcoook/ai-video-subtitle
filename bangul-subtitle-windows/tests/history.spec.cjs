@@ -89,7 +89,8 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
         exact: true
       });
       async function open() {
-        await page.locator('#manage-history').click();
+        // 작업 기록 선택칸 맨 아래 '작업 기록 관리…' 항목으로 연다.
+        await page.locator('#batch-select').selectOption('__manage_history__');
         await page.waitForFunction(() => document.querySelectorAll('#history-list .history-row').length === 4 && !document.querySelector('#history-refresh').disabled);
       }
       async function tab(trash) {
@@ -100,7 +101,7 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
       check(prefix + ': running records cannot be selected or deleted', await rowButton('처리 중 합성 영상.mp4', '삭제').isDisabled());
       check(prefix + ': modal fits and preserves the sidebar entry point', await page.evaluate(() => {
         const r = document.querySelector('#history-dialog').getBoundingClientRect();
-        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.querySelector('#manage-history').getBoundingClientRect().width > 30;
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.querySelector('#batch-select').getBoundingClientRect().width > 30 && document.querySelector('#manage-history').parentElement.id === 'batch-select';
       }));
       await page.screenshot({
         path: path.join(out, `${theme}-${width}-manage.png`)
@@ -167,7 +168,7 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
       page.once('dialog', d => d.accept());
       await page.locator('#history-delete-all').click();
       await page.waitForFunction(() => document.querySelectorAll('#history-list .history-row').length === 1 && !document.querySelector('#history-refresh').disabled);
-      check(prefix + ': bulk clear excludes the running record and resets selected history', await page.evaluate(() => state.batch === null && document.querySelector('#batch-select').options.length === 2 && document.querySelector('#history-delete-all').disabled));
+      check(prefix + ': bulk clear excludes the running record and resets selected history', await page.evaluate(() => state.batch === null && document.querySelector('#batch-select').options.length === 3 && document.querySelector('#history-delete-all').disabled));
       await tab(true);
       await page.locator('#history-select-all').check();
       page.once('dialog', d => d.accept());
@@ -179,7 +180,8 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
         path: path.join(out, `${theme}-${width}-restored.png`)
       });
       await page.keyboard.press('Escape');
-      check(prefix + ': Escape closes modal and returns keyboard focus', await page.evaluate(() => !document.querySelector('#history-dialog').open && document.activeElement.id === 'manage-history'));
+      // close 이벤트는 비동기라 초점 복귀를 잠시 기다린다.
+      check(prefix + ': Escape closes modal and returns keyboard focus', await page.waitForFunction(() => !document.querySelector('#history-dialog').open && Boolean(document.activeElement.closest('#batch-select')), null, {timeout: 2000}).then(() => true, () => false));
       check(prefix + ': cleanup never changes or deletes original video bytes', hash(source) === originalHash);
       await c.close();
     }

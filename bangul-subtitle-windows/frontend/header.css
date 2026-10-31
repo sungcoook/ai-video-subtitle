@@ -176,3 +176,10 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
  .connection .server-shutdown { height:26px; min-height:26px; padding:2px 6px; }
  .connection .server-shutdown::before { display:none; }
 }
+
+/* 서버 종료: 다른 보조 버튼(수정·원본 비교·보기 칩)과 같은 회색 버튼(면·1px 테두리·보조 글자색)으로 보이게 한다.
+   테두리가 생겨 구분이 되므로 앞의 세로 구분선은 숨긴다. hover에서만 빨간 테두리·면으로 바뀐다. */
+.connection .server-shutdown { height: 32px; min-height: 32px; padding: 0 12px; border-radius: 10px; border-color: var(--color-view-border); background: var(--color-view-surface); color: var(--color-label); font-size: 13px; font-weight: 600; }
+.connection .server-shutdown::before { display: none; }
+@media(max-width:760px) { .connection .server-shutdown { padding: 0 8px; font-size: 12px; } }
+@media(max-width:360px) { .connection .server-shutdown { height: 26px; min-height: 26px; } }

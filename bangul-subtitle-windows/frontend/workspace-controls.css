@@ -47,7 +47,6 @@
 .setup .section-heading h2 { padding: 0; border: 0; font-size: 15px; color: var(--color-ink); }
 .setup .settings-section { flex: none; max-height: none; padding: 18px 20px 14px; overflow: visible; }
 .setup .settings-body { padding: 0; margin: 0; overflow: visible; }
-.setup .section-heading button { height: 28px; font-size: 12px; padding: 0 10px; }
 .setup button { background: transparent; color: var(--color-ink); border-color: var(--color-border); }
 .setup button:hover:not(:disabled) { background: var(--color-selected); color: var(--color-ink); border-color: var(--color-primary); }
 .setup button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-sidebar-disabled-border); }
@@ -65,13 +64,8 @@
 .setup .drop-zone:hover,.setup .drop-zone.over { background: var(--color-selected); border-color: var(--color-primary); }
 .setup .drop-zone[aria-disabled=true] { cursor: not-allowed; border-style: solid; }
 .upload-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.upload-chevron { margin-left: auto; color: var(--color-muted); font-size: 13px; }
 .upload-choice-menu { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 5px; margin-top: 6px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
 .upload-choice-menu button { width: 100%; height: 36px; border: 0; padding: 0 10px; font-size: 13px; }
-.setup .upload-guide { margin: 0 0 0 auto; color: var(--color-muted); }
-.upload-guide summary { cursor: pointer; font-size: 12px; line-height: 18px; }
-.settings-section .section-heading { flex-wrap: wrap; }
-.settings-section .upload-guide[open] { order: 3; flex-basis: 100%; margin: 0; padding-bottom: 6px; }
 .setup .model-field { min-width: 0; margin: 10px 0 0; }
 .setup .model-field legend { margin-bottom: 7px; }
 .setup .model-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
@@ -167,7 +161,6 @@
 :root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background-color:var(--color-sidebar-hover); border-color:var(--color-sidebar-accent); }
 :root[data-theme=light] .setup button:not(.primary):active:not(:disabled),:root[data-theme=light] .setup button:not(.primary):active:hover:not(:disabled) { background:var(--color-sidebar-pressed); border-color:var(--color-chip-border-hover); }
 :root[data-theme=light] .setup button:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-disabled-bg); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup #manage-history { border-color:var(--color-chip-border); }
 :root[data-theme=light] .setup button.queue-name,:root[data-theme=light] .setup button.queue-name:hover:not(:disabled),:root[data-theme=light] .setup button.queue-name:active:not(:disabled),:root[data-theme=light] .setup button.queue-name:disabled { background:transparent; border-color:transparent; }
 /* Selected model reads as a chosen chip whether or not the job is locked. */
 :root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-on-selected); background:var(--color-sidebar-active-surface); border-color:var(--color-sidebar-accent); }

@@ -10,6 +10,5 @@
 #current-percent { min-width: 36px; text-align: right; }
 /* Upload actions are disabled for a started batch; keep its selected parameters visible. */
 .setup[data-upload-locked=true] .drop-zone, .setup[data-upload-locked=true] .upload-buttons,
-.setup[data-upload-locked=true] .upload-guide { display: none; }
 @keyframes processing-pulse { 0%,100% { opacity: .4; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion:reduce) { .processing-stage[data-active=true] .activity-pulse { animation: none; } }

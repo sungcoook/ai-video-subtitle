@@ -272,7 +272,7 @@ dialog { border-radius: 20px; }
 .setup .queue-row.selected .status.completed, .setup .queue-row.selected .status.waiting { background: var(--color-surface); }
 
 /* 섹션 제목 옆 개수: TDS 개수 배지 */
-.queue-section .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: var(--radius-pill); color: var(--color-count-ink); background: var(--color-count-bg); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; vertical-align: 1px; }
+.queue-section .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: var(--radius-pill); color: var(--color-count-ink); background: var(--color-count-bg); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; vertical-align: 2px; }
 
 /* ─── 하단 행 맞춤 (양 테마 공통) ─── */
 /* 사이드바 실행 영역과 검토 하단 바의 버튼은 모두 40px(TDS M)이고, 두 바 모두 위아래 12px이라
@@ -282,3 +282,52 @@ dialog { border-radius: 20px; }
 /* 시작 안내 문구는 어떤 경우에도 화면에 보이지 않는다(사용자 지시). 화면 낭독기용 글자로만 남긴다. */
 .setup #start-reason { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (min-width: 761px) { .result-bottom { padding-top: 12px; padding-bottom: 12px; } }
+
+/* 작업 기록 줄: 선택칸(맨 아래 '작업 기록 관리…' 항목 포함) 뒤에 새 작업(+) 36px 정사각 아이콘 버튼(모서리 10px)을 붙인다.
+   제목 줄에는 '작업 설정' 제목만 둔다. 줄 오른쪽 끝은 모델 칩·분할 선택칸과 같은 세로선이다. */
+.setup .batch-row select { flex: 1; min-width: 0; }
+.setup .batch-row .icon-button { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 10px; }
+.setup .batch-row .icon-button svg { width: 18px; height: 18px; stroke-width: 1.75; }
+/* 모델 안내는 필수 표시(빨간 *)로 오해되지 않게 회색 원 안의 '?' 도움말 아이콘으로 둔다. */
+.setup .model-hint { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; background: var(--color-count-bg); color: var(--color-count-ink); font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; }
+.setup .model-hint:hover, .setup .model-hint:focus-visible { background: var(--color-selected); color: var(--color-ink); }
+/* 오른쪽 조작 열의 높이를 하나로: 기록·분할 선택칸과 모델 칩 모두 36px(낮은 화면 34px). */
+.setup .batch-row select, .setup .interval-controls select { height: 36px; }
+.setup .model-grid button { min-height: 36px; }
+@media(max-height:820px) and (min-width:761px) {
+ .setup .batch-row select, .setup .interval-controls select, .setup .model-grid button { height: 34px; min-height: 34px; }
+ .setup .batch-row .icon-button { width: 34px; height: 34px; }
+}
+/* 위계 두 단계(TDS title-1 / 보조 라벨): 사이드바 섹션 제목(작업 설정·영상 목록·처리 현황)은 17px·700 본문색,
+   항목 이름(작업 기록·모델 선택·자막 분할 방식)은 13px·500 보조색으로 같다. */
+.setup .section-heading h2 { font-size: 17px; font-weight: 700; line-height: 24px; }
+.setup .batch-row .field-label, .setup .model-field legend, .setup .interval-field legend { font-size: 13px; font-weight: 500; color: var(--color-label); }
+
+/* 펼침 목록(작업 기록·자막 분할 방식): 브라우저 기본 사각 목록 대신 TDS 메뉴 카드로 그린다(Chrome base-select).
+   카드는 12px 모서리·1px 헤어라인·메뉴 그림자, 항목은 36px 높이 8px 모서리 타일, 고른 항목은 옅은 파랑 면·본문색·오른쪽 체크다.
+   선택칸 자체의 크기·글꼴은 바꾸지 않는다. base-select를 모르는 브라우저는 기본 목록으로 보인다. */
+.setup select:not([multiple]), .setup select:not([multiple])::picker(select) { appearance: base-select; }
+.setup select::picker-icon { display: none; }
+/* 선택칸 글자는 button > selectedcontent 한 줄 상자에 넣어 세로 가운데에 두고, 길면 화살표 앞에서 말줄임한다.
+   공용 버튼 규칙(면·테두리·높이)을 받지 않도록 id로 지정해 모두 초기화한다. */
+.setup select:not([multiple]) { display: flex; align-items: center; }
+#batch-select > .select-trigger, #interval-select > .select-trigger { all: unset; display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.setup select::picker(select) { margin-block: 6px; padding: 6px; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-menu-surface); color: var(--color-ink); box-shadow: var(--shadow-menu); }
+.setup select option { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; font-size: 13px; line-height: 20px; }
+.setup select option:hover, .setup select option:focus-visible { background: var(--color-control-hover); outline: none; }
+.setup select option:checked { background: var(--color-selected); color: var(--color-ink); font-weight: 600; }
+.setup select option::checkmark { order: 1; margin-left: auto; color: var(--color-progress); }
+.setup select option:disabled { opacity: .4; }
+.setup select hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--color-border); }
+/* 작업 기록 목록 맨 위: 왼쪽 '작업 기록' 머리, 오른쪽 [✎ 편집] 버튼. 줄 전체가 아니라 편집 버튼만 hover로 반응한다. */
+.setup #manage-history { justify-content: space-between; min-height: 36px; padding: 0 2px 0 10px; color: var(--color-label); font-size: 12px; font-weight: 600; }
+.setup #manage-history:hover, .setup #manage-history:focus-visible { background: transparent; }
+.setup #manage-history::checkmark { display: none; }
+.setup #manage-history .picker-edit { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--color-view-border); border-radius: 8px; background: var(--color-view-surface); color: var(--color-ink); font-size: 12px; }
+.setup #manage-history .picker-edit svg { width: 14px; height: 14px; }
+.setup #manage-history:hover .picker-edit, .setup #manage-history:focus-visible .picker-edit { background: var(--color-control-hover); }
+/* 영상/폴더 선택 펼침: 테두리 상자 안의 맨 글자 대신 아이콘을 단 40px 회색 버튼 두 개(모서리 10px, 간격 8px). */
+.setup .upload-choice-menu { gap: 8px; padding: 0; border: 0; background: transparent; }
+.setup .upload-choice-menu button { height: 40px; gap: 6px; border: 1px solid var(--color-view-border); border-radius: 10px; background: var(--color-view-surface); color: var(--color-ink); font-weight: 600; }
+.setup .upload-choice-menu button:hover:not(:disabled) { background: var(--color-control-hover); border-color: var(--color-view-border); }
+.setup .upload-choice-menu button svg { width: 18px; height: 18px; }

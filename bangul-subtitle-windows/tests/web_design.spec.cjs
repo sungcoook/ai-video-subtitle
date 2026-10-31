@@ -298,9 +298,10 @@ test('blue workspace visual and interaction contracts', async () => {
     await screenshot('tooltip');
     await page.keyboard.press('Escape');
     check('tooltip dismisses with Escape', !(await page.locator('#model-help').evaluate(e => e.classList.contains('is-visible'))));
-    await page.locator('#new-batch').focus();
+    // 작업 기록 줄은 선택칸 → 새 작업 순서다.
+    await page.locator('#batch-select').focus();
     await page.keyboard.press('Tab');
-    check('Tab reaches work history after new task', await page.evaluate(() => document.activeElement.id === 'batch-select'));
+    check('Tab reaches the new task button after work history', await page.evaluate(() => document.activeElement.id === 'new-batch'));
     await page.locator('#drop-zone').focus();
     await page.keyboard.press('Enter');
     check('keyboard opens upload choices', await page.locator('#upload-choice-menu').isVisible());

@@ -52,15 +52,33 @@ function emptyStateText(job) {
     else if (job.state === 'processing') detail = '왼쪽 처리 현황에서 실제 진행 상태를 확인할 수 있습니다.';
     text = job.error || detail;
   }
+  // 일시중지 문구는 어느 처리 단계에서 멈췄든 같다. 서버 안내문(체크포인트 설명) 대신 해요체로 짧게 쓴다.
   if (job?.state === 'stop_requested') {
-    title = '일시중지 처리 중입니다';
-    text = state.batch.stop_notice || '일시중지되었습니다.';
+    title = '방울이가 하던 일을 정리하고 있어요';
+    text = '지금 단계만 마무리하고 잠깐 쉴게요.';
   }
   if (job?.state === 'stopped') {
-    title = '자막 생성을 일시중지했습니다';
-    text = state.batch.restart_notice || '재시작하면 마지막 확정 체크포인트부터 이어서 생성합니다.';
+    title = '일시중지되어 방울이가 쉬고 있어요';
+    text = '재시작을 누르면 마무리한 부분부터 다시 이어서 만들어요.';
   }
   return {title, text};
+}
+
+/** 빈 화면 방울이 그림. 처리 중이면 일하는 모습, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다. */
+function emptyStateMascot(job) {
+  const pictures = {
+    processing: ['bangwooli_working.png?v=c17a20eb', '노트북으로 자막을 만드는 방울이'],
+    stop_requested: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이'],
+    stopped: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이']
+  };
+  const picture = pictures[job?.state];
+  if (!picture) return null;
+  const image = node('img', 'processing-mascot');
+  image.src = appURL('/assets/images/' + picture[0]);
+  image.alt = picture[1];
+  image.width = 180;
+  image.height = 180;
+  return image;
 }
 
 /**
@@ -130,14 +148,8 @@ function renderResult() {
   if (emptyResult) {
     const empty = node('div', 'empty-state');
     const {title, text} = emptyStateText(job);
-    if (job?.state === 'processing') {
-      const image = node('img', 'processing-mascot');
-      image.src = appURL('/assets/images/bangwooli_working.png?v=c17a20eb');
-      image.alt = '노트북으로 자막을 만드는 방울이';
-      image.width = 180;
-      image.height = 180;
-      empty.append(image);
-    }
+    const mascot = emptyStateMascot(job);
+    if (mascot) empty.append(mascot);
     empty.append(node('h3', '', title), node('p', '', text));
     rows.append(empty);
   } else {

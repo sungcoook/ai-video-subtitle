@@ -116,7 +116,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       await pause.click();
       await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
       await phase(theme, 'queued-stopped-immediately', true, true, false);
-      await expect(page.locator('#toast')).toContainText('일시중지되었습니다');
+      await expect(page.locator('#toast')).toContainText('방울이가 쉬고 있어요');
       await start.click();
       await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
       await phase(theme, 'queued-restarted', false, true, true);
@@ -157,7 +157,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       await page.waitForFunction(() => state.batch?.state === 'stop_requested' && !state.busy);
       await phase(theme, 'stop-requested', false, false, false);
       await expect(pause).toContainText('일시중지 중');
-      await expect(page.locator('#toast')).toContainText('요청했습니다');
+      await expect(page.locator('#toast')).toContainText('마무리하고 쉴게요');
       await page.screenshot({
         path: path.join(out, theme + '-stop-requested.png')
       });

@@ -356,10 +356,12 @@ for (const theme of ['light', 'dark']) {
       await expect(menu).toBeHidden();
       await page.locator('#drop-zone').click();
       await expect(menu).toBeVisible();
-      await page.locator('#upload-choice-menu').click({
+      // 메뉴 바탕(두 버튼 사이 8px 틈)을 눌러도 닫히지 않는다.
+      const menuBox = await menu.boundingBox();
+      await menu.click({
         position: {
-          x: 2,
-          y: 2
+          x: menuBox.width / 2,
+          y: menuBox.height / 2
         }
       });
       await expect(menu).toBeVisible();
@@ -1019,9 +1021,9 @@ for (const theme of ['light', 'dark']) {
         state: 'queued'
       }, '자막 생성 대기 중'], [{
         state: 'stop_requested'
-      }, '일시중지 처리 중입니다'], [{
+      }, '방울이가 하던 일을 정리하고 있어요'], [{
         state: 'stopped'
-      }, '자막 생성을 일시중지했습니다']]) {
+      }, '일시중지되어 방울이가 쉬고 있어요']]) {
         await page.evaluate(j => {
           Object.assign(state.batch.jobs[1], j);
           state.batch.stop_notice = state.batch.restart_notice = undefined;
@@ -1029,7 +1031,10 @@ for (const theme of ['light', 'dark']) {
         }, job);
         await expect(page.locator('.empty-state h3')).toHaveText(title);
       }
-      await expect(page.locator('.empty-state p')).toContainText('마지막 확정 체크포인트');
+      await expect(page.locator('.empty-state p')).toContainText('이어서 만들어요');
+      // 일시중지 계열은 배경을 없앤 쉬는 방울이 그림을 보인다.
+      await expect(page.locator('.processing-mascot')).toHaveAttribute('src', /bangwooli_resting\.png/);
+      expect(await page.locator('.processing-mascot').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
       await page.evaluate(() => {
         state.batch.jobs[1].state = 'processing';
         renderResult();
@@ -1321,7 +1326,7 @@ for (const theme of ['light', 'dark']) {
       await send('event: history-deleted\ndata: {}\n\n', () => state.batch === null && !state.busy);
       // 다시 열고 종료 알림을 받으면 작업 공간이 잠기고 폴링이 멈춘다.
       await page.locator('#batch-select').selectOption({
-        index: 1
+        index: 2
       });
       await page.waitForFunction(() => state.result?.segments?.length && !state.busy);
       await page.route('**/api/config', r => r.abort('connectionrefused'));
@@ -2050,7 +2055,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#whole-summary-content')).toHaveText('합성 전체 요약');
       await expect(badge).toHaveText('준비 완료');
       await expect(button).toBeDisabled();
-      await expect(page.locator('#whole-summary-version')).toHaveText('자동 생성 초안: 원문과 대조해주세요.');
+      await expect(page.locator('#whole-summary-version')).toHaveText('');
       await page.locator('#edit').click();
       await page.locator('.segment textarea').first().fill('요약 화면의 미저장 수정');
       await expect(badge).toHaveText('저장본 기준 · 미저장 수정 있음');
@@ -3375,7 +3380,7 @@ for (const theme of ['light', 'dark']) {
       }), {
         times: 1
       });
-      await page.locator('#manage-history').click();
+      await page.locator('#batch-select').selectOption('__manage_history__');
       await expect(page.locator('#history-message')).toHaveText('합성 기록 오류');
       await expect(page.locator('#history-apply')).toBeDisabled();
       await page.locator('#history-refresh').click();
@@ -3467,12 +3472,12 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#history-close').click();
       late();
       await page.waitForTimeout(200);
-      expect(await page.evaluate(() => document.activeElement.id)).toBe('manage-history');
+      expect(await page.evaluate(() => document.activeElement.id)).toBe('batch-select');
       await page.evaluate(() => {
         state.config.capabilities.batch_history = 0;
         HistoryUI.update();
       });
-      await expect(page.locator('#manage-history')).toBeDisabled();
+      expect(await page.locator('#manage-history').evaluate(option => option.disabled)).toBe(true);
       expect(await page.locator('#manage-history').getAttribute('title')).toContain('다시 시작');
       expect(errors).toEqual([]);
     } finally {
@@ -4087,7 +4092,7 @@ for (const theme of ['light', 'dark']) {
         }) : f(u, o);
         await refreshHistory();
         window.fetch = f;
-        const label = document.querySelector('#batch-select').options[1].textContent;
+        const label = document.querySelector('#batch-select').options[2].textContent;
         const b = state.batch;
         state.batch = null;
         connectEvents();

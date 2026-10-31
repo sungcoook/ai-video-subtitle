@@ -1,7 +1,7 @@
 /*
  * history.js - "기록 관리" 대화상자: 작업 기록(묶음)을 골라 휴지통으로 옮기거나 휴지통에서 복원한다.
  *
- * 화면에서 맡는 부분: #manage-history 버튼, #history-dialog 대화상자(목록·전체 선택·선택 삭제/복원·전체 정리).
+ * 화면에서 맡는 부분: 작업 기록 선택칸의 '작업 기록 관리…' 항목(#manage-history), #history-dialog 대화상자(목록·전체 선택·선택 삭제/복원·전체 정리).
  * API:
  *   GET  /api/history?trash=true|false → {items, active_count, trash_count}
  *   POST /api/history {action: 'delete'|'restore', batch_ids, confirm: true} → {changed}
@@ -21,11 +21,22 @@
 
   // ─── 버튼 상태 ───
 
-  /** 헤더의 '기록 관리' 버튼 사용 가능 여부. 서버가 batch_history 기능을 지원해야 한다. */
+  /** 작업 기록 선택칸 맨 아래 '작업 기록 관리…' 항목의 사용 가능 여부. 서버가 batch_history 기능을 지원해야 한다. */
   function update() {
+    const option = $('manage-history');
+    if (!option) return; // 기록 목록을 받기 전
     const supported = state.config?.capabilities?.batch_history === 1;
-    $('manage-history').disabled = !supported || state.busy || state.loading || pending;
-    $('manage-history').title = supported ? '작업 기록 선택 삭제·전체 정리·휴지통 복원' : '기록 관리를 사용하려면 앱 서버를 다시 시작해주세요.';
+    option.disabled = !supported || state.busy || state.loading || pending;
+    option.title = supported ? '작업 기록 선택 삭제·전체 정리·휴지통 복원' : '기록 관리를 사용하려면 앱 서버를 다시 시작해주세요.';
+  }
+
+  /** 관리 대화상자를 연다(선택칸에서 '작업 기록 관리…'를 골랐을 때). */
+  function open() {
+    if ($('manage-history')?.disabled) return;
+    trash = false;
+    selected.clear();
+    dialog.showModal();
+    load();
   }
 
   /** 대화상자 안 버튼·전체 선택 체크 상태를 선택 수와 진행 상태에 맞춘다. */
@@ -183,12 +194,6 @@
 
   // ─── 이벤트 연결 ───
 
-  $('manage-history').onclick = () => {
-    trash = false;
-    selected.clear();
-    dialog.showModal();
-    load();
-  };
   $('history-close').onclick = () => dialog.close();
   // 요청 중에는 Esc로 닫지 못하게 한다.
   dialog.addEventListener('cancel', event => {
@@ -197,7 +202,7 @@
   dialog.addEventListener('close', () => {
     generation++;
     selected.clear();
-    $('manage-history').focus();
+    $('batch-select').focus();
   });
   for (const viewButton of dialog.querySelectorAll('[data-history-view]')) viewButton.onclick = () => {
     trash = viewButton.dataset.historyView === 'trash';
@@ -217,6 +222,6 @@
   $('history-apply').onclick = () => change([...selected]);
   $('history-delete-all').onclick = () => change(records.filter(record => record.can_delete).map(record => record.id));
 
-  window.HistoryUI = { update };
+  window.HistoryUI = { update, open };
   update();
 })();
