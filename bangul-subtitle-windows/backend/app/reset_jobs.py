@@ -39,6 +39,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -54,6 +55,10 @@ RENDER_ID = re.compile(r'[a-f0-9]{32}')        # 렌더·ZIP 작업 폴더 이�
 BUSY_JOB_STATES = ('queued', 'processing', 'stop_requested')
 DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals')
 RETRY_MESSAGE = '작업 초기화를 완료하지 못했습니다. 디스크·권한 확인 후 같은 작업 초기화를 재시도해주세요.'
+# Windows 는 다른 요청(영상 재생 스트림 등)이 파일을 연 동안 그 폴더 이동을 거부한다(PermissionError).
+# 스트림이 닫히는 짧은 시간만 다시 시도한다. 경험적 값(작업 중단 재현: 파형 추출 외 거부는 1초 안에 풀림).
+MOVE_ATTEMPTS = 10
+MOVE_RETRY_SECONDS = .3
 
 
 class ResetJobs:
@@ -65,6 +70,7 @@ class ResetJobs:
 
     def __init__(self, store, settings, downloads=None):
         self.store, self.settings, self.downloads = store, settings, downloads
+        self.waveforms = None   # main lifespan 이 서비스를 만든 뒤 연결한다(시작 때 recover 에는 추출이 없다)
         self.trash = settings.data / 'reset_trash'
 
     def intent(self, batch_id):
@@ -263,6 +269,9 @@ class ResetJobs:
             folder = safe_directory(self.trash, data['trash_id'])
             folder.mkdir(parents=True, exist_ok=True)
             if intent['state'] == 'moving':
+                # 파형 추출이 영상을 열어 두면 Windows 가 폴더를 옮기지 못한다. 먼저 멈추고 새 추출을 막는다.
+                if self.waveforms:
+                    self.waveforms.release([entry['path'] for entry in data['entries']])
                 self._quarantine(data['entries'], folder)
                 self._delete_rows(batch_id)
             self._purge(folder)
@@ -307,7 +316,7 @@ class ResetJobs:
             if source.exists():
                 if target.exists() or is_link(target):
                     raise OSError('source and quarantine both exist')
-                source.rename(target)
+                _rename_retrying(source, target)
 
     def _delete_rows(self, batch_id):
         """deleting 단계: 묶음의 영상별 DB 행과 jobs 를 지우고 purging 으로 넘긴다(한 트랜잭션)."""
@@ -371,6 +380,18 @@ def _cancel_waiting_runs(db, batch_id):
             marks = ','.join('?' * len(states))
             db.execute(f"UPDATE {table} SET state='cancelled' WHERE state IN ({marks}) "
                        "AND job_id IN (SELECT id FROM jobs WHERE batch_id=?)", (*states, batch_id))
+
+
+def _rename_retrying(source, target):
+    """source 를 target 으로 옮긴다. 다른 요청이 파일을 잠깐 연 동안의 거부(PermissionError)는 잠시 뒤 다시 한다."""
+    for attempt in range(MOVE_ATTEMPTS):
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            if attempt == MOVE_ATTEMPTS - 1:
+                raise
+            time.sleep(MOVE_RETRY_SECONDS)
 
 
 def _table_exists(db, name):

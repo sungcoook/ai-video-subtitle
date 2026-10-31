@@ -13,6 +13,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -88,6 +89,43 @@ class WaveformTests(unittest.TestCase):
         self.assertGreater(np.median(back), .9)
         self.assertLess(np.median(front), .75)
         self.assertLess((peaks[:, 1] >= .8).mean(), .6)
+
+    def test_release_stops_running_extraction_and_blocks_new_ones(self):
+        """작업 초기화 전 release: 그 폴더 영상의 추출을 멈춰 파일을 놓게 하고(499), 새 추출은 막는다(422).
+        다른 폴더 영상은 그대로 추출된다. 추출이 파일을 연 채면 Windows 가 폴더를 옮기지 못했다."""
+        real_bincount = np.bincount
+
+        def slow_bincount(*args, **kwargs):
+            time.sleep(.05)   # 추출이 release 를 기다리게 할 만큼 느리게
+            return real_bincount(*args, **kwargs)
+
+        outcome = {}
+
+        def extract():
+            try:
+                self.service.get(self.job)
+            except DomainError as exc:
+                outcome['status'] = exc.status
+
+        with patch('backend.app.waveforms.np.bincount', side_effect=slow_bincount):
+            worker = threading.Thread(target=extract)
+            worker.start()
+            deadline = time.monotonic() + 5
+            while self.service.active is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIsNotNone(self.service.active)
+            self.assertTrue(self.service.release([self.path]))
+            worker.join(5)
+        self.assertEqual(outcome['status'], 499)
+        self.assertIsNone(self.service.active)
+        self.assertFalse(self.service.lock.locked())
+        with self.assertRaises(DomainError) as blocked:
+            self.service.get(self.job)
+        self.assertEqual(blocked.exception.status, 422)
+        other = Path(self.temp.name) / 'other' / 'audio.wav'
+        other.parent.mkdir()
+        signal_file(other)
+        self.assertEqual(len(self.service.get({**self.job, 'id': 'other', 'path': str(other)})['peaks']), 16384)
 
     def test_silent_audio_is_flat_and_finite(self):
         signal_file(self.path, levels=(0, 0, 0, 0))

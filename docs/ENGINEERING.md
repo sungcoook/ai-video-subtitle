@@ -286,6 +286,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 화면처럼 300픽셀로 모아 그린(픽셀마다 최대) 높이 중앙값: 서양철학 0.72, 마케팅 0.63, 회귀분석 0.44, 기술창업 0.38. 예전 방식은 서양철학 1.00, 마케팅 0.89, 회귀분석 0.34였다.
     - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
     - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
+    - 작업 초기화(작업 중단)는 파일을 옮기기 전에 `Waveforms.release`로 그 묶음 영상의 추출을 멈추고 새 추출을 막는다(422, 화면은 기본 진행 표시). 추출이 영상을 연 동안 Windows는 그 폴더를 옮기지 못한다.
   - 색은 테마 토큰(`--color-wave`, `--color-progress`)이다: 라이트 미진행 `#B0B8C1`·진행 `#3182F6`, 다크 미진행 `#64748B`·진행 `#3485FA`. 테마를 바꾸면 불러온 파형은 다시 받지 않고 색만 다시 칠한다. 진행률은 확인된 서버 값까지만 650ms 동안 보간한다.
   - 지원하지 않는 경우에는 임의 파형을 만들지 않고 '파형을 표시할 수 없습니다'를 보인다.
   - WaveSurfer의 Shadow DOM 스타일에는 응답마다 만든 CSP nonce만 허용한다.
@@ -358,6 +359,9 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 작업 중단 첫 시도 실패 수정 뒤):** `test_whitebox_batch_upload` 67·`test_waveforms` 14 통과(전체 결과는 커밋 메시지). 격리 서버와 실제 브라우저로 재현했다(25분 강의 영상, 일시중지 묶음, 파형 추출 중 클릭).
+  - 수정 전: 첫 클릭이 `_quarantine`의 업로드 폴더 이동에서 `PermissionError [WinError 5]`로 실패했다. 영상 스트림만 허용하면 성공하고, 파형 요청만 허용하면 실패했다.
+  - 수정 후: 클릭 시점 0.5·1.5·3초 세 번 모두 첫 클릭에 약 0.2초 만에 끝났다.
 - **관측 (2026-11-01, 영상 기본 펼침 변경 뒤):**
   - Playwright 통과: `whitebox-editor` 2, `whitebox-navigation` 2, `editor-density`·`web_design`(다시 돌림) 2. `whitebox-frontend`는 45/46 통과했고, 실패 1건(다크 'review rendering')은 다시 돌려 양 테마 모두 통과했다. 다른 작업이 그 spec을 고치던 중이다.
   - CDP `run_review_browser.py` 통과: 기본 펼침, 영상 바꾸면 다시 펼침, 실제 업로드 직후 펼침, JavaScript 예외 0.
@@ -383,6 +387,10 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
 - 2026-10-31 수정: 일시중지가 남긴 대기 전체 요약(pending) 때문에 작업 초기화가 '전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.'로 막히던 결함. 초기화는 이제 대기 요청을 취소하고 진행한다. 회귀 테스트: `tests/test_whitebox_batch_upload.py`의 `test_paused_batch_with_waiting_derived_work_resets`.
+- 2026-11-01 수정: '작업 중단'(작업 초기화)이 첫 클릭에 '작업 초기화를 완료하지 못했습니다…'로 실패하고 다시 누르면 되던 문제.
+  - 원인: 검토 영역 파형 추출(PyAV 디코딩)이 원본 영상을 수십 초 열어 두는데, Windows는 파일이 열린 폴더를 옮기지 못한다(WinError 5). 영상을 여는 화면마다 추출을 새로 시작해 재시도도 실패할 수 있었다.
+  - 수정: 파일을 옮기기 전에 파형 추출을 멈추고 막는다(6절 파형). 잠깐의 거부(재생 스트림이 닫히는 중)는 0.3초 간격으로 최대 10번 다시 시도한다. 다른 화면에서 초기화가 끝나 묶음이 지워진 경우(404)는 '상태 조회 반복 실패' 대신 그 화면을 닫는다(`history-deleted`).
+  - 회귀 테스트: `test_waveforms.py`의 `test_release_stops_running_extraction_and_blocks_new_ones`, `test_whitebox_batch_upload.py`의 `test_reset_releases_waveform_first_and_retries_locked_move`·`test_reset_gives_up_after_repeated_locked_moves`·`test_events_history_deleted_and_read_failures`.
 - 2026-11-01 수정: 작업 기록 펼침 목록이 펼친 직후 오른쪽이 약 15px 줄어들던 문제.
   - 원인(Chrome 156 측정): Chrome이 꾸밀 수 있는 선택칸 목록(`::picker(select)`, `overflow: auto`)을 처음 배치할 때 세로 스크롤바 폭을 너비에 넣었다가, 약 0.25초 뒤 다시 배치하면서 뺀다(212→197px). 스크롤을 끄거나 스크롤바 자리를 고정하면 처음부터 고정 너비로 열렸다.
   - 수정: 스크롤바 자리를 늘 비워 둔다([DESIGN](../DESIGN.md) 펼침 목록). 목록 짧음·40개 이상 긺 모두 열린 동안 너비 변화 0건, 편집 버튼은 잘리지 않는다.

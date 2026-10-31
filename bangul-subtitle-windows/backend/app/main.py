@@ -322,6 +322,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 downloads = BatchDownloads(store, settings, worker)
                 app.state.batch_downloads = downloads
                 resetter.downloads = downloads
+                resetter.waveforms = app.state.waveforms
                 app.state.resetter = resetter
                 yield
             finally:

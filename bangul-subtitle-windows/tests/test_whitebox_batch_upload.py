@@ -608,9 +608,11 @@ class BatchRouteTests(AppCase):
     def test_events_history_deleted_and_read_failures(self):
         bid, _ = self.batch()
         real = self.store.batch
-        with patch.object(self.store, 'batch', side_effect=[real(bid), DomainError('gone', 410)]):
-            self.assertEqual(self.events(bid), ['event: history-deleted\ndata: {}\n\n'])
-        effects = [real(bid), DomainError('missing', 404), OSError(), real(bid), RuntimeError(),
+        # 휴지통 이동(410)과 다른 화면에서 끝난 작업 초기화(404) 모두 조회 실패가 아니라 화면을 닫는 신호다.
+        for status in (410, 404):
+            with patch.object(self.store, 'batch', side_effect=[real(bid), DomainError('gone', status)]):
+                self.assertEqual(self.events(bid), ['event: history-deleted\ndata: {}\n\n'])
+        effects = [real(bid), OSError('locked'), OSError(), real(bid), RuntimeError(),
                    RuntimeError(), RuntimeError()]
         with patch.object(self.store, 'batch', side_effect=effects), self.assertLogs(level='ERROR'):
             items = [json.loads(i[6:]) for i in self.events(bid, limit=7)]
@@ -1202,6 +1204,47 @@ class ResetTests(AppCase):
         with self.assertRaises(DomainError) as error:
             self.resetter.manifest(bid)
         self.assertEqual(error.exception.status, status)
+
+    def test_reset_releases_waveform_first_and_retries_locked_move(self):
+        """작업 중단: 파형 추출이 영상을 연 채면 Windows 가 폴더를 못 옮겨(WinError 5) 첫 시도가 실패했다.
+        옮기기 전에 파형 추출을 멈추게 하고, 잠깐의 거부(PermissionError)는 다시 시도해 한 번에 끝난다."""
+        bid, ids = self.stopped()
+        order = []
+        self.assertIs(self.resetter.waveforms, self.app.state.waveforms)
+        self.resetter.waveforms = SimpleNamespace(release=lambda paths: order.append(('release', list(paths))))
+        original = Path.rename
+        locked = []
+
+        def rename(path, target):
+            order.append(('rename', path))
+            if not locked and path.parent.name == bid:   # 첫 업로드 폴더 이동만 한 번 거부
+                locked.append(path)
+                raise PermissionError(5, '액세스가 거부되었습니다')
+            return original(path, target)
+
+        with patch.object(Path, 'rename', rename), patch('backend.app.reset_jobs.time.sleep') as sleep:
+            self.assertEqual(self.reset(bid).status_code, 200)
+        self.assertEqual(order[0][0], 'release')
+        self.assertTrue(any(str(self.settings.uploads) in path for path in order[0][1]))
+        self.assertEqual(len(locked), 1)
+        self.assertEqual(sum(step == ('rename', locked[0]) for step in order), 2)   # 거부 뒤 다시 시도
+        sleep.assert_called()
+        self.assertEqual(self.client.get(f'/api/batches/{bid}').status_code, 404)
+
+    def test_reset_gives_up_after_repeated_locked_moves(self):
+        """계속 거부되면 MOVE_ATTEMPTS 번 시도한 뒤 기존처럼 reset_failed(503)로 남기고, 다음 재시도에서 끝낸다."""
+        bid, ids = self.stopped()
+        original = Path.rename
+
+        def always_locked(path, target):
+            if path.parent.name == bid:
+                raise PermissionError(5, '액세스가 거부되었습니다')
+            return original(path, target)
+
+        with patch.object(Path, 'rename', always_locked), patch('backend.app.reset_jobs.time.sleep'):
+            self.assertEqual(self.reset(bid).status_code, 503)
+        self.assertEqual(self.store.batch(bid)['state'], 'reset_failed')
+        self.assertEqual(self.reset(bid).status_code, 200)
 
     def test_full_reset_removes_owned_data_only(self):
         bid, ids = self.stopped()

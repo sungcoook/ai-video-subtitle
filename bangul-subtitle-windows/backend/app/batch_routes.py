@@ -10,7 +10,7 @@ batch_routes.py - 작업 묶음 목록·상세 조회와 진행 상황 실시간
 SSE 이벤트 종류 (frontend/app.js 가 받는다):
   data: {묶음 상세 JSON}     - 평소 진행 상황. storage_error 에 DB 읽기 실패 안내가 들어갈 수 있다
   event: server-shutdown     - 서버 종료 중. 화면이 연결을 닫고 종료 안내를 보여 준다
-  event: history-deleted     - 묶음이 휴지통으로 옮겨졌다(410). 화면이 묶음을 닫는다
+  event: history-deleted     - 묶음이 휴지통으로 옮겨졌거나(410) 작업 초기화로 지워졌다(404). 화면이 묶음을 닫는다
 
 의존: errors.DomainError, Store(app.state.store), Worker(app.state.worker)
 """
@@ -63,7 +63,8 @@ def register_batch_routes(app, *, shutdown_requested):
                         read_failures = 0
                         result = {**last, 'storage_error': None}
                     except Exception as exc:
-                        if isinstance(exc, DomainError) and exc.status == 410:
+                        # 다른 화면·재시도에서 초기화가 끝나 묶음이 지워졌으면(404) 조회 실패로 세지 않고 화면을 닫게 한다.
+                        if isinstance(exc, DomainError) and exc.status in (404, 410):
                             yield 'event: history-deleted\ndata: {}\n\n'
                             return
                         read_failures += 1
