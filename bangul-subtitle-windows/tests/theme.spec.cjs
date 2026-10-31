@@ -279,7 +279,6 @@ test('themes preserve workspace state and restore explicit preferences', async (
     check('upload choices remain open through theme click', await page.locator('#upload-choice-menu').isVisible());
     await page.keyboard.press('Escape');
     await ready(page, servers[0].url);
-    await page.locator('#player-toggle').click();
     await page.waitForFunction(() => document.querySelector('#review-video').readyState >= 2);
     await page.evaluate(async () => {
       const v = document.querySelector('#review-video');

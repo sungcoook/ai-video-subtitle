@@ -212,8 +212,7 @@ for (const theme of ['light', 'dark']) test(`actual edit controls preserve sourc
     await expect(page.locator('#recognition-dialog')).toBeVisible();
     await page.locator('#close-recognition').click();
     await page.locator('#close-compare').click();
-    await page.locator('#player-toggle').click();
-    await expect(page.locator('#player-content')).toBeVisible();
+    await expect(page.locator('#player-content')).toBeVisible();   // 영상은 기본으로 펼쳐져 있다
     await expect(page.locator('#cc-toggle')).toBeEnabled();
     await page.locator('#cc-toggle').click();
     await expect(page.locator('#cc-toggle')).toHaveAttribute('aria-pressed', 'false');

@@ -115,10 +115,7 @@ test('themes share geometry and typography with an accessible sun moon switch', 
       }, mode);
       if (['completed', 'edit', 'video', 'menu'].includes(mode)) await page.waitForFunction(() => document.querySelector('#current-waveform').dataset.ready === 'true');
       if (mode === 'edit') await page.locator('#edit').click();
-      if (mode === 'video') {
-        await page.locator('#player-toggle').click();
-        await page.waitForFunction(() => document.querySelector('#review-video').readyState >= 2);
-      }
+      if (mode === 'video') await page.waitForFunction(() => document.querySelector('#review-video').readyState >= 2);
       if (mode === 'menu') await page.locator('#download-toggle').click();
       await page.mouse.move(0, 0);
       await page.waitForTimeout(220);

@@ -145,6 +145,12 @@ def run(measure_only=False):
                 cdp.evaluate("document.fonts.ready")
                 cdp.evaluate("document.querySelector('.results').scrollIntoView({block:'start'});"
                              "document.getElementById('subtitle-body').scrollTop=0")
+                # 영상은 기본으로 펼쳐져 있다(2026-11-01 사용자 결정). 자막 밀도 기준은 접은 배치로 잰다.
+                check(f'{width}: default expanded and accessible',
+                      "!document.getElementById('player-content').hidden&&"
+                      "document.getElementById('player-toggle').getAttribute('aria-expanded')==='true'&&"
+                      "document.getElementById('player-toggle').textContent==='영상 접기'")
+                cdp.evaluate("document.getElementById('player-toggle').click()")
                 # 자막 영역 안에 위아래가 다 보이는 자막 수 등 화면 측정값
                 measurements.append(cdp.evaluate(
                     "(()=>{let body=document.getElementById('subtitle-body'),r=body.getBoundingClientRect();"
@@ -165,7 +171,7 @@ def run(measure_only=False):
                       "!document.querySelector('.result-toolbar,.result-meta,#result-model,#edit-state')&&"
                       "document.querySelector('.result-top .view-controls')?.children.length===3&&"
                       "document.querySelector('.result-top .file-navigation')!==null")
-                check(f'{width}: default collapsed and accessible',
+                check(f'{width}: collapsed by toggle and accessible',
                       "document.getElementById('player-content').hidden&&"
                       "getComputedStyle(document.getElementById('player-content')).display==='none'&&"
                       "document.getElementById('player-toggle').getAttribute('aria-expanded')==='false'&&"
@@ -249,8 +255,8 @@ def run(measure_only=False):
                              "selectJob(state.result.job.id==='review-a'?'review-b':'review-a')")
                 wait("state.result?.job.id===state.selected&&"
                      "document.getElementById('review-video').readyState>=1")
-                check(f'{width}: video switch resets collapse',
-                      "document.getElementById('player-content').hidden&&"
+                check(f'{width}: video switch resets to expanded',
+                      "!document.getElementById('player-content').hidden&&"
                       "document.getElementById('review-video').paused")
             if not measure_only:
                 cdp.evaluate("document.getElementById('edit').click();"
@@ -270,9 +276,9 @@ def run(measure_only=False):
                              "await openBatch('');await uploadFiles([{file,path:file.name}]);})()")
                 wait("state.batch?.jobs.length===1&&state.result?.job.name==='새로 등록한 영상.mp4'&&"
                      "document.getElementById('review-video').readyState>=1")
-                check('new upload starts collapsed',
-                      "document.getElementById('player-content').hidden&&"
-                      "document.getElementById('player-toggle').textContent==='영상 펼치기'")
+                check('new upload starts expanded',
+                      "!document.getElementById('player-content').hidden&&"
+                      "document.getElementById('player-toggle').textContent==='영상 접기'")
             exceptions = javascript_exceptions(cdp)
             assert not exceptions, exceptions
             output = {'checks': checks, 'measurements': measurements, 'javascript_exceptions': len(exceptions)}

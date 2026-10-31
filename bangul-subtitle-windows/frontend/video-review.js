@@ -328,14 +328,14 @@
 
   /**
    * 선택 영상이 바뀌었으면 이전 영상을 멈추고 내린 뒤(src 제거) 새 원본 영상을 올린다.
-   * 플레이어는 접힌 상태로 시작하고, CC·따라가기 설정은 기본값(켜짐)으로 되돌린다.
+   * 플레이어는 펼친 상태로 시작하고(업로드 직후부터, 사용자 결정 2026-11-01), CC·따라가기 설정은 기본값(켜짐)으로 되돌린다.
    */
   function sync() {
     const job = state.batch?.jobs.find(item => item.id === state.selected);
     el('review-player').hidden = !job;
     el('player-toggle').disabled = !job;
     if ((job?.id || null) === jobId) return;
-    setExpanded(false);
+    setExpanded(Boolean(job));
     generation++;
     clearCaptions();
     ccWanted = true;

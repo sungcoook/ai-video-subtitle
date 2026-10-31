@@ -1442,7 +1442,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('.segment').first().locator('.segment-menu summary').click();
       await compare('editing');
       await expect(page.locator('.segment textarea').first()).toHaveValue('테마 전환 중 초안');
-      await page.locator('#player-toggle').click();
+      await expect(page.locator('#player-content')).toBeVisible();   // 영상은 기본으로 펼쳐져 있다
       await compare('player open');
       await page.locator('#chapters-toggle').click();
       await compare('chapters open');
@@ -3525,7 +3525,7 @@ for (const theme of ['light', 'dark']) {
       const cc = page.locator('#cc-toggle'),
         version = page.locator('#cc-version'),
         status = page.locator('#player-status');
-      await page.locator('#player-toggle').click();
+      await expect(page.locator('#player-content')).toBeVisible();   // 영상은 기본으로 펼쳐져 있다
       await expect(cc).toBeEnabled();
       // 자막 표시를 토글한 뒤 자막 따라가기 체크박스는 강제 따라가기를 일으킨다.
       await cc.click();

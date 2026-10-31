@@ -118,6 +118,8 @@ test('content-sized editors preserve text and selection, with shared dark panels
           r = d.getBoundingClientRect();
         return h.height === 64 && d.textContent === 'AI 기반 영상 분석 프로그램 | 디지털러닝센터 제작' && !document.querySelector('.brand-credit') && r.top >= h.top && r.bottom <= h.bottom && r.left >= h.left && r.right <= h.right;
       }));
+      // 영상은 기본으로 펼쳐져 있다(2026-11-01). 편집 행 밀도 기준은 영상을 접은 배치로 잰다.
+      if ((await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true') await page.locator('#player-toggle').click();
       await page.locator('#edit').click();
       await fits();
       const first = page.locator('.segment textarea').first();

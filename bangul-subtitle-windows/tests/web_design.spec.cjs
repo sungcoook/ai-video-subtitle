@@ -98,6 +98,9 @@ test('blue workspace visual and interaction contracts', async () => {
       await open(servers[0].url);
       await page.waitForFunction(() => document.querySelector('#current-waveform .wave-canvas:not([hidden])') || document.querySelector('#current-waveform .wave-hint')?.textContent);
       await page.locator('.results').scrollIntoViewIfNeeded();
+      check(width + ': player expanded by default', await page.locator('#player-content').isVisible() && (await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true');
+      // 자막 밀도·정렬 기준은 영상을 접은 배치로 잰다(펼친 영상 높이만큼 자막이 덜 보이는 것은 의도된 기본 상태).
+      await page.locator('#player-toggle').click();
       const metric = await page.evaluate(() => {
         const body = document.querySelector('#subtitle-body'),
           r = body.getBoundingClientRect();
@@ -134,7 +137,7 @@ test('blue workspace visual and interaction contracts', async () => {
       measurements.push(metric);
       check(width + ': no horizontal overflow', !metric.overflow);
       check(width + ': time aligned', metric.aligned);
-      check(width + ': player collapsed', metric.collapsed);
+      check(width + ': player collapses by toggle', metric.collapsed);
       check(width + ': generation footer stays inside its panel', metric.actionsInside);
       if (width > 760 && height >= 768) check(width + ': progress footer is clear of generation actions', metric.progressClear);
       const contrast = await page.evaluate(() => {
@@ -228,6 +231,8 @@ test('blue workspace visual and interaction contracts', async () => {
         height
       });
       await open(servers[0].url);
+      // 자막 공간 기준은 영상을 접은 배치로 잰다(영상은 기본으로 펼쳐져 있다, 2026-11-01).
+      if ((await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true') await page.locator('#player-toggle').click();
       const edge = await page.evaluate(() => {
         const name = document.querySelector('#file-name');
         name.textContent = '가'.repeat(180) + '.mp4';
