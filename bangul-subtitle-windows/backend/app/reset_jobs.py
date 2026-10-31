@@ -20,7 +20,8 @@ reset_jobs.py - 일시중지된 작업 묶음 하나를 영상·자막·체크�
                       └─ 어느 단계에서든 실패 → batches.state='reset_failed', reset_intents.error 기록(상태는 그대로)
 
   1. reset(): manifest(지문 포함)를 다시 만들어 plan_key 를 비교하고, BEGIN IMMEDIATE 안에서
-     묶음이 아직 stopped 인지·생성 작업이 없는지 재확인한 뒤 intent(moving)를 기록한다.
+     묶음이 아직 stopped 인지·실행 중인 생성 작업이 없는지 재확인하고, 시작 전 목차·요약 요청을
+     취소한 뒤 intent(moving)를 기록한다.
   2. moving: 대상마다 data/reset_trash/<trash_id>/<번호> 로 rename(같은 디스크 안 이동이라 원자적).
      이미 옮겨진 항목(원본 없음)은 건너뛰므로 다시 실행해도 안전하다.
   3. deleting: 한 트랜잭션에서 DB 행을 지우고 purging 으로 바꾼다. recognition_originals 의 삭제 금지
@@ -114,7 +115,8 @@ class ResetJobs:
         출력: {batch_id, jobs: [[ID, revision, state]], entries: [{path, fingerprint}], names, plan_key}
               fingerprint 는 대상 안 모든 항목의 [상대 경로, 크기, mtime_ns]. 계획 확인 뒤 파일이
               하나라도 바뀌면 plan_key 가 달라져 reset() 이 409 로 멈춘다.
-        실패: 묶음이 stopped 가 아님, 추론·렌더·목차·요약·ZIP 이 진행 중, 소유를 확인할 수 없는 경로(409).
+        실패: 묶음이 stopped 가 아님, 추론·렌더·목차·요약·ZIP 이 실행 중, 소유를 확인할 수 없는 경로(409).
+              시작 전 대기 중인 목차·요약 요청은 실패 사유가 아니다(reset 이 취소한다).
         """
         batch = self.store.batch(batch_id)
         if batch['state'] != 'stopped':
@@ -243,6 +245,7 @@ class ResetJobs:
             if db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()['state'] != 'stopped':
                 raise DomainError('작업 상태가 바뀌어 초기화를 취소했습니다.', 409)
             _reject_active_runs(db, batch_id)
+            _cancel_waiting_runs(db, batch_id)
             db.execute("INSERT INTO reset_intents VALUES (?,'moving',?,NULL)", (batch_id, canonical_json(data)))
             db.execute("UPDATE batches SET state='resetting' WHERE id=?", (batch_id,))
         return self.finish(batch_id)
@@ -334,24 +337,40 @@ class ResetJobs:
 # ---------------------------------------------------------------------------
 
 def _reject_active_runs(db, batch_id, renders=()):
-    """묶음에 진행 중인 목차·렌더·요약 생성이 있으면 409. 검사 순서(목차 → 렌더 → 요약)가 오류 문구를 정한다.
+    """묶음에 실제로 실행 중인 목차·렌더·요약 생성이 있으면 409. 검사 순서(목차 → 렌더 → 요약)가 오류 문구를 정한다.
 
     호출: manifest(렌더 행 포함), reset(트랜잭션 안 재확인, 렌더는 manifest 가 이미 확인)
-    주의: 목차·요약 표는 마이그레이션 전 DB 에 없을 수 있어 sqlite_master 로 먼저 확인한다.
+    주의: 시작 전 대기 요청(pending·queued)은 막지 않는다. 일시중지는 남은 단계를 대기로 남기므로
+          그것까지 막으면 일시중지한 작업을 초기화할 수 없다. 대기 요청은 reset 이 _cancel_waiting_runs 로 취소한다.
+          목차·요약 표는 마이그레이션 전 DB 에 없을 수 있어 sqlite_master 로 먼저 확인한다.
     """
     if _table_exists(db, 'analysis_runs'):
         active = db.execute("SELECT 1 FROM analysis_runs a JOIN jobs j ON j.id=a.job_id "
-                            "WHERE j.batch_id=? AND a.state IN ('queued','running')", (batch_id,)).fetchone()
+                            "WHERE j.batch_id=? AND a.state='running'", (batch_id,)).fetchone()
         if active:
             raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
     if any(render['state'] in ('queued', 'rendering') for render in renders):
         raise DomainError('렌더링이 끝난 뒤 초기화해주세요.', 409)
     if _table_exists(db, 'summary_runs'):
         active = db.execute("SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id "
-                            "WHERE j.batch_id=? AND s.state IN ('pending','queued','running')",
-                            (batch_id,)).fetchone()
+                            "WHERE j.batch_id=? AND s.state='running'", (batch_id,)).fetchone()
         if active:
             raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
+
+
+def _cancel_waiting_runs(db, batch_id):
+    """묶음의 시작 전 목차·요약 요청(pending·queued)을 cancelled 로 바꾼다.
+
+    호출: reset(intent 를 쓰는 같은 BEGIN IMMEDIATE 트랜잭션 안)
+    왜: Worker 큐에 이미 들어간 queued 실행은 묶음 상태를 보지 않고 claim 한다. 파일을 옮기는 동안
+        초기화 중인 영상을 실행하지 않도록, claim 조건(state='queued')에서 먼저 빼 둔다.
+    """
+    for table, states in (('analysis_requests', ('pending',)), ('analysis_runs', ('queued',)),
+                          ('summary_runs', ('pending', 'queued'))):
+        if _table_exists(db, table):
+            marks = ','.join('?' * len(states))
+            db.execute(f"UPDATE {table} SET state='cancelled' WHERE state IN ({marks}) "
+                       "AND job_id IN (SELECT id FROM jobs WHERE batch_id=?)", (*states, batch_id))
 
 
 def _table_exists(db, name):

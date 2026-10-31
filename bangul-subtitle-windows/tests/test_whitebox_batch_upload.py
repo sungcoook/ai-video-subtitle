@@ -1263,10 +1263,28 @@ class ResetTests(AppCase):
         self.insert_run('analysis_runs', ids[0], 'running')
         self.assert_refused(bid)
         self.sql("UPDATE analysis_runs SET state='completed'")
-        self.insert_run('summary_runs', ids[0], 'pending')
+        self.insert_run('summary_runs', ids[0], 'running')
         self.assert_refused(bid)
-        self.sql("UPDATE summary_runs SET state='completed'")
+        # 일시중지가 남긴 시작 전 대기 요청은 초기화를 막지 않는다.
+        for state in ('pending', 'queued'):
+            self.sql('UPDATE summary_runs SET state=?', state)
+            self.resetter.manifest(bid)
+        self.sql("UPDATE analysis_runs SET state='queued'")
         self.resetter.manifest(bid)
+
+    def test_paused_batch_with_waiting_derived_work_resets(self):
+        """일시중지 뒤 대기(pending·queued) 목차·요약이 남은 묶음도 초기화되고, 커밋 때 먼저 취소된다."""
+        bid, ids = self.stopped()
+        self.insert_run('analysis_runs', ids[0], 'queued', rid='a')
+        self.insert_run('summary_runs', ids[0], 'pending', rid='s')
+        self.begin(bid)
+        states = [row['state'] for row in self.sql("SELECT state FROM analysis_runs WHERE id='a' "
+                                                   "UNION ALL SELECT state FROM summary_runs WHERE id='s'")]
+        self.assertEqual(states, ['cancelled', 'cancelled'])
+        bid, ids = self.stopped()
+        self.insert_run('summary_runs', ids[0], 'pending', rid='s2')
+        self.assertEqual(self.reset(bid).status_code, 200)
+        self.assertEqual(self.sql("SELECT 1 FROM summary_runs WHERE id='s2'"), [])
 
     def test_upload_ownership_rules(self):
         bid, ids = self.stopped(legacy=True)
@@ -1398,7 +1416,7 @@ class ResetTests(AppCase):
             self.sql("UPDATE batches SET state='stopped' WHERE id=?", bid)
             self.sql("INSERT INTO analysis_runs(id,job_id,state) SELECT 'r1',?, 'queued' WHERE 0", ids[0])
         # Active work that appears after planning is caught inside the commit transaction.
-        for table, state in (('analysis_runs', 'queued'), ('summary_runs', 'running')):
+        for table, state in (('analysis_runs', 'running'), ('summary_runs', 'running')):
             self.insert_run(table, ids[0], state)
             with patch.object(self.resetter, 'manifest', return_value=dict(data)):
                 with self.assertRaises(DomainError) as error:

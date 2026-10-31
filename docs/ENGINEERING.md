@@ -201,6 +201,9 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 일시중지와 실패:
 - 일시중지 요청은 실행 중인 네이티브 단계가 끝난 뒤 다음 단계부터 보류한다.
+- 일시중지된 작업은 처리 단계(음성 인식·목차·제목·요약)와 관계없이 재시작하거나 작업 초기화할 수 있다.
+  - 초기화는 시작 전 대기 중인 목차·요약 요청(pending·queued)을 같은 트랜잭션에서 취소하고 진행한다(`reset_jobs._cancel_waiting_runs`).
+  - 실제 실행 중인 목차·요약·MP4 렌더·ZIP이 있을 때만 끝난 뒤 초기화하라고 409로 안내한다.
 - 목차·요약의 일반 실패는 원문을 보존하고 다음 영상으로 넘어간다.
 - 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인).
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
@@ -337,6 +340,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-10-31, 일시중지 묶음 초기화 수정 뒤):** Python unittest 738개 통과, 3 SKIP(위와 같은 MP4 검사). 화면 코드는 바꾸지 않아 브라우저 검사는 다시 하지 않았다.
 - **관측 (2026-10-31, 읽기 좋은 코드 리팩토링과 main 화이트박스 수정을 합친 뒤):**
   - Python unittest 737개 통과, 3 SKIP(테스트 FFmpeg를 지정하지 않은 MP4 검사 2, 실제 MP4 렌더 1)
   - Node 7개 통과
@@ -353,6 +357,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
+- 2026-10-31 수정: 일시중지가 남긴 대기 전체 요약(pending) 때문에 작업 초기화가 '전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.'로 막히던 결함. 초기화는 이제 대기 요청을 취소하고 진행한다. 회귀 테스트: `tests/test_whitebox_batch_upload.py`의 `test_paused_batch_with_waiting_derived_work_resets`.
 - 2026-10-31 화이트박스 검사로 수정한 주요 동작 변경(상세·회귀 테스트는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절):
   - 업로드 파일명: Windows 예약 이름 변형(`CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$)과 255 UTF-16 단위 초과(Linux는 255바이트 초과)는 거부한다. 한 파일의 저장 오류는 그 파일만 거부하고 나머지는 유지한다.
   - MP4 렌더 요청이 큐 제출 단계에서 실패하면 대기 상태로 남기지 않고 `failed`로 기록한다(단일·일괄 모두).

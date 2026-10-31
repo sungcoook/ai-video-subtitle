@@ -369,10 +369,15 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertTrue(value['available'])
         self.assertEqual(value['source_revision'], 1)
 
-    def test_pending_summary_blocks_destructive_reset(self):
-        """끝나지 않은 요약이 있으면 묶음 초기화 manifest 가 '전체 요약' 사유로 거부된다."""
+    def test_running_summary_blocks_destructive_reset(self):
+        """실행 중인 요약만 초기화를 '전체 요약' 사유로 막는다. 일시중지가 남긴 대기 요약은 막지 않는다."""
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='stopped' WHERE id=?", (self.bid,))
+        with self.assertRaises(DomainError) as error:
+            self.client.app.state.resetter.manifest(self.bid)
+        self.assertNotIn('전체 요약', str(error.exception))  # 대기 요약은 통과, 테스트 업로드 경로에서 멈춘다
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET state='running' WHERE state='pending'")
         with self.assertRaises(DomainError) as error:
             self.client.app.state.resetter.manifest(self.bid)
         self.assertIn('전체 요약', str(error.exception))
