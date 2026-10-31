@@ -116,13 +116,14 @@
 
     // ── 4. 단계 목록: 자막(0) → 목차(1) → 제목(2) → 요약(3) ──
     if (el('workflow-stages')) {
-      el('workflow-stages').hidden = !current || batch?.state === 'draft';
+      // 영상이 없거나 등록만 한 작업도 단계 목록을 늘 보인다(모두 '대기').
+      const idle = !current || batch?.state === 'draft';
       const phase = current?.workflow_phase || '';
       const done = current?.workflow_state === 'completed';
       const index = current?.state !== 'completed' ? 0 : phase.startsWith('summary') ? 3 : phase.startsWith('chapter_titles') ? 2 : 1;
       el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
         const pausedBatch = PAUSED_STATES.includes(batch?.state);
-        const status = done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
+        const status = idle ? 'waiting' : done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
         stageItem.dataset.state = status;
         // 서버 응답이 최근에 있었을 때만 맥박 애니메이션을 켠다(연결이 끊겼는데 진행 중처럼 보이지 않게).
         stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);

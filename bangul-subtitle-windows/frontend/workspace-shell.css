@@ -118,7 +118,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .setup .settings-section { padding:16px 16px 12px; }
  .setup .settings-action,.setup .progress-section { padding:12px 16px; }
  .queue-section .section-heading { margin-inline:16px; }
- .setup .queue-header { padding-inline:16px; }
  .result-top { flex-wrap:wrap; padding:12px 16px; gap:10px; }
  .file-navigation { flex-basis:100%; }
  .view-controls { margin-left:auto; }
@@ -341,7 +340,12 @@ dialog { border-radius: 20px; }
 .setup .upload-choice-menu button svg { width: 18px; height: 18px; }
 
 /* 사이드바 세 구역(작업 설정·영상 목록·처리 현황)은 같은 1px 구분선으로 나눈다.
-   처리 현황은 마지막 section이라 '.setup section:last-child { border: 0 }'에 윗선이 지워지므로 같은 구체성으로 되살린다.
-   영상 목록 머리('순서 · 파일명') 아래 선은 구역 구분이 아니므로 투명하게 둔다(두께 유지). */
+   처리 현황은 마지막 section이라 '.setup section:last-child { border: 0 }'에 윗선이 지워지므로 같은 구체성으로 되살린다. */
 .setup section.progress-section { border-top: 1px solid var(--color-divider); }
-.setup .queue-header { border-bottom-color: transparent; }
+/* 하단 실행 버튼(시작·일시중지·작업 중단) 아이콘은 TDS 아이콘 20px. 작업 중단의 빨간 네모가 작아 보이지 않게 한 쌍을 함께 키운다. */
+.setup .settings-action button svg { width: 20px; height: 20px; }
+/* 빈 화면 설명의 두 문장은 줄바꿈(
+)으로 나눈다(마침표 없이). */
+.empty-state p { white-space: pre-line; }
+/* 작업 중단 아이콘의 빨간 네모. CSP가 인라인 style을 막으므로 클래스로 칠한다(<use> 복제본에도 적용됨). */
+.stop-mark { fill: var(--color-stop-mark); stroke: none; }

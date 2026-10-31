@@ -31,7 +31,6 @@ button:disabled { opacity: .5; }
 progress, progress::-webkit-progress-bar { background: var(--color-divider); }
 progress::-webkit-progress-value { background: var(--color-primary); }
 .progress-label strong { color: var(--color-ink); }
-.queue-header { background: var(--color-surface-subtle); color: var(--color-label); border-color: var(--color-border); }
 .queue-row.selected { background: var(--color-selected); border-left: 3px solid var(--color-primary); padding-left: 5px; }
 .queue-row:hover { background: var(--color-surface-subtle); }
 .queue-name { background: transparent; color: var(--text); }

@@ -705,7 +705,7 @@ for (const theme of ['light', 'dark']) {
       expect(JSON.parse(restarts[1])).toEqual({
         allow_from_beginning: true
       });
-      await toast(page, '멈춘 곳부터 다시 시작했어요');
+      await toast(page, '멈춘 곳부터 다시 시작했습니다');
       await page.unroute('**/api/batches/*/restart');
       await page.locator('#generation-control').click();
       await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
@@ -750,7 +750,7 @@ for (const theme of ['light', 'dark']) {
       expect(resets).toBe(1);
       expect(await page.evaluate(() => state.batch?.state)).toBe('stopped');
       await page.locator('#generation-control').click();
-      await toast(page, '초기화가 완료됐습니다');
+      await toast(page, '작업을 중단했습니다');
       expect(await page.evaluate(() => state.batch)).toBeNull();
       // reset_failed·resetting 표시와 초기화 기능이 없는 경우.
       await page.evaluate(() => {
@@ -762,7 +762,7 @@ for (const theme of ['light', 'dark']) {
         updateControls();
       });
       await expect(page.locator('#start-reason')).toContainText('초기화가 완료되지 않았습니다');
-      await expect(page.locator('#generation-control-label')).toHaveText('작업 초기화');
+      await expect(page.locator('#generation-control-label')).toHaveText('작업 중단');
       await expect(page.locator('#start')).toBeDisabled();
       await page.evaluate(() => {
         state.config.capabilities.batch_reset = 0;
@@ -774,7 +774,7 @@ for (const theme of ['light', 'dark']) {
         updateControls();
       });
       await expect(page.locator('#start-label')).toHaveText('시작');
-      await expect(page.locator('#generation-control-label')).toHaveText('초기화 중');
+      await expect(page.locator('#generation-control-label')).toHaveText('중단 중');
       // 작업 스레드 오류·저장소 오류는 각자의 이유로 시작을 막는다.
       await page.evaluate(() => {
         state.batch = {
@@ -1019,7 +1019,7 @@ for (const theme of ['light', 'dark']) {
         state: 'processing'
       }, '방울이가 영상을 보면서 열심히 작업하고 있어요'], [{
         state: 'queued'
-      }, '대기 중'], [{
+      }, '처리 순서를 기다리고 있습니다'], [{
         state: 'stop_requested'
       }, '방울이가 하던 일을 정리하고 있어요'], [{
         state: 'stopped'
@@ -1031,7 +1031,7 @@ for (const theme of ['light', 'dark']) {
         }, job);
         await expect(page.locator('.empty-state h3')).toHaveText(title);
       }
-      await expect(page.locator('.empty-state p')).toContainText('이어서 만들어요');
+      await expect(page.locator('.empty-state p')).toContainText('이어서 처리합니다');
       // 일시중지 계열은 배경을 없앤 쉬는 방울이 그림을 보인다.
       await expect(page.locator('.processing-mascot')).toHaveAttribute('src', /bangwooli_resting\.png/);
       expect(await page.locator('.processing-mascot').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);

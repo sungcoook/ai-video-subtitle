@@ -210,11 +210,11 @@ function updateControls() {
 // ─── 시작·일시중지·재시작·초기화 ───
 
 /**
- * 시작 버튼 글자. 처리 단계(자막·목차·요약 등)가 늘어도 상태와 관계없이 '시작' 하나로 둔다(사용자 지시).
- * 진행 상태는 처리 현황이 보여 주고, 일시중지된 작업에서는 이 버튼이 재시작 동작을 한다.
+ * 시작 버튼 글자. 처리 단계(자막·목차·요약 등)와 관계없이 '시작'이고, 일시중지된 작업에서만 '재시작'이다(사용자 지시).
+ * 처리 중·정리 중 같은 진행 표시는 처리 현황이 맡는다.
  */
-function startLabel() {
-  return '시작';
+function startLabel(status) {
+  return status === 'stopped' ? '재시작' : '시작';
 }
 
 /**
@@ -227,14 +227,14 @@ function startLabel() {
 function updateGenerationControls(workerError) {
   const status = state.batch?.state;
   const supported = state.config?.capabilities?.checkpoint_control === 1;
-  $('start-label').textContent = startLabel();
+  $('start-label').textContent = startLabel(status);
   const reset = status === 'stopped' || status === 'reset_failed';
   let controlLabel = '일시중지';
   if (status === 'stop_requested') controlLabel = '일시중지 중';
-  else if (status === 'resetting') controlLabel = '초기화 중';
-  else if (reset) controlLabel = '작업 초기화';
+  else if (status === 'resetting') controlLabel = '중단 중';
+  else if (reset) controlLabel = '작업 중단';
   $('generation-control-label').textContent = controlLabel;
-  $('generation-control-icon').setAttribute('href', reset ? '#i-edit-undo' : '#i-pause-circle');
+  $('generation-control-icon').setAttribute('href', reset ? '#i-stop-circle' : '#i-pause-circle');
   $('generation-control').disabled = state.busy || !supported || !(status === 'running' || reset) || Boolean(reset && state.config?.capabilities?.batch_reset !== 1);
   if (status === 'stopped') $('start').disabled = state.busy || !supported || Boolean(workerError);
   if (status === 'stop_requested' || status === 'resetting' || status === 'reset_failed') $('start').disabled = true;
@@ -266,7 +266,7 @@ async function start() {
     renderQueue();
     renderProgress();
     renderResult();
-    toast('시작했어요. 진행 상황은 처리 현황에서 볼 수 있어요.');
+    toast('시작했습니다. 진행 상황은 처리 현황에서 확인할 수 있습니다.');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -297,7 +297,7 @@ async function restartGeneration() {
       state.batch = result;
       renderQueue();
       renderProgress();
-      toast('멈춘 곳부터 다시 시작했어요.');
+      toast('멈춘 곳부터 다시 시작했습니다.');
     }
   } catch (error) {
     toast(error.message, true);
@@ -344,7 +344,7 @@ async function controlGeneration() {
         state.busy = false;  // openBatch는 busy이면 아무것도 하지 않으므로 먼저 푼다
         await openBatch('');
         await refreshHistory();
-        toast('현재 작업의 초기화가 완료됐습니다.');
+        toast('작업을 중단했습니다.');
       }
     }
   } catch (error) {

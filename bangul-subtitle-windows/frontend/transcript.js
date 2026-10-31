@@ -38,28 +38,31 @@ function reviewCaptionText(value) {
   return content;
 }
 
-/** 결과가 없을 때 보일 빈 화면 제목·설명. 일시중지 계열 상태가 영상 상태 문구보다 우선한다. */
+/**
+ * 결과가 없을 때 보일 빈 화면 제목·설명. 일시중지 계열 상태가 영상 상태 문구보다 우선한다.
+ * 제목과 설명 모두 끝에 마침표를 두지 않는다(사용자 지시). 두 문장은 줄바꿈(\n)으로 나눈다.
+ */
 function emptyStateText(job) {
   let title = '아직 검토할 자막이 없어요';
-  let text = '왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요. 처리가 끝난 영상부터 바로 검토할 수 있어요.';
+  let text = '왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요\n처리가 끝난 영상부터 바로 검토할 수 있습니다';
   if (job) {
     if (job.state === 'completed') title = '인식된 자막이 없습니다';
     else if (job.state === 'failed') title = '영상 처리에 실패했습니다';
     else if (job.state === 'processing') title = '방울이가 영상을 보면서 열심히 작업하고 있어요';
-    else title = '대기 중';
-    let detail = '시작 버튼을 누르면 이름순으로 처리해요.';
-    if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다.';
-    else if (job.state === 'processing') detail = '진행 상황은 왼쪽 처리 현황에서 볼 수 있어요.';
+    else title = '처리 순서를 기다리고 있습니다';
+    let detail = '시작 버튼을 누르면 이름순으로 처리합니다';
+    if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다';
+    else if (job.state === 'processing') detail = '진행 상황은 왼쪽 처리 현황에서 확인할 수 있습니다';
     text = job.error || detail;
   }
-  // 일시중지 문구는 어느 처리 단계에서 멈췄든 같다. 서버 안내문(체크포인트 설명) 대신 해요체로 짧게 쓴다.
+  // 일시중지 문구는 어느 처리 단계에서 멈췄든 같다. 제목은 방울이 말투(해요체), 아래 설명은 합니다체로 쓴다.
   if (job?.state === 'stop_requested') {
     title = '방울이가 하던 일을 정리하고 있어요';
-    text = '지금 단계만 마무리하고 잠깐 쉴게요.';
+    text = '현재 단계를 마무리한 뒤 일시중지합니다';
   }
   if (job?.state === 'stopped') {
     title = '일시중지되어 방울이가 쉬고 있어요';
-    text = '재시작을 누르면 마무리한 부분부터 다시 이어서 만들어요.';
+    text = '재시작을 누르면 마무리한 부분부터 이어서 처리합니다';
   }
   return {title, text};
 }

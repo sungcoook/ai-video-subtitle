@@ -79,6 +79,7 @@
   --color-stage-pulse: var(--color-progress);
   --color-warning: #946200;
   --color-danger: #b42318;
+  --color-stop-mark: #f04452; /* TDS red-500: 작업 중단 아이콘의 네모 */
   --color-disabled-bg: #f2f4f6;
   --color-disabled-text: #b0b8c1;
   --color-diff-delete-bg: #fee4e2;
@@ -226,6 +227,7 @@
   --color-processing-active-surface: #1b2f47;
   --color-warning: #efd091;
   --color-danger: #ffb4b0;
+  --color-stop-mark: #f45452; /* TDS 다크 red-500 */
   --color-disabled-bg: #242424;
   --color-disabled-text: #858585;
   --color-disabled-border: #3c3c3c;

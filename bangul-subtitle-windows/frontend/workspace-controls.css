@@ -85,7 +85,6 @@
 .queue-section .section-heading { margin: 0 20px 8px; }
 .queue-section .count { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .queue-section .queue-completed { flex-shrink: 0; font-size: 11px; }
-.setup .queue-header { padding: 5px 20px; flex-shrink: 0; background: transparent; border-color: var(--color-divider); color: var(--color-muted); font-size: 11px; }
 .queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .setup .queue-row { min-height: 48px; padding: 8px 14px; gap: 8px; border: 0; border-bottom: 1px solid var(--color-divider); box-shadow: none; }
 .setup .queue-row:hover { background: var(--color-sidebar-surface); }

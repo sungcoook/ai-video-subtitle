@@ -11,7 +11,7 @@
 
 ## 상태표
 
-시작 버튼 글자는 모든 상태에서 `시작`이다(2026-10-31 사용자 지시). 아래 표는 버튼의 사용 가능 여부와 동작만 다룬다.
+시작 버튼 글자는 `시작`이고 stopped에서만 `재시작`이다. stopped·reset_failed의 보조 버튼은 `작업 중단`(진행 중 `중단 중`, 원 안 빨간 네모 아이콘)이다(2026-11-01 사용자 지시). 아래 표는 버튼의 사용 가능 여부와 동작만 다룬다.
 
 | 상태 | 시작/재시작 | 일시중지/초기화 |
 |---|---|---|
@@ -20,7 +20,7 @@
 | running | disabled | checkpoint_control 지원/요청 중 아님이면 primary |
 | 요청 전송 중 busy | 기존 조건대로 disabled | disabled·primary 해제 |
 | stop_requested | disabled·일시중지 처리 중 | disabled·일시중지 중 |
-| stopped | 기존 worker/지원 조건에 따라 primary(재시작 동작) | 기존 reset 지원 시 보조 초기화 |
+| stopped | 기존 worker/지원 조건에 따라 primary(재시작 동작) | 기존 reset 지원 시 보조 `작업 중단`(초기화 동작) |
 | resetting/reset_failed | disabled | 기존 초기화 중 disabled/실패 재시도 보조 행동 |
 | completed/failed/partial/interrupted | 기존 새 작업 정책 유지 | disabled |
 | 시작/중지/재시도 API 실패 | 원래 상태에 따라 복구 | 원래 상태에 따라 복구 |

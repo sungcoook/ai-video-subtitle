@@ -212,7 +212,7 @@ window.AnalysisUI = (() => {
     };
     $('analysis-status').textContent = (data?.error || phases[data?.phase] || labels[data?.status] || '목차 상태를 확인하고 있습니다.') + (data?.freshness === 'stale' ? ' · 저장 자막이 바뀌어 갱신이 필요합니다.' : '') + (structureChanged ? ' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.' : dirty() ? ' · 저장되지 않은 자막 수정은 반영되지 않습니다.' : '');
     // 일시중지된 작업의 차례 대기는 '쉬는 중'으로 알린다(재시작하면 이어서 생성).
-    if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) $('analysis-status').textContent = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 목차를 이어서 만들어요.';
+    if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) $('analysis-status').textContent = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 목차를 이어서 만듭니다.';
     $('analysis-status').classList.toggle('error', Boolean(data?.error));
     $('analysis-progress').hidden = !busy();
     $('analysis-progress').value = data?.progress || 0;
