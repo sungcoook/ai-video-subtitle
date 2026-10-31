@@ -146,7 +146,8 @@
         captionTrack = track;
         if (old) disposeTrack(old);
         replacingTrack = false;
-        el('cc-toggle').disabled = false;
+        // 서버 종료 중(작업 공간 잠금 뒤)에 늦게 도착한 자막 트랙은 버튼을 다시 켜지 않는다.
+        el('cc-toggle').disabled = document.body.classList.contains('server-stopping');
         el('cc-version').textContent = '';
         syncCaptionDisplay();
       }, { once: true });
