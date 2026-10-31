@@ -467,7 +467,8 @@ test('themes preserve workspace state and restore explicit preferences', async (
       check(theme + ': panels use the specified shadow', await page.evaluate(theme => {
         const s = getComputedStyle(document.querySelector('.setup')),
           r = getComputedStyle(document.querySelector('.results'));
-        return s.boxShadow !== 'none' && (theme === 'dark' ? s.boxShadow === r.boxShadow : s.boxShadow !== r.boxShadow);
+        // 라이트(TDS)는 카드에 그림자를 쓰지 않고 헤어라인으로 나눈다. 다크는 두 패널이 같은 그림자다.
+        return theme === 'dark' ? s.boxShadow !== 'none' && s.boxShadow === r.boxShadow : s.boxShadow === 'none' && r.boxShadow === 'none';
       }, theme));
       if (theme === 'dark') check('dark structural surfaces are neutral RGB', await page.evaluate(() => ['body', '.app-header', '.setup', '.results', '.result-top', '.result-bottom', '#subtitle-body', '.progress-section'].every(selector => {
         const c = getComputedStyle(document.querySelector(selector)).backgroundColor.match(/[\d.]+/g).map(Number);

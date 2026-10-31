@@ -829,7 +829,8 @@ for (const theme of ['light', 'dark']) {
         };
         updateControls();
       });
-      await expect(page.locator('#start-reason')).toContainText('새 작업을 만들어');
+      // 이미 시작한 작업에는 시작 안내 문구를 두지 않는다.
+      await expect(page.locator('#start-reason')).toHaveText('');
       // 재시작·정지 응답을 기다리는 동안 묶음이 바뀌면 새 선택을 덮어쓰지 않는다.
       await page.evaluate(async () => {
         state.batch = {

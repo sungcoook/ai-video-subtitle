@@ -231,13 +231,11 @@
     view.canvas.hidden = false;
     let wave;
     try {
-      const progressColor = getComputedStyle(view.host).getPropertyValue('--color-progress').trim() || '#84CC16';
       wave = WaveSurfer.create({
         container: view.canvas,
         height: view.host.id === 'current-waveform' ? 52 : 38,
         cspNonce: document.querySelector('meta[name=wave-style-nonce]')?.content,
-        waveColor: '#64748B',
-        progressColor,
+        ...waveColors(view.host),
         cursorWidth: 0,
         cursorColor: 'transparent',
         interact: false,
@@ -275,6 +273,20 @@
       }
     }
   }
+
+  /** 파형 색은 테마 토큰에서 읽는다(라이트: 회색 위 토스 블루, 다크: 회색 위 초록). */
+  function waveColors(host) {
+    const style = getComputedStyle(host);
+    return {
+      waveColor: style.getPropertyValue('--color-wave').trim() || '#64748B',
+      progressColor: style.getPropertyValue('--color-progress').trim() || '#84CC16'
+    };
+  }
+
+  // 테마를 바꾸면 이미 그린 파형은 다시 받지 않고 색만 새 테마로 칠한다.
+  new MutationObserver(() => {
+    for (const view of views.values()) if (view.wave) view.wave.setOptions(waveColors(view.host));
+  }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
   // ─── 파형 데이터 받기 ───
 

@@ -23,7 +23,7 @@ textarea,input { caret-color:var(--color-primary); }
 .file-navigation { display:flex; align-items:center; flex:1; min-width:0; gap:8px; margin:0; padding:0; border:0; background:transparent; }
 .file-title { gap:8px; }
 .file-title svg { color:var(--color-primary); width:18px; height:18px; }
-.file-title strong { font-size:17px; line-height:1.4; font-weight:650; letter-spacing:-.25px; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.file-title strong { font-size:17px; line-height:1.4; font-weight:650; letter-spacing:-.01em; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 #file-position { margin:0 2px 0 6px; color:var(--color-muted); }
 /* Existing previous/next actions: white line icons on a 32px circle in a 36px target. */
 .file-navigation .icon-button { width:36px; height:36px; margin-block:-3px; padding:9px; flex-shrink:0; border:2px solid transparent; border-radius:50%; background:var(--color-quick-action); background-clip:padding-box; color:var(--color-on-action); }
@@ -94,7 +94,7 @@ textarea,input { caret-color:var(--color-primary); }
 dialog { color:var(--color-ink); background:var(--color-surface); border-color:var(--color-border); border-radius:16px; box-shadow:var(--shadow-dialog); }
 dialog::backdrop { background:var(--backdrop-dialog); }
 .dialog-header { padding:20px 24px; background:var(--color-toolbar-surface); border-color:var(--color-border); }
-.dialog-header h2 { font-size:18px; letter-spacing:-.25px; }
+.dialog-header h2 { font-size:18px; letter-spacing:-.01em; }
 .dialog-header button { background:transparent; border:0; color:var(--color-label); }
 .diff-toolbar,.diff-column-head { background:var(--color-surface-subtle); border-color:var(--color-border); }
 .diff-toolbar button { background:var(--color-control); border-color:var(--color-control-border); }
@@ -165,7 +165,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .setup .interval-field { margin-top:8px; }
  .setup .interval-controls select { height:32px; }
  .setup .progress-section { padding-top:10px; padding-bottom:6px; }
- .setup .workflow-stages { gap:2px; margin-block:6px; }
+ .setup .workflow-stages { gap:2px; --stage-gap:2px; margin-block:6px; }
  .setup .workflow-stages li { line-height:16px; }
 }
 @media(prefers-reduced-motion:reduce) { button { transition:none; } button:active:not(:disabled) { transform:none; } }
@@ -225,7 +225,60 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 :root[data-theme=light] .view-controls button[aria-expanded=true],:root[data-theme=light] .result-top .overview-active,
 :root[data-theme=light] .chapter-jump.active,:root[data-theme=light] .player-options button[aria-pressed=true],
 :root[data-theme=light] .actions #batch-download-start,:root[data-theme=light] .notice { color: var(--color-on-selected); }
-:root[data-theme=light] .app-header { --color-control: #d1d6db; --color-control-border: #7e8794; --color-control-hover: #c4cad1; }
+:root[data-theme=light] .app-header { --color-control: #d1d6db; --color-control-border: #8b95a1; --color-control-hover: #c4cad1; --color-theme-thumb: #ffffff; --color-on-action: #4e5968; }
+/* 라이트 테마 스위치: TDS 스위치처럼 회색 트랙 위 흰 손잡이(그림자로 띄움), 해 아이콘은 회색 */
+:root[data-theme=light] .theme-toggle .theme-thumb { box-shadow: 0 1px 3px rgb(1 10 37 / 24%); }
+/* 라이트 도움말 말풍선: TDS 툴팁(grey-900 면, 흰 글자, shadow-2) */
+:root[data-theme=light] .model-tooltip { color: #ffffff; background: #191f28; border-color: #191f28; box-shadow: 0 4px 12px rgb(1 10 37 / 6%), 0 1px 2px rgb(1 10 37 / 4%); }
 :root[data-theme=light] .overview-close { box-shadow: inset 0 0 0 1px var(--color-chip-border); }
 /* Unavailable export rows read as muted text, not stacked gray tiles. */
 .download-menu button:disabled { background: transparent; }
+
+/* ─── TDS 컴포넌트 개편 (양 테마 공통 기하, 색은 토큰) ─── */
+/* 앱 바: 흰(다크 #141414) 상단 바와 1px 하단 경계로 작업 영역과 나눈다. */
+.app-header { border-bottom: 1px solid var(--color-header-line); }
+@media(min-width:761px) { .connection-status { background: var(--color-canvas); } }
+
+/* 모서리 사다리: 조작 12, 작은 조작 10, 카드 16~20, 칩·배지 999 */
+.setup select, .setup .drop-zone, .upload-choice-menu, .segment textarea, .review-media, #review-video { border-radius: var(--radius-control); }
+.setup .section-heading button, #subtitle-body .cue-jump, .chapter-jump, .transcript-chapter .chapter-jump,
+.download-menu button, .setup .processing-stage, .model-tooltip { border-radius: var(--radius-small); }
+.view-controls button, .overview-close { border-radius: var(--radius-pill); }
+.review-overview, .setup .queue, .download-menu { border-radius: 16px; }
+.setup .queue .queue-row, .setup .queue .queue-row.selected, .setup .queue .queue-row.selected:hover { border-radius: 12px; }
+.actions>button, .actions .download-wrap>button { border-radius: var(--radius-control); }
+dialog { border-radius: 20px; }
+#toast { border-radius: 14px; }
+@media(max-width:760px) { .panel { border-radius: 16px; } }
+
+/* 처리 단계: TDS progress-stepper. 노드(완료·진행 중·대기)와 연결선으로 순서를 보인다. */
+.setup .workflow-stages li { position: relative; padding-left: 20px; }
+.setup .workflow-stages li::before { content: ''; position: absolute; left: 2px; top: 50%; width: 10px; height: 10px; margin-top: -5px; box-sizing: border-box; border: 2px solid var(--color-step-idle); border-radius: 50%; background: var(--color-sidebar); }
+.setup .workflow-stages li:not(:last-child)::after { content: ''; position: absolute; left: 6.5px; top: calc(50% + 5px); width: 1px; height: calc(100% + var(--stage-gap, 4px) - 10px); background: var(--color-step-idle); }
+.setup .workflow-stages li[data-state=done]::before { border-color: var(--color-sidebar-success); background: var(--color-sidebar-success); }
+.setup .workflow-stages li[data-state=done]:not(:last-child)::after { background: var(--color-sidebar-success); }
+.setup .workflow-stages li[data-state=active]::before { border-color: var(--color-stage-pulse); background: var(--color-stage-pulse); box-shadow: 0 0 0 3px var(--color-step-glow); }
+.setup .workflow-stages li[data-state=failed]::before, .setup .workflow-stages li[data-state=blocked]::before { border-color: var(--color-danger); background: var(--color-danger); }
+/* 맥박은 단계 노드가 맡는다(상태 글자 옆 점은 쓰지 않는다). */
+.setup .workflow-stages [data-pulsing=true]::before { animation: processing-pulse 1.5s ease-in-out infinite; }
+.setup .workflow-stages [data-pulsing=true] small::before { content: none; }
+@media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true]::before { animation: none; } }
+
+/* 영상 상태: TDS badge(22px 높이 알약). 진행 중만 채운 파랑, 완료는 옅은 파랑, 대기는 회색. */
+.queue-row .status { padding: 3px 8px; border-radius: var(--radius-pill); line-height: 16px; font-weight: 600; }
+.setup .queue-row .status.completed { color: var(--color-sidebar-success); background: var(--color-badge-done-bg); }
+.setup .queue-row .status.processing { color: var(--color-badge-active-ink); background: var(--color-badge-active-bg); }
+.setup .queue-row .status.waiting { color: var(--color-badge-wait-ink); background: var(--color-badge-wait-bg); }
+.setup .queue-row.selected .status.completed, .setup .queue-row.selected .status.waiting { background: var(--color-surface); }
+
+/* 섹션 제목 옆 개수: TDS 개수 배지 */
+.queue-section .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: var(--radius-pill); color: var(--color-count-ink); background: var(--color-count-bg); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; vertical-align: 1px; }
+
+/* ─── 하단 행 맞춤 (양 테마 공통) ─── */
+/* 사이드바 실행 영역과 검토 하단 바의 버튼은 모두 40px(TDS M)이고, 두 바 모두 위아래 12px이라
+   패널 아래 끝에서 같은 높이에 버튼 줄이 놓인다. */
+.actions>button, .actions .download-wrap>button { height: 40px; }
+.setup .settings-action { position: relative; padding-top: 12px; padding-bottom: 12px; }
+/* 시작 안내 문구는 어떤 경우에도 화면에 보이지 않는다(사용자 지시). 화면 낭독기용 글자로만 남긴다. */
+.setup #start-reason { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (min-width: 761px) { .result-bottom { padding-top: 12px; padding-bottom: 12px; } }

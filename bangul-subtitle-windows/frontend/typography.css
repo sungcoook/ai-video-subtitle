@@ -55,3 +55,10 @@ button.primary:disabled { color: var(--color-disabled-text); background: var(--c
   .actions button { font-size: var(--text-caption); }
   .dialog-header p { font-size: var(--text-caption); }
 }
+
+/* ─── 자간 (TDS 타입 램프, 양 테마 공통) ─── */
+/* 크기·행간은 확정 사양을 그대로 두고 자간만 맞춘다: 제목류 -1%, 15px 본문 -0.5%, 13px 이하 라벨·캡션 0. */
+h2, .dialog-header h2, .overview-head h3 { letter-spacing: -.01em; }
+.segment-text, .segment textarea, .diff-cell, .whole-summary-content { letter-spacing: -.005em; }
+/* 시간·개수는 자릿수가 흔들리지 않게 고정폭 숫자 */
+#queue-count, #elapsed, .queue-completed, #segment-count, .cue-jump { font-variant-numeric: tabular-nums; }

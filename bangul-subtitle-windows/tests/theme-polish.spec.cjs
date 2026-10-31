@@ -159,10 +159,10 @@ test('themes share geometry and typography with an accessible sun moon switch', 
           const r = e.getBoundingClientRect();
           return e.getAttribute('role') === 'switch' && e.getAttribute('aria-label') === '다크 모드' && e.getAttribute('aria-checked') === String(theme === 'dark') && r.width === 56 && r.height === 36 && getComputedStyle(e.querySelector(theme === 'dark' ? '.theme-moon' : '.theme-sun')).display !== 'none';
         }, theme));
-        check(`${width} ${mode} ${theme}: sun and moon share the blue thumb and white icon`, await page.locator('.theme-thumb').evaluate(e => {
+        check(`${width} ${mode} ${theme}: switch knob follows the theme (light: TDS white knob, grey icon; dark: blue knob, white icon)`, await page.locator('.theme-thumb').evaluate((e, theme) => {
           const s = getComputedStyle(e);
-          return s.backgroundColor === 'rgb(25, 101, 211)' && s.color === 'rgb(255, 255, 255)';
-        }));
+          return theme === 'light' ? s.backgroundColor === 'rgb(255, 255, 255)' && s.color === 'rgb(78, 89, 104)' : s.backgroundColor === 'rgb(25, 101, 211)' && s.color === 'rgb(255, 255, 255)';
+        }, theme));
         if (mode === 'completed' || mode === 'menu') {
           check(`${width} ${mode} ${theme}: export buttons share size, padding and type without clipped labels`, await page.evaluate(() => {
             const a = document.querySelector('#download-toggle'),
@@ -179,10 +179,10 @@ test('themes share geometry and typography with an accessible sun moon switch', 
             b = getComputedStyle(document.querySelector('#compare'));
           return a.borderColor === b.borderColor && a.borderWidth === b.borderWidth && a.borderStyle === b.borderStyle && a.backgroundColor === b.backgroundColor && b.borderColor !== 'rgba(0, 0, 0, 0)';
         }));
-        if (theme === 'light') check(`${width} ${mode}: light sidebar stage text uses card ink or done blue and pulse uses waveform green`, await page.evaluate(() => {
+        if (theme === 'light') check(`${width} ${mode}: light sidebar stage text uses card ink or done blue and pulse uses the progress color`, await page.evaluate(() => {
           const es = [...document.querySelectorAll('.setup .workflow-stages li,.setup .workflow-stages small')].filter(e => e.getClientRects().length),
             root = getComputedStyle(document.documentElement);
-          return es.every(e => ['rgb(25, 31, 40)', 'rgb(27, 100, 218)'].includes(getComputedStyle(e).color)) && root.getPropertyValue('--color-stage-pulse').trim().toLowerCase() === root.getPropertyValue('--color-progress').trim().toLowerCase();
+          return es.every(e => ['rgb(25, 31, 40)', 'rgb(16, 101, 204)'].includes(getComputedStyle(e).color)) && root.getPropertyValue('--color-stage-pulse').trim().toLowerCase() === root.getPropertyValue('--color-progress').trim().toLowerCase();
         }));
         if (theme === 'dark') check(`${width} ${mode}: both neutral panels are gently brighter than canvas`, await page.evaluate(() => {
           const a = getComputedStyle(document.querySelector('.setup')),

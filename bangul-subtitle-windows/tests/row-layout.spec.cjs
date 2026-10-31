@@ -153,8 +153,8 @@ test('header copy and full-width caption selection preserve shared row geometry'
             expect(sample.content.right).toBeLessThanOrEqual(sample.row.right - 11);
             expect(sample.bodyOverflow).toBeLessThanOrEqual(1);
             expect(sample.pageOverflow).toBeLessThanOrEqual(1);
-            expect(sample.rowStyle.background).toBe(theme === 'light' ? 'rgb(225, 237, 255)' : 'rgb(27, 47, 71)');
-            expect(sample.rowStyle.shadow).toBe(`${theme === 'light' ? 'rgb(27, 100, 218)' : 'rgb(63, 128, 229)'} 1px 0px 0px 0px inset`);
+            expect(sample.rowStyle.background).toBe(theme === 'light' ? 'rgb(232, 243, 255)' : 'rgb(27, 47, 71)');
+            expect(sample.rowStyle.shadow).toBe(`${theme === 'light' ? 'rgb(49, 130, 246)' : 'rgb(63, 128, 229)'} 1px 0px 0px 0px inset`);
           }
         }
         if (!editing) await page.screenshot({

@@ -60,7 +60,7 @@
   font-size: 30px;
   font-weight: var(--weight-bold);
   line-height: 1.15;
-  letter-spacing: -.3px;
+  letter-spacing: -.02em; /* TDS h1: 큰 제목은 -2% */
   color: var(--color-primary);
   white-space: nowrap;
   overflow: hidden;

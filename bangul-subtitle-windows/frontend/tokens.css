@@ -3,7 +3,7 @@
  *
  * 다른 CSS 파일은 값을 직접 쓰지 않고 여기의 var(--…)를 쓴다. 색을 바꿀 때는 이 파일에서 역할 이름별로 바꾼다.
  * 테마: theme.js가 <html data-theme="dark">를 붙이면 아래 :root[data-theme="dark"] 값이 덮어쓴다.
- *   다크 테마는 색만 바꾸고, 크기·글꼴·파형 색은 라이트와 같다.
+ *   다크 테마는 색만 바꾸고, 크기·글꼴은 라이트와 같다. 라이트 색은 토스 디자인 시스템(TDS) 팔레트를 따른다(DESIGN.md).
  */
 /* Shared palette, typography, and control roles for the blue workspace. */
 /* ─── 글꼴 파일 (앱에 포함된 Pretendard 가변 글꼴) ─── */
@@ -19,15 +19,15 @@
   /* ─── 라이트 테마: 실행 버튼·보기 전환·경고·알림·영상·대화상자 ─── */
   color-scheme: light;
   --ui-color-scheme: light;
-  --color-action: #1b64da;
-  --color-action-hover: #1957c2;
-  --color-action-active: #194aa8;
+  --color-action: #1065cc;
+  --color-action-hover: #0d56bc;
+  --color-action-active: #0c4b97;
   --color-on-action: #ffffff;
   --color-theme-thumb: #1965d3;
   --color-view-surface: #f2f4f6;
-  --color-view-border: #c5cbd3;
+  --color-view-border: #d1d6db;
   --color-view-ink: #333d4b;
-  --color-view-active-border: #1b64da;
+  --color-view-active-border: #3182f6;
   --color-warning-surface: #fff8ee;
   --color-warning-ink: #9b5515;
   --color-warning-border: #f2ddbf;
@@ -38,100 +38,101 @@
   --color-toast-surface: #191f28;
   --color-toast-error: #b42318;
   --color-video-surface: #191f28;
-  --shadow-dialog: 0 20px 48px rgb(0 0 0 / 14%);
-  --backdrop-dialog: rgb(0 0 0 / 40%);
-  --backdrop-segment: rgb(0 0 0 / 25%);
+  --shadow-dialog: 0 12px 32px rgb(1 10 37 / 10%), 0 2px 6px rgb(1 10 37 / 6%);
+  --backdrop-dialog: rgb(0 0 0 / 56%);
+  --backdrop-segment: rgb(0 0 0 / 56%);
 
   /* ─── 포커스·사이드바 선택·빠른 작업 ─── */
-  --shadow-sidebar: 0 1px 2px rgb(0 0 0 / 4%);
-  --color-focus: var(--color-primary);
-  --color-sidebar-focus: #1a56db;
+  --shadow-sidebar: none;
+  --color-focus: #3182f6;
+  --color-sidebar-focus: #3182f6;
   --color-sidebar-selected-border: #1a56db;
   --color-quick-action: var(--color-action);
   --color-quick-action-hover: var(--color-action-hover);
   --color-quick-action-active: var(--color-action-active);
-  --color-selected-edge: var(--color-primary);
+  --color-selected-edge: #3182f6;
 
   /* ─── 글꼴과 기본 팔레트: 주 색, 면, 글자, 테두리, 상태, 원본 비교, 사이드바, 입력 제어 ─── */
   --font-ui: 'Pretendard Variable', 'Malgun Gothic', 'Segoe UI', sans-serif;
   --font-code: Consolas, 'Pretendard Variable', monospace;
-  --color-primary: #1b64da;
-  --color-primary-hover: #1957c2;
-  --color-primary-active: #194aa8;
-  --color-selected: #e1edff;
+  --color-primary: #1065cc;
+  --color-primary-hover: #0d56bc;
+  --color-primary-active: #0d56bc;
+  --color-selected: #e8f3ff;
   --color-accent: #0e8cb5;
-  --color-canvas: #eef0f3;
+  --color-canvas: #f2f4f6;
   --color-surface: #ffffff;
   /* Resolve at the theme root, before sidebar controls remap surface/border. */
   --color-panel-surface: var(--color-surface);
-  --color-panel-border: #e5e8eb;
-  --color-surface-subtle: #f4f6f8;
+  --color-panel-border: rgb(0 0 0 / 8%);
+  --color-surface-subtle: #f9fafb;
   --color-ink: #191f28;
-  --color-label: #333d4b;
-  --color-muted: #5f6a78;
+  --color-label: #4e5968;
+  --color-muted: #676c7c;
   --color-border: #e5e8eb;
   --color-divider: #f2f4f6;
-  --color-success: #1b64da;
-  --color-workflow-done: #1b64da;
+  --color-success: #1065cc;
+  --color-workflow-done: #1065cc;
   --color-processing-active-surface: #e8f3ff;
-  --color-progress: #84CC16;
+  --color-progress: #3182f6;
+  --color-wave: #b0b8c1;
   --color-stage-pulse: var(--color-progress);
   --color-warning: #946200;
   --color-danger: #b42318;
   --color-disabled-bg: #f2f4f6;
-  --color-disabled-text: #8b95a1;
+  --color-disabled-text: #b0b8c1;
   --color-diff-delete-bg: #fee4e2;
   --color-diff-delete-text: #a22e28;
   --color-diff-insert-bg: #dcfae6;
   --color-diff-insert-text: #11663e;
   --color-sidebar: #ffffff;
   --color-sidebar-surface: #f2f4f6;
-  --color-sidebar-selected: #e1edff;
+  --color-sidebar-selected: #e8f3ff;
   --color-sidebar-ink: #191f28;
-  --color-sidebar-muted: #5f6a78;
+  --color-sidebar-muted: #676c7c;
   --color-sidebar-border: #8b95a1;
   --color-sidebar-divider: #f2f4f6;
-  --color-summary-surface: #f4f6f8;
-  --color-chapters-surface: #f2f4f6;
+  --color-summary-surface: #f9fafb;
+  --color-chapters-surface: #f9fafb;
   --color-toolbar-surface: #ffffff;
-  --color-header: transparent;
+  --color-header: #ffffff;
   --color-control: #f2f4f6;
   --color-control-hover: #e5e8eb;
-  --color-control-border: #c5cbd3;
+  --color-control-border: #d1d6db;
   --color-tab-track: #f2f4f6;
-  --color-tab-active: #e1edff;
+  --color-tab-active: #e8f3ff;
   --color-disabled-border: #e5e8eb;
   --color-sidebar-progress: var(--color-sidebar);
   --color-sidebar-progress-fill: var(--color-sidebar-accent);
-  --color-sidebar-accent: #1b64da;
+  --color-sidebar-accent: #1065cc;
   --color-sidebar-selected-hover: #e5e8eb;
   --color-sidebar-disabled-bg: #f2f4f6;
   --color-sidebar-disabled-text: #4e5968;
   --color-sidebar-disabled-border: #e5e8eb;
-  --color-sidebar-success: #1b64da;
+  --color-sidebar-success: #1065cc;
   --color-sidebar-warning: #946200;
   --color-sidebar-danger: #b42318;
   --color-sidebar-stage: transparent;
-  --color-sidebar-active-surface: #e1edff;
+  --color-sidebar-active-surface: #e8f3ff;
   --color-sidebar-active-ink: #191f28;
   --color-sidebar-error-surface: #ffe9ed;
   --color-sidebar-error-ink: #a11b32;
-  --color-sidebar-action-surface: #1b64da;
-  --color-sidebar-action-hover: #1957c2;
+  --color-sidebar-action-surface: #1065cc;
+  --color-sidebar-action-hover: #0d56bc;
   --color-sidebar-action-ink: #ffffff;
-  --color-sidebar-action-active: #194aa8;
+  --color-sidebar-action-active: #0c4b97;
   --color-sidebar-scrollbar: #d1d6db;
   --color-menu-surface: #ffffff;
   --color-option-surface: #ffffff;
   --color-option-ink: #191f28;
   --color-scrollbar: #d1d6db;
-  --color-connection: #1b64da;
+  --color-connection: #1065cc;
   --color-danger-surface: #fff1f1;
   /* ─── 그림자·움직임 곡선·대화상자 덮개 ─── */
-  --shadow-panel: 0 1px 3px rgb(0 0 0 / 5%);
+  --shadow-panel: none;
   --ease-interface: cubic-bezier(.23, 1, .32, 1);
-  --shadow-menu: 0 2px 8px rgb(0 0 0 / 6%), 0 12px 32px rgb(0 0 0 / 10%);
-  --shadow-toast: 0 6px 20px rgb(0 0 0 / 16%);
+  --shadow-menu: 0 4px 12px rgb(1 10 37 / 6%), 0 1px 2px rgb(1 10 37 / 4%);
+  --shadow-toast: 0 8px 24px rgb(1 10 37 / 16%);
   --overlay-dialog: rgb(31 41 55 / 40%);
   /* ─── 간격·모서리·제어 높이 ─── */
   --space-1: 4px;
@@ -140,8 +141,11 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --radius-control: 8px;
-  --radius-panel: 18px;
+  /* TDS 모서리 사다리: 조작 M(36~40px) 12, S(≤32px) 10, 카드 20, 칩·배지 999 */
+  --radius-control: 12px;
+  --radius-small: 10px;
+  --radius-panel: 20px;
+  --radius-pill: 999px;
   --control-height: 36px;
   --primary-height: 40px;
   /* ─── 글자 크기·굵기·줄 높이 ─── */
@@ -174,15 +178,27 @@
   --danger: var(--color-danger);
   --radius: var(--radius-control);
   /* ─── 사이드바 바탕·칩 테두리·선택 글자·선택 상자 화살표 ─── */
-  --color-sidebar-well: #f4f6f8;
+  --color-sidebar-well: #f9fafb;
   /* Light-only roles: visible chip edges and body-ink text on light-blue selections (Toss reference). */
-  --color-chip-border: #c5cbd3;
-  --color-chip-border-hover: #a9b1bb;
+  /* TDS 컴포넌트 색(라이트): 단계 표시·상태 배지·개수 배지·앱 바 경계 */
+  --color-step-idle: #d1d6db;
+  --color-step-glow: #e8f3ff;
+  --color-badge-done-bg: #e8f3ff;
+  --color-badge-active-bg: #1065cc;
+  --color-badge-active-ink: #ffffff;
+  --color-badge-wait-bg: #f2f4f6;
+  --color-badge-wait-ink: #4e5968;
+  --color-badge-fail-bg: #fff0f1;
+  --color-count-bg: #f2f4f6;
+  --color-count-ink: #4e5968;
+  --color-header-line: #e5e8eb;
+  --color-chip-border: #d1d6db;
+  --color-chip-border-hover: #b0b8c1;
   --color-on-selected: #191f28;
   --color-sidebar-pressed: #d1d6db;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --color-sidebar-hover: #eef1f4;
+  --color-sidebar-hover: #f2f4f6;
 }
 
 /* Colors change by role; geometry, typography and waveform colors stay shared. */
@@ -293,6 +309,22 @@
   --color-selected-edge: #3f80e5;
   --color-sidebar-hover: #1b67d3;
   --color-panel-border: #363636;
+  /* TDS 컴포넌트 색(다크) */
+  --color-step-idle: #4a4a4a;
+  --color-step-glow: rgb(52 133 250 / 25%);
+  --color-badge-done-bg: rgb(120 175 255 / 14%);
+  --color-badge-active-bg: #1965d3;
+  --color-badge-active-ink: #ffffff;
+  --color-badge-wait-bg: #2a2a2a;
+  --color-badge-wait-ink: #b8b8b8;
+  --color-badge-fail-bg: #442c32;
+  --color-count-bg: #2a2a2a;
+  --color-count-ink: #d4d4d4;
+  --color-header-line: #262626;
+  /* 다크 파형 진행색은 TDS 다크 blue-500(#3485FA), 미진행은 중립 회색. 스위치 손잡이는 다크 값으로 고정한다. */
+  --color-progress: #3485fa;
+  --color-wave: #64748b;
+  --color-theme-thumb: #1965d3;
   --color-sidebar-well: #262626;
   --color-sidebar-action-active: #0d4ba9;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -302,8 +334,8 @@
 /* ─── ::backdrop 직접 값 ─── */
 /* Chrome 122 미만(배포 Chrome 94)은 ::backdrop 이 :root 의 사용자 정의 속성을 물려받지 않는다 → 위 값과 같게 직접 둔다. */
 ::backdrop {
-  --backdrop-dialog: rgb(0 0 0 / 40%);
-  --backdrop-segment: rgb(0 0 0 / 25%);
+  --backdrop-dialog: rgb(0 0 0 / 56%);
+  --backdrop-segment: rgb(0 0 0 / 56%);
 }
 :root[data-theme="dark"] ::backdrop {
   --backdrop-dialog: rgb(0 0 0 / 60%);

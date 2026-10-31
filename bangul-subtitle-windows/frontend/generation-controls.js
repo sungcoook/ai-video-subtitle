@@ -143,7 +143,8 @@ function startReason(workerError, flags, interval) {
   const {active, draft, selectedModel, available} = flags;
   if (workerError) return workerError;
   if (active) return '현재 작업이 끝난 후 새 작업을 시작할 수 있습니다.';
-  if (!draft) return '새 영상을 처리하려면 새 작업을 만들어주세요.';
+  // 이미 시작한 작업은 안내 문구 없이 둔다(사용자 지시로 '새 작업을 만들어주세요' 안내 삭제).
+  if (!draft) return '';
   if (!selectedModel) return '모델을 선택해주세요.';
   if (!available) return `${selectedModel.label} 모델의 로컬 파일이 없습니다. download_models.bat으로 준비해주세요.`;
   if (Number.isNaN(interval)) return '자막 구간 단위를 1~60초로 입력해주세요.';

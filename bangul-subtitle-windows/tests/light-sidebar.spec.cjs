@@ -129,7 +129,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         height,
         levels
       });
-      check(width + ': shared sidebar typography follows dark baseline', levels.every((s, i) => s.size === ['15px', '12px', '13px', '12px', '15px', '15px', '13px', '12px', '12px', '12px', '11px', '11px', '11px'][i] && s.weight === ['600', '400', '600', '600', '600', '600', '400', '400', '600', '600', '400', '400', '400'][i]), levels);
+      check(width + ': shared sidebar typography follows dark baseline', levels.every((s, i) => s.size === ['15px', '12px', '13px', '12px', '15px', '15px', '13px', '12px', '12px', '12px', '11px', '11px', '11px'][i] && s.weight === ['600', '400', '600', '600', '600', '600', '400', '400', '600', '600', '600', '400', '400'][i]), levels);
       check(width + ': all models lock after start, Large remains checked', await page.locator('[data-model]').evaluateAll(es => es.every(e => e.disabled) && es.find(e => e.dataset.model === 'turbo').getAttribute('aria-checked') === 'true'));
       check(width + ': locked model and interval keep 1px borders without shadows; video rows have no white enclosure (only the selected row carries its blue ring)', await page.evaluate(() => {
         const es = ['[data-model=turbo]', '#interval-select'].map(q => getComputedStyle(document.querySelector(q)));
@@ -149,12 +149,12 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         const off = await page.locator('.setup button:not(:disabled):not([aria-checked=true]):not(.primary):not(.queue-name)').evaluateAll(es => es.filter(e => e.getClientRects().length && !e.matches(':hover')).map(e => {
           const s = getComputedStyle(e);
           return [e.id || e.className || e.textContent.trim(), s.backgroundColor, s.borderColor, s.boxShadow];
-        }).filter(([, b, c, sh]) => !(b === 'rgb(242, 244, 246)' && c === 'rgb(197, 203, 211)' && sh === 'none')));
+        }).filter(([, b, c, sh]) => !(b === 'rgb(242, 244, 246)' && c === 'rgb(209, 214, 219)' && sh === 'none')));
         check(width + ': enabled secondary buttons are gray chips with a visible edge', off.length === 0, off);
       }
       check(width + ': selected model is a light-blue chip with a blue edge and body-ink text', await page.locator('.model-grid [aria-checked=true]').evaluate(e => {
         const s = getComputedStyle(e);
-        return s.backgroundColor === 'rgb(225, 237, 255)' && s.borderTopColor === 'rgb(27, 100, 218)' && s.color === 'rgb(25, 31, 40)';
+        return s.backgroundColor === 'rgb(232, 243, 255)' && s.borderTopColor === 'rgb(16, 101, 204)' && s.color === 'rgb(25, 31, 40)';
       }));
       const action = page.locator('#new-batch');
       await action.hover();
@@ -233,7 +233,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
             danger: root.getPropertyValue('--color-danger').trim()
           };
         });
-        check(width + ' ' + theme + ': waveform remains independently green', palette.wave.toLowerCase() === '#84cc16', palette);
+        check(width + ' ' + theme + ': waveform progress is Toss blue in both themes', palette.wave.toLowerCase() === (theme === 'light' ? '#3182f6' : '#3485fa'), palette);
         if (theme === 'dark') {
           check(width + ': dark success, connection, completion and insert use blue roles', ['success', 'connection', 'done', 'insert', 'sidebar'].every(k => palette[k] === '#78afff') && palette.insertBg === '#1b2f47');
           check(width + ': dark warning and failure keep their meaning', palette.warning === '#efd091' && palette.danger === '#ffb4b0');
@@ -250,7 +250,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           check(width + ': rendered dark connection and completed stage status are blue', await page.evaluate(() => {
             const color = 'rgb(120, 175, 255)',
               done = document.querySelector('.workflow-stages [data-state=done] small'),
-              active = document.querySelector('.workflow-stages [data-state=active] small');
+              active = document.querySelector('.workflow-stages [data-state=active]');
             return getComputedStyle(document.querySelector('.dot.connected')).backgroundColor === color && !!done && getComputedStyle(done).color === color && !!active && getComputedStyle(active, '::before').backgroundColor === color;
           }));
           await page.evaluate(() => {
@@ -264,7 +264,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           });
           check(width + ': rendered dark diff insertion is blue', await page.locator('#qa-insert ins').evaluate(e => getComputedStyle(e).color === 'rgb(120, 175, 255)' && getComputedStyle(e).backgroundColor === 'rgb(27, 47, 71)'));
           await page.locator('#qa-insert').evaluate(e => e.remove());
-        } else check(width + ': light success and connection use the primary blue; diff insertion stays green', palette.success === '#1b64da' && palette.connection === '#1b64da' && palette.insert === '#11663e');
+        } else check(width + ': light success and connection use the primary blue; diff insertion stays green', palette.success === '#1065cc' && palette.connection === '#1065cc' && palette.insert === '#11663e');
         await page.evaluate(() => {
           state.batch.state = 'running';
           const j = state.batch.jobs[0];
@@ -281,9 +281,10 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           reducedMotion: 'no-preference'
         });
         check(width + ' ' + theme + ': only active stage has a smooth status pulse in theme color', await page.evaluate(theme => {
-          const active = document.querySelector('.workflow-stages [data-pulsing=true] small'),
+          // 맥박은 TDS 단계 노드(li::before)가 맡는다.
+          const active = document.querySelector('.workflow-stages [data-pulsing=true]'),
             p = getComputedStyle(active, '::before');
-          return !!active && document.querySelectorAll('.workflow-stages [data-pulsing=true]').length === 1 && p.backgroundColor === (theme === 'light' ? 'rgb(132, 204, 22)' : 'rgb(120, 175, 255)') && p.animationName === 'processing-pulse' && p.animationDuration === '1.5s' && p.animationTimingFunction === 'ease-in-out';
+          return !!active && document.querySelectorAll('.workflow-stages [data-pulsing=true]').length === 1 && getComputedStyle(active.querySelector('small'), '::before').content === 'none' && p.backgroundColor === (theme === 'light' ? 'rgb(49, 130, 246)' : 'rgb(120, 175, 255)') && p.animationName === 'processing-pulse' && p.animationDuration === '1.5s' && p.animationTimingFunction === 'ease-in-out';
         }, theme));
         await page.emulateMedia({
           reducedMotion: 'reduce'
