@@ -339,3 +339,9 @@ dialog { border-radius: 20px; }
 .setup .upload-choice-menu button { height: 40px; gap: 6px; border: 1px solid var(--color-view-border); border-radius: 10px; background: var(--color-view-surface); color: var(--color-ink); font-weight: 600; }
 .setup .upload-choice-menu button:hover:not(:disabled) { background: var(--color-control-hover); border-color: var(--color-view-border); }
 .setup .upload-choice-menu button svg { width: 18px; height: 18px; }
+
+/* 사이드바 세 구역(작업 설정·영상 목록·처리 현황)은 같은 1px 구분선으로 나눈다.
+   처리 현황은 마지막 section이라 '.setup section:last-child { border: 0 }'에 윗선이 지워지므로 같은 구체성으로 되살린다.
+   영상 목록 머리('순서 · 파일명') 아래 선은 구역 구분이 아니므로 투명하게 둔다(두께 유지). */
+.setup section.progress-section { border-top: 1px solid var(--color-divider); }
+.setup .queue-header { border-bottom-color: transparent; }
