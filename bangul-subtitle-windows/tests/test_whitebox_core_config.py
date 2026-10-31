@@ -236,6 +236,21 @@ class HistoryBasisTests(unittest.TestCase):
             db.execute("INSERT INTO summary_runs VALUES ('j1','queued')")
             self.assertEqual(History.busy(db), {self.bid})
 
+    def test_paused_batch_with_waiting_derived_work_can_be_trashed(self):
+        """일시중지 묶음의 대기 목차·요약은 삭제를 막지 않는다. 실행 중이거나 다른 상태의 대기 요청은 막는다."""
+        with self.store.connection() as db:
+            db.execute('CREATE TABLE summary_runs (job_id TEXT, state TEXT)')
+            db.execute("INSERT INTO summary_runs VALUES ('j1','queued')")
+            for batch_state, run_state, busy in (('stopped', 'queued', set()), ('stopped', 'pending', set()),
+                                                 ('stopped', 'running', {self.bid}),
+                                                 ('completed', 'pending', {self.bid})):
+                db.execute('UPDATE batches SET state=?', (batch_state,))
+                db.execute('UPDATE summary_runs SET state=?', (run_state,))
+                self.assertEqual(History.busy(db), busy, (batch_state, run_state))
+            db.execute("UPDATE batches SET state='stopped'")
+            db.execute("UPDATE summary_runs SET state='queued'")
+        self.assertEqual(History(self.store).change('delete', [self.bid])['changed'], 1)
+
     def test_change_validation(self):
         history = History(self.store)
         for ids in ([], ['a', 'a'], [''], [1], ['x' * 129]):

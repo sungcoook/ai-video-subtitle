@@ -279,6 +279,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
             instance_lock(data)                       같은 데이터 폴더의 두 번째 프로세스 차단
               └─ Store(workspace.sqlite3)             스키마 생성·마이그레이션
+                   ├─ store.relocate_media()          작업 폴더를 옮겼으면 영상·렌더 경로를 새 위치로
                    ├─ ResetJobs(store) .recover()     중단된 작업 초기화를 먼저 마무리
                    ├─ store.recover()                 처리 중이던 작업을 stopped/failed 로 정리
                    └─ Worker(store)                   단일 처리 스레드(아직 시작 안 함)
@@ -302,6 +303,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 settings.uploads.mkdir(parents=True, exist_ok=True)
                 settings.outputs.mkdir(parents=True, exist_ok=True)
                 store = Store(settings.data / 'workspace.sqlite3')
+                store.relocate_media(settings.uploads, settings.outputs)
                 from .reset_jobs import ResetJobs
                 resetter = ResetJobs(store, settings)
                 resetter.recover()

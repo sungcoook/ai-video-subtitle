@@ -11,6 +11,8 @@ history.py - 작업 기록 관리(휴지통으로 옮기기·복원)와 "숨긴 
      적을 뿐이고, 영상·원본 자막·결과·파일은 지우지 않는다. 복원하면 NULL 로 되돌린다.
   2. 처리·생성·다운로드가 진행 중이거나 대기 중인 묶음은 휴지통으로 옮길 수 없다(busy).
      busy 는 DB 상태(History.busy)와 메모리 상태(runtime_busy: ZIP 작업·구간 재인식)를 합친다.
+     단, 일시중지(stopped)된 묶음의 대기 목차·요약은 busy 가 아니다. 일시중지가 남은 단계를 대기로
+     남기므로, 그것까지 막으면 일시중지한 작업을 영영 정리할 수 없다(복원 후 재시작하면 이어서 처리된다).
   3. 변경은 BEGIN IMMEDIATE 안에서 busy 를 다시 계산한 뒤 한 번에 적용한다(검사와 쓰기 사이 경합 차단).
 
 의존: errors.DomainError, pydantic
@@ -96,7 +98,9 @@ class History:
             if table in tables:
                 busy.update(row['batch_id'] for row in db.execute(
                     f'SELECT DISTINCT j.batch_id FROM {table} r JOIN jobs j ON j.id=r.job_id '
-                    f'WHERE r.state IN {BUSY_DERIVED_STATES}'))
+                    'JOIN batches b ON b.id=j.batch_id '
+                    # 일시중지 묶음은 실행 중(running)만 busy. 대기 요청은 Worker 가 가져가지 않는다.
+                    f"WHERE r.state='running' OR (r.state IN {BUSY_DERIVED_STATES} AND b.state<>'stopped')"))
         for job_id in jobs:
             row = db.execute('SELECT batch_id FROM jobs WHERE id=?', (job_id,)).fetchone()
             if row:

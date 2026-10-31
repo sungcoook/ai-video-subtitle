@@ -427,6 +427,36 @@ class RecoverTests(StoreBase):
         self.store.recover()
         self.assertEqual((self.store.job('a')['state'], self.store.batch(bid)['state']), ('stopped', 'stopped'))
 
+    def test_relocate_media_after_workspace_move(self):
+        """작업 폴더를 옮긴 DB: 정해진 새 위치에 파일이 있는 영상·렌더 경로만 고친다."""
+        uploads, outputs = self.root / 'uploads', self.root / 'outputs'
+        old = self.root / 'old-workspace'
+        bid = self.batch('a', 'b', 'c', start=False)
+        paths = dict(a=old / 'uploads' / bid / 'a' / 'a.mp4',   # 묶음 업로드
+                     b=old / 'uploads' / 'b.mp4',               # 옛 평면 업로드
+                     c=old / 'uploads' / bid / 'c' / 'c.mp4')   # 새 위치에도 없음 → 그대로
+        with self.store.connection() as db:
+            for jid, path in paths.items():
+                db.execute('UPDATE jobs SET path=? WHERE id=?', (str(path), jid))
+        (uploads / bid / 'a').mkdir(parents=True)
+        (uploads / bid / 'a' / 'a.mp4').write_bytes(b'a')
+        (uploads / 'b.mp4').write_bytes(b'b')
+        self.completed('e')
+        render, _ = self.store.create_render('e', 0)
+        self.store.update_render(render['id'], 'completed', path=old / 'outputs' / render['id'] / 'subtitled.mp4')
+        (outputs / render['id']).mkdir(parents=True)
+        (outputs / render['id'] / 'subtitled.mp4').write_bytes(b'mp4')
+        with patch('backend.app.store.is_link', return_value=True):
+            self.assertEqual(self.store.relocate_media(uploads, outputs), 0)   # 링크는 연결하지 않는다
+        self.assertEqual(self.store.relocate_media(uploads, outputs), 3)
+        self.assertEqual(self.store.job('a')['path'], str((uploads / bid / 'a' / 'a.mp4').absolute()))
+        self.assertEqual(self.store.job('b')['path'], str((uploads / 'b.mp4').absolute()))
+        self.assertEqual(self.store.job('c')['path'], str(paths['c']))
+        self.assertEqual(self.store.job('e')['path'], str(self.source))         # 있는 파일은 그대로
+        self.assertEqual(self.store.render(render['id'])['path'],
+                         str((outputs / render['id'] / 'subtitled.mp4').absolute()))
+        self.assertEqual(self.store.relocate_media(uploads, outputs), 0)       # 다시 불러도 안전
+
     def test_schema_reopen_is_idempotent(self):
         self.completed()
         again = Store(self.store.path)

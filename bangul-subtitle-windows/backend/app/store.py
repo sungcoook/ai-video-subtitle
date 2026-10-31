@@ -26,6 +26,7 @@ store.py - 작업 묶음·영상·자막·저장본·렌더를 SQLite(workspace.
 의존: store_schema, history, subtitle_results, subtitle_exports, segmentation, segment_edits, config
 """
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -35,12 +36,14 @@ from pathlib import Path, PurePosixPath
 
 from .config import MODEL_REPOS
 from .errors import DomainError, JobStopped
+from .file_safety import SAFE_IDENTIFIER, is_link
 from .history import ensure_batch_visible, ensure_job_visible
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
 from .store_schema import migrate
 from .subtitle_exports import export_text
 from .subtitle_results import prepare_generated_segments, validate_generated_segments
+from .upload_storage import validate_upload_name
 
 __all__ = ['DomainError', 'JobStopped', 'Store', 'export_text', 'natural_key', 'safe_relative']
 
@@ -187,6 +190,52 @@ class Store:
             db.execute("UPDATE batches SET state='interrupted' WHERE state='running'")
             db.execute("UPDATE renders SET state='failed',error=? WHERE state IN ('queued','rendering')",
                        ('앱 재시작으로 렌더링이 중단되었습니다. 다시 요청해주세요.',))
+
+    def relocate_media(self, uploads, outputs):
+        """작업 폴더(workspace)를 옮긴 뒤 옛 위치를 가리키는 영상·렌더 경로를 새 위치로 고친다(서버 시작 때 한 번).
+
+        호출: main.lifespan (Store 생성 직후)
+        입력: uploads·outputs - 지금 설정의 업로드·출력 폴더(settings.uploads·outputs)
+        출력: 고친 행 수
+        왜: jobs.path·renders.path 는 절대 경로라 DB 를 다른 폴더로 옮기면 옛 위치를 가리킨다. 그러면
+            재시작('재시작할 원본 영상 파일이 없습니다')·작업 초기화(소유 경로 아님)·재생·렌더가 모두 막힌다.
+        주의: 기록된 파일이 없고, 옛 경로의 끝부분(앱이 만든 폴더 구조)이 DB 의 ID·이름과 같으며, 새 위치에
+              링크가 아닌 일반 파일이 있을 때만 바꾼다. 다른 곳의 파일을 추측해 연결하지 않는다.
+        """
+        uploads, outputs = Path(uploads).absolute(), Path(outputs).absolute()
+        changed = 0
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            for job in db.execute('SELECT id,batch_id,name,path FROM jobs').fetchall():
+                old = Path(job['path'])
+                if old.is_file() or not SAFE_IDENTIFIER.fullmatch(job['id']):
+                    continue
+                grouped = (job['batch_id'], job['id'], job['name'])
+                if old.parts[-3:] == grouped and SAFE_IDENTIFIER.fullmatch(job['batch_id']):
+                    try:
+                        validate_upload_name(job['name'])
+                    except DomainError:
+                        continue
+                    target = uploads.joinpath(*grouped)
+                elif old.stem == job['id']:
+                    target = uploads / old.name     # 옛 평면 업로드 uploads/<영상 ID>.<확장자>
+                else:
+                    continue
+                if _moved_file(target):
+                    db.execute('UPDATE jobs SET path=? WHERE id=?', (str(target), job['id']))
+                    changed += 1
+            for render in db.execute('SELECT id,path FROM renders WHERE path IS NOT NULL').fetchall():
+                old = Path(render['path'])
+                if (old.is_file() or not SAFE_IDENTIFIER.fullmatch(render['id'])
+                        or old.parts[-2:] != (render['id'], 'subtitled.mp4')):
+                    continue
+                target = outputs / render['id'] / 'subtitled.mp4'
+                if _moved_file(target):
+                    db.execute('UPDATE renders SET path=? WHERE id=?', (str(target), render['id']))
+                    changed += 1
+        if changed:
+            logging.info('Relocated %s media paths to the current workspace', changed)
+        return changed
 
     # -----------------------------------------------------------------------
     # 등록과 조회
@@ -861,3 +910,8 @@ def _set_batch_state(db, batch_id, state):
     """묶음 상태를 바꾼다. 작업 초기화 중인 묶음은 건드리지 않는다."""
     db.execute(f'UPDATE batches SET state=? WHERE id=? AND state NOT IN {RESETTING_BATCH_STATES}',
                (state, batch_id))
+
+
+def _moved_file(path):
+    """relocate_media 의 새 위치 확인: 링크·정션을 거치지 않는 일반 파일이면 True(reset_jobs 소유 검사와 같은 기준)."""
+    return path.is_file() and not is_link(path) and path.resolve() == path

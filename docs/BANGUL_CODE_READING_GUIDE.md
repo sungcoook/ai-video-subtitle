@@ -104,7 +104,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 05. 저장소: 테이블과 상태 전이
 
-읽기: [store_schema.py](../bangul-subtitle-windows/backend/app/store_schema.py) → [store.py](../bangul-subtitle-windows/backend/app/store.py) `Store` 클래스 docstring(상태 전이표) → `register:195` → `start:405` → `claim_job:563` → `complete:585` → `request_stop:486` → `finish_batch:660` → `recover:169`.
+읽기: [store_schema.py](../bangul-subtitle-windows/backend/app/store_schema.py) → [store.py](../bangul-subtitle-windows/backend/app/store.py) `Store` 클래스 docstring(상태 전이표) → `register:244` → `start:454` → `claim_job:612` → `complete:634` → `request_stop:535` → `finish_batch:709` → `recover:172`.
 
 - 원본 보존 장치가 두 겹이다. `segments.original_text`와 `recognition_originals`는 트리거로 수정·삭제가 막혀 있다. 예외는 초기화 의도(`reset_intents`)가 기록된 묶음뿐이다.
 - 상태를 바꾸는 쓰기는 대부분 `BEGIN IMMEDIATE`로 시작한다. API 스레드와 Worker 스레드가 같은 행을 엇갈려 바꾸지 않게 하려는 것이다.
@@ -155,7 +155,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 10. 저장·revision·원본 비교·내보내기
 
-읽기: [segment_edits.py](../bangul-subtitle-windows/backend/app/segment_edits.py) 머리 설명 → [store.py](../bangul-subtitle-windows/backend/app/store.py) `save:708` → `preview:749` → `result:343` → [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py) `PUT /subtitles:90`, `download:151` → [subtitle_exports.py](../bangul-subtitle-windows/backend/app/subtitle_exports.py) `export_text:101`.
+읽기: [segment_edits.py](../bangul-subtitle-windows/backend/app/segment_edits.py) 머리 설명 → [store.py](../bangul-subtitle-windows/backend/app/store.py) `save:757` → `preview:798` → `result:392` → [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py) `PUT /subtitles:90`, `download:151` → [subtitle_exports.py](../bangul-subtitle-windows/backend/app/subtitle_exports.py) `export_text:101`.
 
 - 저장할 때마다 `revisions`에 전체 사본이 쌓이고 `jobs.revision`이 1 오른다.
 - 병합·분할한 저장본은 행마다 `source_ids`로 원본 행과 연결된다. 원본 비교 화면은 인덱스나 시간이 아니라 이 연결로 짝을 짓는다.
@@ -207,7 +207,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 15. 묶음 다운로드·초기화·작업 기록
 
-읽기: [batch_export_plan.py](../bangul-subtitle-windows/backend/app/batch_export_plan.py) → [batch_download.py](../bangul-subtitle-windows/backend/app/batch_download.py) `plan:126`과 머리 설명(계획→확인→생성→임대/TTL) → [reset_jobs.py](../bangul-subtitle-windows/backend/app/reset_jobs.py) 머리 설명(초기화 일지 상태 기계) → `plan:210` → `reset:223` → `finish:250` → `recover:285` → [history.py](../bangul-subtitle-windows/backend/app/history.py) → [workflow_status.py](../bangul-subtitle-windows/backend/app/workflow_status.py) `snapshot:51`.
+읽기: [batch_export_plan.py](../bangul-subtitle-windows/backend/app/batch_export_plan.py) → [batch_download.py](../bangul-subtitle-windows/backend/app/batch_download.py) `plan:126`과 머리 설명(계획→확인→생성→임대/TTL) → [reset_jobs.py](../bangul-subtitle-windows/backend/app/reset_jobs.py) 머리 설명(초기화 일지 상태 기계) → `plan:212` → `reset:225` → `finish:253` → `recover:288` → [history.py](../bangul-subtitle-windows/backend/app/history.py) → [workflow_status.py](../bangul-subtitle-windows/backend/app/workflow_status.py) `snapshot:51`.
 
 - 계획 확인값(`plan_key`)은 사용자가 확인한 계획과 실제 실행할 계획이 같다는 증거다. 그사이 무언가 바뀌면 409가 난다.
 - 초기화는 "격리 폴더로 이동 → DB 삭제 → 영구 삭제" 순서다. 각 단계를 `reset_intents`에 기록하므로, 중간에 꺼져도 다음 시작 때 이어서 끝낸다.
