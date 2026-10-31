@@ -117,6 +117,8 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 }
 /* Keep the caption to two lines so it still ends at the mascot's feet. */
 @media(max-width:560px) { .brand .subtitle { font-size: 11px; } }
+/* 6자 제목 '방울스튜디오'가 421~425px에서 24px로 잘리므로 440px부터 20px로 줄인다. */
+@media(max-width:440px) { .brand h1 { font-size: 20px; } }
 @media(max-width:420px) {
   .connection { max-width: 110px; row-gap: 4px; }
   .brand-character { width: 50px; height: 54px; }
