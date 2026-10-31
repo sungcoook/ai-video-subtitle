@@ -66,8 +66,8 @@ class WaveformTests(unittest.TestCase):
         self.assertTrue(np.isfinite(peaks).all())
         np.testing.assert_allclose(peaks[:, 0], -peaks[:, 1])   # 음량 [-v, v] 쌍
         levels = [np.max(np.abs(part)) for part in np.array_split(peaks, 4)]
-        # 가장 큰 구간(.85)을 1 로 맞추고 제곱근: √(세기 / .85)
-        for actual, expected in zip(levels, np.sqrt(np.array([.1, .85, .35, .6]) / .85)):
+        # 가장 큰 구간(.85)을 1 로 맞춘 비율: 세기 / .85
+        for actual, expected in zip(levels, np.array([.1, .85, .35, .6]) / .85):
             self.assertAlmostEqual(actual, expected, delta=.025)
         self.assertGreater(len(np.unique(peaks)), 100)
         self.assertEqual(before, hashlib.sha256(self.path.read_bytes()).hexdigest())
@@ -76,7 +76,7 @@ class WaveformTests(unittest.TestCase):
         """크게 녹음돼 잘린 강의처럼 칸마다 짧은 최대치 봉우리가 있어도, 높이는 칸의 평균 음량을 따른다(사각형 방지).
 
         1kHz 소리를 4배로 키워 잘랐다. 앞 절반은 4ms 마다 0.5ms 짧은 소리(칸 하나 ≈ 3.9ms), 뒤 절반은 계속 큰 소리.
-        최소·최대 봉우리 방식이었다면 앞·뒤 모두 높이 1.0(전부 꽉 찬 사각형)이었다(측정: 앞 0.61·뒤 0.99 로 바뀜).
+        최소·최대 봉우리 방식이었다면 앞·뒤 모두 높이 1.0(전부 꽉 찬 사각형)이었다.
         """
         rate, seconds = 16000, 32
         tone = 4 * np.sin(2 * np.pi * 1000 * np.arange(rate * seconds) / rate)

@@ -8,8 +8,9 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
 
 제한 (ENGINEERING 6):
   1. 8kHz mono 로 스트리밍 디코딩해 영상 전체를 8,192개 버킷으로 나누고 버킷마다 RMS(평균 음량)를 남긴다.
-     RMS 상위 0.5% 값을 1로 맞추고 제곱근을 씌워 [-v, v] 쌍으로 보낸다. 최소·최대 봉우리를 쓰면 크게 녹음돼
-     잘린(클리핑) 영상은 말소리 칸마다 봉우리가 최대치에 닿아 파형이 사각형으로 보였다(ENGINEERING 6).
+     가장 큰 버킷 RMS 를 1로 맞춰 [-v, v] 쌍으로 보낸다. 최소·최대 봉우리를 쓰면 크게 녹음돼 잘린(클리핑)
+     영상은 말소리 칸마다 봉우리가 최대치에 닿아 파형이 사각형으로 보였다(ENGINEERING 6).
+     짧은 딸깍 소리 하나는 칸의 평균 음량을 거의 올리지 않으므로 최대값으로 맞춰도 전체가 납작해지지 않는다.
   2. 동시 추출은 1개(다른 요청은 429), 결과는 LRU 캐시 16개.
   3. 영상 길이 3시간 이하만 지원한다. 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 추출을 멈춘다(499).
@@ -38,10 +39,6 @@ MAX_DURATION = 3 * 3600       # 지원하는 최대 영상 길이(초)
 DECODE_SLACK_SECONDS = 60     # 디코딩 샘플이 영상 길이보다 이만큼 길어지면 중단(초)
 DISCONNECT_POLL_SECONDS = .15 # 브라우저 연결 끊김 확인 간격(초)
 PEAK_DECIMALS = 5             # 응답 JSON 크기를 줄이려고 반올림하는 자릿수
-# 소리가 있는 버킷 RMS 의 이 백분위를 1(꽉 찬 높이)로 맞춘다. 순간적인 큰 소리 하나가 전체를 납작하게 만들지 않게 한다.
-# 경험적 값(평가 영상 4개 측정, ENGINEERING 6 파형): 클리핑 영상도 80% 이상 높이 칸이 61% → 9%.
-REFERENCE_PERCENTILE = 99.5
-DISPLAY_EXPONENT = .5         # 작은 소리도 보이게 하는 지수(제곱근). 경험적 값(위와 같은 측정)
 
 
 class Waveforms:
@@ -139,12 +136,11 @@ class Waveforms:
                 raise DomainError('파형을 만들 오디오 샘플이 없습니다.', 422)
             check()
 
-            # ── 2. 음량을 기준값에 맞춰 [-v, v] 쌍으로 펼쳐 캐시에 넣기 ──
+            # ── 2. 가장 큰 음량을 1로 맞춰 [-v, v] 쌍으로 펼쳐 캐시에 넣기 ──
             rms = np.sqrt(energy / np.maximum(counts, 1))
-            audible = rms[rms > 0]
-            reference = np.percentile(audible, REFERENCE_PERCENTILE) if audible.size else 0
-            # 완전한 무음이면 기준이 0 이라 나누지 않고 평평한 0 을 보낸다.
-            levels = np.clip(rms / reference, 0, 1) ** DISPLAY_EXPONENT if reference > 0 else np.zeros(BINS)
+            loudest = rms.max()
+            # 완전한 무음이면 0 으로 나누지 않고 평평한 0 을 보낸다.
+            levels = rms / loudest if loudest > 0 else rms
             peaks = np.column_stack((-levels, levels)).reshape(-1)
             result = {'version': 2, 'duration': duration, 'sample_rate': RATE,
                       'peaks': np.round(peaks, PEAK_DECIMALS).tolist()}

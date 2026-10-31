@@ -274,8 +274,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 인덱스나 시간 근접도로 대응을 추정하지 않는다. 상세는 [SUBTITLE_COMPARISON_FIX](SUBTITLE_COMPARISON_FIX_20261029.md)에 있다.
 - **파형:**
   - 처리 현황의 현재 영상에만 실제 오디오 파형을 표시한다.
-    - 서버가 8kHz mono로 스트리밍 디코딩해 8,192개 버킷마다 RMS(평균 음량)를 구한다. 소리가 있는 버킷 RMS의 99.5 백분위를 1로 맞추고(넘으면 자름) 제곱근을 씌워 `[-v, v]` 쌍으로 보낸다(응답 `version` 2). 무음이면 모두 0이다.
-    - 근거(2026-10-31 측정): 예전 방식(버킷별 최소·최대 봉우리)에서는 크게 녹음돼 샘플의 4.6%가 잘린(클리핑) 강의 영상(서양철학, 31분, 버킷 0.225초)의 말소리 버킷마다 봉우리가 최대치에 닿았다. 그래서 높이 중앙값 1.0, 최대의 80% 이상 버킷 61%로 사각형처럼 보였다. 새 방식에서는 그 영상이 중앙값 0.50·80% 이상 12%다. 다른 평가 영상 3개(클리핑 0%)는 중앙값 0.48~0.55, 80% 이상 4~9%다. 99.5 백분위와 제곱근은 이 측정으로 정한 경험적 값이다.
+    - 서버가 8kHz mono로 스트리밍 디코딩해 8,192개 버킷마다 RMS(평균 음량)를 구하고, 가장 큰 버킷 RMS를 1로 맞춰 `[-v, v]` 쌍으로 보낸다(응답 `version` 2). 무음이면 모두 0이다.
+    - 근거(2026-10-31 측정): 예전 방식(버킷별 최소·최대 봉우리)에서는 크게 녹음돼 샘플의 4.6%가 잘린(클리핑) 강의 영상(서양철학, 31분, 버킷 0.225초)의 말소리 버킷마다 봉우리가 최대치에 닿았다. 그래서 높이 중앙값 1.0, 최대의 80% 이상 버킷 61%로 사각형처럼 보였다.
+    - 새 방식에서 그 영상은 버킷 중앙값 0.23·80% 이상 2.1%다. 다른 평가 영상 3개(클리핑 0%)는 0.13~0.24·0~0.4%다.
+    - 화면처럼 300픽셀로 모아 그린(픽셀마다 최대) 높이 중앙값: 서양철학 0.72, 마케팅 0.63, 회귀분석 0.44, 기술창업 0.38. 예전 방식은 서양철학 1.00, 마케팅 0.89, 회귀분석 0.34였다.
+    - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
     - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
   - 색은 테마 토큰(`--color-wave`, `--color-progress`)이다: 라이트 미진행 `#B0B8C1`·진행 `#3182F6`, 다크 미진행 `#64748B`·진행 `#3485FA`. 테마를 바꾸면 불러온 파형은 다시 받지 않고 색만 다시 칠한다. 진행률은 확인된 서버 값까지만 650ms 동안 보간한다.
   - 지원하지 않는 경우에는 임의 파형 대신 일반 진행 막대를 쓴다.
@@ -370,7 +373,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
 - 2026-10-31 수정: 일시중지가 남긴 대기 전체 요약(pending) 때문에 작업 초기화가 '전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.'로 막히던 결함. 초기화는 이제 대기 요청을 취소하고 진행한다. 회귀 테스트: `tests/test_whitebox_batch_upload.py`의 `test_paused_batch_with_waiting_derived_work_resets`.
-- 2026-10-31 수정: 크게 녹음돼 잘린(클리핑) 영상의 파형이 거의 사각형으로 보이던 문제. 버킷별 최소·최대 봉우리 대신 음량(RMS)을 쓴다(6절). 회귀 테스트: `tests/test_waveforms.py`의 `test_brief_full_scale_peaks_do_not_fill_the_height`(예전 방식이면 전부 1.0), `test_silent_audio_is_flat_and_finite`.
+- 2026-10-31 수정: 크게 녹음돼 잘린(클리핑) 영상의 파형이 거의 사각형으로 보이던 문제. 버킷별 최소·최대 봉우리 대신 가장 큰 값에 맞춘 음량(RMS)을 쓴다(6절). 회귀 테스트: `tests/test_waveforms.py`의 `test_brief_full_scale_peaks_do_not_fill_the_height`(예전 방식이면 전부 1.0), `test_silent_audio_is_flat_and_finite`.
 - 2026-10-31 수정: 요약 생성 중 일시중지하면 그 요약이 끝날 때까지 약 144초 동안 '일시중지 처리 중'이던 문제. 목차·제목·요약은 이제 바로 멈추고 재시작 때 이어 한다(5.1). 같이 고친 것: 큐로 들어온 단독 목차·요약 실행 중에 일시중지하면 서버를 재시작할 때까지 '일시중지 처리 중'에 머물던 결함, llama-server 종료로 생긴 목차 연결 오류를 실패로 기록하던 결함. 회귀 테스트: `test_summary.py`의 `test_pause_interrupts_running_summary_and_restart_resumes`·`test_stop_route_pauses_running_text_work`, `test_analysis_requests.py`의 `test_pause_interrupts_running_titles_and_resumes`, `test_whitebox_core_worker.py`의 `test_pause_during_*_settles_stopped`.
 - 2026-10-31 수정: 작업 폴더를 옛 Codex 폴더에서 옮긴 뒤, 옛 작업 35개 중 34개의 영상 경로가 옛 위치를 가리켜 재시작('재시작할 원본 영상 파일이 없습니다')·작업 초기화(소유 경로 아님)·재생이 막히던 결함. 서버 시작 때 경로를 새 위치로 고친다(3.1). 같은 날 일시중지 작업이 대기 요약 때문에 기록 관리에서 삭제되지 않던 결함도 고쳤다(5.1). 회귀 테스트: `tests/test_whitebox_core_store.py`의 `test_relocate_media_after_workspace_move`, `tests/test_whitebox_core_config.py`의 `test_paused_batch_with_waiting_derived_work_can_be_trashed`.
 - 2026-10-31 화이트박스 검사로 수정한 주요 동작 변경(상세·회귀 테스트는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절):
