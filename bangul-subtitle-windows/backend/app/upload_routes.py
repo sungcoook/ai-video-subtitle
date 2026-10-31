@@ -177,9 +177,14 @@ def register_upload_routes(app, *, settings, control, model_factory):
 
     @app.post('/api/batches/{batch_id}/stop')
     def stop_batch(batch_id: str):
-        """일시중지를 요청한다. 대기 영상은 바로 stopped, 처리 중 영상은 stop_requested 가 된다."""
+        """일시중지를 요청한다. 대기 영상은 바로 stopped, 처리 중 영상은 stop_requested 가 된다.
+
+        실행 중인 목차·요약은 llama-server 를 닫아 바로 끊고 queued 로 되돌린다(재시작 때 이어 한다).
+        """
         with control:
-            app.state.store.request_stop(batch_id)
+            if app.state.store.request_stop(batch_id):
+                app.state.analyses.pause(batch_id)
+                app.state.summaries.pause(batch_id)
         return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
 
     # -----------------------------------------------------------------------

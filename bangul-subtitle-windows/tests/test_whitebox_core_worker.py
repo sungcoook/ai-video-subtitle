@@ -291,6 +291,41 @@ class BatchTests(WorkerFixture):
         self.worker.stop_event.set()
         self.assertTrue(self.worker._finish_video('a', bid))
 
+    def pause_during_summary(self, bid):
+        """요약 실행 도중 일시중지되어 pause 로 끊긴 것처럼 summary_runs 를 running → queued 로 바꾸는 execute 대역."""
+        def execute(run_id):
+            with self.store.connection() as db:
+                db.execute("INSERT INTO summary_runs VALUES ('a','running')")
+            self.store.request_stop(bid)
+            with self.store.connection() as db:
+                db.execute("UPDATE summary_runs SET state='queued'")
+        with self.store.connection() as db:
+            db.execute('CREATE TABLE summary_runs (job_id TEXT, state TEXT)')
+        self.worker.summaries = MagicMock(model=None)
+        self.worker.summaries.recover.return_value = ['run']
+        self.worker.summaries.status.return_value = {'status': 'queued'}
+        self.worker.summaries.execute.side_effect = execute
+
+    def test_pause_during_inline_text_stage_settles_stopped(self):
+        """묶음 처리 중 요약이 일시중지로 끊기면 queued 실행을 기다리지 않고 묶음을 stopped 로 확정한다."""
+        bid = self.batch('a', 'b')
+        self.pause_during_summary(bid)
+        def process(job):
+            self.store.complete(job['id'], [dict(start=0, end=1, text='자막')])
+        with patch.object(self.worker, '_process_job', side_effect=process):
+            self.worker.batch(bid)
+        self.assertEqual((self.store.batch(bid)['state'], self.store.job('b')['state']), ('stopped', 'stopped'))
+
+    def test_pause_during_queued_text_run_settles_stopped(self):
+        """큐로 들어온 단독 요약이 일시중지로 끊겨도 _dispatch 가 stop_requested 묶음을 stopped 로 확정한다."""
+        bid = self.batch('a', 'b')
+        self.store.claim_job('a')
+        self.store.complete('a', [dict(start=0, end=1, text='자막')])
+        self.pause_during_summary(bid)
+        with patch.object(self.worker, 'prepare_text_model'):
+            self.worker._dispatch((worker_module.JOB_SUMMARY, 'run'))
+        self.assertEqual(self.store.batch(bid)['state'], 'stopped')
+
 
 class DirectTranscribeTests(WorkerFixture):
     """체크포인트 관리자가 None 을 돌려줄 때의 직접 인식 경로."""

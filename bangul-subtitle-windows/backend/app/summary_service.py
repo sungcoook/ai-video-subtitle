@@ -13,7 +13,7 @@ summary_service.py - 영상별 전체 요약 요청을 저장하고, 단일 Work
 상태 전이 (summary_runs.state 하나로 요청과 실행을 함께 표현한다):
   pending ──(recover)──> queued → running → completed | failed | cancelled
   pending/queued ──(새 요청·설정 변경)──> cancelled  (새 pending 행이 대신한다)
-  running ──(서버 종료 중단)──> queued  (다음 실행 때 체크포인트의 캐시부터 이어 한다)
+  running ──(서버 종료·일시중지 중단)──> queued  (다음 실행 때 체크포인트의 캐시부터 이어 한다)
   phase(화면 단계): waiting_worker / waiting_resource → loading → chunking → chapter_summary
                     → chapter_reducing / reducing → summary → saving → completed
 
@@ -88,13 +88,14 @@ class Summaries:
         lock:           실행 행을 바꾸는 동안 잡는 잠금(API 스레드와 Worker 스레드가 함께 쓴다)
         events:         실행 ID → 취소 신호, active: 지금 실행 중인 summary_runs.id
         notified:       이미 Worker 큐에 넣은 실행 ID, stopping: 서버 종료 신호
+        paused:         일시중지로 끊은 실행 ID(cancelled 가 아니라 queued 로 되돌린다)
     """
 
     def __init__(self, store, worker, model, *, auto_enabled, diagnostic_path=None):
         self.store, self.worker, self.model = store, worker, model
         self.diagnostic_log = ErrorLog(diagnostic_path) if diagnostic_path else None
         self.lock = threading.RLock()
-        self.events, self.notified = {}, set()
+        self.events, self.notified, self.paused = {}, set(), set()
         self.stopping = threading.Event()
         self.active = None
         with store.connection() as db:
@@ -337,6 +338,24 @@ class Summaries:
             self.model.close()  # 생성 중인 llama-server 를 멈춰 취소가 바로 반영되게 한다
         return self.status(job_id)
 
+    def pause(self, batch_id):
+        """일시중지 요청(POST .../stop) 때 이 묶음 영상의 요약을 실행 중이면 바로 멈춘다.
+
+        호출: upload_routes.stop_batch (Store.request_stop 직후)
+        왜: 요약 생성 요청 하나가 수십 초 걸려 일시중지가 2분 넘게 늦었다. cancel 처럼 llama-server 를
+            닫아 바로 끊되, 실행은 cancelled 가 아니라 queued 로 되돌려(_interrupted) 재시작 때 캐시부터 이어 한다.
+        """
+        with self.lock, self.store.connection() as db:
+            run_id = self.active
+            owned = run_id and db.execute(
+                'SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE s.id=? AND j.batch_id=?',
+                (run_id, batch_id)).fetchone()
+            if not owned:
+                return
+            self.paused.add(run_id)
+            self.events.setdefault(run_id, threading.Event()).set()
+        self.model.close()
+
     # ---------------------------------------------------------------------------
     # 상태 기록
     # ---------------------------------------------------------------------------
@@ -364,8 +383,8 @@ class Summaries:
             self.notified.discard(run_id)
 
     def _interrupted(self, run_id):
-        """취소·서버 종료로 멈췄을 때: 종료면 queued 로 되돌리고(다음에 이어 함), 아니면 cancelled."""
-        if self.stopping.is_set() or self.worker.stop_event.is_set():
+        """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 이어 함), 아니면 cancelled."""
+        if run_id in self.paused or self.stopping.is_set() or self.worker.stop_event.is_set():
             self.update(run_id, state='queued', phase='waiting_worker')
         else:
             self.update(run_id, state='cancelled', phase='cancelled')
@@ -377,13 +396,17 @@ class Summaries:
     def execute(self, run_id):
         """대기 중인 요약 하나를 끝까지 처리한다. 결과는 summary_runs 행에만 기록된다.
 
-        실패 처리: 취소·종료 → _interrupted, 그 밖의 예외 → 진단 기록(아직 안 남겼으면) 후 failed.
+        실패 처리: 취소·일시중지·종료 → _interrupted, 그 밖의 예외 → 진단 기록(아직 안 남겼으면) 후 failed.
                    화면 문구는 DomainError·SourceContractError 만 그대로, 나머지는 일반 문구로 바꾼다.
+        주의: 일시중지·초기화 중인 묶음의 실행은 시작하지 않고 queued 로 둔다(recover 와 같은 기준).
+              일시중지 직전에 큐에 들어간 실행이 처음부터 끝까지 도는 경합을 막는다.
         """
         # ── 1. claim: queued 행을 running 으로 ──
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT * FROM summary_runs WHERE id=? AND state='queued'", (run_id,)).fetchone()
+            row = db.execute("""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
+                JOIN batches b ON b.id=j.batch_id WHERE s.id=? AND s.state='queued'
+                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')""", (run_id,)).fetchone()
             if row is None:
                 self.notified.discard(run_id)
                 return
@@ -469,6 +492,7 @@ class Summaries:
                 self.active = None
                 self.events.pop(run_id, None)
                 self.notified.discard(run_id)
+                self.paused.discard(run_id)
 
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
         """실패를 진단 로그(generate 가 이미 남기지 않았을 때만)와 summary_runs 에 기록한다."""

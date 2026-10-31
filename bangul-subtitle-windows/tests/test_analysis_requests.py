@@ -184,6 +184,31 @@ class RequestTests(unittest.TestCase):
         self.execute()
         self.assertTrue(self.manager.status('a')['available'])
 
+    def test_pause_interrupts_running_titles_and_resumes(self):
+        """일시중지로 끊긴 실행은 연결 오류여도 failed·cancelled 가 아니라 queued 이고,
+        일시중지 묶음에서는 시작하지 않으며, 다시 실행하면 끝난다."""
+        self.manager.recover()
+        run_id = self.worker.ids[0]
+        original = self.manager.model.generate
+
+        def paused(*args, **kwargs):
+            self.manager.model.generate = original
+            self.manager.pause(self.batch_id)
+            raise OSError('llama-server closed')
+
+        self.manager.model.generate = paused
+        self.manager.execute(run_id)
+        self.assertEqual(self.rows('analysis_runs')[0]['state'], 'queued')
+        self.assertEqual(self.manager.paused, set())
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='stopped'")
+        self.manager.execute(run_id)
+        self.assertEqual(self.rows('analysis_runs')[0]['state'], 'queued')
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='completed'")
+        self.execute()
+        self.assertTrue(self.manager.status('a')['available'])
+
     def test_configuration_change_is_blocked_until_explicit_refresh(self):
         """설정 지문이 바뀌면 CONFIG_CHANGED 로 막고, 사용자가 다시 요청하면 새 요청으로 실행한다."""
         self.manager.model.fingerprint = 'different'

@@ -408,6 +408,37 @@ class SummaryServiceTests(unittest.TestCase):
         self.replace_summaries()
         self.finish()
 
+    def test_pause_interrupts_running_summary_and_restart_resumes(self):
+        """일시중지는 실행 중인 요약을 바로 끊어 queued 로 남기고 묶음을 stopped 로 확정한다. 재시작하면 끝난다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (self.bid,))
+
+        def paused(check):
+            self.store.request_stop(self.bid)
+            self.summaries.pause(self.bid)
+            raise OSError('llama-server closed')   # 닫힌 서버로 보낸 요청이 실패하는 것과 같다
+
+        with patch.object(self.summaries.model, 'start', side_effect=paused):
+            self.run_and_wait()
+        self.assertEqual(self.summaries.status('summary-a')['status'], 'queued')
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.assertEqual(self.summaries.paused, set())
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (self.bid,))   # 재시작
+        self.finish()
+
+    def test_stop_route_pauses_running_text_work(self):
+        """일시중지 API 는 목차·요약 서비스의 pause 를 그 묶음 ID 로 부른다."""
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (self.bid,))
+        analyses = self.client.app.state.analyses
+        with patch.object(self.summaries, 'pause') as summary_pause, \
+                patch.object(analyses, 'pause') as analysis_pause:
+            response = self.client.post(f'/api/batches/{self.bid}/stop', headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        summary_pause.assert_called_once_with(self.bid)
+        analysis_pause.assert_called_once_with(self.bid)
+
     def test_failed_publication_reuses_validated_checkpoint_on_retry(self):
         """게시 저장이 실패하면 STORAGE_FAILED, 다시 요청하면 추론 없이 체크포인트로 끝난다."""
         original = self.summaries.update

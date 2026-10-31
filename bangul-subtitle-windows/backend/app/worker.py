@@ -361,6 +361,12 @@ class Worker:
             service = self.analyses if kind == JOB_ANALYSIS else self.summaries
             self.prepare_text_model(service)
             service.execute(item[1])
+            # 큐로 들어온 단독 실행 중에 일시중지됐으면 그 묶음을 처리하는 루프가 없으므로 여기서 stopped 로 확정한다.
+            # 단일 Worker 라 지금 처리 중인 영상은 없다(request_stop 이 대기 영상은 이미 stopped 로 바꿨다).
+            with self.store.connection() as db:
+                waiting = [row['id'] for row in db.execute("SELECT id FROM batches WHERE state='stop_requested'")]
+            for batch_id in waiting:
+                self.store.finish_batch(batch_id)
         elif kind == JOB_CLIP_RETRY:
             self.release_text_models()
             try:
@@ -513,6 +519,9 @@ class Worker:
                 self.prepare_text_model(service)
                 service.execute(run_id)
                 self.inline_operation = None
+            # 일시중지로 끊긴 실행은 queued 로 남는다. 기다리지 않고 batch() 가 finish_batch 로 stopped 를 확정하게 한다.
+            if not self._batch_running(batch_id):
+                return True
             if service.status(job_id)['status'] in ('queued', 'running'):
                 return False
         return True

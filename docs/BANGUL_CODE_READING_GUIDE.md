@@ -125,17 +125,17 @@ Worker 스레드 (worker.py run → batch)
 
 ### 07. Worker: 한 줄로 세워 처리하는 스레드
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:322` → `_dispatch:357` → `batch:458` → `_finish_video:496` → `release_text_models:249`, `prepare_text_model:267` → `health:121`.
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:322` → `_dispatch:357` → `batch:464` → `_finish_video:502` → `release_text_models:249`, `prepare_text_model:267` → `health:121`.
 
 - 무거운 일은 전부 이 스레드 하나가 한다. 두 LLM이 동시에 메모리에 있지 않게 하는 것이 핵심 규칙이다.
 - `_finish_video`는 목차·요약을 큐에 넣지 않고 그 자리에서 실행한다. 자기 큐를 기다리면 교착되기 때문이다.
-- 일시중지를 누르면 지금 돌고 있는 네이티브 단계는 끝까지 두고, 시작하지 않은 단계부터 보류한다.
+- 일시중지를 누르면 목차·제목·요약은 llama-server를 닫아 바로 끊고(`pause`, 재시작 때 이어 함), 음성 인식은 지금 디코딩 창이 끝나면 멈춘다. 시작하지 않은 단계는 보류한다.
 
 **확인 질문:** "영상 A의 목차 모델 파일이 없으면 영상 B의 음성 인식은 시작되는가?" (`_finish_video`가 False를 돌려주는 경우)
 
 ### 08. 음성 인식과 체크포인트(이어 하기)
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:524` → `inference_options:632` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:533` → `inference_options:641` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
 
 - 재개 위치(cursor)는 VAD로 압축한 음성 위의 **디코더 seek** 위치다. 자막 끝 시각이 아니다. "다음 디코딩 창이 시작됐다"는 것이 앞 창이 다 끝났다는 증거다.
 - 체크포인트의 신원(identity)에는 원본 해시, 모델 파일 크기·시각, 추론 옵션, 분할 정책이 들어 있다. 하나라도 다르면 이어 하지 않고, 처음부터 할지 사용자에게 묻는다.
@@ -165,7 +165,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 11. 목차 ① 요청·실행·상태 판정
 
-읽기: [analysis_requests.py](../bangul-subtitle-windows/backend/app/analysis_requests.py) `register_source:24` → [analysis_schema.py](../bangul-subtitle-windows/backend/app/analysis_schema.py) `capture_source:217`, `snapshot_hash:172` → [analysis_service.py](../bangul-subtitle-windows/backend/app/analysis_service.py) 머리 설명(상태 전이) → `recover:178` → `execute:267` → [analysis_status.py](../bangul-subtitle-windows/backend/app/analysis_status.py) `current:36`.
+읽기: [analysis_requests.py](../bangul-subtitle-windows/backend/app/analysis_requests.py) `register_source:24` → [analysis_schema.py](../bangul-subtitle-windows/backend/app/analysis_schema.py) `capture_source:217`, `snapshot_hash:172` → [analysis_service.py](../bangul-subtitle-windows/backend/app/analysis_service.py) 머리 설명(상태 전이) → `recover:180` → `execute:287` → [analysis_status.py](../bangul-subtitle-windows/backend/app/analysis_status.py) `current:36`.
 
 - 요청할 때 자막을 "고정 입력(snapshot)"으로 얼려 둔다. 실행 도중 사용자가 자막을 고쳐도 그 실행은 얼린 입력으로 끝나고, 결과는 "갱신 필요"로 표시된다.
 - 화면에 보여 줄 수 있는 결과는 schema v4이면서 revision·해시·파이프라인·설정 지문이 모두 지금과 맞는 것뿐이다. 하나라도 다르면 `stale`이다.
@@ -196,7 +196,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 14. 전체 요약
 
-읽기: [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명(analysis와 다른 점) → `register:61` → `status:140` → `execute:377` → [summary_generation.py](../bangul-subtitle-windows/backend/app/summary_generation.py) 머리 설명(흐름도·토큰 예산) → `_SummaryRun.run:381` → `chapter_note:359` → `reduce_round:320` → `request:237` → [summary_context.py](../bangul-subtitle-windows/backend/app/summary_context.py) → [diagnostics.py](../bangul-subtitle-windows/backend/app/diagnostics.py).
+읽기: [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명(analysis와 다른 점) → `register:61` → `status:141` → `execute:396` → [summary_generation.py](../bangul-subtitle-windows/backend/app/summary_generation.py) 머리 설명(흐름도·토큰 예산) → `_SummaryRun.run:381` → `chapter_note:359` → `reduce_round:320` → `request:237` → [summary_context.py](../bangul-subtitle-windows/backend/app/summary_context.py) → [diagnostics.py](../bangul-subtitle-windows/backend/app/diagnostics.py).
 
 - 흐름: 목차별 조각 요약 → 목차별 축약 → 입력이 맞을 때까지 목차 묶음 축약 → 최종 3~10문장.
 - 원문을 자르거나 목차를 빼지 않는다.

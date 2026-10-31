@@ -203,7 +203,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - GET과 SSE 응답에 `workflow_state/phase/error/finished`를 제공한다.
 
 일시중지와 실패:
-- 일시중지 요청은 실행 중인 네이티브 단계가 끝난 뒤 다음 단계부터 보류한다.
+- 일시중지 요청 시점의 단계별 동작 (2026-10-31부터, 사용자 결정):
+  - **목차·제목·요약:** 바로 멈춘다. `Analyses.pause`·`Summaries.pause`가 llama-server를 닫아 생성 중인 요청을 끊고, 실행을 `cancelled`가 아니라 `queued`로 되돌린다. 재시작하면 체크포인트(경계·완료한 제목·목차 요약)부터 이어 한다.
+  - **음성 인식:** 지금 디코딩 중인 30초 창이 끝나면 멈춘다(보통 수 초). 처음 오디오 디코딩·모델 로딩 중이면 그 단계가 끝날 때까지 기다린다.
+  - 실행이 실제로 멈출 때까지 묶음은 `stop_requested`(일시중지 처리 중)다. Worker가 멈춘 뒤 `finish_batch`로 `stopped`를 확정한다(묶음 처리 중이든, 큐로 들어온 단독 목차·요약 실행이든).
+  - 일시중지·초기화 중인 묶음의 대기 실행은 Worker가 시작하지 않는다. claim할 때 묶음 상태를 확인한다.
 - 일시중지된 작업은 처리 단계(음성 인식·목차·제목·요약)와 관계없이 재시작하거나 작업 초기화할 수 있다.
   - 초기화는 시작 전 대기 중인 목차·요약 요청(pending·queued)을 같은 트랜잭션에서 취소하고 진행한다(`reset_jobs._cancel_waiting_runs`).
   - 실제 실행 중인 목차·요약·MP4 렌더·ZIP이 있을 때만 끝난 뒤 초기화하라고 409로 안내한다.
@@ -344,6 +348,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-10-31, 일시중지 즉시 반영 수정 뒤):** Python unittest 745개 통과, 3 SKIP. 실제 llama-server를 끊는 동작은 단위 테스트의 대역(연결 오류)으로만 확인했고, 실제 앱에서의 1~2초 반영은 사용자 확인 전이다.
 - **관측 (2026-10-31, 일시중지 묶음 초기화·기록 삭제·작업 폴더 이동 경로 수정 뒤):** Python unittest 740개 통과, 3 SKIP(위와 같은 MP4 검사). 화면 코드는 바꾸지 않아 브라우저 검사는 다시 하지 않았다.
   - 실제 DB 복사본(scratchpad, 실제 DB는 읽기만 함) 확인: 옛 위치를 가리키던 영상 경로 34개 → 0개, 일시중지 묶음 `0da49947…`의 초기화 계획 통과, 재시작 대상 영상 3개 파일 확인, 기록 관리 삭제 가능.
 - **관측 (2026-10-31, 읽기 좋은 코드 리팩토링과 main 화이트박스 수정을 합친 뒤):**
@@ -363,6 +368,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 8.3 알려진 결함
 - 현재 미해결 결함은 없다.
 - 2026-10-31 수정: 일시중지가 남긴 대기 전체 요약(pending) 때문에 작업 초기화가 '전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.'로 막히던 결함. 초기화는 이제 대기 요청을 취소하고 진행한다. 회귀 테스트: `tests/test_whitebox_batch_upload.py`의 `test_paused_batch_with_waiting_derived_work_resets`.
+- 2026-10-31 수정: 요약 생성 중 일시중지하면 그 요약이 끝날 때까지 약 144초 동안 '일시중지 처리 중'이던 문제. 목차·제목·요약은 이제 바로 멈추고 재시작 때 이어 한다(5.1). 같이 고친 것: 큐로 들어온 단독 목차·요약 실행 중에 일시중지하면 서버를 재시작할 때까지 '일시중지 처리 중'에 머물던 결함, llama-server 종료로 생긴 목차 연결 오류를 실패로 기록하던 결함. 회귀 테스트: `test_summary.py`의 `test_pause_interrupts_running_summary_and_restart_resumes`·`test_stop_route_pauses_running_text_work`, `test_analysis_requests.py`의 `test_pause_interrupts_running_titles_and_resumes`, `test_whitebox_core_worker.py`의 `test_pause_during_*_settles_stopped`.
 - 2026-10-31 수정: 작업 폴더를 옛 Codex 폴더에서 옮긴 뒤, 옛 작업 35개 중 34개의 영상 경로가 옛 위치를 가리켜 재시작('재시작할 원본 영상 파일이 없습니다')·작업 초기화(소유 경로 아님)·재생이 막히던 결함. 서버 시작 때 경로를 새 위치로 고친다(3.1). 같은 날 일시중지 작업이 대기 요약 때문에 기록 관리에서 삭제되지 않던 결함도 고쳤다(5.1). 회귀 테스트: `tests/test_whitebox_core_store.py`의 `test_relocate_media_after_workspace_move`, `tests/test_whitebox_core_config.py`의 `test_paused_batch_with_waiting_derived_work_can_be_trashed`.
 - 2026-10-31 화이트박스 검사로 수정한 주요 동작 변경(상세·회귀 테스트는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절):
   - 업로드 파일명: Windows 예약 이름 변형(`CON .mp4`, 첨자 COM/LPT, CONIN$/CONOUT$)과 255 UTF-16 단위 초과(Linux는 255바이트 초과)는 거부한다. 한 파일의 저장 오류는 그 파일만 거부하고 나머지는 유지한다.
