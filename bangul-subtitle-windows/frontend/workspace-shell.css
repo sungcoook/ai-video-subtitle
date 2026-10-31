@@ -312,7 +312,9 @@ dialog { border-radius: 20px; }
    공용 버튼 규칙(면·테두리·높이)을 받지 않도록 id로 지정해 모두 초기화한다. */
 .setup select:not([multiple]) { display: flex; align-items: center; }
 #batch-select > .select-trigger, #interval-select > .select-trigger { all: unset; display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.setup select::picker(select) { margin-block: 6px; padding: 6px; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-menu-surface); color: var(--color-ink); box-shadow: var(--shadow-menu); }
+/* 스크롤바 자리는 늘 비워 둔다(얇게). Chrome 이 펼친 직후 첫 배치에서 세로 스크롤바 폭(15px)을 너비에 넣었다가
+   약 0.25초 뒤 빼면서 목록 오른쪽이 줄어드는 현상이 있었다(Chrome 156 측정: 212→197px, 고정 후 207px 그대로). */
+.setup select::picker(select) { margin-block: 6px; padding: 6px; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-menu-surface); color: var(--color-ink); box-shadow: var(--shadow-menu); scrollbar-gutter: stable; scrollbar-width: thin; }
 .setup select option { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; font-size: 13px; line-height: 20px; }
 .setup select option:hover, .setup select option:focus-visible { background: var(--color-control-hover); outline: none; }
 .setup select option:checked { background: var(--color-selected); color: var(--color-ink); font-weight: 600; }

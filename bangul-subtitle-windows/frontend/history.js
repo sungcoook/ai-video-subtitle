@@ -26,8 +26,11 @@
     const option = $('manage-history');
     if (!option) return; // 기록 목록을 받기 전
     const supported = state.config?.capabilities?.batch_history === 1;
-    option.disabled = !supported || state.busy || state.loading || pending;
-    option.title = supported ? '작업 기록 선택 삭제·전체 정리·휴지통 복원' : '기록 관리를 사용하려면 앱 서버를 다시 시작해주세요.';
+    const disabled = !supported || state.busy || state.loading || pending;
+    const title = supported ? '작업 기록 선택 삭제·전체 정리·휴지통 복원' : '기록 관리를 사용하려면 앱 서버를 다시 시작해주세요.';
+    // 진행 상황이 올 때마다(1초) 불린다. 같은 값을 다시 쓰면 열린 펼침 목록이 매번 다시 배치되며 너비가 흔들려 바뀔 때만 쓴다.
+    if (option.disabled !== disabled) option.disabled = disabled;
+    if (option.title !== title) option.title = title;
   }
 
   /** 관리 대화상자를 연다(선택칸에서 '작업 기록 관리…'를 골랐을 때). */

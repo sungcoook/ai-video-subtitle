@@ -315,6 +315,8 @@ async function openBatch(id) {
       setModelChoice(null);
       setIntervalChoice(null, 'auto');
     }
+    // 첫 실행은 목록을 먼저 채운 뒤 작업을 열므로, 여기서 선택칸을 연 작업에 맞춘다(안 하면 '새 작업'에 체크가 남는다).
+    $('batch-select').value = state.batch?.id || '';
     renderQueue();
     renderProgress();
     renderResult();
