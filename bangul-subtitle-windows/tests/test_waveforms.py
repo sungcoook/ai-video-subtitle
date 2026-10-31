@@ -3,14 +3,17 @@
 - 구간별 세기가 다른 실제 WAV 의 파형 봉우리가 그 세기를 따라가고, 원본 파일은 바뀌지 않는다.
 - 같은 파일은 다시 디코딩하지 않고(캐시), 수정 시각이 바뀌면 새로 만든다. 캐시 개수는 CACHE_SIZE 로 제한한다.
 - 동시에 하나만 추출하며(바쁘면 429), 너무 긴 영상은 디코딩 전에 422, 취소는 499, 닫은 뒤에는 거부한다.
+- 디코딩은 자식 프로세스가 한다. release·취소는 자식을 끝내 영상 파일을 놓게 한다.
 - 오디오 없음·손상 파일은 안전한 오류로 끝나고, 파형 API 는 작업 상태·체크포인트를 바꾸지 않는다.
 - 파형 스타일 nonce 가 엄격한 CSP 와 맞고 페이지마다 바뀐다. FFmpeg 없이도 자막 내보내기·편집은 된다.
-가짜 객체: 없음(실제 WAV·MP4 를 만들어 쓴다). 디코딩이 일어나면 안 되는 곳은 av.open 을 AssertionError 로 막는다.
+가짜 객체: 실제 WAV·MP4 를 만들어 쓴다. 디코딩이 일어나면 안 되는 곳은 subprocess.Popen 을 AssertionError 로 막고,
+  release 검사는 child_command 를 '영상 파일을 연 채 기다리는 자식'으로 바꿔 끼운다.
 """
 from contextlib import contextmanager
 import hashlib
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -93,12 +96,10 @@ class WaveformTests(unittest.TestCase):
     def test_release_stops_running_extraction_and_blocks_new_ones(self):
         """작업 초기화 전 release: 그 폴더 영상의 추출을 멈춰 파일을 놓게 하고(499), 새 추출은 막는다(422).
         다른 폴더 영상은 그대로 추출된다. 추출이 파일을 연 채면 Windows 가 폴더를 옮기지 못했다."""
-        real_bincount = np.bincount
-
-        def slow_bincount(*args, **kwargs):
-            time.sleep(.05)   # 추출이 release 를 기다리게 할 만큼 느리게
-            return real_bincount(*args, **kwargs)
-
+        opened = Path(self.temp.name) / 'child-opened'
+        # 영상 파일을 연 뒤 표시 파일을 만들고 오래 기다리는 자식(실제 디코딩 대신)
+        holding = [sys.executable, '-c', 'import sys, time; handle = open(sys.argv[1], "rb"); '
+                   'open(sys.argv[2], "w").close(); time.sleep(60)', str(self.path), str(opened)]
         outcome = {}
 
         def extract():
@@ -107,16 +108,19 @@ class WaveformTests(unittest.TestCase):
             except DomainError as exc:
                 outcome['status'] = exc.status
 
-        with patch('backend.app.waveforms.np.bincount', side_effect=slow_bincount):
+        with patch('backend.app.waveforms.child_command', return_value=holding):
             worker = threading.Thread(target=extract)
             worker.start()
-            deadline = time.monotonic() + 5
-            while self.service.active is None and time.monotonic() < deadline:
+            deadline = time.monotonic() + 10
+            while not opened.exists() and time.monotonic() < deadline:
                 time.sleep(.01)
-            self.assertIsNotNone(self.service.active)
+            self.assertTrue(opened.exists())
             self.assertTrue(self.service.release([self.path]))
             worker.join(5)
         self.assertEqual(outcome['status'], 499)
+        # 자식이 끝나 파일 핸들이 닫혔으므로 옮길 수 있다(Windows 는 열린 파일 이름을 못 바꾼다).
+        self.path.rename(self.path.with_suffix('.moved'))
+        self.path.with_suffix('.moved').rename(self.path)
         self.assertIsNone(self.service.active)
         self.assertFalse(self.service.lock.locked())
         with self.assertRaises(DomainError) as blocked:
@@ -135,7 +139,7 @@ class WaveformTests(unittest.TestCase):
 
     def test_cache_does_not_decode_again_and_mtime_invalidates(self):
         first = self.service.get(self.job)
-        with patch('backend.app.waveforms.av.open', side_effect=AssertionError('decoded again')):
+        with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('decoded again')):
             self.assertIs(self.service.get(self.job), first)
         stat = self.path.stat()
         os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000))
@@ -156,7 +160,7 @@ class WaveformTests(unittest.TestCase):
             self.service.lock.release()
 
     def test_overlong_file_returns_fallback_error(self):
-        with patch('backend.app.waveforms.av.open', side_effect=AssertionError('unbounded decode')):
+        with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('unbounded decode')):
             with self.assertRaises(DomainError) as error:
                 self.service.get({**self.job, 'duration': 10801})
             self.assertEqual(error.exception.status, 422)

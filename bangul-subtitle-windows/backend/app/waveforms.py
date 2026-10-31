@@ -5,6 +5,7 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   GET /api/videos/{id}/waveform (video_routes) → Waveforms.response() → get()
   → 화면 file-waveforms.js 가 WaveSurfer 로 peaks 를 그린다. 실패(422·429)하면 화면은 일반 진행 막대를 쓴다.
   음성 인식·체크포인트와는 독립이다(같은 파일을 읽기만 한다).
+  디코딩은 자식 프로세스(python -m backend.app.waveforms <경로> <길이>)가 하고, 칸별 음량을 stdout 으로 돌려준다.
 
 제한 (ENGINEERING 6):
   1. 8kHz mono 로 스트리밍 디코딩해 영상 전체를 8,192개 버킷으로 나누고 버킷마다 RMS(평균 음량)를 남긴다.
@@ -16,14 +17,20 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   4. 브라우저가 연결을 끊으면 추출을 멈춘다(499).
   5. 작업 초기화가 옮길 영상은 추출을 멈추고 새로 시작하지 않는다(release). 추출이 영상을 연 동안
      Windows 는 그 폴더를 옮기지 못해 '작업 중단' 첫 시도가 실패했다(WinError 5).
+  6. 디코딩은 자식 프로세스에서 한다. 서버 스레드로 돌리면 같은 프로세스의 음성 인식 스레드와 GIL 을 다퉈
+     27분 영상이 16초 대신 4분 넘게 걸렸고, 그동안 화면은 '오디오 추출 중'에 머물렀다(ENGINEERING 6).
+     취소·release·서버 종료는 자식을 끝내 파일을 놓게 한다.
 
 의존:
-    av(PyAV)    - 디코딩. 테스트가 backend.app.waveforms.av.open 을 patch 한다.
+    av(PyAV)    - 디코딩(자식 프로세스 안). 테스트는 subprocess.Popen·child_command 를 patch 한다.
+    subprocess  - 자식 프로세스 실행·종료
     numpy       - 버킷 음량 계산
     file_safety - regular_media_file, media_probe - NO_AUDIO_MESSAGE
 """
 import asyncio
 import math
+import subprocess
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -45,6 +52,61 @@ DISCONNECT_POLL_SECONDS = .15 # 브라우저 연결 끊김 확인 간격(초)
 PEAK_DECIMALS = 5             # 응답 JSON 크기를 줄이려고 반올림하는 자릿수
 RELEASE_TIMEOUT_SECONDS = 5   # release 가 추출이 파일을 놓기를 기다리는 최대 시간(초). 취소는 프레임마다 확인해 보통 즉시다
 RELEASE_POLL_SECONDS = .05    # release 가 추출 종료를 확인하는 간격(초)
+CHILD_POLL_SECONDS = .1       # 자식 프로세스 추출 중 취소·release·종료를 확인하는 간격(초)
+CHILD_DOMAIN_ERROR = 3        # 자식이 화면에 보일 문구(stderr)와 함께 끝날 때의 종료 코드
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]   # python -m backend.app.waveforms 가 패키지를 찾는 위치
+
+
+def child_command(path, duration):
+    """파형 자식 프로세스 명령. 테스트가 파일을 연 채 기다리는 명령으로 바꿔 끼운다."""
+    return [sys.executable, '-B', '-m', 'backend.app.waveforms', str(path), repr(duration)]
+
+
+def decode_levels(path, duration):
+    """영상 오디오를 BINS 칸의 RMS 음량(가장 큰 칸 = 1)으로 만든다. 자식 프로세스에서 돈다.
+
+    실패: 오디오 없음·길이 초과·샘플 없음 → DomainError(422). 그 밖의 디코딩 오류는 그대로 올린다.
+    """
+    # ── 1. 스트리밍 디코딩하며 버킷별 제곱합·샘플 수 ──
+    energy, counts = np.zeros(BINS), np.zeros(BINS)
+    decoded = 0
+    with av.open(str(path), options={'protocol_whitelist': 'file'}) as container:
+        if not container.streams.audio:
+            raise DomainError(NO_AUDIO_MESSAGE, 422)
+        stream = container.streams.audio[0]
+        resampler = av.AudioResampler(format='fltp', layout='mono', rate=RATE)
+        origin = (container.start_time or 0) / av.time_base
+
+        def collect(frame):
+            """프레임 샘플을 시각으로 버킷 번호에 대응시켜 제곱합·샘플 수를 더한다."""
+            nonlocal decoded, energy, counts
+            values = frame.to_ndarray().reshape(-1)
+            count = len(values)
+            # 프레임 시각이 없으면 지금까지 디코딩한 샘플 수로 위치를 잇는다.
+            position = float(frame.time) - origin if frame.time is not None else decoded / RATE
+            times = position + np.arange(len(values)) / RATE
+            indices = np.floor(times * BINS / duration).astype(np.int64)
+            valid = (indices >= 0) & (indices < BINS)
+            values = np.clip(np.nan_to_num(values[valid], nan=0, posinf=0, neginf=0), -1, 1)
+            energy += np.bincount(indices[valid], weights=values.astype(np.float64) ** 2, minlength=BINS)
+            counts += np.bincount(indices[valid], minlength=BINS)
+            decoded += count
+            if decoded > (min(duration, MAX_DURATION) + DECODE_SLACK_SECONDS) * RATE:
+                raise DomainError('오디오 길이 제한으로 기본 진행률을 표시합니다.', 422)
+
+        for frame in container.decode(stream):
+            for output in resampler.resample(frame):
+                collect(output)
+        for output in resampler.resample(None):   # 리샘플러에 남은 샘플까지 비운다
+            collect(output)
+    if not decoded:
+        raise DomainError('파형을 만들 오디오 샘플이 없습니다.', 422)
+
+    # ── 2. 가장 큰 음량을 1로 맞추기 ──
+    rms = np.sqrt(energy / np.maximum(counts, 1))
+    loudest = rms.max()
+    # 완전한 무음이면 0 으로 나누지 않고 평평한 0 을 보낸다.
+    return rms / loudest if loudest > 0 else rms
 
 
 class Waveforms:
@@ -133,50 +195,9 @@ class Waveforms:
                 raise DomainError('파형 요청이 취소되었습니다.', 499)
 
         try:
-            # ── 1. 스트리밍 디코딩하며 버킷별 제곱합·샘플 수 ──
-            energy, counts = np.zeros(BINS), np.zeros(BINS)
-            decoded = 0
             check()
-            with av.open(str(path), options={'protocol_whitelist': 'file'}) as container:
-                if not container.streams.audio:
-                    raise DomainError(NO_AUDIO_MESSAGE, 422)
-                stream = container.streams.audio[0]
-                resampler = av.AudioResampler(format='fltp', layout='mono', rate=RATE)
-                origin = (container.start_time or 0) / av.time_base
-
-                def collect(frame):
-                    """프레임 샘플을 시각으로 버킷 번호에 대응시켜 제곱합·샘플 수를 더한다."""
-                    nonlocal decoded, energy, counts
-                    check()
-                    values = frame.to_ndarray().reshape(-1)
-                    count = len(values)
-                    # 프레임 시각이 없으면 지금까지 디코딩한 샘플 수로 위치를 잇는다.
-                    position = float(frame.time) - origin if frame.time is not None else decoded / RATE
-                    times = position + np.arange(len(values)) / RATE
-                    indices = np.floor(times * BINS / duration).astype(np.int64)
-                    valid = (indices >= 0) & (indices < BINS)
-                    values = np.clip(np.nan_to_num(values[valid], nan=0, posinf=0, neginf=0), -1, 1)
-                    energy += np.bincount(indices[valid], weights=values.astype(np.float64) ** 2, minlength=BINS)
-                    counts += np.bincount(indices[valid], minlength=BINS)
-                    decoded += count
-                    if decoded > (min(duration, MAX_DURATION) + DECODE_SLACK_SECONDS) * RATE:
-                        raise DomainError('오디오 길이 제한으로 기본 진행률을 표시합니다.', 422)
-
-                for frame in container.decode(stream):
-                    check()
-                    for output in resampler.resample(frame):
-                        collect(output)
-                for output in resampler.resample(None):   # 리샘플러에 남은 샘플까지 비운다
-                    collect(output)
-            if not decoded:
-                raise DomainError('파형을 만들 오디오 샘플이 없습니다.', 422)
+            levels = self._extract(path, duration, check)
             check()
-
-            # ── 2. 가장 큰 음량을 1로 맞춰 [-v, v] 쌍으로 펼쳐 캐시에 넣기 ──
-            rms = np.sqrt(energy / np.maximum(counts, 1))
-            loudest = rms.max()
-            # 완전한 무음이면 0 으로 나누지 않고 평평한 0 을 보낸다.
-            levels = rms / loudest if loudest > 0 else rms
             peaks = np.column_stack((-levels, levels)).reshape(-1)
             result = {'version': 2, 'duration': duration, 'sample_rate': RATE,
                       'peaks': np.round(peaks, PEAK_DECIMALS).tolist()}
@@ -190,5 +211,38 @@ class Waveforms:
         except Exception:
             raise DomainError('이 파일의 파형을 만들 수 없어 기본 진행률을 표시합니다.', 422) from None
         finally:
-            self.active = None   # with av.open 을 빠져나와 파일을 닫은 뒤다
+            self.active = None   # _extract 가 자식 프로세스를 끝낸(파일을 닫은) 뒤다
             self.lock.release()
+
+    @staticmethod
+    def _extract(path, duration, check):
+        """자식 프로세스로 decode_levels 를 돌려 BINS 칸 음량을 받는다. check() 가 예외를 내면 자식을 끝낸다."""
+        process = subprocess.Popen(child_command(path, duration), cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            while True:
+                try:
+                    output, error = process.communicate(timeout=CHILD_POLL_SECONDS)
+                    break
+                except subprocess.TimeoutExpired:
+                    check()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()   # 자식이 끝나야 영상 파일 핸들이 닫힌다
+        if process.returncode == CHILD_DOMAIN_ERROR:
+            raise DomainError(error.decode('utf-8', 'replace').strip(), 422)
+        levels = np.frombuffer(output, dtype='<f8')
+        if process.returncode or len(levels) != BINS:
+            raise DomainError('이 파일의 파형을 만들 수 없어 기본 진행률을 표시합니다.', 422)
+        return levels
+
+
+if __name__ == '__main__':
+    # 자식 프로세스: 인자는 영상 경로·길이(초). 음량은 stdout 으로, 화면에 보일 실패 문구는 stderr 로 보낸다.
+    try:
+        sys.stdout.buffer.write(decode_levels(sys.argv[1], float(sys.argv[2])).astype('<f8').tobytes())
+    except DomainError as exc:
+        sys.stderr.buffer.write(str(exc).encode('utf-8'))
+        sys.exit(CHILD_DOMAIN_ERROR)
