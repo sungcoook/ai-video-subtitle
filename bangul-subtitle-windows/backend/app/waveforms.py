@@ -1,5 +1,5 @@
 """
-waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(구간별 최소·최대값)을 만든다. 읽기 전용.
+waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(구간별 음량)을 만든다. 읽기 전용.
 
 전체 흐름에서의 위치:
   GET /api/videos/{id}/waveform (video_routes) → Waveforms.response() → get()
@@ -7,14 +7,16 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   음성 인식·체크포인트와는 독립이다(같은 파일을 읽기만 한다).
 
 제한 (ENGINEERING 6):
-  1. 8kHz mono 로 스트리밍 디코딩해 영상 전체를 8,192개 버킷으로 나누고 버킷마다 최소·최대값을 남긴다.
+  1. 8kHz mono 로 스트리밍 디코딩해 영상 전체를 8,192개 버킷으로 나누고 버킷마다 RMS(평균 음량)를 남긴다.
+     RMS 상위 0.5% 값을 1로 맞추고 제곱근을 씌워 [-v, v] 쌍으로 보낸다. 최소·최대 봉우리를 쓰면 크게 녹음돼
+     잘린(클리핑) 영상은 말소리 칸마다 봉우리가 최대치에 닿아 파형이 사각형으로 보였다(ENGINEERING 6).
   2. 동시 추출은 1개(다른 요청은 429), 결과는 LRU 캐시 16개.
   3. 영상 길이 3시간 이하만 지원한다. 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 추출을 멈춘다(499).
 
 의존:
     av(PyAV)    - 디코딩. 테스트가 backend.app.waveforms.av.open 을 patch 한다.
-    numpy       - 버킷 최소·최대 계산
+    numpy       - 버킷 음량 계산
     file_safety - regular_media_file, media_probe - NO_AUDIO_MESSAGE
 """
 import asyncio
@@ -36,6 +38,10 @@ MAX_DURATION = 3 * 3600       # 지원하는 최대 영상 길이(초)
 DECODE_SLACK_SECONDS = 60     # 디코딩 샘플이 영상 길이보다 이만큼 길어지면 중단(초)
 DISCONNECT_POLL_SECONDS = .15 # 브라우저 연결 끊김 확인 간격(초)
 PEAK_DECIMALS = 5             # 응답 JSON 크기를 줄이려고 반올림하는 자릿수
+# 소리가 있는 버킷 RMS 의 이 백분위를 1(꽉 찬 높이)로 맞춘다. 순간적인 큰 소리 하나가 전체를 납작하게 만들지 않게 한다.
+# 경험적 값(평가 영상 4개 측정, ENGINEERING 6 파형): 클리핑 영상도 80% 이상 높이 칸이 61% → 9%.
+REFERENCE_PERCENTILE = 99.5
+DISPLAY_EXPONENT = .5         # 작은 소리도 보이게 하는 지수(제곱근). 경험적 값(위와 같은 측정)
 
 
 class Waveforms:
@@ -71,7 +77,7 @@ class Waveforms:
             cancelled.set()
 
     def get(self, job, cancelled=None):
-        """영상 하나의 파형 {'version': 1, 'duration': 초, 'sample_rate', 'peaks': [최소, 최대, ...]}.
+        """영상 하나의 파형 {'version': 2, 'duration': 초, 'sample_rate', 'peaks': [-음량, 음량, ...]}.
 
         캐시 키: 작업 ID·파일 해시·경로·크기·수정 시각(파일이 바뀌면 다시 만든다).
         실패: 길이 초과·오디오 없음·디코딩 오류 → 422, 다른 추출 중 → 429, 취소·종료 → 499.
@@ -94,8 +100,8 @@ class Waveforms:
                 raise DomainError('파형 요청이 취소되었습니다.', 499)
 
         try:
-            # ── 1. 스트리밍 디코딩하며 버킷별 최소·최대 ──
-            lows, highs = np.zeros(BINS, np.float32), np.zeros(BINS, np.float32)
+            # ── 1. 스트리밍 디코딩하며 버킷별 제곱합·샘플 수 ──
+            energy, counts = np.zeros(BINS), np.zeros(BINS)
             decoded = 0
             check()
             with av.open(str(path), options={'protocol_whitelist': 'file'}) as container:
@@ -106,8 +112,8 @@ class Waveforms:
                 origin = (container.start_time or 0) / av.time_base
 
                 def collect(frame):
-                    """프레임 샘플을 시각으로 버킷 번호에 대응시켜 최소·최대를 갱신한다."""
-                    nonlocal decoded
+                    """프레임 샘플을 시각으로 버킷 번호에 대응시켜 제곱합·샘플 수를 더한다."""
+                    nonlocal decoded, energy, counts
                     check()
                     values = frame.to_ndarray().reshape(-1)
                     count = len(values)
@@ -117,8 +123,8 @@ class Waveforms:
                     indices = np.floor(times * BINS / duration).astype(np.int64)
                     valid = (indices >= 0) & (indices < BINS)
                     values = np.clip(np.nan_to_num(values[valid], nan=0, posinf=0, neginf=0), -1, 1)
-                    np.minimum.at(lows, indices[valid], values)
-                    np.maximum.at(highs, indices[valid], values)
+                    energy += np.bincount(indices[valid], weights=values.astype(np.float64) ** 2, minlength=BINS)
+                    counts += np.bincount(indices[valid], minlength=BINS)
                     decoded += count
                     if decoded > (min(duration, MAX_DURATION) + DECODE_SLACK_SECONDS) * RATE:
                         raise DomainError('오디오 길이 제한으로 기본 진행률을 표시합니다.', 422)
@@ -133,9 +139,14 @@ class Waveforms:
                 raise DomainError('파형을 만들 오디오 샘플이 없습니다.', 422)
             check()
 
-            # ── 2. [최소, 최대] 쌍으로 펼쳐 캐시에 넣기 ──
-            peaks = np.column_stack((lows, highs)).reshape(-1)
-            result = {'version': 1, 'duration': duration, 'sample_rate': RATE,
+            # ── 2. 음량을 기준값에 맞춰 [-v, v] 쌍으로 펼쳐 캐시에 넣기 ──
+            rms = np.sqrt(energy / np.maximum(counts, 1))
+            audible = rms[rms > 0]
+            reference = np.percentile(audible, REFERENCE_PERCENTILE) if audible.size else 0
+            # 완전한 무음이면 기준이 0 이라 나누지 않고 평평한 0 을 보낸다.
+            levels = np.clip(rms / reference, 0, 1) ** DISPLAY_EXPONENT if reference > 0 else np.zeros(BINS)
+            peaks = np.column_stack((-levels, levels)).reshape(-1)
+            result = {'version': 2, 'duration': duration, 'sample_rate': RATE,
                       'peaks': np.round(peaks, PEAK_DECIMALS).tolist()}
             with self.cache_lock:
                 self.cache[key] = result

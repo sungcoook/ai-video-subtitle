@@ -28,12 +28,17 @@ from backend.app.waveforms import Waveforms, BINS, CACHE_SIZE
 from test_media_probe import media_bytes
 
 
-def signal_file(path):
-    """2초 440Hz 사인파 WAV. 0.5초마다 세기가 .1 → .85 → .35 → .6 으로 바뀐다."""
+def signal_file(path, levels=(.1, .85, .35, .6)):
+    """2초 440Hz 사인파 WAV. 0.5초마다 세기가 levels 순서로 바뀐다(기본 .1 → .85 → .35 → .6)."""
     rate = 16000
     seconds = np.arange(rate * 2) / rate
-    envelope = np.repeat([.1, .85, .35, .6], rate // 2)
-    samples = (np.sin(2 * np.pi * 440 * seconds) * envelope * 32767).astype('<i2')
+    envelope = np.repeat(levels, rate // 2)
+    write_wav(path, np.sin(2 * np.pi * 440 * seconds) * envelope, rate)
+
+
+def write_wav(path, values, rate):
+    """-1~1 실수 샘플을 16비트 mono WAV 로 쓴다(범위 밖은 잘라 클리핑을 흉내 낸다)."""
+    samples = (np.clip(values, -1, 1) * 32767).astype('<i2')
     with wave.open(str(path), 'wb') as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
@@ -57,12 +62,38 @@ class WaveformTests(unittest.TestCase):
         peaks = np.array(data['peaks']).reshape(BINS, 2)
         self.assertEqual(data['duration'], 2)
         self.assertEqual(len(data['peaks']), 16384)
+        self.assertEqual(data['version'], 2)
         self.assertTrue(np.isfinite(peaks).all())
+        np.testing.assert_allclose(peaks[:, 0], -peaks[:, 1])   # 음량 [-v, v] 쌍
         levels = [np.max(np.abs(part)) for part in np.array_split(peaks, 4)]
-        for actual, expected in zip(levels, [.1, .85, .35, .6]):
+        # 가장 큰 구간(.85)을 1 로 맞추고 제곱근: √(세기 / .85)
+        for actual, expected in zip(levels, np.sqrt(np.array([.1, .85, .35, .6]) / .85)):
             self.assertAlmostEqual(actual, expected, delta=.025)
         self.assertGreater(len(np.unique(peaks)), 100)
         self.assertEqual(before, hashlib.sha256(self.path.read_bytes()).hexdigest())
+
+    def test_brief_full_scale_peaks_do_not_fill_the_height(self):
+        """크게 녹음돼 잘린 강의처럼 칸마다 짧은 최대치 봉우리가 있어도, 높이는 칸의 평균 음량을 따른다(사각형 방지).
+
+        1kHz 소리를 4배로 키워 잘랐다. 앞 절반은 4ms 마다 0.5ms 짧은 소리(칸 하나 ≈ 3.9ms), 뒤 절반은 계속 큰 소리.
+        최소·최대 봉우리 방식이었다면 앞·뒤 모두 높이 1.0(전부 꽉 찬 사각형)이었다(측정: 앞 0.61·뒤 0.99 로 바뀜).
+        """
+        rate, seconds = 16000, 32
+        tone = 4 * np.sin(2 * np.pi * 1000 * np.arange(rate * seconds) / rate)
+        half = len(tone) // 2
+        tone[:half] *= (np.arange(half) % 64) < 8
+        write_wav(self.path, tone, rate)
+        peaks = np.array(self.service.get({**self.job, 'duration': seconds})['peaks']).reshape(BINS, 2)
+        front, back = np.array_split(peaks[:, 1], 2)
+        self.assertGreater(np.median(back), .9)
+        self.assertLess(np.median(front), .75)
+        self.assertLess((peaks[:, 1] >= .8).mean(), .6)
+
+    def test_silent_audio_is_flat_and_finite(self):
+        signal_file(self.path, levels=(0, 0, 0, 0))
+        peaks = np.array(self.service.get(self.job)['peaks'])
+        self.assertTrue(np.isfinite(peaks).all())
+        self.assertEqual(np.abs(peaks).max(), 0)
 
     def test_cache_does_not_decode_again_and_mtime_invalidates(self):
         first = self.service.get(self.job)
