@@ -101,7 +101,7 @@ function appURL(path) {
 }
 
 /**
- * 서버 JSON API를 부른다. 작업 공간 토큰을 붙이고, 실패하면 서버의 detail 문구로 Error를 던진다.
+ * 서버 JSON API를 부른다. 작업 공간 토큰을 붙이고, 실패하면 서버의 detail 문구로 Error를 던진다(status에 HTTP 상태).
  * 입력: path - '/api/...', options - fetch 옵션(body가 FormData가 아니면 JSON으로 보낸다)
  * 출력: 응답 JSON
  * 주의: 연결 자체가 실패하면 OFFLINE_MESSAGE 로 바꾼다. 단 AbortError 는 그대로 던진다(취소 무시 로직이 이름으로 가린다).
@@ -127,7 +127,7 @@ async function api(path, options = {}, retried = false) {
       const data = await response.json();
       message = typeof data.detail === 'string' ? data.detail : '요청 형식을 확인해주세요.';
     } catch {}
-    throw new Error(message);
+    throw Object.assign(new Error(message), {status: response.status});
   }
   return response.json();
 }

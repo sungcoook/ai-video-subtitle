@@ -118,6 +118,21 @@ class RegisterAndMetadataTests(StoreBase):
             target.write_text(content, encoding='utf-8')
             self.assertDomain(409, self.store.job, 'job')
 
+    def test_damaged_batch_metadata_does_not_hide_other_batches(self):
+        """정전 등으로 한 묶음의 모델 이력 파일이 비면 그 묶음만 열 때 409 이고, 목록은 모든 묶음을 보여 준다.
+        예전에는 목록 전체가 409 라 지난 작업을 하나도 열 수 없었고 Worker 의 유휴 재개도 멈췄다."""
+        damaged = self.batch('a')
+        self.store.request_stop(damaged)   # 한 번에 한 묶음만 실행할 수 있다
+        healthy = self.batch('b')
+        self.metadata.mkdir(parents=True, exist_ok=True)
+        (self.metadata / (damaged + '.json')).write_text('', encoding='utf-8')   # 정전으로 빈 파일
+        listed = {batch['id']: batch for batch in self.store.batches()}
+        self.assertEqual(set(listed), {damaged, healthy})
+        self.assertEqual(listed[damaged]['model'], 'turbo')
+        self.assertIsNone(listed[damaged]['model_revision'])
+        self.assertDomain(409, self.store.batch, damaged)
+        self.assertEqual(self.store.batch(healthy)['id'], healthy)
+
     def test_lookups_missing(self):
         self.assertDomain(404, self.store.job, 'missing')
         self.assertDomain(404, self.store.result, 'missing')

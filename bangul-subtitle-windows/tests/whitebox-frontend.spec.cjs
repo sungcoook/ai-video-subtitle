@@ -256,6 +256,37 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`chapters panel asks again after a failed status request (${theme})`, async () => {
+    // 목차 상태 요청이 실패해도 다시 묻는다(예전: '목차 상태를 확인하고 있습니다'에 멈추고 버튼도 꺼진 채).
+    // 화면이 자막을 다 불러올 때까지 모든 요청을 실패시키고, 그 뒤에 새 요청이 오는지 본다.
+    let failing = true,
+      asked = 0;
+    const setup = async page => {
+      await page.route('**/api/videos/*/analysis', r => {
+        if (r.request().method() !== 'GET') return r.continue();
+        asked++;
+        return failing ? r.abort('connectionrefused') : r.continue();
+      });
+    };
+    const {
+      page,
+      errors,
+      context
+    } = await open('review', theme, {
+      setup
+    });
+    try {
+      const before = asked;
+      failing = false;
+      await expect.poll(() => asked, {
+        timeout: 10000
+      }).toBeGreaterThan(before);
+      await expect(page.locator('#analysis-status')).not.toContainText('서버에 연결하지 못했습니다');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`api refreshes a stale token once after a server restart (${theme})`, async () => {
     const {
       page,
@@ -3193,6 +3224,7 @@ for (const theme of ['light', 'dark']) {
             detail: '합성 작업 없음'
           }
         });
+        if (next === 'blip') return r.abort('connectionrefused');
         if (next) task = {
           ...task,
           ...next
@@ -3272,11 +3304,12 @@ for (const theme of ['light', 'dark']) {
       await page.locator('[data-batch-format=smi]').click();
       expect((await plan).url()).toContain('encoding=cp949');
       // 제출 후 렌더링·압축을 거쳐 준비 완료까지, ZIP 은 자동으로 한 번만 내려받는다.
+      // 중간에 상태 확인이 한 번 끊겨도(blip) 실패로 끝내지 않고 다음 주기에 이어 묻는다.
       polls = [{
         state: 'rendering',
         render_completed: 1,
         current_name: 'a.mp4'
-      }, {
+      }, 'blip', {
         state: 'zipping',
         render_completed: 2,
         completed: 1

@@ -176,6 +176,9 @@
   /**
    * 준비 상태를 한 번 확인한다. 끝난 상태(실패·취소·전송 완료·만료)면 기억한 작업 ID를 지운다.
    * 주의: polling으로 겹쳐 보내지 않는다. 응답이 오는 사이 다른 작업으로 바뀌었으면 버린다.
+   *   서버가 작업이 없다고 할 때(404·410)만 실패로 끝낸다. 연결이 잠깐 끊기거나 서버 오류면 문구만 보이고
+   *   다음 주기에 다시 묻는다. 예전에는 한 번 실패로 기억을 지워, 서버가 준비를 마쳐도 받지 못했고
+   *   새로 요청하면 '준비 중'(409)이라 취소도 할 수 없었다.
    */
   async function poll() {
     if (polling || !task) return;
@@ -191,8 +194,9 @@
       if (['failed', 'cancelled', 'downloaded', 'expired'].includes(task.state)) window.BangulStorage.removeItem('subtitle-batch-download');
     } catch (error) {
       if (task === current) {
-        task = { ...task, state: 'failed', error: error.message };
-        window.BangulStorage.removeItem('subtitle-batch-download');
+        const gone = [404, 410].includes(error.status);
+        task = { ...task, state: gone ? 'failed' : task.state, error: error.message };
+        if (gone) window.BangulStorage.removeItem('subtitle-batch-download');
         update();
       }
     } finally {

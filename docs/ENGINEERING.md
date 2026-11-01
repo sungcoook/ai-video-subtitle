@@ -373,6 +373,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 전체 감사 9~12번 수정 뒤):** Python unittest 757개 통과, 3 SKIP. Playwright `whitebox-frontend` 52(새 1건·바꾼 1건 포함), `whitebox-batch` 4(테스트 FFmpeg 지정), `whitebox-chapters` 2, `playwright.config.cjs` 6 통과.
 - **관측 (2026-11-01, 전체 감사 다음 항목 4개 수정 뒤):** Python unittest 755개 통과, 3 SKIP. Playwright `whitebox-editor` 4(새 2건 포함), `whitebox-frontend` 50, `playwright.config.cjs` 6 통과.
   - `theme.spec`은 첫 실행에서 1건 실패했다('테마 전환 중 결과 요청 없음' 검사에 목차·요약 상태 조회 GET 2건이 걸림). 다시 돌린 3번은 모두 통과했다. 목차·요약 칸이 자기 주기로 상태를 다시 묻는 시점이 전환 창에 겹친 것으로 보며, 이번 수정과 관계없는 시간 의존 검사다(원인은 확정하지 않음).
 - **관측 (2026-11-01, 전체 감사 우선 항목 4개 수정 뒤):** Python unittest 752개 통과, 3 SKIP. Playwright `whitebox-frontend` 50(새 4건 포함), `whitebox-shutdown` 2, `playwright.config.cjs` 6 통과.
@@ -406,14 +407,17 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 8.3 알려진 결함
 - 미해결 결함(2026-11-01 전체 감사, 코드는 아직 바꾸지 않음):
-  - 모델 기록 JSON 하나가 깨지면 작업 기록 목록 전체가 409다(`store.batches`).
-  - MP4 일괄 다운로드를 취소하면 그 렌더가 '대기'로 남아 다음 MP4 요청이 '취소됨'으로 실패한다(`batch_download.py`).
-  - 일괄 다운로드 상태 확인이 한 번 실패하면 영구 실패가 되고, 목차 칸은 첫 요청 실패 뒤 다시 시도하지 않는다(`batch-download.js`, `analysis.js`).
   - 서버가 비정상 종료되면 llama-server·FFmpeg가 남는다(Job Object 없음).
   - 파형 요청을 브라우저가 버려도 서버는 추출을 끝까지 한다(`waveforms.py` response).
   - Whisper 모델 파일을 `MODEL_MANIFEST.json` 해시와 비교하지 않고, 다운로드는 몇 초 끊기면 처음부터 다시 받는다(`download_models.py`).
   - 휴지통 작업의 파일은 지울 방법이 없다(이 PC 업로드 6.62GB 중 6.24GB).
   - `librosa`·`soynlp`는 어디서도 쓰지 않는데 설치된다(딸린 패키지 약 310MB).
+- 2026-11-01 수정(전체 감사의 9~12번):
+  - 모델 이력 JSON 하나가 깨지면 작업 기록 목록 전체가 409이고 Worker의 유휴 재개도 멈추던 문제. 목록은 그 묶음도 보여 주고(revision 없이), 그 묶음을 열 때만 409로 알린다. 이력 파일은 `atomic_write_bytes`(fsync 뒤 바꿔치기)로 쓴다. 회귀 테스트: `test_whitebox_core_store.py`의 `test_damaged_batch_metadata_does_not_hide_other_batches`.
+  - MP4 일괄 다운로드를 취소하면 그 렌더가 Worker 큐에서 '대기'로 남아, 다음 일괄·단일 MP4가 그 행을 재사용했다가 '취소됨'으로 실패하던 문제. 취소할 때 아직 대기 중인 자기 렌더를 실패로 적는다(렌더 중이면 Worker가 FFmpeg를 멈추고 적는다). 회귀 테스트: `test_whitebox_batch_upload.py`의 `test_cancelled_mp4_zip_does_not_leave_a_reusable_render`.
+  - 일괄 다운로드 상태 확인이 한 번 끊기면 영구 실패로 기억을 지우던 문제. 서버가 작업이 없다고 할 때(404·410)만 실패로 끝내고, 그 밖에는 문구만 보이고 다음 주기에 다시 묻는다. `api()` 오류에 HTTP 상태(`status`)를 붙였다. 회귀 테스트: `whitebox-frontend.spec.cjs`의 `batch ZIP` 검사(중간 끊김 'blip').
+  - 목차 칸이 첫 상태 요청 실패 뒤 다시 묻지 않아 '목차 상태를 확인하고 있습니다'에 멈추던 문제. 요약 칸처럼 실패 문구를 보이고 2.5초마다 다시 묻는다. 회귀 테스트: `whitebox-frontend.spec.cjs`의 `chapters panel asks again after a failed status request`.
+  - 위 회귀 테스트는 모두 고치기 전 코드에서 실패함을 확인했다.
 - 2026-11-01 수정(전체 감사의 다음 항목 4개):
   - 구간 편집을 실행 취소한 뒤 저장하면 고친 문구가 빠진 빈 수정이 저장되던 문제. 구조 편집은 행의 저장 문구를 그때의 초안으로 바꿔 두므로, 저장 본문은 마지막 저장본(baseline)과 비교해 만든다(`segment-editor.js` payload). 회귀 테스트: `whitebox-editor.spec.cjs`의 `undoing every structure edit still saves the text edits`.
   - 설정이 바뀐(CONFIG_CHANGED) 목차 요청 하나 때문에 묶음이 멈추던 문제(5.1). 회귀 테스트: `test_video_workflow.py`의 `test_config_changed_chapter_request_does_not_hold_the_batch`.

@@ -1032,6 +1032,22 @@ class Mp4DownloadTests(AppCase):
         status = self.ready(bid, 'mp4')
         self.assertEqual(status['state'], 'ready')
 
+    def test_cancelled_mp4_zip_does_not_leave_a_reusable_render(self):
+        """취소한 일괄 MP4 의 렌더가 Worker 큐에서 '대기'로 남으면 다음 일괄·단일 MP4 가 그 행을 재사용했고,
+        차례가 오면 취소한 작업의 신호 때문에 사용자가 취소하지 않은 요청까지 '취소됨'으로 실패했다."""
+        bid, ids = self.batch(('a.mp4',))
+        self.behaviour = 'pending'   # 음성 인식이 길게 돌아 렌더가 아직 Worker 큐에 있는 상황
+        rid = self.start(bid, 'mp4').json()['id']
+        deadline = time.time() + 5
+        while self.manager.status(rid)['state'] != 'rendering' and time.time() < deadline:
+            time.sleep(.02)
+        self.manager.cancel(rid)
+        self.manager.queue.join()
+        self.assertEqual([row['state'] for row in self.sql('SELECT state FROM renders WHERE job_id=?', ids[0])],
+                         ['failed'])
+        render, srt = self.store.create_render(ids[0], 0)
+        self.assertIsNotNone(srt)   # 단일 MP4 는 새 렌더를 만든다(취소된 행을 재사용하지 않음)
+
     def test_render_cancel_and_size_limit(self):
         bid, ids = self.batch(('a.mp4',))
         self.behaviour = 'pending'

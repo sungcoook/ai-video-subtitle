@@ -32,6 +32,7 @@ window.AnalysisUI = (() => {
   let selected = null; // 패널이 보고 있는 영상 ID
   let revision = null; // 그 영상의 저장 자막 revision
   let data = null; // 마지막 GET /analysis 응답
+  let error = ''; // 상태 요청 실패 문구(서버 상태의 error와 별개). 있으면 계속 다시 묻는다(whole-summary.js와 같음)
   let requestVersion = 0; // 상태 요청마다 증가. 늦게 온 응답을 버린다.
   let timer = null;
   let loading = false; // 생성 요청 중
@@ -210,10 +211,10 @@ window.AnalysisUI = (() => {
       chapters: '각 목차의 제목을 작성하고 있습니다.',
       validating: '분석 결과를 검증하고 있습니다.'
     };
-    $('analysis-status').textContent = (data?.error || phases[data?.phase] || labels[data?.status] || '목차 상태를 확인하고 있습니다.') + (data?.freshness === 'stale' ? ' · 저장 자막이 바뀌어 갱신이 필요합니다.' : '') + (structureChanged ? ' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.' : dirty() ? ' · 저장되지 않은 자막 수정은 반영되지 않습니다.' : '');
+    $('analysis-status').textContent = (error || data?.error || phases[data?.phase] || labels[data?.status] || '목차 상태를 확인하고 있습니다.') + (data?.freshness === 'stale' ? ' · 저장 자막이 바뀌어 갱신이 필요합니다.' : '') + (structureChanged ? ' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.' : dirty() ? ' · 저장되지 않은 자막 수정은 반영되지 않습니다.' : '');
     // 일시중지된 작업의 차례 대기는 '쉬는 중'으로 알린다(재시작하면 이어서 생성).
     if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) $('analysis-status').textContent = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 목차를 이어서 만듭니다.';
-    $('analysis-status').classList.toggle('error', Boolean(data?.error));
+    $('analysis-status').classList.toggle('error', Boolean(error || data?.error));
     $('analysis-progress').hidden = !busy();
     $('analysis-progress').value = data?.progress || 0;
 
@@ -272,11 +273,14 @@ window.AnalysisUI = (() => {
 
   // ─── 폴링 (whole-summary.js와 같은 구조) ───
 
-  /** 자막이 아직 안 끝났거나, 목차가 진행 중이거나, 아직 만들 수 없는 상태면 POLL_MS 뒤 다시 확인한다. */
+  /**
+   * 자막이 아직 안 끝났거나, 목차가 진행 중이거나, 아직 만들 수 없거나, 상태 요청이 실패했으면 POLL_MS 뒤 다시 확인한다.
+   * 실패도 다시 묻는다. 예전에는 첫 요청이 한 번 실패하면 '확인하고 있습니다'에 멈추고 목차 버튼도 꺼져 있었다.
+   */
   function schedule() {
     clearTimeout(timer);
     const waiting = state.batch?.jobs.find(job => job.id === selected)?.state !== 'completed';
-    if (selected && (waiting || busy() || (!data?.available && data?.status === 'unavailable'))) timer = setTimeout(refresh, POLL_MS);
+    if (selected && (waiting || busy() || (!data?.available && data?.status === 'unavailable') || error)) timer = setTimeout(refresh, POLL_MS);
   }
 
   /**
@@ -293,9 +297,13 @@ window.AnalysisUI = (() => {
       const value = await api(`/api/videos/${encodeURIComponent(id)}/analysis`);
       if (version !== requestVersion || id !== selected) return;
       data = value;
+      error = '';
       paint();
-    } catch (error) {
-      if (id === selected && version === requestVersion) $('analysis-status').textContent = error.message;
+    } catch (requestError) {
+      if (id === selected && version === requestVersion) {
+        error = requestError.message;
+        paint();
+      }
     } finally {
       if (id === selected && version === requestVersion) schedule();
     }
@@ -312,6 +320,7 @@ window.AnalysisUI = (() => {
       selected = id;
       revision = currentRevision;
       data = null;
+      error = '';
       pending = null;
       requestVersion++;
       clearTimeout(timer);

@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import MODEL_REPOS
 from .errors import DomainError, JobStopped
-from .file_safety import SAFE_IDENTIFIER, is_link
+from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link
 from .history import ensure_batch_visible, ensure_job_visible
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
@@ -286,10 +286,22 @@ class Store:
             db.execute('UPDATE jobs SET position=? WHERE id=?', (position, row['id']))
 
     def batches(self):
-        """휴지통에 없는 묶음 목록(최신순). 화면 왼쪽 작업 목록."""
+        """휴지통에 없는 묶음 목록(최신순). 화면 왼쪽 작업 목록, Worker 의 유휴 재개.
+
+        모델 이력 파일이 깨진 묶음도 목록에는 남긴다(revision 없이). 그 묶음을 열 때 batch() 가 409 로 알린다.
+        예전에는 파일 하나 때문에 목록 전체가 409 였고, Worker 의 유휴 재개도 멈췄다.
+        """
         with self.connection() as db:
             rows = db.execute('SELECT * FROM batches WHERE history_deleted_at IS NULL ORDER BY created DESC')
-            return [self._with_model_metadata(_without_history(row)) for row in rows]
+            items = []
+            for row in rows:
+                item = _without_history(row)
+                try:
+                    self._with_model_metadata(item)
+                except DomainError:
+                    pass
+                items.append(item)
+            return items
 
     def batch(self, batch_id):
         """묶음 상세: 영상 목록과 상태별 개수, 평균 진행률, 재시작 안내 문구.
@@ -488,18 +500,17 @@ class Store:
                        'WHERE id=?', (stored_model, interval_seconds, segmentation_mode, batch_id))
 
     def _write_model_metadata(self, db, batch_id, model_identity):
-        """묶음과 그 영상마다 모델 이력 JSON 을 쓴다(<ID>.tmp 에 쓰고 바꿔치기).
+        """묶음과 그 영상마다 모델 이력 JSON 을 쓴다(atomic_write_bytes: 임시 파일에 쓰고 fsync 뒤 바꿔치기).
 
         주의: start() 의 트랜잭션 안에서 부른다. 쓰기에 실패하면 예외가 트랜잭션을 롤백한다.
+              fsync 를 하지 않으면 정전 때 빈 파일이 남아 그 묶음이 '모델 이력 파일이 손상'으로 막혔다.
         """
         folder = self.model_metadata_dir
         folder.mkdir(parents=True, exist_ok=True)
+        content = json.dumps(model_identity, ensure_ascii=False, indent=2).encode('utf-8')
         ids = [batch_id] + [row['id'] for row in db.execute('SELECT id FROM jobs WHERE batch_id=?', (batch_id,))]
         for identifier in ids:
-            target = folder / (identifier + '.json')
-            partial = target.with_suffix('.tmp')
-            partial.write_text(json.dumps(model_identity, ensure_ascii=False, indent=2), encoding='utf-8')
-            partial.replace(target)
+            atomic_write_bytes(folder / (identifier + '.json'), lambda file: file.write(content))
 
     def retry(self, job_id, discard_checkpoint=False):
         """실패한 영상 하나를 queued 로 되돌리고 그 묶음을 running 으로 바꾼다.

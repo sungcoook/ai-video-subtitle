@@ -327,20 +327,30 @@ class BatchDownloads:
                 raise
         else:
             self._update(task, reused=task['reused'] + 1)
-        while True:
-            self._check(task)
-            self.worker.ensure_available()
-            render = self.store.render(render_id)
-            if render['state'] == 'failed':
-                raise DomainError(render['error'] or 'MP4 생성에 실패했습니다.')
-            if render['state'] == 'completed':
-                path = Path(render['path']) if render['path'] else None
-                if not path or not path.is_file() or not path.stat().st_size:
-                    raise DomainError('완료된 MP4 파일을 찾을 수 없습니다.')
-                self._update(task, render_completed=task['render_completed'] + 1)
-                return path
-            if task['_cancel'].wait(RENDER_POLL_SECONDS):
-                raise InterruptedError()
+        try:
+            while True:
+                self._check(task)
+                self.worker.ensure_available()
+                render = self.store.render(render_id)
+                if render['state'] == 'failed':
+                    raise DomainError(render['error'] or 'MP4 생성에 실패했습니다.')
+                if render['state'] == 'completed':
+                    path = Path(render['path']) if render['path'] else None
+                    if not path or not path.is_file() or not path.stat().st_size:
+                        raise DomainError('완료된 MP4 파일을 찾을 수 없습니다.')
+                    self._update(task, render_completed=task['render_completed'] + 1)
+                    return path
+                if task['_cancel'].wait(RENDER_POLL_SECONDS):
+                    raise InterruptedError()
+        except InterruptedError:
+            # 취소한 작업이 만든 렌더가 아직 Worker 큐에서 '대기'면 실패로 적는다. 그대로 두면 다음 일괄·단일 MP4 가
+            # 그 행을 재사용했다가, 차례가 왔을 때 이 작업의 취소 신호 때문에 '취소됨'으로 실패했다.
+            # 이미 렌더 중이면 Worker 가 취소 신호를 보고 FFmpeg 를 멈춘 뒤 스스로 실패로 적는다.
+            if owned:
+                with self.store.connection() as db:
+                    db.execute("UPDATE renders SET state='failed',error=? WHERE id=? AND state='queued'",
+                               ('일괄 MP4 생성이 취소되었습니다.', render_id))
+            raise
 
     def _build(self, task):
         """작업 하나의 ZIP 을 만든다: 고정 → (렌더) → 크기 확인 → partial.zip → download.zip → ready."""
