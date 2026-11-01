@@ -444,21 +444,19 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
   - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
   - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
-- **reference 방법론 이식 (예정, 설계 전):**
-  - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다. 읽는 법은 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)에 있다.
-  - 이식 후보:
-    - LLM이 구간의 첫 발화를 인용하고, 퍼지 매칭으로 단어 시각에 맞추는 anchor 방식 경계
-    - 영상 길이별 처리 등급(Tier)과 `[HH:MM:SS]` 압축 텍스트 기반 청크 분할
-    - 목표 구간 수 지정
-    - 구간별 소제목·요약
-    - REFINE(청크 경계 병합·이동), REBALANCE(구간 길이 균형)
-  - 이식 전에 측정 항목과 판정 기준을 이 문서에 먼저 정의한다.
+- **reference 방법론 이식 (분석 완료 2026-11-01, 구현 전):**
+  - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
+  - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
+  - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).
+  - 핵심 제약: reference는 vLLM GPU `gpt-oss-120b`·동시 8요청·전문 전체 입력을 전제로 하고, 방울자막은 CPU Qwen3.5-4B(문맥 8,192, `--parallel 1`)다. 전체 요약 direct 모드와 SRT 전체 교정은 문맥을 넘으므로 그대로 옮길 수 없다(PORT_GAP 3절 수치).
+  - 이식 전에 측정 항목과 판정 기준을 이 문서에 먼저 정의한다(PORT_GAP 7절 8번에 초안).
 
 ## 10. 관련 문서
 - **제품과 디자인:** [PRODUCT](../PRODUCT.md), [DESIGN](../DESIGN.md)
 - **실행 안내:** [README_WINDOWS](../bangul-subtitle-windows/README_WINDOWS.md), [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)
 - **리팩터링 구조:** [REFACTORING](REFACTORING.md)
 - **코드 정독 순서:** [BANGUL_CODE_READING_GUIDE](BANGUL_CODE_READING_GUIDE.md). 처음 읽는 사람을 위한 파일·함수 순서와 확인 질문
+- **reference 이식 분석(2026-11-01):** [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)
 - **보안·무결성:** [SECURITY_INTEGRITY](SECURITY_INTEGRITY.md)
 - **릴리스 감사:** [RELEASE_6_5](audit/RELEASE_6_5_20261020.md)
 - **두 영상 E2E:** [TWO_VIDEO_E2E](TWO_VIDEO_E2E_20261026.md)
