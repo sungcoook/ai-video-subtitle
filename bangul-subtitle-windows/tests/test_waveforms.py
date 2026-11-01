@@ -131,6 +131,26 @@ class WaveformTests(unittest.TestCase):
         signal_file(other)
         self.assertEqual(len(self.service.get({**self.job, 'id': 'other', 'path': str(other)})['peaks']), 16384)
 
+    def test_same_video_request_waits_for_the_running_extraction(self):
+        """새로고침·두 번째 탭: 같은 영상을 이미 추출 중이면 429 대신 그 결과를 받는다. 다른 영상은 여전히 429."""
+        slow = [sys.executable, '-c', f'import sys, time; time.sleep(1); sys.stdout.buffer.write(bytes({8 * BINS}))']
+        results = {}
+        with patch('backend.app.waveforms.child_command', return_value=slow):
+            first = threading.Thread(target=lambda: results.setdefault('first', self.service.get(self.job)))
+            first.start()
+            deadline = time.monotonic() + 5
+            while self.service.active is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            other = Path(self.temp.name) / 'other.wav'
+            signal_file(other)
+            with self.assertRaises(DomainError) as busy:
+                self.service.get({**self.job, 'id': 'other', 'path': str(other)})
+            self.assertEqual(busy.exception.status, 429)
+            second = self.service.get(self.job)
+            first.join(5)
+        self.assertIs(second, results['first'])
+        self.assertFalse(self.service.lock.locked())
+
     def test_silent_audio_is_flat_and_finite(self):
         signal_file(self.path, levels=(0, 0, 0, 0))
         peaks = np.array(self.service.get(self.job)['peaks'])

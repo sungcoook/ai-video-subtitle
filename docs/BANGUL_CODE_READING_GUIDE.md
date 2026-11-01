@@ -67,7 +67,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 02. 설치와 실행: 한 번 클릭으로 앱이 열리기까지
 
-읽기: `start_windows.bat`(REM 주석) → [windows_environment.py](../bangul-subtitle-windows/windows_environment.py) → [download_models.py](../bangul-subtitle-windows/download_models.py) `missing:112`, `download:130` → [run_windows.py](../bangul-subtitle-windows/run_windows.py) `main:468` → `run_locked:419` → `start_server:341` → `serve:492`.
+읽기: `start_windows.bat`(REM 주석) → [windows_environment.py](../bangul-subtitle-windows/windows_environment.py) → [download_models.py](../bangul-subtitle-windows/download_models.py) `missing:163`, `download:181` → [run_windows.py](../bangul-subtitle-windows/run_windows.py) `main:470` → `run_locked:421` → `start_server:343` → `serve:536`(`kill_children_with_server:494`).
 
 - 런처는 부모·자식 두 프로세스로 나뉜다.
   - 부모: 잠금(`launcher_lock:150`)을 잡고, 포트를 고르고(`find_port:212`), 준비가 끝나면 Chrome을 연다(`open_chrome:281`).

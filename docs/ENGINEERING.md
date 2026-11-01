@@ -76,6 +76,8 @@
 2. **음성 모델 확인**
    - `download_models.py --check`가 Small·Medium·Large(turbo) 체크포인트의 필수 파일(`model.bin`·`config.json`·`tokenizer.json`·어휘 파일)이 있는지 확인한다.
    - 하나라도 없으면 `download_models.py`가 고정 revision에서 받아 크기와 SHA256을 검증한다. 전체 약 3.6GB다.
+     - 기준은 Git에 든 `models/MODEL_MANIFEST.json`이다(2026-11-01). 이미 있는 파일과 작은 설정 파일까지 모두 그 크기·SHA256과 맞춘다. 예전에는 Hugging Face 목록 API의 해시로만, 작은 파일은 크기로만 확인했다.
+     - 큰 파일은 받은 구간을 `*.part.ranges`에 적고, 끊기면 남은 구간만 이어 받는다. 구간·파일마다 5번까지 2·4·6·8초 간격으로 다시 시도한다. 다 받았는데 해시가 다르면 그 파일을 버리고 처음부터 받는다. 요약 모델(`prepare_analysis.py`)의 GGUF·런타임도 같은 함수(`fetch_verified`)를 쓴다.
 3. **분석 모델 확인**
    - `prepare_analysis.py --check`가 Harrier, Qwen3.5-4B GGUF, llama.cpp b11789 CPU 실행 파일을 확인한다.
    - 빠진 것이 있으면 `prepare_analysis.bat /auto`로 준비하고, 과정은 `.state/analysis-setup.log`에 남긴다.
@@ -119,6 +121,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 예전에는 멈춤 신호만 켜서 지금 영상은 실패, 묶음은 `interrupted`가 됐고, 다음 시작의 복구가 대기 영상까지 실패로 바꿨다. 재시작·작업 초기화가 모두 409라 영상마다 재시도해야 했다.
 - 서버를 다시 켜면 작업 토큰이 바뀐다. 열린 화면의 `api()`는 403을 받으면 `/api/config`에서 새 토큰을 받아 한 번만 다시 보낸다(2026-11-01). 예전에는 '새로고침' 안내로 끝나, 새로고침하면 저장하지 않은 편집이 사라졌다. 토큰이 그대로인 403(다른 사이트 요청 등)은 다시 보내지 않는다.
 - 한계: Worker는 네이티브 연산이 끝나야 중단 요청을 확인한다. 그래서 종료 시간의 상한은 보장하지 않는다.
+- Windows에서 서버 프로세스는 시작할 때 자기를 `KILL_ON_JOB_CLOSE` Job Object에 넣는다(`run_windows.kill_children_with_server`, 2026-11-01). 서버가 어떻게 끝나든(작업 관리자 종료·충돌·15초 강제 종료) llama-server·FFmpeg·파형 디코딩 자식이 함께 끝난다. 예전에는 정상 종료 때만 정리해, 남은 llama-server(약 3GB) 때문에 다음 실행이 메모리를 두 배로 썼다.
 
 ### 3.3 모델 파일
 현재 고정한 모델 목록과 revision·크기·SHA256은 [`MODEL_FILES.txt`](../bangul-subtitle-windows/MODEL_FILES.txt)와 [`models/MODEL_MANIFEST.json`](../bangul-subtitle-windows/models/MODEL_MANIFEST.json)을 기준으로 한다.
@@ -298,7 +301,9 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 화면처럼 300픽셀로 모아 그린(픽셀마다 최대) 높이 중앙값: 서양철학 0.72, 마케팅 0.63, 회귀분석 0.44, 기술창업 0.38. 예전 방식은 서양철학 1.00, 마케팅 0.89, 회귀분석 0.34였다.
     - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
     - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
-    - 다른 파형을 만드는 중이면 서버는 429를 준다. 화면은 1.5초 간격으로 포기하지 않고 다시 묻는다(2026-11-01). 예전에는 진행 상황이 올 때마다 바로 다시 물어 3번을 2초 안에 쓰고 '파형을 표시할 수 없습니다'로 굳었다. 처리 중에 새로고침하면 서버가 버려진 요청의 추출을 끝까지 하므로(연결 끊김을 알아채지 못함, 원인 미확인) 이 경우가 생긴다.
+    - 다른 파형을 만드는 중이면 서버는 429를 준다. 화면은 1.5초 간격으로 포기하지 않고 다시 묻는다(2026-11-01). 예전에는 진행 상황이 올 때마다 바로 다시 물어 3번을 2초 안에 쓰고 '파형을 표시할 수 없습니다'로 굳었다. 처리 중에 새로고침하면 서버가 버려진 요청의 추출을 끝까지 하므로 이 경우가 생긴다.
+    - 같은 영상 요청은 429 대신 돌고 있는 추출을 기다려 그 결과를 받는다(2026-11-01). 다른 영상 요청만 429다.
+    - 버려진 요청을 알아채지 못하는 원인(2026-11-01 측정): `main.py`의 `@app.middleware('http')`(Starlette BaseHTTPMiddleware) 아래에서는 엔드포인트의 `request.is_disconnected()`가 끊김을 보지 못한다. 미들웨어 없는 앱은 1.0초, 이 앱은 8초 동안 보지 못했다. 진행 상황 SSE 같은 스트리밍 응답은 영향이 없다(끊긴 뒤 DB 조회 0회). 보안 검사를 순수 ASGI 미들웨어로 바꾸면 고칠 수 있지만, 보안 코드라 이번에는 바꾸지 않았다.
     - 디코딩은 요청마다 자식 프로세스(`python -m backend.app.waveforms <경로> <길이>`)가 하고 칸별 음량만 돌려준다(2026-11-01). 서버 스레드에서 돌리면 같은 프로세스의 음성 인식 스레드와 GIL을 다퉈, 인식 중인 영상의 파형이 몇 분씩 늦었다(8.3). 자식 시작에 약 1.5초가 더 든다(numpy·PyAV 불러오기). 취소·release·서버 종료는 자식을 끝내 파일을 놓게 한다.
     - 작업 초기화(작업 중단)는 파일을 옮기기 전에 `Waveforms.release`로 그 묶음 영상의 추출을 멈추고 새 추출을 막는다(422, 화면은 기본 진행 표시). 추출이 영상을 연 동안 Windows는 그 폴더를 옮기지 못한다.
   - 색은 테마 토큰(`--color-wave`, `--color-progress`)이다: 라이트 미진행 `#B0B8C1`·진행 `#3182F6`, 다크 미진행 `#64748B`·진행 `#3485FA`. 테마를 바꾸면 불러온 파형은 다시 받지 않고 색만 다시 칠한다. 진행률은 확인된 서버 값까지만 650ms 동안 보간한다.
@@ -373,6 +378,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 전체 감사 13~16번 수정 뒤):** Python unittest 761개 통과, 3 SKIP(실제 `run_windows.py --serve` 서버를 띄우는 종료 검사 포함). Playwright `playwright.config.cjs` 6 통과. 화면 코드는 바꾸지 않았다. 이 PC에서 `download_models.py --check`·`prepare_analysis.py --check` 모두 0. 실제 Hugging Face에서 다시 받는 경로와 새 PC 설치는 돌리지 않았다(로컬 Range 서버로만 확인).
 - **관측 (2026-11-01, 전체 감사 9~12번 수정 뒤):** Python unittest 757개 통과, 3 SKIP. Playwright `whitebox-frontend` 52(새 1건·바꾼 1건 포함), `whitebox-batch` 4(테스트 FFmpeg 지정), `whitebox-chapters` 2, `playwright.config.cjs` 6 통과.
 - **관측 (2026-11-01, 전체 감사 다음 항목 4개 수정 뒤):** Python unittest 755개 통과, 3 SKIP. Playwright `whitebox-editor` 4(새 2건 포함), `whitebox-frontend` 50, `playwright.config.cjs` 6 통과.
   - `theme.spec`은 첫 실행에서 1건 실패했다('테마 전환 중 결과 요청 없음' 검사에 목차·요약 상태 조회 GET 2건이 걸림). 다시 돌린 3번은 모두 통과했다. 목차·요약 칸이 자기 주기로 상태를 다시 묻는 시점이 전환 창에 겹친 것으로 보며, 이번 수정과 관계없는 시간 의존 검사다(원인은 확정하지 않음).
@@ -407,11 +413,13 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 8.3 알려진 결함
 - 미해결 결함(2026-11-01 전체 감사, 코드는 아직 바꾸지 않음):
-  - 서버가 비정상 종료되면 llama-server·FFmpeg가 남는다(Job Object 없음).
-  - 파형 요청을 브라우저가 버려도 서버는 추출을 끝까지 한다(`waveforms.py` response).
-  - Whisper 모델 파일을 `MODEL_MANIFEST.json` 해시와 비교하지 않고, 다운로드는 몇 초 끊기면 처음부터 다시 받는다(`download_models.py`).
+  - 파형 요청을 브라우저가 버려도 서버는 추출을 끝까지 한다(원인: http 미들웨어 아래의 `is_disconnected`, 6절). 같은 영상 요청은 그 결과를 기다려 받으므로 화면에는 영향이 줄었다.
   - 휴지통 작업의 파일은 지울 방법이 없다(이 PC 업로드 6.62GB 중 6.24GB).
   - `librosa`·`soynlp`는 어디서도 쓰지 않는데 설치된다(딸린 패키지 약 310MB).
+- 2026-11-01 수정(전체 감사의 13~16번):
+  - 서버가 비정상 종료되면 llama-server·FFmpeg가 남던 문제(3.2 Job Object). 회귀 테스트: `test_launcher_job.py`(서버 대역을 강제 종료한 뒤 자식이 5초 안에 끝나는지. Job 없이는 자식이 살아남는 것을 확인).
+  - 같은 영상의 파형 요청이 버려진 추출 때문에 429를 받던 문제(6절). 회귀 테스트: `test_waveforms.py`의 `test_same_video_request_waits_for_the_running_extraction`(고치기 전 코드에서 429로 실패 확인).
+  - Whisper 모델 파일을 매니페스트 해시와 비교하지 않던 문제, 몇 초 끊기면 처음부터 다시 받던 문제(3.1). 회귀 테스트: `test_download_models.py`(로컬 Range 서버). 고치기 전 `transfer`는 같은 상황의 재시도에서 16구간을 모두 다시 받았다(새 코드는 남은 4구간만).
 - 2026-11-01 수정(전체 감사의 9~12번):
   - 모델 이력 JSON 하나가 깨지면 작업 기록 목록 전체가 409이고 Worker의 유휴 재개도 멈추던 문제. 목록은 그 묶음도 보여 주고(revision 없이), 그 묶음을 열 때만 409로 알린다. 이력 파일은 `atomic_write_bytes`(fsync 뒤 바꿔치기)로 쓴다. 회귀 테스트: `test_whitebox_core_store.py`의 `test_damaged_batch_metadata_does_not_hide_other_batches`.
   - MP4 일괄 다운로드를 취소하면 그 렌더가 Worker 큐에서 '대기'로 남아, 다음 일괄·단일 MP4가 그 행을 재사용했다가 '취소됨'으로 실패하던 문제. 취소할 때 아직 대기 중인 자기 렌더를 실패로 적는다(렌더 중이면 Worker가 FFmpeg를 멈추고 적는다). 회귀 테스트: `test_whitebox_batch_upload.py`의 `test_cancelled_mp4_zip_does_not_leave_a_reusable_render`.

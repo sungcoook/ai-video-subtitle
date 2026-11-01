@@ -14,7 +14,7 @@ prepare_analysis.py - 목차·요약용 CPU 텍스트 모델, llama.cpp 런타�
   - 파일은 *.part 로 받은 뒤 크기·SHA256 을 확인하고서야 정식 이름으로 바꾼다.
   - 런타임 ZIP 은 압축을 풀기 전에 모든 항목이 tools/llama 안에 있고 500MiB 이하인지 확인한다.
 
-의존: download_models.transfer·sha256, backend.app.analysis_model_spec·analysis_embedding·analysis_model,
+의존: download_models.fetch_verified·sha256, backend.app.analysis_model_spec·analysis_embedding·analysis_model,
       huggingface_hub(임베딩), 테스트가 ROOT·fetch·zipfile·prepare_embedding 이름을 patch 한다.
 """
 import argparse
@@ -27,7 +27,7 @@ from backend.app.analysis_embedding import HARRIER_HASHES, HARRIER_REPO, HARRIER
 from backend.app.analysis_model import TEXT_MODEL_ENVS
 from backend.app.analysis_model_spec import (DEFAULT_SPEC, MODEL_SPECS, RUNTIME_BYTES, RUNTIME_FILE,
                                              RUNTIME_SHA, RUNTIME_TAG)
-from download_models import sha256, transfer
+from download_models import fetch_verified, sha256
 
 ROOT = Path(__file__).resolve().parent
 MODEL_FILE = DEFAULT_SPEC.filename          # tests/test_analysis_default.py 가 확인한다
@@ -41,7 +41,9 @@ MAX_RUNTIME_ENTRY_BYTES = 500 * 1024 * 1024  # 런타임 ZIP 항목 하나의 �
 def fetch(url, target, size, expected_sha):
     """url 을 target 으로 받는다. 이미 크기·SHA256 이 맞는 파일이 있으면 건너뛴다.
 
-    실패: target·partial 이 링크이거나, 받은 파일의 크기·SHA256 이 다르면 RuntimeError.
+    받기는 download_models.fetch_verified 가 한다: 끊기면 받은 구간부터 이어 받고 재시도하며,
+    크기·SHA256 이 맞을 때만 정식 이름으로 바꾼다(예전에는 재시도 없이 2.7GB 를 처음부터 다시 받았다).
+    실패: target·partial 이 링크이거나, 모든 시도가 실패하면 RuntimeError 등 마지막 예외.
     """
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink():
@@ -49,14 +51,8 @@ def fetch(url, target, size, expected_sha):
     if target.is_file() and target.stat().st_size == size and sha256(target) == expected_sha:
         print(f'Verified existing {target.name}', flush=True)
         return
-    partial = target.with_suffix(target.suffix + '.part')
-    if partial.is_symlink():
-        raise RuntimeError('Partial path must not be a link.')
     print(f'Downloading {target.name} ({size / 1e6:.1f} MB)', flush=True)
-    transfer(url, partial, size)
-    if partial.stat().st_size != size or sha256(partial) != expected_sha:
-        raise RuntimeError('Resource SHA256 or size mismatch.')
-    partial.replace(target)
+    fetch_verified(url, target, size, expected_sha)
 
 
 def prepare_embedding():

@@ -12,9 +12,13 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
      가장 큰 버킷 RMS 를 1로 맞춰 [-v, v] 쌍으로 보낸다. 최소·최대 봉우리를 쓰면 크게 녹음돼 잘린(클리핑)
      영상은 말소리 칸마다 봉우리가 최대치에 닿아 파형이 사각형으로 보였다(ENGINEERING 6).
      짧은 딸깍 소리 하나는 칸의 평균 음량을 거의 올리지 않으므로 최대값으로 맞춰도 전체가 납작해지지 않는다.
-  2. 동시 추출은 1개(다른 요청은 429), 결과는 LRU 캐시 16개.
+  2. 동시 추출은 1개, 결과는 LRU 캐시 16개. 다른 영상 요청은 429(화면이 1.5초 뒤 다시 묻는다),
+     같은 영상 요청은 돌고 있는 추출을 기다려 그 결과를 받는다(새로고침·두 번째 탭).
   3. 영상 길이 3시간 이하만 지원한다. 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
-  4. 브라우저가 연결을 끊으면 추출을 멈춘다(499).
+  4. response() 는 브라우저 연결이 끊기면 추출을 멈추려 하지만, 이 앱에서는 알아채지 못한다. main.py 의
+     @app.middleware('http')(Starlette BaseHTTPMiddleware) 아래에서는 request.is_disconnected() 가 끊김을 보지
+     못한다(2026-11-01 측정: 미들웨어 없는 앱은 1.0초, 이 앱은 8초 동안 못 봄). 그래서 버려진 요청의 추출은
+     끝까지 돌고 결과는 캐시에 남는다. 진행 상황 SSE 같은 스트리밍 응답은 이 영향이 없다(전송 실패로 끝난다).
   5. 작업 초기화가 옮길 영상은 추출을 멈추고 새로 시작하지 않는다(release). 추출이 영상을 연 동안
      Windows 는 그 폴더를 옮기지 못해 '작업 중단' 첫 시도가 실패했다(WinError 5).
   6. 디코딩은 자식 프로세스에서 한다. 서버 스레드로 돌리면 같은 프로세스의 음성 인식 스레드와 GIL 을 다퉈
@@ -186,7 +190,18 @@ class Waveforms:
                 self.cache.move_to_end(key)
                 return self.cache[key]
         if not self.lock.acquire(blocking=False):
-            raise DomainError('다른 파형을 준비 중입니다. 잠시 후 다시 요청해주세요.', 429)
+            if self.active != path:
+                raise DomainError('다른 파형을 준비 중입니다. 잠시 후 다시 요청해주세요.', 429)
+            # 같은 영상의 추출이 이미 돈다(버려진 요청일 수 있다, 모듈 설명 4). 끝나기를 기다렸다가 그 결과를 쓴다.
+            # 예전에는 429 를 받은 화면이 재시도를 금방 다 쓰고 '파형을 표시할 수 없습니다'로 굳었다.
+            while not self.lock.acquire(timeout=CHILD_POLL_SECONDS):
+                if self.closing.is_set() or (cancelled and cancelled.is_set()) or self.is_released(path):
+                    raise DomainError('파형 요청이 취소되었습니다.', 499)
+            with self.cache_lock:
+                cached = self.cache.get(key)
+            if cached is not None:
+                self.lock.release()
+                return cached
         # 첫 check() 전에 기록한다. 그래야 release 가 이 추출을 놓치지 않는다(파일을 열기 전에 멈추거나, 연 뒤면 기다린다).
         self.active = path
 

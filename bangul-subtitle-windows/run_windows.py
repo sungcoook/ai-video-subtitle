@@ -17,6 +17,8 @@ run_windows.py - 방울자막 Windows 실행기. 서버 프로세스를 띄우�
      Chrome 은 전용 프로필 .state/chrome-profile 로 열어 사용자의 평소 Chrome 설정과 섞이지 않게 한다.
   7. 서버가 끝날 때까지 기다린다. Ctrl+C 나 화면의 서버 종료로 끝나면 stop_server 가 서버를
      정상 종료(CTRL_BREAK → 15초 → terminate → 5초 → kill)시키고, 내가 쓴 server.json 만 지운다.
+  서버 프로세스는 시작할 때 자기를 Job Object 에 넣는다(kill_children_with_server). 서버가 어떻게 끝나든
+  llama-server·FFmpeg·파형 디코딩 같은 자식이 함께 끝난다.
 
 의존: 표준 라이브러리, (자식에서만) uvicorn·backend.app.main
 """
@@ -489,8 +491,51 @@ def main() -> int:
         return 1
 
 
+def kill_children_with_server() -> bool:
+    """Windows: 이 프로세스를 KILL_ON_JOB_CLOSE Job Object 에 넣는다. 뒤에 띄우는 자식도 같은 Job 에 들어간다.
+
+    왜: 정리는 lifespan(정상 종료)에서만 했다. 작업 관리자 종료·충돌·15초 강제 종료면 llama-server(약 3GB)·FFmpeg 가
+        남았고, 다음 실행이 llama-server 를 또 띄워 재부팅 전까지 메모리를 두 배로 썼다.
+    방법: Job 핸들은 닫지 않고 상속하지도 않는다. 이 프로세스가 끝나면 OS 가 마지막 핸들을 닫으며 Job 안의 자식을 끝낸다.
+    출력: 넣었으면 True. Windows 가 아니거나 실패하면 False(서버는 그대로 시작한다).
+    """
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimit(ctypes.Structure):   # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class ExtendedLimit(ctypes.Structure):   # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("BasicLimitInformation", BasicLimit), ("IoInfo", ctypes.c_uint64 * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    info = ExtendedLimit()
+    info.BasicLimitInformation.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    job = kernel32.CreateJobObjectW(None, None)
+    if (job and kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))   # 9: ExtendedLimit
+            and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
+        return True
+    print(f"자식 프로세스 정리용 Job Object 를 만들지 못했습니다(오류 {ctypes.get_last_error()}). "
+          "서버가 비정상 종료되면 llama-server 가 남을 수 있습니다.", file=sys.stderr, flush=True)
+    return False
+
+
 def serve(port: int) -> int:
     """자식 프로세스: uvicorn 으로 앱을 띄운다. 화면의 서버 종료는 shutdown_callback 으로 should_exit 를 켠다."""
+    kill_children_with_server()
     import uvicorn
     from backend.app.main import create_app
 

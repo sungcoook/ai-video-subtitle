@@ -8,35 +8,37 @@ download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revis
   받은 모델은 models/<small|medium|turbo>/ 에 저장되고, 앱(config.Settings.model_path)이 그 폴더를 찾는다.
 
 원칙:
-  - 저장소와 revision(커밋 해시)을 고정한다. 같은 버전을 받아야 인식 결과와 체크포인트가 재현된다.
-  - 파일마다 크기와 SHA256을 확인한 뒤에만 정식 이름으로 바꾼다. 중간에 끊겨도 깨진 모델이 남지 않는다.
+  - 저장소·revision(커밋 해시)·파일별 크기·SHA256 은 Git 에 든 models/MODEL_MANIFEST.json 이 기준이다.
+    모든 파일(이미 있는 것도)을 그 값과 맞춘다. 예전에는 서버가 알려 준 해시로만, 작은 파일은 크기로만 확인해
+    프록시가 같은 크기의 다른 파일을 줘도 받아들였다.
+  - *.part 로 받고 크기·SHA256 이 맞을 때만 정식 이름으로 바꾼다. 중간에 끊겨도 깨진 모델이 남지 않는다.
+  - 큰 파일은 받은 구간을 *.part.ranges 에 적어 두고, 끊기면 남은 구간만 이어 받는다. 예전에는 몇 초만 끊겨도
+    처음부터 다시 받아, 느린 네트워크에서는 1.6GB 파일이 끝나지 않을 수 있었다.
   - 앱 실행 중에는 모델을 내려받지 않는다. 이 스크립트는 설치 단계에서만 쓴다.
 
 의존: 표준 라이브러리만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
-       prepare_analysis.py 가 이 파일의 transfer()·sha256() 을 가져다 쓴다.
+       prepare_analysis.py 가 이 파일의 fetch_verified()·sha256() 을 가져다 쓴다.
+       테스트가 HUB·RANGE_*·RETRY_SECONDS·ROOT·MANIFEST 를 바꿔 로컬 서버로 받는다.
 """
 import hashlib
 import json
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-
-# 모델 폴더 이름 → (Hugging Face 저장소, 고정 revision)
-SOURCES = {
-    'small':  ('Systran/faster-whisper-small',                   '536b0662742c02347bc0e980a01041f333bce120'),
-    'medium': ('Systran/faster-whisper-medium',                  '08e178d48790749d25932bbc082711ddcfdfbc4f'),
-    'turbo':  ('mobiuslabsgmbh/faster-whisper-large-v3-turbo',   '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'),
-}
+MANIFEST = ROOT / 'models' / 'MODEL_MANIFEST.json'   # 모델 폴더별 저장소·revision·파일 크기·SHA256
+HUB = 'https://huggingface.co'
 
 MIB = 1024 * 1024
 HASH_BLOCK_BYTES = 8 * MIB            # 해시 계산 때 한 번에 읽는 크기
 RANGE_DOWNLOAD_MIN_BYTES = 32 * MIB   # 이보다 큰 파일만 구간을 나눠 받는다
 RANGE_BLOCK_BYTES = 8 * MIB           # 구간 하나의 크기
 RANGE_WORKERS = 4                     # 동시에 받는 구간 수
-ATTEMPTS = 3                          # 네트워크 오류 시 재시도 횟수(첫 시도 포함)
+ATTEMPTS = 5                          # 구간·파일마다 시도 횟수(첫 시도 포함)
+RETRY_SECONDS = 2                     # n 번째 재시도 전에 n × 이 값만큼 기다린다(2·4·6·8초)
 TIMEOUT_SECONDS = 60
 
 
@@ -54,13 +56,15 @@ def sha256(path):
 
 
 def transfer(url, partial, size):
-    """url의 내용을 partial 파일에 정확히 size 바이트로 받아 쓴다.
+    """url의 내용을 partial 파일에 정확히 size 바이트로 받아 쓴다. 큰 파일은 이미 받은 구간을 건너뛴다.
 
     입력: url - 내려받을 주소, partial - 임시 파일 경로(*.part), size - 기대 바이트 수
     출력: 없음. 성공하면 partial 파일이 완성되어 있다. 검증·이름 변경은 호출자가 한다.
     왜 구간 다운로드인가:
       수 GB 파일을 한 번에 받으면 일부 프록시가 응답 전체를 버퍼링해 멈춘다.
       그래서 큰 파일은 8MB씩 Range 요청으로 나눠 4개를 동시에 받는다.
+    이어 받기: 다 쓴 구간의 시작 위치를 partial 옆 *.ranges 에 한 줄씩 적는다. 다음 호출은 그 구간을 건너뛴다.
+      적힌 구간이 실제로는 깨졌더라도(정전 등) 호출자의 SHA256 확인이 잡아 처음부터 다시 받게 한다.
     """
     if size < RANGE_DOWNLOAD_MIN_BYTES:
         with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response, partial.open('wb') as output:
@@ -68,12 +72,20 @@ def transfer(url, partial, size):
                 output.write(block)
         return
 
-    # Hugging Face는 실제 파일 위치로 리디렉션하므로, 구간 요청은 최종 주소로 보낸다.
+    # Hugging Face는 실제 파일 위치로 리디렉션하므로, 구간 요청은 최종 주소로 보낸다(시도마다 새로 받는다).
     with urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=TIMEOUT_SECONDS) as response:
         resolved = response.url
-    with partial.open('wb') as output:
-        output.truncate(size)  # 각 구간을 제자리에 쓸 수 있도록 파일 크기를 먼저 확보한다
-    ranges = [(start, min(start + RANGE_BLOCK_BYTES, size) - 1) for start in range(0, size, RANGE_BLOCK_BYTES)]
+    record = ranges_file(partial)
+    done = set()
+    if partial.is_file() and partial.stat().st_size == size and record.is_file():
+        done = {int(line) for line in record.read_text(encoding='ascii').split()}
+    else:
+        with partial.open('wb') as output:
+            output.truncate(size)  # 각 구간을 제자리에 쓸 수 있도록 파일 크기를 먼저 확보한다
+        record.write_text('', encoding='ascii')
+    ranges = [(start, min(start + RANGE_BLOCK_BYTES, size) - 1)
+              for start in range(0, size, RANGE_BLOCK_BYTES) if start not in done]
+    record_lock = threading.Lock()
 
     def fetch_range(bounds):
         start, end = bounds
@@ -91,23 +103,62 @@ def transfer(url, partial, size):
                 with partial.open('r+b') as output:
                     output.seek(start)
                     output.write(data)
+                with record_lock, record.open('a', encoding='ascii') as written:
+                    written.write(f'{start}\n')
                 return len(data)
             except Exception:
                 if attempt == ATTEMPTS - 1:
                     raise
-                time.sleep(1)
+                time.sleep(RETRY_SECONDS * (attempt + 1))
 
-    completed = 0
+    completed = len(done) * RANGE_BLOCK_BYTES
+    if done:
+        print(f'  이어 받기: {min(completed, size) / 1e6:.0f} / {size / 1e6:.0f} MB 는 이미 받았습니다', flush=True)
     with ThreadPoolExecutor(max_workers=RANGE_WORKERS) as pool:
         for index, count in enumerate(pool.map(fetch_range, ranges), 1):
             completed += count
-            if index % 16 == 0 or completed == size:
-                print(f'  {completed / 1e6:.0f} / {size / 1e6:.0f} MB', flush=True)
+            if index % 16 == 0 or completed >= size:
+                print(f'  {min(completed, size) / 1e6:.0f} / {size / 1e6:.0f} MB', flush=True)
+
+
+def ranges_file(partial):
+    """partial 의 받은 구간 기록 파일(*.part.ranges)."""
+    return partial.with_name(partial.name + '.ranges')
+
+
+def fetch_verified(url, target, size, expected):
+    """url 을 target.part 로 받아 크기·SHA256 이 expected 와 맞을 때만 target 으로 바꾼다. ATTEMPTS 번 시도한다.
+
+    끊기면 다음 시도가 받은 구간부터 이어 간다. 다 받았는데 해시가 다르면 그 파일을 버리고 처음부터 받는다.
+    실패: partial 이 링크이거나, 모든 시도가 실패하면 마지막 예외를 그대로 올린다.
+    """
+    partial = target.with_name(target.name + '.part')
+    if partial.is_symlink():
+        raise RuntimeError('Partial download must not be a link.')
+    for attempt in range(ATTEMPTS):
+        try:
+            transfer(url, partial, size)
+            if partial.stat().st_size != size or sha256(partial) != expected:
+                partial.unlink()
+                ranges_file(partial).unlink(missing_ok=True)
+                raise RuntimeError('Downloaded file failed size/SHA256 verification.')
+            partial.replace(target)
+            ranges_file(partial).unlink(missing_ok=True)
+            return
+        except Exception:
+            if attempt == ATTEMPTS - 1:
+                raise
+            time.sleep(RETRY_SECONDS * (attempt + 1))
 
 
 # ---------------------------------------------------------------------------
 # 확인과 다운로드
 # ---------------------------------------------------------------------------
+
+def models():
+    """MODEL_MANIFEST.json 의 모델 목록 {폴더 이름: {repo_id, revision, files: {파일 이름: {bytes, sha256}}}}."""
+    return json.loads(MANIFEST.read_text(encoding='utf-8'))['models']
+
 
 def missing(only='all'):
     """필수 파일이 없는 모델 폴더 이름 목록. 해시는 계산하지 않아 빠르다(start_windows.bat --check 용).
@@ -115,7 +166,7 @@ def missing(only='all'):
     필수 파일은 config.Settings.model_path 가 모델을 "준비됨"으로 보는 조건과 같다.
     """
     absent = []
-    for directory in SOURCES:
+    for directory in models():
         if only not in ('all', directory):
             continue
         folder = ROOT / 'models' / directory
@@ -128,72 +179,38 @@ def missing(only='all'):
 
 
 def download(only='all'):
-    """SOURCES의 모델을 받아 models/<폴더>/ 에 두고 source.json(파일별 크기·SHA256)을 남긴다.
+    """매니페스트의 모델을 받아 models/<폴더>/ 에 두고 source.json(파일별 크기·SHA256)을 남긴다.
 
-    이미 같은 크기·해시의 파일이 있으면 다시 받지 않는다. 그래서 중간에 실패해도 다시 실행하면 이어진다.
+    이미 매니페스트와 크기·해시가 같은 파일은 다시 받지 않는다. 그래서 중간에 실패해도 다시 실행하면 이어진다.
     """
-    for directory, (repo, revision) in SOURCES.items():
+    for directory, model in models().items():
         if only not in ('all', directory):
             continue
         folder = ROOT / 'models' / directory
         folder.mkdir(parents=True, exist_ok=True)
         if folder.resolve() != folder.absolute():
             raise RuntimeError('Model destination must not be a link.')
-
-        # ── 1. 고정 revision의 파일 목록(크기·LFS 해시)을 받는다 ──
-        request = f'https://huggingface.co/api/models/{repo}/tree/{revision}'
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            entries = json.load(response)
-
-        # ── 2. 필요한 파일만 받아 검증한다 ──
-        files = {}
-        for entry in entries:
-            name = entry['path']
-            wanted = name.endswith(('.json', '.jinja', '.safetensors', '.txt')) or name == 'model.bin'
-            if '/' in name or not wanted:
-                continue
+        repo, revision = model['repo_id'], model['revision']
+        for name, expected in model['files'].items():
             target = folder / name
-            expected = entry.get('lfs', {}).get('oid')  # 큰 파일(LFS)만 서버가 SHA256을 알려 준다
-            size = entry['size']
             if target.is_symlink():
                 raise RuntimeError('Model file must not be a link.')
-            valid = target.is_file() and target.stat().st_size == size
-            if valid and expected:
-                valid = sha256(target) == expected
-            if not valid:
-                download_file(repo, revision, name, target, size, expected)
-            files[name] = {'bytes': size, 'sha256': sha256(target)}
-
-        # ── 3. 받은 결과를 기록한다(앱의 모델 이력 표시에 revision을 쓴다) ──
+            if (target.is_file() and target.stat().st_size == expected['bytes']
+                    and sha256(target) == expected['sha256']):
+                continue
+            print(f'Downloading {repo}/{name} ({expected["bytes"] / 1e6:.1f} MB)', flush=True)
+            fetch_verified(f'{HUB}/{repo}/resolve/{revision}/{name}?download=true', target,
+                           expected['bytes'], expected['sha256'])
+        # 받은 결과를 기록한다(앱의 모델 이력 표시에 revision 을 쓴다).
         (folder / 'source.json').write_text(json.dumps(
-            {'repo_id': repo, 'revision': revision, 'files': files}, indent=2), encoding='utf-8')
+            {'repo_id': repo, 'revision': revision, 'files': model['files']}, indent=2), encoding='utf-8')
         print(f'Verified {repo} @ {revision}', flush=True)
-
-
-def download_file(repo, revision, name, target, size, expected):
-    """파일 하나를 *.part 로 받고, 크기·해시가 맞을 때만 target 으로 바꾼다."""
-    partial = target.with_name(name + '.part')
-    if partial.is_symlink():
-        raise RuntimeError('Partial download must not be a link.')
-    for attempt in range(ATTEMPTS):
-        try:
-            print(f'Downloading {repo}/{name} ({size / 1e6:.1f} MB)', flush=True)
-            url = f'https://huggingface.co/{repo}/resolve/{revision}/{name}?download=true'
-            transfer(url, partial, size)
-            if partial.stat().st_size != size or (expected and sha256(partial) != expected):
-                raise RuntimeError('Downloaded file failed size/SHA256 verification.')
-            partial.replace(target)
-            return
-        except Exception:
-            if attempt == ATTEMPTS - 1:
-                raise
-            time.sleep(1)
 
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', choices=('all', *SOURCES), default='all')
+    parser.add_argument('--only', choices=('all', *models()), default='all')
     parser.add_argument('--check', action='store_true', help='exit 1 when a checkpoint is missing')
     args = parser.parse_args()
     if args.check:

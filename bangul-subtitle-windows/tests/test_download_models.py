@@ -1,0 +1,133 @@
+"""모델 다운로드(download_models)가 매니페스트 해시로 모든 파일을 확인하고, 끊긴 큰 파일을 이어 받는지 고정한다.
+
+- 큰 파일은 받은 구간을 *.part.ranges 에 적고, 다음 시도는 남은 구간만 받는다(예전: 몇 초 끊기면 처음부터).
+- 모든 파일(작은 설정 파일·이미 있는 파일 포함)을 MODEL_MANIFEST.json 의 크기·SHA256 과 맞춘다
+  (예전: 작은 파일은 크기만, 큰 파일은 서버가 알려 준 해시로만 확인).
+가짜 객체: Hugging Face 대신 Range 요청을 받는 로컬 HTTP 서버. 구간·크기 상수를 줄여 몇 KB 파일로 확인한다.
+"""
+from contextlib import contextmanager
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+import urllib.request
+from unittest.mock import patch
+
+import download_models
+
+
+class Hub(BaseHTTPRequestHandler):
+    """경로별 내용을 돌려주는 작은 서버. failing 에 든 구간 시작 위치는 500 으로 실패한다."""
+
+    def log_message(self, *args):
+        pass
+
+    def body(self):
+        return self.server.files.get(self.path.split('?')[0])
+
+    def do_HEAD(self):
+        body = self.body()
+        self.send_response(200 if body is not None else 404)
+        self.send_header('Content-Length', str(len(body or b'')))
+        self.end_headers()
+
+    def do_GET(self):
+        body = self.body()
+        if body is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        header = self.headers.get('Range')
+        if not header:
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        start, end = map(int, header.split('=')[1].split('-'))
+        self.server.requested.append(start)
+        if start in self.server.failing:
+            self.send_response(500)
+            self.end_headers()
+            return
+        chunk = body[start:end + 1]
+        self.send_response(206)
+        self.send_header('Content-Range', f'bytes {start}-{end}/{len(body)}')
+        self.send_header('Content-Length', str(len(chunk)))
+        self.end_headers()
+        self.wfile.write(chunk)
+
+
+class DownloadModelsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.hub = ThreadingHTTPServer(('127.0.0.1', 0), Hub)
+        self.hub.files, self.hub.failing, self.hub.requested = {}, set(), []
+        threading.Thread(target=self.hub.serve_forever, daemon=True).start()
+        self.addCleanup(self.hub.server_close)
+        self.addCleanup(self.hub.shutdown)
+        # 이 PC 의 프록시 설정을 거치지 않고 로컬 서버로 바로 간다.
+        urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+        self.addCleanup(urllib.request.install_opener, None)
+        for name, value in (('HUB', f'http://127.0.0.1:{self.hub.server_port}'), ('ROOT', self.root),
+                            ('MANIFEST', self.root / 'manifest.json'), ('RANGE_DOWNLOAD_MIN_BYTES', 1024),
+                            ('RANGE_BLOCK_BYTES', 256), ('RETRY_SECONDS', 0), ('ATTEMPTS', 2)):
+            patcher = patch.object(download_models, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @contextmanager
+    def quiet(self):
+        with patch('builtins.print'):
+            yield
+
+    def test_interrupted_large_download_resumes_from_received_ranges(self):
+        content = os.urandom(4096)   # 256바이트 구간 16개
+        self.hub.files['/big.bin'] = content
+        self.hub.failing = {3072, 3328, 3584, 3840}   # 끝의 4구간이 계속 끊긴다
+        target = self.root / 'big.bin'
+        url = download_models.HUB + '/big.bin'
+        expected = hashlib.sha256(content).hexdigest()
+        with self.quiet(), self.assertRaises(Exception):
+            download_models.fetch_verified(url, target, len(content), expected)
+        self.assertFalse(target.exists())
+        self.assertTrue((self.root / 'big.bin.part.ranges').is_file())
+        self.hub.failing, self.hub.requested = set(), []
+        with self.quiet():
+            download_models.fetch_verified(url, target, len(content), expected)
+        self.assertEqual(sorted(self.hub.requested), [3072, 3328, 3584, 3840])   # 받은 12구간은 다시 받지 않는다
+        self.assertEqual(target.read_bytes(), content)
+        self.assertFalse((self.root / 'big.bin.part').exists())
+        self.assertFalse((self.root / 'big.bin.part.ranges').exists())
+
+    def test_download_checks_every_file_against_the_manifest(self):
+        files = {'model.bin': os.urandom(2048), 'config.json': b'{"real": true}'}
+        manifest = {'models': {'tiny': {'repo_id': 'org/tiny', 'revision': 'r1', 'files': {
+            name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in files.items()}}}}
+        (self.root / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        base = '/org/tiny/resolve/r1/'
+        self.hub.files[base + 'model.bin'] = files['model.bin']
+        self.hub.files[base + 'config.json'] = b'{"fake": true}'   # 같은 크기의 다른 내용(프록시·잘못된 미러)
+        folder = self.root / 'models/tiny'
+        with self.quiet(), self.assertRaises(RuntimeError):
+            download_models.download()
+        self.assertFalse((folder / 'config.json').exists())
+        # 같은 크기지만 내용이 다른 기존 파일도 매니페스트와 맞지 않으면 다시 받는다.
+        (folder / 'config.json').write_bytes(b'{"stale":  1}')
+        self.hub.files[base + 'config.json'] = files['config.json']
+        with self.quiet():
+            download_models.download()
+        for name, data in files.items():
+            self.assertEqual((folder / name).read_bytes(), data)
+        source = json.loads((folder / 'source.json').read_text(encoding='utf-8'))
+        self.assertEqual((source['revision'], source['files']), ('r1', manifest['models']['tiny']['files']))
+
+
+if __name__ == '__main__':
+    unittest.main()
