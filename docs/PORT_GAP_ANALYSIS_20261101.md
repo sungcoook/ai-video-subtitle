@@ -8,6 +8,9 @@
 3. 방울자막에 없는 항목(키워드, `tag_all_text` 등)을 추가하되, 추가 방식은 reference 코드를 이용한다.
 4. 결과 단위는 영상 한 개(AGENTS.md).
 5. **영어 번역(ko2en) 기능은 필요 없다.** 목표 JSON의 `ko2en_summary`·`ko2en_timestamp_script`·`ko2en_full_script` 키는 형식 일치를 위해 두되 값은 빈 문자열 `""`로 둔다(Java `VideoDto`는 이 셋을 `String`으로 받으므로 `""`가 허용된다). LABEL·SUMMARY 프롬프트의 ko2en 출력 필드는 이식하지 않는다.
+6. **실행 환경은 로컬 CPU만이다.** reference는 GPU vLLM 서버·OpenAI API·로컬 중 택일(`main.py --mode auto|local|server|api`, `settings.vllm_server_url`)이었지만, 지금은 GPU 서버도 API 키도 없다. 이식은 방울자막의 CPU Qwen3.5-4B(llama.cpp, 문맥 8,192, 동시 1)만 전제로 하고 server/api 모드·vLLM 클라이언트는 옮기지 않는다. 호출 수·입력 크기는 이 모델 기준으로 맞춘다(3절).
+7. **목차 경계 방식**: reference처럼 **영상 길이에 따라 정한 슬라이딩 창으로 임베딩을 비교해 주제 전환이 의심되는 구간을 먼저 고르고, 그 구간을 LLM이 판단해 목차를 나눈다.** 임베딩만으로 경계를 확정하지 않고(현재 방울자막 DP 방식), LLM에게 전문 전체를 읽혀 찾게 하지도 않는다. 창 크기는 reference `dynamic_window_size`(30분 미만 30초, 2시간 미만 60초, 그 외 90초, step 15초)를 출발점으로 한다.
+   - 주의(코드 확인): reference **현 코드**는 임베딩 후보(`_top_candidates`, 청크당 상위 20개)를 계산만 하고 ANCHOR_PLAN 프롬프트에 넘기지 않는다(`segment_planner.py:371,415,531-547`). 후보를 LLM에 넘기는 것은 폐기된 `SEGMENT_PLAN_USER_TEMPLATE`의 `[임베딩 경계 후보]` 항목(`prompts.py:69-70`)에만 남아 있다. 즉 사용자가 말한 방식은 reference의 설계 의도이고, 이식에서는 ANCHOR_PLAN 프롬프트에 후보 시각 목록을 다시 넣어 구현한다(7절 2번).
 
 ## 1. 단계 매핑표
 
@@ -17,7 +20,7 @@
 | 압축 텍스트·Tier | `_compress_text`(10초 줄), `strategy.select_tier` | 없음(문맥 단위 100자) | **신규 이식** |
 | 청크 분할 | `_split_into_chunks`(텍스트 상한 5k/70k + 임베딩 경계) | 없음 | **신규 이식**(임베딩은 3절 참고) |
 | 임베딩 신호 | sentence-transformers e5-large/MiniLM TextTiling depth | Harrier 270M + 다중 창 + DP | **대체 가능**: `BoundaryDetector` 인터페이스(`embed(texts)`→벡터, `cosine_sim`)에 `HarrierEmbedding.encode`를 어댑터로 연결하면 모델 추가 없이 reference 신호 계산 가능(제안) |
-| 경계 결정 | ANCHOR_PLAN(LLM) → `word_lookup` 퍼지 매칭 → snap | `segment_dp` + `refine_boundaries`(LLM 없음) | **교체**(사용자 확정). 단, 방울 계약 "경계 = 자막 사이, 소유권 완전 분할"(`validate_coverage`) 유지 필요 → anchor 시각을 가장 가까운 자막 시작으로 snap하는 단계 추가(제안) |
+| 경계 결정 | ANCHOR_PLAN(LLM, 압축 텍스트만 입력) → `word_lookup` 퍼지 매칭 → snap. 임베딩 후보는 계산만 하고 LLM에 미전달 | `segment_dp` + `refine_boundaries`(LLM 없음) | **교체**(사용자 확정 7): 임베딩 창 비교로 의심 구간 후보 → ANCHOR_PLAN 프롬프트에 후보 시각 목록을 넣어 LLM이 판단 → anchor → 단어 시각. 방울 계약 "경계 = 자막 사이, 소유권 완전 분할"(`validate_coverage`) 유지 → anchor 시각을 가장 가까운 자막 시작으로 snap하는 단계 추가(제안) |
 | 구간 제목·소제목·요약 | ANCHOR_LABEL 1회/구간(제목+소제목 2~4+요약 150자+ko2en) | `title_chapters`(제목만, 발췌 700토큰, 스키마 강제, 한국어 검증) | **교체 또는 결합**: LABEL 프롬프트를 Qwen JSON 스키마로 강제해 호출. 방울의 `check_evidence`·`korean` 검증은 제목에 유지 권장 |
 | 이음매 REFINE | T3만, LLM `{merge, new_anchor_text}` | 없음 | 신규 이식(T3 영상에만) |
 | REBALANCE | 길이 비율 병합/분할 + 사용자 target_count | DP 벌점(K 1..12) | 신규 이식 |
@@ -97,7 +100,8 @@ J 3·5·6절에 필드별로 정리했다. 요약: 있음 9개(그대로), 형�
 | D7 | 전체 요약 입력 | reference direct / cascade / 방울 계층 축약 유지 + 출력 형식만 reference | **방울 계층 축약 유지 + 최종 호출에 tags 추가** | 3절 토큰 수치 |
 | D8 | 구간 요약(`timeline_summary`) 출처 | ANCHOR_LABEL summary / 방울 chapter_notes 노출 | **ANCHOR_LABEL**(사용자 확정 "reference 코드 이용") | 계층 축약 메모는 내부 요약용 문체 |
 | D9 | 목차 제목 생성 | ANCHOR_LABEL title / 방울 title_chapters 유지 | ANCHOR_LABEL로 통일하되 `korean`·`check_evidence` 검증 유지 | 호출 수 절약(구간당 1회) |
-| D10 | 경계 알고리즘 | anchor 전면 교체 / Harrier+DP 유지 + LABEL만 추가 | **anchor 교체**(사용자 확정) — Harrier는 청크 분할 신호로 재사용 | 1절 |
+| D10 | 경계 알고리즘 | — | **결정됨(2026-11-01)**: 영상 길이별 슬라이딩 창 임베딩 비교 → 의심 구간 → LLM 판단(anchor). Harrier를 그 임베딩에 쓰고, 후보 시각 목록을 ANCHOR_PLAN 프롬프트에 넣는다 | 사용자 확정 7, 1절 |
+| D15 | LLM 실행 방식 | — | **결정됨(2026-11-01)**: 로컬 CPU Qwen3.5-4B만. reference의 vLLM 서버·OpenAI API 모드는 이식하지 않음 | 사용자 확정 6 |
 | D11 | 사용자 구간 수 입력 UI | 추가 / 보류 | 1차 보류(API에 `target_count` 선택 인자만) | reference `--target-segments` |
 | D12 | 단어 타임스탬프 없는 옛 작업 | 재인식 요구 / 자막 줄을 어절 균등 분배로 근사 | **어절 균등 분배 폴백**(실행 확인에서 쓴 방식) | DB 28행 중 17행이 words 없음 |
 | D13 | 파일 저장 형식 | utf-8-sig indent 4 / 현재 utf-8 indent 2 | **utf-8-sig, indent 4** | 목표 파일과 바이트 수준 일치 |
@@ -108,8 +112,8 @@ J 3·5·6절에 필드별로 정리했다. 요약: 있음 9개(그대로), 형�
 전제: AGENTS.md 준수(문서 같은 커밋, 실험 전 판정 기준 정의, 사용자 데이터 미커밋), `reference_project/`는 읽기만, 코드 스타일은 ENGINEERING 4.3. 아래 순서는 각 단계가 테스트 가능하게 끊은 것이다.
 
 1. **입력 보강**: `SourceSnapshot`에 선택 필드 `words`(자막별 단어 시각) 추가 또는 `capture_source`가 `recognition_originals`의 words를 함께 돌려주는 경로. words 없는 작업은 어절 균등 분배(D12). 테스트: snapshot 해시 변화가 기존 결과를 stale로 만드는지 확인.
-2. **reference 모듈 이식**(`backend/app/` 새 파일, 한글 주석·모듈 머리 설명): `word_lookup`(normalize/find_anchor/apply_anchors/snap), `strategy`(Tier·target 범위), `segment_planner`의 압축 텍스트·청크 분할·anchor 해석·REFINE·REBALANCE·fallback 제목, `prompts`의 ANCHOR_*·SUMMARY_* 문자열. LLM 호출은 `LlamaTextModel.generate(prompt, schema)`로 바꾸고(스키마: segments[].anchor_text / title·subtitle·summary / merge·new_anchor_text / summary·tags — ko2en 필드는 프롬프트와 스키마에서 제거), 토큰 사전 검사(`prompt_tokens`)와 T1 청크 상한 5,000자를 적용. rapidfuzz는 추가하지 않고 difflib 사용(의존성 최소).
-3. **경계 → 자막 소유권**: anchor 시각을 가장 가까운 자막 시작으로 snap해 `owned_segment_ids`를 만들고 `validate_coverage`를 통과시킨다. 임베딩 신호는 `HarrierEmbedding.encode` 어댑터.
+2. **reference 모듈 이식**(`backend/app/` 새 파일, 한글 주석·모듈 머리 설명): `word_lookup`(normalize/find_anchor/apply_anchors/snap), `strategy`(Tier·target 범위), `segment_planner`의 압축 텍스트·청크 분할·anchor 해석·REFINE·REBALANCE·fallback 제목, `prompts`의 ANCHOR_*·SUMMARY_* 문자열. LLM 호출은 `LlamaTextModel.generate(prompt, schema)`로 바꾸고(스키마: segments[].anchor_text / title·subtitle·summary / merge·new_anchor_text / summary·tags — ko2en 필드는 프롬프트와 스키마에서 제거), 토큰 사전 검사(`prompt_tokens`)와 T1 청크 상한 5,000자를 적용. **ANCHOR_PLAN 프롬프트에 `[임베딩 경계 후보 — 이 근처에서 주제 전환을 확인]` 항목을 추가**해 `_Chunk.candidates`(`_top_candidates`, 상위 20개 `HH:MM:SS`)를 넘긴다(사용자 확정 7; 문구는 폐기된 `SEGMENT_PLAN_USER_TEMPLATE:69-70`을 재사용). 후보가 많으면 토큰이 늘어나므로 청크당 후보 수(예 8개)를 실측 뒤 정한다. rapidfuzz는 추가하지 않고 difflib 사용(의존성 최소).
+3. **경계 → 자막 소유권**: anchor 시각을 가장 가까운 자막 시작으로 snap해 `owned_segment_ids`를 만들고 `validate_coverage`를 통과시킨다. 임베딩 신호는 `BoundaryDetector`(영상 길이별 창 30/60/90초, step 15초, TextTiling depth)를 `HarrierEmbedding.encode` 어댑터로 돌려 만들고, 청크 분할·후보 시각·REBALANCE 분할에 모두 쓴다.
 4. **구간 메타**: `chapters[]`에 `subtitle: list`, `summary: str` 추가(ko2en 없음) → `CHAPTER_FIELDS`·`validate_new_chapters`·`ChapterOnlyProjection` 갱신, 새 pipeline 이름.
 5. **키워드**: 전체 요약 최종 호출 스키마에 `tags: array(string, 5~10)` 추가, 결과 `summary_runs.result.tags`.
 6. **투영**: `analysis_compat.km101`을 J 7절 골격으로 재작성(목차 결과 + 요약 결과 결합; 요약이 없으면 `summary_all_text`·`tag_all_text`를 ""·[]로; `ko2en_summary`·`ko2en_timestamp_script`·`ko2en_full_script`는 항상 ""), `_sec_to_srt_ts` 시각, `error_message` 문자열 보장, 파일 utf-8-sig indent 4(D13). 다운로드·묶음 ZIP·`km101_ready`(요약 완료까지 요구할지 결정) 갱신.
