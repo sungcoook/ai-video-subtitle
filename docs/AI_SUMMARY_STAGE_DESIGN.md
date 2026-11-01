@@ -10,4 +10,4 @@
 6. schema: 목차 결과는 v5 `anchor_chapters`(제목·소제목·구간 요약, 전체 요약·키워드 없음). km101 투영은 reference 결과 파일과 같은 형식(`tag_all_text`·`summary_all_text`·`local[0]` 13필드, 초 단위 시각, BOM)이며 전체 요약·키워드는 현재 요약이 있을 때 채운다. v1~v4 읽기 호환은 없어 옛 결과는 갱신 필요로 보인다. 전체 요약은 별도 `schema_version=1` API/저장이다.
 7. lifecycle: 단일 Worker, STT 저장 트랜잭션에서 자동 요청, 대기/실패/취소/일시중지/재개, 지문이 같은 목차 체크포인트(창 신호·완료 목차) 재사용, 자막 무손상.
 8. UI/exports: 검토 화면의 목차 제목·탐색, 기본 접힌 전체 요약, 대기/실패·재시도/취소/갱신 표시. 목차 TXT(소제목·구간 요약 포함)·JSON·VTT·km101·ZIP과 일괄 ZIP. 소제목·구간 요약·키워드의 화면 표시는 후속이다.
-9. verification: 모델 대역 단위·계약 테스트는 통과했고 실제 Qwen 실행·사람 품질·장시간·Rocky Linux(오프라인) 검증은 아직이다([ENGINEERING](ENGINEERING.md) 8.4). 과거 DP·계층 요약 실측([audit](audit/HARRIER_QWEN35_20261023.md), [audit](audit/WHOLE_SUMMARY_20261024.md))은 현재 방식의 수치가 아니다.
+9. verification: 모델 대역 단위·계약 테스트 통과, 실제 Qwen 실영상 2건(20분·33분) 실측 완료(ENGINEERING 7.1·7.2; 33분 영상은 REFINE 병합으로 구간 2개). 사람 품질·장시간·Rocky Linux(오프라인) 검증은 아직이다([ENGINEERING](ENGINEERING.md) 8.4). 과거 DP·계층 요약 실측([audit](audit/HARRIER_QWEN35_20261023.md), [audit](audit/WHOLE_SUMMARY_20261024.md))은 현재 방식의 수치가 아니다.

@@ -342,7 +342,18 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - `format=km101`은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식이다: 최상위 `tag_all_text[]`·`summary_all_text`·`error_message`·`local[1]`, `local[0]` 13필드(목차·시간표·`tag_text[]`·대본 4종·`summary`·ko2en 3종은 항상 ""), 시각은 초 단위 `HH:MM:SS`, 파일은 UTF-8 BOM·들여쓰기 4. 전체 요약·태그는 현재 목차 해시와 같은 완료 요약이 있을 때 채우고 없으면 ""·[]다. 필드 근거는 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md).
 - 화면은 아직 소제목·구간 요약을 그리지 않는다(후속). 검토 안내(diagnostics `title_scope`·`semantic_boundaries`)는 이 파이프라인이 만들지 않으므로 보이지 않는다.
 
-검증(2026-11-01): 모델 대역 단위·계약 테스트(`test_analysis_topics`·`test_analysis_projection`·`test_analysis_chapters_only`·`test_analysis` 등) 통과. 실제 Qwen3.5-4B 스모크(`tests/run_analysis_smoke.py`, 합성 안전교육 자막 5줄·170초, 이 PC 16스레드): 완료 106초, 호출 4회(PLAN 1 + LABEL 3, 28·21·23·21초), prompt 1,698·completion 415 토큰, peak RSS 5.25GB. PLAN이 인용한 anchor 3개("작업 전에는 안전모와…", "이제 사고 발생 시 대응 절차를", "마지막으로 작업 후 정리입니다.")가 모두 실제 주제 전환 줄과 일치해 목차 3개(0~50초·70~125초·130~170초)가 자막 시작에 놓였고, 제목·소제목 3개·구간 요약이 모두 한국어로 채워졌다(결과는 `.state/analysis-smoke.json`, 호출 기록 `.state/analysis-smoke-qwen35-4b-q4-calls.jsonl`). **실영상(20·30분)으로는 아직 돌리지 않았다**(8.4). 실영상 판정 기준(실행 전 정의): anchor 매칭률(로그) 80% 이상, 구간 수가 권장 범위 안, km101 구조가 reference 파일과 동일, 호출 수·소요 시간 기록.
+검증(2026-11-01): 모델 대역 단위·계약 테스트(`test_analysis_topics`·`test_analysis_projection`·`test_analysis_chapters_only`·`test_analysis` 등) 통과. 실제 Qwen3.5-4B 스모크(`tests/run_analysis_smoke.py`, 합성 안전교육 자막 5줄·170초, 이 PC 16스레드): 완료 106초, 호출 4회(PLAN 1 + LABEL 3, 28·21·23·21초), prompt 1,698·completion 415 토큰, peak RSS 5.25GB. PLAN이 인용한 anchor 3개("작업 전에는 안전모와…", "이제 사고 발생 시 대응 절차를", "마지막으로 작업 후 정리입니다.")가 모두 실제 주제 전환 줄과 일치해 목차 3개(0~50초·70~125초·130~170초)가 자막 시작에 놓였고, 제목·소제목 3개·구간 요약이 모두 한국어로 채워졌다(결과는 `.state/analysis-smoke.json`, 호출 기록 `.state/analysis-smoke-qwen35-4b-q4-calls.jsonl`). 실영상 판정 기준(실행 전 정의): anchor 매칭률(로그) 80% 이상, 구간 수가 권장 범위 안, km101 구조가 reference 파일과 동일, 호출 수·소요 시간 기록.
+
+실영상 실측(2026-11-01, 실제 Qwen3.5-4B·Harrier, 이 PC 16스레드, 운영 DB 를 임시 폴더에 복사해 그 사본에서 목차 → 전체 요약 → km101 실행):
+
+| 영상 | 길이·자막 | Tier·청크 | anchor 요청/매칭 | 구간(계획 → 최종) | 호출 | 목차 소요 | 메모리 |
+|---|---|---|---|---|---|---|---|
+| 법정공통교육_3 (STT 원본, revision 0) | 1,212초·269줄 | T2·4청크 | 5 / 5 | 5 → 5 | PLAN 4 + LABEL 5 = 9 | 창 신호 14초 + 생성 431초 = 450초 | peak RSS 6.26GB |
+| KOCW 회귀분석 행렬이론1 (사용자 저장본, revision 1) | 1,988초·434줄 | T3·4청크 | 8 / 8 | 6 → **2** | PLAN 4 + LABEL 6 + REFINE 4 + 재LABEL 2 = 16 | 창 신호 44초 + 생성 845초 = 896초 | peak RSS 6.9GB |
+
+- 판정: anchor 매칭률은 두 영상 모두 100%(기준 80% 충족). km101 은 두 파일 모두 reference `km101.json` 과 최상위·`local[0]`·`timeline_text`·`contents_text` 키 집합과 순서가 같고 BOM 이 있다(기준 충족). 20분 영상은 구간 5개(청크별 권장 1~1/1~1/1~2/1~1 의 합 4~5 안, 충족)이며 경계 5개 모두 실제 자막 전환 줄에 놓였다(예: 00:03:24 "자살예방교육…", 00:16:27 "10가지 수칙"). 제목·소제목 3~4개·구간 요약(159~300자)이 모두 한국어로 채워졌고 대체 제목은 없었다.
+- **33분 영상은 기준 미달:** PLAN 이 anchor 8개를 모두 매칭해 경계 6개를 만들었으나, T3 REFINE 이 이음매 4곳에서 모두 `merge=true` 를 답해 최종 구간이 2개(17.6분·15.3분)가 됐다. REBALANCE 는 평균 × 1.8(1,782초)을 넘는 구간이 없어 나누지 않았다. 권장 범위(T3 청크 4개 → 4~12)보다 적다. 원인 후보: REFINE 프롬프트의 "제목이 비슷하면 적극적으로 merge" 문구(reference 원문)를 Qwen 4B 가 과하게 따름. 대안(결정 필요): REFINE 을 청크 시작 ±60초 안의 **한 경계**로만 제한, merge 뒤 구간이 평균 × 1.8 을 넘으면 되돌림, 또는 T3 REFINE 생략. 아직 바꾸지 않았다. 이 영상은 사용자 저장본(revision 1)이라 단어 시각을 어절 균등 분배로 만들었는데도 anchor 8/8 이 매칭되고 경계가 자막 줄에 놓였다.
+- 시간: 영상 길이 대비 목차 0.37×(20분)·0.45×(33분). LABEL 한 번에 24~105초(구간 원문 길이에 비례, 17분 구간은 98~105초), PLAN 청크당 24~97초, REFINE 12~16초. 실측 보고서·km101·호출 원문은 세션 스크래치 폴더(`real_20min.json`·`real_33min.json`·`.km101.json`)에 있고 영상 전사가 들어 있어 Git 에 넣지 않는다.
 
 ### 7.2 전체 요약 (구현, v8 reference cascade, 외부 schema_version=1)
 - **생성 방식:** 목차별 "제목 + 구간 요약" 목록과 영상 길이를 한 번에 넣어 전체 요약(200~500자 한 문단)과 태그 5~10개를 JSON 스키마로 받는다(reference `Summarizer` cascade 모드, 사용자 확정 2026-11-01). 요청은 1회다. 전문 전체를 넣는 direct 모드는 20분 넘는 영상에서 문맥을 넘어 쓰지 않는다.
@@ -350,7 +361,8 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **한계:** 요약은 구간 요약에서만 만들어지므로 자막을 고쳐 저장한 뒤에는 목차를 갱신해야 고친 문구가 반영된다. 내용 검증기는 없다(형식만 검사). 영어 요약·영어 태그는 만들지 않는다.
 - **체크포인트:** 요청이 하나뿐이라 캐시가 없다. 지문·자막·목차 해시가 다른 체크포인트는 거부한다.
 - 이전(v7) 목차별 내부 요약 → 계층 축약 방식은 2026-11-01에 삭제했다(Git 이력, [docs/history](history/INDEX.md)).
-- **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다. 실영상 실측은 아직이다(8.4).
+- **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다.
+- **실영상 실측(2026-11-01, 7.1 의 두 영상 목차를 입력):** 20분 영상 — 요청 1회 50.6초(모델 로드 4.6초 별도), prompt 945·completion 298 토큰, peak RSS 4.66GB, 요약 443자 4문장 + 태그 10개('자살 예방', '인식 개선', '정신 건강', '사고 대응', …). 33분 영상 — 1회 53.7초, prompt 550·completion 324 토큰, 요약 379자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '대각행렬', …). 두 요약 모두 목차 순서대로 내용을 서술했고 "정보 부족" 응답은 없었다. 사람 품질 평가는 하지 않았다. 첫 실행에서 요약이 0.2초 만에 실패한 것은 측정 스크립트가 `generate` 를 세 인자 함수로 바꿔 끼워 `generate_summary` 의 키워드 인자를 받지 못한 것이며 제품 코드 문제가 아니다(수정 뒤 재실행).
 - **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
 
 ## 8. 검증 상태
@@ -369,6 +381,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, reference 방식 실영상 실측):** 실제 Qwen3.5-4B 로 20분·33분 영상 각 1건, 목차 450·896초 + 전체 요약 55·59초. anchor 매칭 5/5·8/8, km101 구조 reference 와 동일. 33분 영상은 REFINE 병합으로 구간 2개(7.1 참고, 기준 미달). 제품 코드는 바꾸지 않았다.
 - **관측 (2026-11-01, reference 방식 목차·요약 교체 뒤):** Python unittest 712개 통과, 3 SKIP(삭제한 DP·계층 요약 테스트 제외, anchor 매칭·투영 테스트 추가). Node 단위 7 통과. Playwright와 실제 Qwen 실행은 돌리지 않았다.
 - **관측 (2026-11-01, 보안 검사를 순수 ASGI 미들웨어로 바꾼 뒤):** Python unittest 763개 통과, 3 SKIP. Playwright `playwright.config.cjs` 6, `whitebox-frontend` 52, `whitebox-shutdown` 2, `whitebox-upload` 2 통과. 격리 서버에서 파형 요청을 3초 뒤 끊자 디코딩 자식 프로세스가 0.23초 만에 끝났다.
 - **관측 (2026-11-01, 전체 감사 17~20번 수정 뒤):** Python unittest 762개 통과, 3 SKIP. Playwright `playwright.config.cjs` 6(실제 기록 관리 검사 포함), `whitebox-frontend` 52 통과.
@@ -474,7 +487,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 원인, 수정 내용, 검증은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절에 있다.
 
 ### 8.4 미검증 항목
-- reference 방식 목차·요약(7.1·7.2)의 실제 Qwen 실행: anchor 매칭률, 구간 수, 호출 수·시간. 모델 대역으로만 검증했다.
+- reference 방식 목차·요약(7.1·7.2)의 실제 Qwen 실행은 20분·33분 영상 각 1건만 돌렸다. 다른 주제·10분 미만(T1)·60분 이상 영상, 33분 영상의 REFINE 과병합 대안 비교는 아직이다.
 - 다양한 실제 한국어 영상에서 목차 경계·제목·요약을 사람이 평가하는 작업
 - 세 Whisper 모델의 속도·메모리·품질 비교
 - 시스템 전체 최대 RAM, 대량 큐와 장시간 사용, 발열
@@ -490,7 +503,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
   - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
   - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
   - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
-- **reference 방법론 이식 (1차 구현 2026-11-01, 실모델 검증 전):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 남은 것: 실제 Qwen 실측(8.4), 화면에 소제목·구간 요약 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
+- **reference 방법론 이식 (1차 구현 2026-11-01, 실모델 검증 전):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측은 끝났다(7.1·7.2). 남은 것: T3 REFINE 과병합 대안 결정·검증(7.1), 화면에 소제목·구간 요약 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
   - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).
@@ -502,6 +515,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **실행 안내:** [README_WINDOWS](../bangul-subtitle-windows/README_WINDOWS.md), [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)
 - **리팩터링 구조:** [REFACTORING](REFACTORING.md)
 - **코드 정독 순서:** [BANGUL_CODE_READING_GUIDE](BANGUL_CODE_READING_GUIDE.md). 처음 읽는 사람을 위한 파일·함수 순서와 확인 질문
+- **자막 이후 단계 정독·reference 대조:** [BANGUL_AFTER_SUBTITLE_READING_GUIDE](BANGUL_AFTER_SUBTITLE_READING_GUIDE.md). 목차·요약·km101 흐름을 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)(reference 정독 가이드)와 단계별로 맞춰 본다
 - **reference 이식 분석(2026-11-01):** [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)
 - **보안·무결성:** [SECURITY_INTEGRITY](SECURITY_INTEGRITY.md)
 - **릴리스 감사:** [RELEASE_6_5](audit/RELEASE_6_5_20261020.md)

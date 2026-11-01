@@ -7,6 +7,8 @@
 
 경로는 모두 저장소 루트 기준이다. 앱 소스는 `bangul-subtitle-windows/` 아래에 있다.
 
+자막이 저장된 뒤(목차·전체 요약·키워드·km101 JSON)만 더 자세히, reference(water_STT) 단계와 대조하며 읽으려면 [BANGUL_AFTER_SUBTITLE_READING_GUIDE](BANGUL_AFTER_SUBTITLE_READING_GUIDE.md)를 본다(이 문서의 12~14절을 확장한 것).
+
 ## 1. 먼저 전체 구조를 잡기
 
 | 부분 | 역할 | 시작점 |
