@@ -256,6 +256,70 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`api refreshes a stale token once after a server restart (${theme})`, async () => {
+    const {
+      page,
+      errors,
+      context
+    } = await open('review', theme);
+    try {
+      // 서버를 다시 켜면 토큰이 바뀐다: 옛 토큰 요청은 403, /api/config 는 새 토큰을 준다.
+      // 예전에는 '새로고침' 안내로 끝나 저장하지 않은 편집이 사라졌다.
+      const sent = [];
+      await page.route('**/api/qa/save', r => {
+        const t = r.request().headers()['x-workspace-token'];
+        sent.push(t);
+        return t === 'new-token' ? r.fulfill({
+          json: {
+            saved: true
+          }
+        }) : r.fulfill({
+          status: 403,
+          json: {
+            detail: '앱 화면을 새로고침한 후 다시 시도해주세요.'
+          }
+        });
+      });
+      await page.route('**/api/config', async r => {
+        const res = await r.fetch(),
+          c = await res.json();
+        c.token = 'new-token';
+        return r.fulfill({
+          response: res,
+          json: c
+        });
+      });
+      expect(await page.evaluate(() => api('/api/qa/save', {
+        method: 'POST',
+        body: '{}'
+      }))).toEqual({
+        saved: true
+      });
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toBe('new-token');
+      expect(await token(page)).toBe('new-token');
+      // 토큰이 그대로인 403(다른 이유)은 다시 보내지 않고 서버 문구를 그대로 보인다.
+      let count = 0;
+      await page.unroute('**/api/qa/save');
+      await page.route('**/api/qa/save', r => {
+        count++;
+        return r.fulfill({
+          status: 403,
+          json: {
+            detail: '다른 사이트에서 요청할 수 없습니다.'
+          }
+        });
+      });
+      expect(await page.evaluate(() => api('/api/qa/save', {
+        method: 'POST',
+        body: '{}'
+      }).catch(e => e.message))).toBe('다른 사이트에서 요청할 수 없습니다.');
+      expect(count).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`model radios, upload chooser, interval help and tooltip by keyboard (${theme})`, async () => {
     const {
       page,
@@ -3906,6 +3970,49 @@ for (const theme of ['light', 'dark']) {
       })).toEqual(['10px', true, true]);
       await render(base);
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+  test(`waveform: a busy server (429) is asked again at a steady pace until the waveform arrives (${theme})`, async () => {
+    const s = await server('review', theme),
+      context = await browser.newContext({
+        viewport: {
+          width: 1440,
+          height: 900
+        }
+      }),
+      page = await context.newPage(),
+      errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    try {
+      await page.route('**/api/videos/*/review', fakeReview);
+      await context.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+      // 처리 중 새로고침하면 서버는 버려진 추출을 끝낼 때까지 429 를 준다. 그동안 진행 상황(sync)이 자주 와도
+      // 간격을 지켜 다시 묻고 포기하지 않아야 한다(예전: 2초 안에 3번을 쓰고 '파형을 표시할 수 없습니다'로 굳음).
+      const asked = [];
+      await page.route('**/api/videos/*/waveform', r => {
+        asked.push(Date.now());
+        return asked.length <= 5 ? r.fulfill({
+          status: 429,
+          body: ''
+        }) : r.continue();
+      });
+      await page.route('**/api/batches/*/events', r => r.fulfill({
+        status: 204
+      }));
+      await page.goto(s.url);
+      await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
+      await page.evaluate(() => {
+        window.__syncTimer = setInterval(() => FileWaveforms.sync(state.batch.jobs), 200);
+      });
+      await expect(page.locator('#review-waveform')).toHaveAttribute('data-ready', 'true', {
+        timeout: 20000
+      });
+      await page.evaluate(() => clearInterval(window.__syncTimer));
+      expect(asked).toHaveLength(6);
+      for (let i = 1; i < asked.length; i++) expect(asked[i] - asked[i - 1]).toBeGreaterThanOrEqual(1400);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -20,7 +20,7 @@ if /i "%~1"=="/banner-only" exit /b 0
 REM -- 2. 바로 쓸 수 있는 Python 찾기 --
 REM 후보마다 use_ready_python 이 windows_environment.py --check 로 고정 버전 패키지를 확인한다.
 REM 후보 목록은 setup_windows.bat 과 거의 같다(차이와 그대로 둔 이유는 그 파일 설명 참고).
-echo 방울자막 실행 환경을 확인합니다...
+echo 방울자막 실행 환경을 확인합니다... 업데이트 직후 처음 한 번은 1분쯤 걸릴 수 있습니다.
 set "BANGUL_PYTHON="
 if exist ".venv\Scripts\python.exe" call :use_ready_python ".venv\Scripts\python.exe"
 if not defined BANGUL_PYTHON if defined CONDA_PREFIX call :use_ready_python "%CONDA_PREFIX%\python.exe"

@@ -105,9 +105,11 @@ function appURL(path) {
  * 입력: path - '/api/...', options - fetch 옵션(body가 FormData가 아니면 JSON으로 보낸다)
  * 출력: 응답 JSON
  * 주의: 연결 자체가 실패하면 OFFLINE_MESSAGE 로 바꾼다. 단 AbortError 는 그대로 던진다(취소 무시 로직이 이름으로 가린다).
+ *       서버를 다시 켜면 토큰이 바뀐다. 403 이면 새 토큰을 받아 한 번만 다시 보낸다(retried).
+ *       새로고침을 안내하면 저장하지 않은 편집이 사라지기 때문이다.
  *       테스트가 전역 `api`를 바꿔 끼우므로 `function` 선언을 유지한다(const 금지).
  */
-async function api(path, options = {}) {
+async function api(path, options = {}, retried = false) {
   const headers = {'X-Workspace-Token': state.config?.token || '', ...options.headers};
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   let response;
@@ -119,6 +121,7 @@ async function api(path, options = {}) {
     throw new Error(OFFLINE_MESSAGE);
   }
   if (!response.ok) {
+    if (response.status === 403 && !retried && await refreshToken()) return api(path, options, true);
     let message = '요청에 실패했습니다.';
     try {
       const data = await response.json();
@@ -127,6 +130,19 @@ async function api(path, options = {}) {
     throw new Error(message);
   }
   return response.json();
+}
+
+/** 서버가 다시 시작돼 토큰이 바뀌었으면 state.config.token 을 새 값으로 바꾸고 true 를 돌려준다. */
+async function refreshToken() {
+  try {
+    const response = await fetch(appURL('/api/config'));
+    const token = response.ok && (await response.json()).token;
+    if (!token || token === state.config?.token) return false;
+    state.config = {...state.config, token};
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** DOM 요소를 만든다. 글자는 textContent로만 넣는다(HTML 문자열 대입 금지 — 자막 문구가 HTML로 해석되지 않게). */

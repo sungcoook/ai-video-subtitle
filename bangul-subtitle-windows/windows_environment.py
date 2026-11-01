@@ -7,9 +7,13 @@ windows_environment.py - 고정 버전 패키지를 확인·설치하고, 설치
   prepare_analysis.bat 은 `windows_environment.py --prepare-analysis` 로 prepare_analysis.py 를 실행한다.
 
 동작:
-  --check             requirements-windows.txt 와 설치된 버전을 비교한다. 종료 코드 0=일치, 1=불일치.
-  (인자 없음)         불일치가 있으면 pip install → pip check → 버전 재확인 → 핵심 라이브러리 import 검사.
+  --check             requirements-windows.txt 와 설치된 버전을 비교한다. 버전이 맞아도 검사 표시가 없으면
+                      검사(verify)를 한 번 돌린다. 종료 코드 0=바로 쓸 수 있음, 그 밖=쓸 수 없음.
+  (인자 없음)         불일치가 있으면 pip install, 그다음 검사(pip check → 버전 재확인 → 핵심 라이브러리 import).
                       로그: .state/setup.log
+  검사 표시           검사를 끝까지 통과하면 .state/environment-verified 에 이 Python·requirements 의 지문을 남긴다.
+                      없으면 버전이 맞아도 다시 검사한다. 첫 설치가 import 검사에서 실패해도 다음 실행은
+                      버전만 보고 '준비 완료'로 넘어가 첫 작업에서야 실패했기 때문이다.
   --prepare-analysis  요약·목차 모델 준비. 로그: .state/analysis-setup.log
 
 원칙:
@@ -22,6 +26,7 @@ windows_environment.py - 고정 버전 패키지를 확인·설치하고, 설치
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.metadata
 import os
 from pathlib import Path
@@ -35,6 +40,9 @@ ROOT = Path(__file__).resolve().parent
 
 
 PROGRESS_INTERVAL_SECONDS = 10   # 출력이 없을 때 '진행 중' 안내를 찍는 간격
+VERIFIED_FILE = ROOT / '.state/environment-verified'   # 검사를 끝까지 통과한 환경의 지문(테스트가 바꿔 끼운다)
+IMPORT_CHECK = ('import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, transformers; '
+                'print("필수 패키지 로딩 확인 완료")')
 
 
 def environment_issues(requirements: Path | None = None) -> list[str]:
@@ -105,14 +113,50 @@ def stream_command(command: list[str], log_path: Path, label: str) -> int:
         return code
 
 
+def fingerprint() -> str:
+    """이 Python 과 requirements 내용의 지문. 둘 중 하나가 바뀌면 검사를 다시 한다."""
+    requirements = (ROOT / 'requirements-windows.txt').read_bytes()
+    return hashlib.sha256(requirements + sys.executable.encode('utf-8') + sys.version.encode('utf-8')).hexdigest()
+
+
+def verified() -> bool:
+    """이 환경이 검사(verify)를 끝까지 통과한 적이 있는가."""
+    try:
+        return VERIFIED_FILE.read_text(encoding='utf-8') == fingerprint()
+    except OSError:
+        return False
+
+
+def verify(log: Path) -> int:
+    """pip check → 버전 재확인 → 핵심 라이브러리 import 검사. 모두 통과하면 검사 표시를 남기고 0."""
+    code = stream_command([sys.executable, '-u', '-m', 'pip', 'check'], log, '패키지 호환성 검사')
+    if code:
+        return code
+    issues = environment_issues()
+    if issues:
+        print('\n'.join(issues), flush=True)
+        return 1
+    # 컴파일된 라이브러리(torch·av 등)가 실제로 로드되는지까지 확인한다.
+    code = stream_command([sys.executable, '-B', '-c', IMPORT_CHECK], log, '실행 환경 검사')
+    if code:
+        return code
+    VERIFIED_FILE.parent.mkdir(parents=True, exist_ok=True)
+    VERIFIED_FILE.write_text(fingerprint(), encoding='utf-8')
+    return 0
+
+
 def install() -> int:
     """필요할 때만 설치하고 단계마다 종료 코드를 확인한다. 0이면 실행 환경 준비 완료."""
     issues = environment_issues()
-    if not issues:
+    if not issues and verified():
         print('필수 패키지 확인 완료. 설치된 환경을 바로 사용합니다.', flush=True)
         return 0
-    print('설치 또는 업데이트할 패키지:\n  ' + '\n  '.join(issues), flush=True)
     log = ROOT / '.state/setup.log'
+    # 설치가 중간에 실패하면 예전 표시로 '준비 완료'가 되지 않게 먼저 지운다.
+    VERIFIED_FILE.unlink(missing_ok=True)
+    if not issues:
+        return verify(log)
+    print('설치 또는 업데이트할 패키지:\n  ' + '\n  '.join(issues), flush=True)
     # PyPI 의 Linux torch 는 약 3GB CUDA 휠을 함께 받는다. CPU 색인은 2.8.0+cpu 를 준다.
     # 폐쇄망 설치(PIP_NO_INDEX·PIP_FIND_LINKS)에서는 이 색인이 쓰이지 않는다.
     cpu_index = [] if os.name == 'nt' else ['--extra-index-url', 'https://download.pytorch.org/whl/cpu']
@@ -121,17 +165,7 @@ def install() -> int:
                            '-r', str(ROOT / 'requirements-windows.txt')], log, '패키지 설치')
     if code:
         return code
-    code = stream_command([sys.executable, '-u', '-m', 'pip', 'check'], log, '패키지 호환성 검사')
-    if code:
-        return code
-    issues = environment_issues()
-    if issues:
-        print('\n'.join(issues), flush=True)
-        return 1
-    # 새로 설치한 환경은 컴파일된 라이브러리(torch·av 등)가 실제로 로드되는지까지 확인한다.
-    return stream_command([sys.executable, '-B', '-c',
-                           'import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, transformers; '
-                           'print("필수 패키지 로딩 확인 완료")'], log, '실행 환경 검사')
+    return verify(log)
 
 
 def main() -> int:
@@ -144,7 +178,9 @@ def main() -> int:
             issues = environment_issues()
             if issues:
                 print('\n'.join(issues))
-            return int(bool(issues))
+                return 1
+            # 버전은 맞지만 검사를 끝까지 통과한 적 없는 환경(첫 설치가 import 검사에서 실패 등)은 여기서 검사한다.
+            return 0 if verified() else verify(ROOT / '.state/setup.log')
         if args.prepare_analysis:
             return stream_command([sys.executable, '-u', '-B', str(ROOT / 'prepare_analysis.py')],
                                   ROOT / '.state/analysis-setup.log', '요약·목차 모델 준비')

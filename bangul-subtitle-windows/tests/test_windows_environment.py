@@ -18,6 +18,14 @@ import windows_environment as environment
 
 
 class WindowsEnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        # 실제 .state 의 검사 표시를 건드리지 않게 임시 경로로 바꾼다.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        patcher = patch.object(environment, 'VERIFIED_FILE', Path(directory.name) / 'environment-verified')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_missing_and_outdated_packages_use_requirements_file(self):
         with tempfile.TemporaryDirectory() as directory:
             requirements = Path(directory) / 'requirements.txt'
@@ -52,9 +60,29 @@ class WindowsEnvironmentTests(unittest.TestCase):
             self.assertEqual('https://download.pytorch.org/whl/cpu' in command, expected)
 
     def test_ready_environment_does_not_call_pip_on_next_launch(self):
+        environment.VERIFIED_FILE.write_text(environment.fingerprint(), encoding='utf-8')
         with patch.object(environment, 'environment_issues', return_value=[]):
             with patch.object(environment, 'stream_command') as run, patch('sys.stdout', io.StringIO()):
                 self.assertEqual(environment.install(), 0)
+                run.assert_not_called()
+
+    def test_unverified_environment_is_checked_again_before_use(self):
+        """첫 설치가 import 검사에서 실패했으면, 버전이 맞아도 다음 실행이 '준비 완료'로 넘어가지 않는다."""
+        with patch.object(environment, 'environment_issues', return_value=[]), patch('sys.stdout', io.StringIO()):
+            with patch.object(environment, 'stream_command', side_effect=[0, 5]) as run:   # pip check 통과, import 실패
+                self.assertEqual(environment.install(), 5)
+            self.assertNotIn('install', run.call_args_list[0][0][0])   # 패키지를 다시 받지는 않는다
+            self.assertFalse(environment.verified())
+            with patch.object(environment, 'stream_command', side_effect=[0, 5]), \
+                    patch('sys.argv', ['windows_environment.py', '--check']):
+                self.assertEqual(environment.main(), 5)   # 실행기의 후보 확인도 통과시키지 않는다
+            with patch.object(environment, 'stream_command', return_value=0):
+                self.assertEqual(environment.install(), 0)
+            self.assertTrue(environment.verified())
+            with patch.object(environment, 'stream_command') as run, \
+                    patch('sys.argv', ['windows_environment.py', '--check']):
+                self.assertEqual(environment.install(), 0)
+                self.assertEqual(environment.main(), 0)
                 run.assert_not_called()
 
     def test_failed_install_preserves_exit_code_and_stops_validation(self):

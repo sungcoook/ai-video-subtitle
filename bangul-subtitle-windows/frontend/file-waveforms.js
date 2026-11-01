@@ -5,7 +5,7 @@
  * 화면에서 맡는 부분: #review-waveform(파형), #review-wave-status(아래 상태 글자), #review-duration(영상 길이).
  *   파형을 쓸 수 없으면 '파형을 표시할 수 없습니다'를 보인다.
  * API: GET /api/videos/{id}/waveform → {duration: 초, peaks: [-1~1 실수, 최대 16384개]}
- *   전역 fetch를 이름으로 부른다(테스트가 window.fetch를 바꿔 끼운다). 429(서버 혼잡)는 3번까지 다시 시도한다.
+ *   전역 fetch를 이름으로 부른다(테스트가 window.fetch를 바꿔 끼운다). 429(다른 파형 준비 중)는 RETRY_MS 간격으로 계속 다시 묻는다.
  * 원칙: 파형은 실제 오디오 봉우리 값만 쓴다. 처리 중인 영상의 진행률은 서버가 확인한 값까지만 부드럽게(EASE_MS) 따라간다.
  *   처리가 끝난 영상에서만 재생 위치를 칠하고, 파형을 누르거나 방향키(5초)·Home/End로 영상을 이동한다(2026-11-01 사용자 결정).
  * 로드 순서: app.js보다 먼저 로드되므로 전역 $ 대신 document.getElementById를 쓴다.
@@ -22,8 +22,7 @@
   const MAX_WAVE_INSTANCES = 10; // 동시에 살아 있는 WaveSurfer 수 상한(메모리)
   const MAX_CACHED_PEAKS = 16; // 받아 둔 파형 데이터 개수 상한(오래된 것부터 버림)
   const MAX_PEAKS = 16384;
-  const MAX_RETRIES = 3; // 429 응답 재시도 횟수
-  const RETRY_MS = 1500;
+  const RETRY_MS = 1500; // 429 뒤 다시 묻기까지 기다리는 시간
 
   const entries = new Map(); // 영상 ID → 진행 상태 item (아래 entry 참고)
   const views = new Map(); // 파형 칸 DOM(host) → view {host, canvas, hint, label, fallback, item, wave, visible, duration}
@@ -69,7 +68,7 @@
         moving: false,
         views: new Set(),
         error: '', // 파형을 쓸 수 없는 이유(있으면 '파형을 표시할 수 없습니다')
-        retries: 0
+        retryAt: 0 // 429 뒤 다시 요청해도 되는 시각(Date.now ms). 그 전에는 pump가 건너뛴다
       };
       entries.set(job.id, item);
     }
@@ -182,7 +181,7 @@
     item.attempt = job.started;
     if (reset) {
       item.error = '';
-      item.retries = 0;
+      item.retryAt = 0;
     }
     // 멈춘 영상의 파형 요청은 취소한다.
     if (inactive(item) && active?.item === item && ![...item.views].some(view => view.review)) active.controller.abort();
@@ -355,14 +354,17 @@
    */
   async function pump() {
     if (active || document.hidden || !window.WaveSurfer) return;
-    const item = [...entries.values()].find(candidate => (!inactive(candidate) || [...candidate.views].some(view => view.review)) && !cache.has(candidate.id) && !candidate.error && [...candidate.views].some(view => view.visible));
+    const item = [...entries.values()].find(candidate => (!inactive(candidate) || [...candidate.views].some(view => view.review)) && !cache.has(candidate.id) && !candidate.error && !(candidate.retryAt > Date.now()) && [...candidate.views].some(view => view.visible));
     if (!item) return;
     const controller = new AbortController();
     active = { item, controller };
     let retry = false;
     try {
       const response = await fetch(appURL(`/api/videos/${encodeURIComponent(item.id)}/waveform`), { signal: controller.signal });
-      if (response.status === 429 && item.retries++ < MAX_RETRIES) {
+      if (response.status === 429) {
+        // 서버가 다른 파형(새로고침 전 페이지가 버린 요청 포함)을 만드는 중이다. 포기하지 않고 간격을 두고 다시 묻는다.
+        // sync()가 진행 상황마다 pump를 부르므로 시각으로 막아야 간격이 지켜진다(전에는 3번을 2초 안에 다 쓰고 포기했다).
+        item.retryAt = Date.now() + RETRY_MS;
         retry = true;
         return;
       }

@@ -392,7 +392,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
             if shutdown_requested.is_set():
                 return {'stopping': True}
             shutdown_requested.set()
-            app.state.worker.stop_event.set()
+            app.state.worker.stop()   # 실행 중인 묶음은 일시중지로 남겨 다음 실행에서 재시작할 수 있게
             app.state.waveforms.close()
         # 먼저 202 로 응답한 뒤에 Uvicorn 에게 연결 정리와 lifespan 종료를 맡긴다.
         return JSONResponse({'stopping': True}, status_code=202,

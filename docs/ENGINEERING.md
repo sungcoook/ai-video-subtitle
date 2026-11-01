@@ -71,6 +71,8 @@
    - 맞는 환경이 없으면 `setup_windows.bat /auto`로 Python 3.12 x64 `.venv`를 만들고 패키지를 설치한다.
      - 설치 과정은 화면과 `.state/setup.log`에 실시간으로 표시한다.
      - `pip check`, 버전 재확인, 주요 패키지 import를 모두 통과해야 준비 완료로 본다.
+     - 통과하면 `.state/environment-verified`에 그 Python·`requirements-windows.txt`의 지문을 남긴다(2026-11-01). 지문이 없으면 버전이 맞아도 `--check`가 검사를 다시 한다. 예전에는 첫 설치가 import 검사에서 실패해도 다음 실행이 버전만 보고 준비 완료로 넘어가, 첫 작업에서야 실패했다.
+     - 업데이트 직후 첫 실행은 이 검사 때문에 1분쯤 더 걸린다(이 PC 측정 51초, 대부분 torch·transformers 불러오기). 그 뒤로는 0.4초다.
 2. **음성 모델 확인**
    - `download_models.py --check`가 Small·Medium·Large(turbo) 체크포인트의 필수 파일(`model.bin`·`config.json`·`tokenizer.json`·어휘 파일)이 있는지 확인한다.
    - 하나라도 없으면 `download_models.py`가 고정 revision에서 받아 크기와 SHA256을 검증한다. 전체 약 3.6GB다.
@@ -111,6 +113,9 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   3. SSE와 ZIP 스트림을 닫는다.
   4. 열린 연결을 최대 5초 기다린 뒤, 다운로드·분석 모델·Worker를 정리하고 잠금을 해제한다.
 - 정상 종료 코드 0이면 `server.json`을 지우고, 오류 창을 띄우지 않는다.
+- 실행 중인 묶음은 일시중지(`request_stop`)로 바꾼 뒤 Worker를 멈춘다(`Worker.stop`, 2026-11-01). 지금 영상은 일시중지처럼 멈추고 묶음은 `stopped`로 남아 다음 실행에서 재시작·작업 초기화할 수 있다. Ctrl+C·창 닫기로 lifespan이 끝날 때(`Worker.close`)도 같다.
+  - 예전에는 멈춤 신호만 켜서 지금 영상은 실패, 묶음은 `interrupted`가 됐고, 다음 시작의 복구가 대기 영상까지 실패로 바꿨다. 재시작·작업 초기화가 모두 409라 영상마다 재시도해야 했다.
+- 서버를 다시 켜면 작업 토큰이 바뀐다. 열린 화면의 `api()`는 403을 받으면 `/api/config`에서 새 토큰을 받아 한 번만 다시 보낸다(2026-11-01). 예전에는 '새로고침' 안내로 끝나, 새로고침하면 저장하지 않은 편집이 사라졌다. 토큰이 그대로인 403(다른 사이트 요청 등)은 다시 보내지 않는다.
 - 한계: Worker는 네이티브 연산이 끝나야 중단 요청을 확인한다. 그래서 종료 시간의 상한은 보장하지 않는다.
 
 ### 3.3 모델 파일
@@ -290,6 +295,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 화면처럼 300픽셀로 모아 그린(픽셀마다 최대) 높이 중앙값: 서양철학 0.72, 마케팅 0.63, 회귀분석 0.44, 기술창업 0.38. 예전 방식은 서양철학 1.00, 마케팅 0.89, 회귀분석 0.34였다.
     - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
     - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
+    - 다른 파형을 만드는 중이면 서버는 429를 준다. 화면은 1.5초 간격으로 포기하지 않고 다시 묻는다(2026-11-01). 예전에는 진행 상황이 올 때마다 바로 다시 물어 3번을 2초 안에 쓰고 '파형을 표시할 수 없습니다'로 굳었다. 처리 중에 새로고침하면 서버가 버려진 요청의 추출을 끝까지 하므로(연결 끊김을 알아채지 못함, 원인 미확인) 이 경우가 생긴다.
     - 디코딩은 요청마다 자식 프로세스(`python -m backend.app.waveforms <경로> <길이>`)가 하고 칸별 음량만 돌려준다(2026-11-01). 서버 스레드에서 돌리면 같은 프로세스의 음성 인식 스레드와 GIL을 다퉈, 인식 중인 영상의 파형이 몇 분씩 늦었다(8.3). 자식 시작에 약 1.5초가 더 든다(numpy·PyAV 불러오기). 취소·release·서버 종료는 자식을 끝내 파일을 놓게 한다.
     - 작업 초기화(작업 중단)는 파일을 옮기기 전에 `Waveforms.release`로 그 묶음 영상의 추출을 멈추고 새 추출을 막는다(422, 화면은 기본 진행 표시). 추출이 영상을 연 동안 Windows는 그 폴더를 옮기지 못한다.
   - 색은 테마 토큰(`--color-wave`, `--color-progress`)이다: 라이트 미진행 `#B0B8C1`·진행 `#3182F6`, 다크 미진행 `#64748B`·진행 `#3485FA`. 테마를 바꾸면 불러온 파형은 다시 받지 않고 색만 다시 칠한다. 진행률은 확인된 서버 값까지만 650ms 동안 보간한다.
@@ -364,6 +370,10 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 전체 감사 우선 항목 4개 수정 뒤):** Python unittest 752개 통과, 3 SKIP. Playwright `whitebox-frontend` 50(새 4건 포함), `whitebox-shutdown` 2, `playwright.config.cjs` 6 통과.
+  - 종료·파형 회귀 테스트는 고치기 전 코드에서 실패하는 것을 확인했다. 토큰 수정은 실제 서버를 같은 DB로 다시 켜서 확인했다(고치기 전: 새로고침 안내). 설치 검사 테스트는 고치기 전 코드로 돌려 보지 않았다.
+  - 이 PC의 `.venv`에서 `windows_environment.py --check`: 첫 실행 51초(검사 후 표시를 남김), 두 번째 0.4초.
+  - 실제 모델로 인식 중에 '서버 종료'를 누르는 확인은 하지 않았다(Worker·Store는 실제 SQLite로 단위 테스트).
 - **관측 (2026-11-01, 작업 중단 첫 시도 실패 수정 뒤):** `test_whitebox_batch_upload` 67·`test_waveforms` 14 통과(전체 결과는 커밋 메시지). 격리 서버와 실제 브라우저로 재현했다(25분 강의 영상, 일시중지 묶음, 파형 추출 중 클릭).
   - 수정 전: 첫 클릭이 `_quarantine`의 업로드 폴더 이동에서 `PermissionError [WinError 5]`로 실패했다. 영상 스트림만 허용하면 성공하고, 파형 요청만 허용하면 실패했다.
   - 수정 후: 클릭 시점 0.5·1.5·3초 세 번 모두 첫 클릭에 약 0.2초 만에 끝났다.
@@ -390,7 +400,24 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
-- 현재 미해결 결함은 없다.
+- 미해결 결함(2026-11-01 전체 감사, 코드는 아직 바꾸지 않음):
+  - 구간 편집을 실행 취소한 뒤 저장하면 문구 수정이 빠진 빈 수정이 저장된다(`segment-editor.js` payload).
+  - 대기 중인 목차 요청이 CONFIG_CHANGED로 막히면 묶음이 다음 영상으로 넘어가지 않고 '실행 중'에 머문다(`worker.py` `_finish_video`).
+  - 작업 폴더를 옮기면 체크포인트(절대 경로 비교)와 끝나지 않은 작업 초기화 계획이 거부된다(`checkpoints.py` identity, `reset_jobs.py` manifest).
+  - 자막 저장 트랜잭션이 실패하면 분할 판단 기록 파일이 남아 그 영상은 다시 해도 자동 분할을 못 한다(`store.complete`).
+  - 모델 기록 JSON 하나가 깨지면 작업 기록 목록 전체가 409다(`store.batches`).
+  - MP4 일괄 다운로드를 취소하면 그 렌더가 '대기'로 남아 다음 MP4 요청이 '취소됨'으로 실패한다(`batch_download.py`).
+  - 일괄 다운로드 상태 확인이 한 번 실패하면 영구 실패가 되고, 목차 칸은 첫 요청 실패 뒤 다시 시도하지 않는다(`batch-download.js`, `analysis.js`).
+  - 서버가 비정상 종료되면 llama-server·FFmpeg가 남는다(Job Object 없음).
+  - 파형 요청을 브라우저가 버려도 서버는 추출을 끝까지 한다(`waveforms.py` response).
+  - Whisper 모델 파일을 `MODEL_MANIFEST.json` 해시와 비교하지 않고, 다운로드는 몇 초 끊기면 처음부터 다시 받는다(`download_models.py`).
+  - 휴지통 작업의 파일은 지울 방법이 없다(이 PC 업로드 6.62GB 중 6.24GB).
+  - `librosa`·`soynlp`는 어디서도 쓰지 않는데 설치된다(딸린 패키지 약 310MB).
+- 2026-11-01 수정(전체 감사의 우선 항목 4개):
+  - '서버 종료'가 실행 중인 묶음을 재시작·초기화할 수 없게 남기던 문제(3.2). 회귀 테스트: `test_whitebox_core_worker.py`의 `test_shutdown_mid_video_leaves_batch_restartable`(고치기 전 코드에서는 `interrupted`·전부 `failed`로 실패함을 확인).
+  - 서버를 다시 켠 뒤 열린 화면의 저장이 모두 403으로 실패하던 문제(3.2). 회귀 테스트: `whitebox-frontend.spec.cjs`의 `api refreshes a stale token once after a server restart`. 실제 서버를 같은 DB로 다시 켠 뒤 저장해 '변경사항을 저장했습니다'를 확인했다(고치기 전: '앱 화면을 새로고침한 후 다시 시도해주세요').
+  - 처리 중 새로고침·두 번째 탭에서 파형이 작업 끝까지 안 뜨던 문제(6절). 회귀 테스트: `whitebox-frontend.spec.cjs`의 `waveform: a busy server (429) is asked again at a steady pace until the waveform arrives`(고치기 전 코드에서는 파형이 뜨지 않아 실패함을 확인).
+  - 첫 설치가 import 검사에서 실패해도 다음 실행이 준비 완료로 넘어가던 문제(3.1 Python 환경 확인). 회귀 테스트: `test_windows_environment.py`의 `test_unverified_environment_is_checked_again_before_use`.
 - 2026-10-31 수정: 일시중지가 남긴 대기 전체 요약(pending) 때문에 작업 초기화가 '전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.'로 막히던 결함. 초기화는 이제 대기 요청을 취소하고 진행한다. 회귀 테스트: `tests/test_whitebox_batch_upload.py`의 `test_paused_batch_with_waiting_derived_work_resets`.
 - 2026-11-01 수정: '작업 중단'(작업 초기화)이 첫 클릭에 '작업 초기화를 완료하지 못했습니다…'로 실패하고 다시 누르면 되던 문제.
   - 원인: 검토 영역 파형 추출(PyAV 디코딩)이 원본 영상을 수십 초 열어 두는데, Windows는 파일이 열린 폴더를 옮기지 못한다(WinError 5). 영상을 여는 화면마다 추출을 새로 시작해 재시도도 실패할 수 있었다.

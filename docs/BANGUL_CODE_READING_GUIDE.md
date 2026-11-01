@@ -89,7 +89,7 @@ Worker 스레드 (worker.py run → batch)
 
 읽기: [main.py](../bangul-subtitle-windows/backend/app/main.py) 머리 설명 → `create_app:252` → lifespan(생성 순서 그림) → `build_services:130` → `security_guard:191` → [instance_lock.py](../bangul-subtitle-windows/backend/app/instance_lock.py).
 
-- 모든 쓰기 요청은 세 가지를 통과해야 한다: same-origin 검사, `X-Workspace-Token` 일치, 종료 중이 아님. 화면 쪽은 `app.js api:108`가 토큰을 붙인다.
+- 모든 쓰기 요청은 세 가지를 통과해야 한다: same-origin 검사, `X-Workspace-Token` 일치, 종료 중이 아님. 화면 쪽은 `app.js api:112`가 토큰을 붙인다.
 - 라우트는 파일별로 등록한다. 등록 순서 자체가 테스트(`test_behavior_baseline`)로 고정되어 있다.
   - [upload_routes.py](../bangul-subtitle-windows/backend/app/upload_routes.py)
   - [video_routes.py](../bangul-subtitle-windows/backend/app/video_routes.py)
@@ -125,7 +125,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 07. Worker: 한 줄로 세워 처리하는 스레드
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:322` → `_dispatch:357` → `batch:464` → `_finish_video:502` → `release_text_models:249`, `prepare_text_model:267` → `health:121`.
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) 머리 설명(원칙 5개, 큐 항목 형식) → `run:343` → `_dispatch:378` → `batch:485` → `_finish_video:523` → `release_text_models:270`, `prepare_text_model:288` → `health:123`.
 
 - 무거운 일은 전부 이 스레드 하나가 한다. 두 LLM이 동시에 메모리에 있지 않게 하는 것이 핵심 규칙이다.
 - `_finish_video`는 목차·요약을 큐에 넣지 않고 그 자리에서 실행한다. 자기 큐를 기다리면 교착되기 때문이다.
@@ -135,7 +135,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 08. 음성 인식과 체크포인트(이어 하기)
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:533` → `inference_options:641` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:554` → `inference_options:662` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
 
 - 재개 위치(cursor)는 VAD로 압축한 음성 위의 **디코더 seek** 위치다. 자막 끝 시각이 아니다. "다음 디코딩 창이 시작됐다"는 것이 앞 창이 다 끝났다는 증거다.
 - 체크포인트의 신원(identity)에는 원본 해시, 모델 파일 크기·시각, 추론 옵션, 분할 정책이 들어 있다. 하나라도 다르면 이어 하지 않고, 처음부터 할지 사용자에게 묻는다.
@@ -216,7 +216,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 16. 프런트엔드 ① 전역 상태와 서버 연결
 
-읽기: [index.html](../bangul-subtitle-windows/frontend/index.html)(스크립트 로드 순서와 구획 주석) → [app.js](../bangul-subtitle-windows/frontend/app.js) `state:29` → `api:108` → `connectEvents:222`(SSE와 늦은 응답 규칙) → `openBatch:275` → `selectJob:317` → `loadResult:334` → `init:362`.
+읽기: [index.html](../bangul-subtitle-windows/frontend/index.html)(스크립트 로드 순서와 구획 주석) → [app.js](../bangul-subtitle-windows/frontend/app.js) `state:29` → `api:112` → `connectEvents:250`(SSE와 늦은 응답 규칙) → `openBatch:303` → `selectJob:347` → `loadResult:364` → `init:392`.
 
 - classic `defer` 스크립트끼리는 전역 이름(`state`, `api`, `renderResult`…)을 함께 쓴다.
 - `init()`은 마지막 조각인 [downloads.js](../bangul-subtitle-windows/frontend/downloads.js) 끝에서 부른다. 모든 함수가 정의된 뒤에 시작하게 하려는 것이다.

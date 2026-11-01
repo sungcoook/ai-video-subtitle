@@ -18,7 +18,9 @@ worker.py - 음성 인식·목차·요약·구간 다시 인식·MP4 렌더를 �
      - 사용자 정지: job.state='stop_requested' → 다음 checkpoint() 에서 JobStopped → acknowledge_stop.
      - 일시중지(묶음 state 가 running 이 아님): 지금 돌고 있는 네이티브 단계는 끝까지 두고,
        시작하지 않은 단계와 뒤 영상은 그대로 남겨 재시작할 때 이어서 한다.
-     - 앱 종료: stop_event → InterruptedError 로 현재 작업을 실패 처리한다.
+     - 앱 종료(stop): 실행 중인 묶음을 먼저 일시중지로 바꾼 뒤 stop_event 를 켠다. 그래서 지금 영상은
+       JobStopped 로 멈추고 묶음은 stopped 로 남아 다음 실행에서 재시작할 수 있다.
+       stop_event 만 켜진 경우(테스트·DB 오류)는 InterruptedError 로 현재 작업을 실패 처리한다.
   5. 건강 상태(health).
      - recovering: 실패 상태를 DB 에 기록하는 중. 그동안 새 작업을 받지 않는다.
      - fault: 실패 상태조차 저장하지 못했거나 모델 해제에 실패함. 이후 모델·파일 쓰기를 모두 멈추고
@@ -208,9 +210,28 @@ class Worker:
         self.thread = threading.Thread(target=self.run, name='subtitle-worker', daemon=True)
         self.thread.start()
 
+    def stop(self):
+        """앱 종료 신호. 실행 중인 묶음을 일시중지로 바꾼 뒤 stop_event 를 켠다.
+
+        호출: 화면 '서버 종료'(main.shutdown_server), close(lifespan 종료·Ctrl+C)
+        왜: stop_event 만 켜면 지금 영상은 failed·묶음은 interrupted 가 되고, 다음 시작의 recover 가
+            대기 영상까지 failed 로 바꿔 재시작·작업 초기화가 모두 막혔다(영상마다 재시도해야 했다).
+        """
+        if self.stop_event.is_set():
+            return
+        try:
+            with self.store.connection() as db:
+                running = [row['id'] for row in db.execute("SELECT id FROM batches WHERE state='running'")]
+            for batch_id in running:
+                self.store.request_stop(batch_id)
+        except Exception as exc:
+            # DB 를 못 써도 종료는 계속한다. 남은 상태는 다음 시작의 recover 가 정리한다.
+            logging.warning('Shutdown pause failed (%s)', type(exc).__name__)
+        self.stop_event.set()
+
     def close(self):
         """서버 종료(lifespan)에서 부른다. 텍스트 모델·FFmpeg 를 닫고 스레드가 끝날 때까지 기다린다."""
-        self.stop_event.set()
+        self.stop()
         if self.summaries:
             self.summaries.close()
         if self.analyses:

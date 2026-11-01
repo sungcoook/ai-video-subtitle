@@ -269,6 +269,30 @@ class BatchTests(WorkerFixture):
         process.assert_not_called()
         self.assertEqual(self.store.batch(running)['state'], 'interrupted')
 
+    def test_shutdown_mid_video_leaves_batch_restartable(self):
+        """인식 도중 '서버 종료'(stop)하면 지금 영상·대기 영상이 멈춤으로 남고, 다음 실행에서 묶음째 재시작된다.
+        예전에는 failed·interrupted 가 되어 재시작·작업 초기화가 막히고 영상마다 재시도해야 했다."""
+        bid = self.batch('v1', 'v2', 'v3')
+
+        def transcribe(model, job, options, check, phase):
+            self.worker.stop()   # 사용자가 인식 도중 '서버 종료'를 누른 순간
+            check()              # 다음 인식 창 경계의 확인
+            return []
+
+        def load_model(*_):
+            self.worker.model_name = 'turbo'
+            return SimpleNamespace(feature_extractor=object())
+
+        checkpoints = SimpleNamespace(open=lambda *a, **k: None, transcribe=transcribe,
+                                      cleanup_completed=lambda *a: None)
+        with patch('backend.app.worker.require_audio_track'),              patch('backend.app.checkpoints.checkpoint_manager', return_value=checkpoints),              patch.object(self.worker, 'load_model', side_effect=load_model):
+            self.worker.batch(bid)
+        self.assertTrue(self.worker.stop_event.is_set())
+        Store(self.settings.data / 'workspace.sqlite3').recover()   # 다음 실행의 시작 정리
+        batch = self.store.batch(bid)
+        self.assertEqual((batch['state'], [job['state'] for job in batch['jobs']]), ('stopped', ['stopped'] * 3))
+        self.assertTrue(self.store.restart(bid))
+
     def test_pending_derived_stage_keeps_batch_active(self):
         bid = self.batch('a', 'b')
         def process(job):
