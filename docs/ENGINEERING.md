@@ -72,7 +72,8 @@
      - 설치 과정은 화면과 `.state/setup.log`에 실시간으로 표시한다.
      - `pip check`, 버전 재확인, 주요 패키지 import를 모두 통과해야 준비 완료로 본다.
      - 통과하면 `.state/environment-verified`에 그 Python·`requirements-windows.txt`의 지문을 남긴다(2026-11-01). 지문이 없으면 버전이 맞아도 `--check`가 검사를 다시 한다. 예전에는 첫 설치가 import 검사에서 실패해도 다음 실행이 버전만 보고 준비 완료로 넘어가, 첫 작업에서야 실패했다.
-     - 업데이트 직후 첫 실행은 이 검사 때문에 1분쯤 더 걸린다(이 PC 측정 51초, 대부분 torch·transformers 불러오기). 그 뒤로는 0.4초다.
+     - 업데이트 직후 첫 실행은 이 검사 때문에 1분쯤 더 걸린다(이 PC 측정 51초, 대부분 torch·transformers 불러오기). 그 뒤로는 0.4초다. `requirements-windows.txt`가 바뀌어도 지문이 바뀌어 한 번 다시 검사한다.
+   - `librosa`·`soynlp`는 쓰는 곳이 없어 목록에서 뺐다(2026-11-01). 새 PC에서는 이 둘 때문에만 깔리던 scipy·scikit-learn·numba·llvmlite 등 17개 배포본(약 310MB)을 받지 않는다. 이미 깔린 PC에서는 지우지 않고 그대로 둔다(버전 확인 대상에서만 빠진다).
 2. **음성 모델 확인**
    - `download_models.py --check`가 Small·Medium·Large(turbo) 체크포인트의 필수 파일(`model.bin`·`config.json`·`tokenizer.json`·어휘 파일)이 있는지 확인한다.
    - 하나라도 없으면 `download_models.py`가 고정 revision에서 받아 크기와 SHA256을 검증한다. 전체 약 3.6GB다.
@@ -226,6 +227,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 초기화는 시작 전 대기 중인 목차·요약 요청(pending·queued)을 같은 트랜잭션에서 취소하고 진행한다(`reset_jobs._cancel_waiting_runs`).
   - 실제 실행 중인 목차·요약·MP4 렌더·ZIP이 있을 때만 끝난 뒤 초기화하라고 409로 안내한다.
   - 기록 관리에서 휴지통으로 옮길 수도 있다. 일시중지 작업의 대기 목차·요약은 삭제를 막지 않고 그대로 두며, 복원 후 재시작하면 이어서 처리된다(`history.History.busy`).
+  - 휴지통에서 '선택 영구 삭제'를 하면 앱이 보관한 업로드 사본·자막·목차·요약·MP4·체크포인트를 디스크와 DB에서 지운다(2026-11-01, `POST /api/history {action: 'purge'}` → `ResetJobs.purge`). 작업 초기화와 같은 소유 확인·격리·삭제 단계를 쓰고, 상태 대신 '휴지통에 있음'과 진행 중 아님을 확인한다. 되돌릴 수 없어 확인 창에 그렇게 알린다. PC의 원본 영상 파일은 지우지 않는다. 묶음 하나가 지우다 실패하면 그 묶음은 휴지통에 남고, 다시 영구 삭제하면 기록된 단계부터 이어 간다.
 - 목차·요약의 일반 실패는 원문을 보존하고 다음 영상으로 넘어간다.
 - 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인).
 - 요청 뒤 설정이 바뀌어(CONFIG_CHANGED, 업데이트 뒤 재시작 등) 막힌 목차·요약 요청은 기다리지 않고 다음 영상으로 넘어간다(2026-11-01). 사용자가 다시 요청해야 풀리는 상태라, 기다리면 묶음이 영원히 '실행 중'이고 다른 시작·재시도도 409였다.
@@ -378,6 +380,8 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 전체 감사 17~20번 수정 뒤):** Python unittest 762개 통과, 3 SKIP. Playwright `playwright.config.cjs` 6(실제 기록 관리 검사 포함), `whitebox-frontend` 52 통과.
+  - `whitebox-frontend` 첫 실행에서 'review rendering'(라이트) 1건이 실패했다(`toBe(true)`가 false). 보고된 줄 번호가 다른 검사를 가리켜 어느 단계인지 확정하지 못했다. 그 검사만 다시 돌려 2/2, 전체를 다시 돌려 52/52 통과했다.
 - **관측 (2026-11-01, 전체 감사 13~16번 수정 뒤):** Python unittest 761개 통과, 3 SKIP(실제 `run_windows.py --serve` 서버를 띄우는 종료 검사 포함). Playwright `playwright.config.cjs` 6 통과. 화면 코드는 바꾸지 않았다. 이 PC에서 `download_models.py --check`·`prepare_analysis.py --check` 모두 0. 실제 Hugging Face에서 다시 받는 경로와 새 PC 설치는 돌리지 않았다(로컬 Range 서버로만 확인).
 - **관측 (2026-11-01, 전체 감사 9~12번 수정 뒤):** Python unittest 757개 통과, 3 SKIP. Playwright `whitebox-frontend` 52(새 1건·바꾼 1건 포함), `whitebox-batch` 4(테스트 FFmpeg 지정), `whitebox-chapters` 2, `playwright.config.cjs` 6 통과.
 - **관측 (2026-11-01, 전체 감사 다음 항목 4개 수정 뒤):** Python unittest 755개 통과, 3 SKIP. Playwright `whitebox-editor` 4(새 2건 포함), `whitebox-frontend` 50, `playwright.config.cjs` 6 통과.
@@ -414,8 +418,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 8.3 알려진 결함
 - 미해결 결함(2026-11-01 전체 감사, 코드는 아직 바꾸지 않음):
   - 파형 요청을 브라우저가 버려도 서버는 추출을 끝까지 한다(원인: http 미들웨어 아래의 `is_disconnected`, 6절). 같은 영상 요청은 그 결과를 기다려 받으므로 화면에는 영향이 줄었다.
-  - 휴지통 작업의 파일은 지울 방법이 없다(이 PC 업로드 6.62GB 중 6.24GB).
-  - `librosa`·`soynlp`는 어디서도 쓰지 않는데 설치된다(딸린 패키지 약 310MB).
+- 2026-11-01 수정(전체 감사의 17~20번):
+  - 쓰지 않는 `librosa`·`soynlp`를 설치 목록에서 뺐다(3.1). 확인: 이 PC의 `.venv`에서 둘과 그 둘 때문에만 깔린 17개 배포본(41개 항목)을 잠시 옮겨 둔 채 `pip check`·불러오기 검사·Python unittest 761개·실제 목차 모델 스모크(Harrier+Qwen, 31초)·실제 음성 인식(small, 30초 구간)이 모두 통과했다. 확인 뒤 되돌려 놓았다.
+  - 휴지통 작업의 파일을 지울 방법이 없던 문제(5.1 '선택 영구 삭제'). 회귀 테스트: `test_history.py`의 `test_purge_from_trash_frees_disk_and_keeps_other_batches`, `whitebox-frontend.spec.cjs`의 history dialog 검사(휴지통에서만 버튼이 보이고 확인 문구에 '되돌릴 수 없습니다').
+  - 완료 영상의 자막을 불러오는 동안 '인식된 자막이 없습니다·무음일 수 있습니다'가 보이던 문제. 결과를 받기 전에는 '자막을 불러오고 있습니다'를 보인다(`transcript.js` emptyStateText). 회귀 테스트: `whitebox-frontend.spec.cjs`의 빈 결과 검사.
+  - 실제 파일과 48개가 어긋나고 아무도 읽지 않던 `SHA256SUMS.txt`를 지웠다(무결성은 Git이 보장한다). 2026-10-28 디자인 보고서 두 개에 남은 언급은 당시 기록이라 그대로 둔다.
 - 2026-11-01 수정(전체 감사의 13~16번):
   - 서버가 비정상 종료되면 llama-server·FFmpeg가 남던 문제(3.2 Job Object). 회귀 테스트: `test_launcher_job.py`(서버 대역을 강제 종료한 뒤 자식이 5초 안에 끝나는지. Job 없이는 자식이 살아남는 것을 확인).
   - 같은 영상의 파형 요청이 버려진 추출 때문에 429를 받던 문제(6절). 회귀 테스트: `test_waveforms.py`의 `test_same_video_request_waits_for_the_running_extraction`(고치기 전 코드에서 429로 실패 확인).

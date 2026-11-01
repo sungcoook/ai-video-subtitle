@@ -207,7 +207,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 15. 묶음 다운로드·초기화·작업 기록
 
-읽기: [batch_export_plan.py](../bangul-subtitle-windows/backend/app/batch_export_plan.py) → [batch_download.py](../bangul-subtitle-windows/backend/app/batch_download.py) `plan:126`과 머리 설명(계획→확인→생성→임대/TTL) → [reset_jobs.py](../bangul-subtitle-windows/backend/app/reset_jobs.py) 머리 설명(초기화 일지 상태 기계) → `plan:212` → `reset:225` → `finish:253` → `recover:288` → [history.py](../bangul-subtitle-windows/backend/app/history.py) → [workflow_status.py](../bangul-subtitle-windows/backend/app/workflow_status.py) `snapshot:51`.
+읽기: [batch_export_plan.py](../bangul-subtitle-windows/backend/app/batch_export_plan.py) → [batch_download.py](../bangul-subtitle-windows/backend/app/batch_download.py) `plan:126`과 머리 설명(계획→확인→생성→임대/TTL) → [reset_jobs.py](../bangul-subtitle-windows/backend/app/reset_jobs.py) 머리 설명(초기화 일지 상태 기계) → `plan:234` → `reset:247` → `purge:266`(휴지통 영구 삭제) → `finish:308` → `recover:347` → [history.py](../bangul-subtitle-windows/backend/app/history.py) → [workflow_status.py](../bangul-subtitle-windows/backend/app/workflow_status.py) `snapshot:51`.
 
 - 계획 확인값(`plan_key`)은 사용자가 확인한 계획과 실제 실행할 계획이 같다는 증거다. 그사이 무언가 바뀌면 409가 난다.
 - 초기화는 "격리 폴더로 이동 → DB 삭제 → 영구 삭제" 순서다. 각 단계를 `reset_intents`에 기록하므로, 중간에 꺼져도 다음 시작 때 이어서 끝낸다.
@@ -234,7 +234,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 18. 프런트엔드 ③ 검토·편집 화면
 
-읽기: [transcript.js](../bangul-subtitle-windows/frontend/transcript.js) `renderResult:111` → `save:193` → `inlineDiff:246` → [segment-editor.js](../bangul-subtitle-windows/frontend/segment-editor.js)(병합·분할·시간 수정·구간 다시 인식) → [video-review.js](../bangul-subtitle-windows/frontend/video-review.js)(플레이어·자막 따라가기) → [analysis.js](../bangul-subtitle-windows/frontend/analysis.js)·[whole-summary.js](../bangul-subtitle-windows/frontend/whole-summary.js)(목차·요약 카드) → [korean-review.js](../bangul-subtitle-windows/frontend/korean-review.js)·[dictionary-learning.js](../bangul-subtitle-windows/frontend/dictionary-learning.js)(용어 사전).
+읽기: [transcript.js](../bangul-subtitle-windows/frontend/transcript.js) `renderResult:136` → `save:212` → `inlineDiff:267` → [segment-editor.js](../bangul-subtitle-windows/frontend/segment-editor.js)(병합·분할·시간 수정·구간 다시 인식) → [video-review.js](../bangul-subtitle-windows/frontend/video-review.js)(플레이어·자막 따라가기) → [analysis.js](../bangul-subtitle-windows/frontend/analysis.js)·[whole-summary.js](../bangul-subtitle-windows/frontend/whole-summary.js)(목차·요약 카드) → [korean-review.js](../bangul-subtitle-windows/frontend/korean-review.js)·[dictionary-learning.js](../bangul-subtitle-windows/frontend/dictionary-learning.js)(용어 사전).
 
 - 화면 DOM은 `node()`/`textContent`로만 만든다. innerHTML을 쓰지 않는다(자막 안의 `<script>` 같은 문자열이 실행되지 않게).
 - 저장 요청 중에 계속 입력한 글자, IME 조합 중인 글자를 잃지 않는 처리가 `save`에 있다.

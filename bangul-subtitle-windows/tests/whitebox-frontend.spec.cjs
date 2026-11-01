@@ -1099,6 +1099,18 @@ for (const theme of ['light', 'dark']) {
         renderResult();
       });
       await expect(page.locator('.empty-state h3')).toHaveText('인식된 자막이 없습니다');
+      // 결과를 아직 받지 못한 완료 영상은 '자막 없음'이 아니라 불러오는 중으로 보인다.
+      await page.evaluate(() => {
+        window.__kept = state.result;
+        state.result = null;
+        renderResult();
+      });
+      await expect(page.locator('.empty-state h3')).toHaveText('자막을 불러오고 있습니다');
+      await page.evaluate(() => {
+        state.result = window.__kept;
+        renderResult();
+      });
+      await expect(page.locator('.empty-state h3')).toHaveText('인식된 자막이 없습니다');
       await page.locator('#compare').click();
       await expect(page.locator('.diff-empty')).toHaveText('인식된 자막 구간이 없습니다.');
       await expect(page.locator('#diff-next')).toBeDisabled();
@@ -3485,6 +3497,36 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#history-message')).toHaveText('합성 삭제 거부');
       await toast(page, '합성 삭제 거부');
       await page.unroute('**/api/history');
+      // 휴지통 보기에서만 '선택 영구 삭제'가 보이고, 되돌릴 수 없다는 확인을 받은 뒤 purge 를 보낸다.
+      await expect(page.locator('#history-purge')).toBeHidden();
+      await page.locator('[data-history-view=trash]').click();
+      await page.waitForFunction(() => !document.querySelector('#history-refresh').disabled);
+      await expect(page.locator('#history-purge')).toBeVisible();
+      await expect(page.locator('#history-purge')).toBeDisabled();
+      await page.locator('#history-list input:not([disabled])').first().check();
+      let purgeBody = null,
+        asked = '';
+      await page.route('**/api/history', r => {
+        if (r.request().method() !== 'POST') return r.continue();
+        purgeBody = r.request().postDataJSON();
+        return r.fulfill({
+          json: {
+            action: 'purge',
+            batch_ids: purgeBody.batch_ids,
+            changed: 1
+          }
+        });
+      });
+      page.__dialog = d => {
+        asked = d.message();
+        return d.accept();
+      };
+      await page.locator('#history-purge').click();
+      await toast(page, '1개 작업 기록을 영구 삭제했습니다.');
+      expect(purgeBody.action).toBe('purge');
+      expect(asked).toContain('되돌릴 수 없습니다');
+      await page.unroute('**/api/history');
+      page.__dialog = d => d.accept();
       // 휴지통 보기: 모두 복원한 뒤 빈 화면 문구, 그다음 활성 보기.
       await page.locator('[data-history-view=trash]').click();
       await page.waitForFunction(() => !document.querySelector('#history-refresh').disabled);

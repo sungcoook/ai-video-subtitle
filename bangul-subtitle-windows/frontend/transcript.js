@@ -45,13 +45,17 @@ function reviewCaptionText(value) {
 function emptyStateText(job) {
   let title = '아직 검토할 자막이 없어요';
   let text = '왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요\n처리가 끝난 영상부터 바로 검토할 수 있습니다';
+  // 완료 영상의 자막을 아직 받지 못했으면 '자막 없음'이 아니라 불러오는 중이다(예전에는 긴 영상을 열 때마다 무음 안내가 보였다).
+  const loading = job?.state === 'completed' && state.result?.job.id !== job.id;
   if (job) {
-    if (job.state === 'completed') title = '인식된 자막이 없습니다';
+    if (loading) title = '자막을 불러오고 있습니다';
+    else if (job.state === 'completed') title = '인식된 자막이 없습니다';
     else if (job.state === 'failed') title = '영상 처리에 실패했습니다';
     else if (job.state === 'processing') title = '방울이가 영상을 보면서 열심히 작업하고 있어요';
     else title = '처리 순서를 기다리고 있습니다';
     let detail = '시작 버튼을 누르면 이름순으로 처리합니다';
-    if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다';
+    if (loading) detail = '영상이 길수록 조금 더 걸립니다';
+    else if (job.state === 'completed') detail = '무음이거나 인식 가능한 음성이 없는 영상일 수 있습니다';
     else if (job.state === 'processing') detail = '진행 상황은 왼쪽 처리 현황에서 확인할 수 있습니다';
     text = job.error || detail;
   }

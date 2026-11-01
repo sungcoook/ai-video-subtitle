@@ -1,9 +1,11 @@
 """
-reset_jobs.py - 일시중지된 작업 묶음 하나를 영상·자막·체크포인트·렌더·ZIP 까지 통째로 지우는 초기화.
+reset_jobs.py - 작업 묶음 하나를 영상·자막·체크포인트·렌더·ZIP 까지 통째로 지우는 초기화와 영구 삭제.
 
 전체 흐름에서의 위치:
-  화면 "작업 초기화" → GET 계획(plan) → 삭제 대상 안내와 plan_key 표시
+  화면 "작업 초기화"(일시중지된 묶음) → GET 계획(plan) → 삭제 대상 안내와 plan_key 표시
   → 사용자가 확인 → POST 초기화(reset, plan_key) → finish() → 묶음이 목록에서 사라진다.
+  화면 기록 관리의 "영구 삭제"(휴지통의 묶음, 상태 무관) → POST /api/history {action: 'purge'} → purge()
+  → 같은 manifest·상태 기계로 지운다(trashed=True: stopped 대신 '휴지통에 있음'을 확인한다).
   서버가 시작될 때 main 의 lifespan 이 recover() 로 중단된 초기화를 먼저 마무리한다.
 
 삭제 대상(manifest 가 고른다): 앱이 소유했다고 확인된 경로만
@@ -115,8 +117,10 @@ class ResetJobs:
                 raise DomainError('공유 하드링크 파일은 초기화하지 않습니다.', 409)
         return path
 
-    def manifest(self, batch_id):
+    def manifest(self, batch_id, trashed=False):
         """삭제 대상 목록과 지문(fingerprint), 그 해시 plan_key 를 만든다.
+
+        trashed=True(영구 삭제): 묶음이 stopped 인지 대신 휴지통에 있는지 확인한다. 완료·실패·초안 묶음도 지운다.
 
         출력: {batch_id, jobs: [[ID, revision, state]], entries: [{path, fingerprint}], names, plan_key}
               fingerprint 는 대상 안 모든 항목의 [상대 경로, 크기, mtime_ns]. 계획 확인 뒤 파일이
@@ -124,10 +128,21 @@ class ResetJobs:
         실패: 묶음이 stopped 가 아님, 추론·렌더·목차·요약·ZIP 이 실행 중, 소유를 확인할 수 없는 경로(409).
               시작 전 대기 중인 목차·요약 요청은 실패 사유가 아니다(reset 이 취소한다).
         """
-        batch = self.store.batch(batch_id)
-        if batch['state'] != 'stopped':
-            raise DomainError('실제 일시중지 완료 상태에서만 작업을 초기화할 수 있습니다.', 409)
-        jobs = [self.store.job(job['id']) for job in batch['jobs']]
+        if trashed:
+            with self.store.connection() as db:
+                row = db.execute('SELECT history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
+                if not row:
+                    raise DomainError('작업 기록을 찾을 수 없습니다.', 404)
+                if row['history_deleted_at'] is None:
+                    raise DomainError('휴지통에 있는 작업만 영구 삭제할 수 있습니다.', 409)
+                ids = [r['id'] for r in db.execute('SELECT id FROM jobs WHERE batch_id=? ORDER BY position',
+                                                  (batch_id,))]
+            jobs = [self.store.job(job_id) for job_id in ids]
+        else:
+            batch = self.store.batch(batch_id)
+            if batch['state'] != 'stopped':
+                raise DomainError('실제 일시중지 완료 상태에서만 작업을 초기화할 수 있습니다.', 409)
+            jobs = [self.store.job(job['id']) for job in batch['jobs']]
         if any(job['state'] in BUSY_JOB_STATES for job in jobs):
             raise DomainError('추론 정리가 끝난 뒤 초기화해주세요.', 409)
         paths = []
@@ -246,10 +261,43 @@ class ResetJobs:
         data = self.manifest(batch_id)
         if data['plan_key'] != plan_key:
             raise DomainError('초기화 대상이 변경됐습니다. 삭제 내역을 다시 확인해주세요.', 409)
+        return self._start(batch_id, data)
+
+    def purge(self, batch_ids, *, batches=(), jobs=()):
+        """휴지통의 묶음들을 영구 삭제한다. 묶음마다 manifest(trashed=True) → _start → finish 를 끝까지 한다.
+
+        호출: history 라우트(POST /api/history {action: 'purge'}), control 잠금 안
+        입력: batches·jobs - history.runtime_busy 의 진행 중 묶음·영상(ZIP·구간 재인식)
+        왜: 휴지통 이동은 기록만 숨겨 업로드 사본·체크포인트·MP4 가 디스크에 계속 남았다(2026-11-01 이 PC 6.24GB).
+        실패: 휴지통에 없음·진행 중이면 409. 묶음 하나가 지우다 실패하면 503 이고, 앞에서 지운 묶음은 지워진 채다.
+              실패한 묶음은 reset_failed 로 휴지통에 남고, 다시 영구 삭제하면 기록된 단계부터 이어 간다.
+        """
+        from .history import History, validate_batch_ids
+        validate_batch_ids(batch_ids)
+        purged = 0
+        for batch_id in batch_ids:
+            intent = self.intent(batch_id)
+            if intent and intent['state'] != 'done':
+                self.finish(batch_id)   # 지난번에 끝나지 않은 영구 삭제·초기화를 이어 간다
+            else:
+                with self.store.connection() as db:
+                    if batch_id in History.busy(db, batches, jobs):
+                        raise DomainError('진행 중이거나 생성·다운로드가 대기 중인 작업은 영구 삭제할 수 없습니다.', 409)
+                self._start(batch_id, self.manifest(batch_id, trashed=True), trashed=True)
+            purged += 1
+        return dict(action='purge', batch_ids=batch_ids, changed=purged)
+
+    def _start(self, batch_id, data, trashed=False):
+        """확인한 계획으로 intent(moving)를 기록하고 finish 로 끝까지 지운다.
+
+        주의: intent 기록과 batches.state='resetting' 은 같은 BEGIN IMMEDIATE 트랜잭션에서 쓴다.
+              그 안에서 묶음이 아직 stopped(초기화) 또는 휴지통(영구 삭제)인지 다시 확인한다.
+        """
         data['trash_id'] = uuid.uuid4().hex
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            if db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()['state'] != 'stopped':
+            row = db.execute('SELECT state,history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if (row['history_deleted_at'] is None) if trashed else (row['state'] != 'stopped'):
                 raise DomainError('작업 상태가 바뀌어 초기화를 취소했습니다.', 409)
             _reject_active_runs(db, batch_id)
             _cancel_waiting_runs(db, batch_id)

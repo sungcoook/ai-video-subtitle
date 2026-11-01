@@ -1,11 +1,13 @@
 /*
- * history.js - "기록 관리" 대화상자: 작업 기록(묶음)을 골라 휴지통으로 옮기거나 휴지통에서 복원한다.
+ * history.js - "기록 관리" 대화상자: 작업 기록(묶음)을 골라 휴지통으로 옮기거나, 휴지통에서 복원·영구 삭제한다.
  *
  * 화면에서 맡는 부분: 작업 기록 선택칸의 '작업 기록 관리…' 항목(#manage-history), #history-dialog 대화상자(목록·전체 선택·선택 삭제/복원·전체 정리).
  * API:
  *   GET  /api/history?trash=true|false → {items, active_count, trash_count}
- *   POST /api/history {action: 'delete'|'restore', batch_ids, confirm: true} → {changed}
+ *   POST /api/history {action: 'delete'|'restore'|'purge', batch_ids, confirm: true} → {changed}
  * 원칙: 사용자가 명시적으로 고른 기록만 옮긴다. 휴지통 이동은 복원할 수 있고, 원본 영상 파일은 절대 건드리지 않는다.
+ *   영구 삭제(purge)는 휴지통 보기에서만 보이며, 앱이 보관한 업로드 사본·자막·MP4·체크포인트를 디스크에서 지운다.
+ *   되돌릴 수 없다는 확인을 받은 뒤에만 보낸다. PC 의 원본 영상 파일은 지우지 않는다.
  * 다른 파일과의 연결 (app.js 뒤에 로드되므로 전역 $·node·api 등을 바로 쓴다):
  *   window.HistoryUI.update() - generation-controls.js updateControls가 끝에 불러 버튼 사용 가능 여부를 맞춘다.
  *   쓰는 전역: state, statusLabels, dirty, confirm(테스트가 바꿔 끼움), updateControls, refreshHistory, openBatch, toast.
@@ -51,6 +53,8 @@
     $('history-apply').textContent = trash ? '선택 복원' : '선택 삭제';
     $('history-apply').disabled = pending || loading || !selected.size;
     $('history-delete-all').hidden = trash;
+    $('history-purge').hidden = !trash;
+    $('history-purge').disabled = pending || loading || !selected.size;
     $('history-delete-all').disabled = pending || loading || !available.length;
     $('history-select-all').disabled = pending || loading || !available.length;
     $('history-select-all').checked = available.length > 0 && available.every(record => selected.has(record.id));
@@ -150,37 +154,38 @@
   }
 
   /**
-   * 기록 ids를 휴지통으로 옮기거나(기록 보기) 복원한다(휴지통 보기).
-   * 호출: 행의 삭제/복원 버튼, '선택 삭제/복원', '전체 정리'
+   * 기록 ids를 휴지통으로 옮기거나(기록 보기) 복원하거나(휴지통 보기) 영구 삭제한다(purge=true).
+   * 호출: 행의 삭제/복원 버튼, '선택 삭제/복원', '전체 정리', 휴지통의 '선택 영구 삭제'
    * 주의: 지금 열린 묶음을 지우는데 저장 안 한 수정이 있으면 확인 문구에 경고를 붙인다.
    *   요청 중에는 state.busy로 다른 작업 버튼도 잠근다. 실패해도 목록을 다시 불러와
    *   삭제 가능 여부를 최신으로 맞추되, 실패 이유 문구는 남긴다.
    */
-  async function change(ids) {
+  async function change(ids, purge = false) {
     if (pending || loading || !ids.length) return;
     const current = !trash && ids.includes(state.batch?.id);
     const warning = current && dirty() ? '\n현재 자막의 저장되지 않은 변경사항은 취소됩니다.' : '';
     const detail = ids.length === 1 ? `\n${records.find(record => record.id === ids[0])?.first_name || '영상 없는 작업'}` : '';
-    const message = trash ? `${ids.length}개 작업 기록을 복원할까요?${detail}` : `${ids.length}개 작업 기록을 휴지통으로 이동할까요?${detail}\n원본 영상과 저장된 자막·목차·요약은 보존되며 기록 관리에서 복원할 수 있습니다.${warning}`;
+    const message = purge ? `${ids.length}개 작업 기록을 영구 삭제할까요?${detail}\n앱에 보관한 영상 사본·자막·목차·요약·MP4·체크포인트를 디스크에서 지웁니다. 되돌릴 수 없습니다.\nPC에 있는 원본 영상 파일은 지우지 않습니다.`
+      : trash ? `${ids.length}개 작업 기록을 복원할까요?${detail}` : `${ids.length}개 작업 기록을 휴지통으로 이동할까요?${detail}\n원본 영상과 저장된 자막·목차·요약은 보존되며 기록 관리에서 복원할 수 있습니다.${warning}`;
     if (!confirm(message)) return;
     pending = true;
     state.busy = true;
     actions();
     updateControls();
     for (const control of $('history-list').querySelectorAll('input,button')) control.disabled = true;
-    $('history-message').textContent = trash ? '기록을 복원하는 중입니다.' : '기록을 정리하는 중입니다.';
+    $('history-message').textContent = purge ? '기록을 영구 삭제하는 중입니다.' : trash ? '기록을 복원하는 중입니다.' : '기록을 정리하는 중입니다.';
     let failed = '';
     try {
       const result = await api('/api/history', {
         method: 'POST',
-        body: JSON.stringify({ action: trash ? 'restore' : 'delete', batch_ids: ids, confirm: true })
+        body: JSON.stringify({ action: purge ? 'purge' : trash ? 'restore' : 'delete', batch_ids: ids, confirm: true })
       });
       if (current) clearDeletedView();
       selected.clear();
       await refreshHistory();
       state.busy = false;
       if (current) await openBatch('');
-      toast(`${result.changed}개 작업 기록을 ${trash ? '복원했습니다.' : '휴지통으로 이동했습니다.'}`);
+      toast(`${result.changed}개 작업 기록을 ${purge ? '영구 삭제했습니다.' : trash ? '복원했습니다.' : '휴지통으로 이동했습니다.'}`);
     } catch (error) {
       failed = error.message;
       $('history-message').textContent = error.message;
@@ -223,6 +228,7 @@
     });
   };
   $('history-apply').onclick = () => change([...selected]);
+  $('history-purge').onclick = () => change([...selected], true);
   $('history-delete-all').onclick = () => change(records.filter(record => record.can_delete).map(record => record.id));
 
   window.HistoryUI = { update, open };

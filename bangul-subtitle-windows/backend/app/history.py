@@ -7,8 +7,9 @@ history.py - 작업 기록 관리(휴지통으로 옮기기·복원)와 "숨긴 
   (Store.batch·register·start·save, video_routes.clip_retry 등).
 
 원칙:
-  1. 되돌릴 수 있는 정리만 한다. 휴지통으로 옮기기는 batches.history_deleted_at 에 시각을
-     적을 뿐이고, 영상·원본 자막·결과·파일은 지우지 않는다. 복원하면 NULL 로 되돌린다.
+  1. 휴지통으로 옮기기는 되돌릴 수 있다. batches.history_deleted_at 에 시각을 적을 뿐이고,
+     영상·원본 자막·결과·파일은 지우지 않는다. 복원하면 NULL 로 되돌린다.
+     디스크를 비우려면 휴지통에서 '영구 삭제'(purge)한다. 이것은 되돌릴 수 없고 reset_jobs 가 지운다.
   2. 처리·생성·다운로드가 진행 중이거나 대기 중인 묶음은 휴지통으로 옮길 수 없다(busy).
      busy 는 DB 상태(History.busy)와 메모리 상태(runtime_busy: ZIP 작업·구간 재인식)를 합친다.
      단, 일시중지(stopped)된 묶음의 대기 목차·요약은 busy 가 아니다. 일시중지가 남은 단계를 대기로
@@ -63,10 +64,19 @@ def ensure_job_visible(db, job_id):
 # 요청 모델과 기록 관리
 # ---------------------------------------------------------------------------
 
-# POST /api/history 본문. action: 'delete'(휴지통으로) 또는 'restore'(복원), confirm 은 반드시 true.
+def validate_batch_ids(ids):
+    """기록 관리 요청의 묶음 ID 목록 검사(개수·중복·길이). 이상하면 400."""
+    if (not ids or len(ids) > MAX_CHANGE_IDS or len(set(ids)) != len(ids)
+            or any(not isinstance(batch_id, str) or not batch_id
+                   or len(batch_id) > MAX_BATCH_ID_LENGTH for batch_id in ids)):
+        raise DomainError('정리할 작업 기록을 다시 선택해주세요.')
+
+
+# POST /api/history 본문. action: 'delete'(휴지통으로)·'restore'(복원)·'purge'(휴지통에서 영구 삭제),
+# confirm 은 반드시 true. purge 는 reset_jobs.ResetJobs.purge 가 처리한다(파일·DB 를 지운다).
 class HistoryChange(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    action: Literal['delete', 'restore']
+    action: Literal['delete', 'restore', 'purge']
     batch_ids: list[str] = Field(min_length=1, max_length=MAX_CHANGE_IDS)
     confirm: Literal[True]
 
@@ -137,10 +147,7 @@ class History:
 
         실패: 선택이 이상하면 400, 목록을 연 뒤 상태가 바뀌었거나 진행 중이면 409.
         """
-        if (not ids or len(ids) > MAX_CHANGE_IDS or len(set(ids)) != len(ids)
-                or any(not isinstance(batch_id, str) or not batch_id
-                       or len(batch_id) > MAX_BATCH_ID_LENGTH for batch_id in ids)):
-            raise DomainError('정리할 작업 기록을 다시 선택해주세요.')
+        validate_batch_ids(ids)
         if action not in ('delete', 'restore'):
             raise DomainError('작업 기록 처리 방식이 유효하지 않습니다.')
         with self.store.connection() as db:
@@ -190,4 +197,6 @@ def register_history_routes(app, *, control):
     @app.post('/api/history')
     def change_history(body: HistoryChange):
         with control:
+            if body.action == 'purge':
+                return app.state.resetter.purge(body.batch_ids, **runtime_busy(app))
             return History(app.state.store).change(body.action, body.batch_ids, **runtime_busy(app))

@@ -74,6 +74,38 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.store.batch(batch_id)['jobs'][0]['id'], job_id)
         self.assertEqual(self.store.result(job_id), original)
 
+    def test_purge_from_trash_frees_disk_and_keeps_other_batches(self):
+        """휴지통에서 영구 삭제하면 업로드 사본·체크포인트·DB 행이 지워진다(되돌릴 수 없음). 휴지통에 없는 묶음은 409.
+        예전에는 휴지통 이동만 있어 지운 작업의 파일이 디스크에 계속 남았다."""
+        def uploaded(name):
+            batch_id, job_id = uuid.uuid4().hex, uuid.uuid4().hex
+            video = self.settings.uploads / batch_id / job_id / name
+            video.parent.mkdir(parents=True)
+            video.write_bytes(b'uploaded copy')
+            self.store.register([dict(id=job_id, name=name, relative_path=name, path=video, digest='a' * 64,
+                                      duration=2)], new_batch_id=batch_id)
+            self.store.start(batch_id, 'turbo')
+            self.store.complete(job_id, [dict(start=0, end=2, text='지울 합성 자막')])
+            self.store.finish_batch(batch_id)
+            return batch_id, job_id, video
+
+        trashed, trashed_job, video = uploaded('a.mp4')
+        kept, _, kept_video = uploaded('b.mp4')
+        checkpoint = self.settings.data / 'checkpoints' / trashed_job
+        checkpoint.mkdir(parents=True)
+        (checkpoint / 'audio.npy').write_bytes(b'npy')
+        self.assertEqual(self.change([kept], 'purge').status_code, 409)   # 휴지통에 없는 묶음
+        self.assertEqual(self.change([trashed]).status_code, 200)
+        response = self.change([trashed], 'purge')
+        self.assertEqual((response.status_code, response.json()['changed']), (200, 1), response.text)
+        self.assertFalse(video.parent.exists())
+        self.assertFalse(checkpoint.exists())
+        self.assertEqual(self.client.get('/api/history?trash=true').json()['trash_count'], 0)
+        with self.store.connection() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM jobs WHERE id=?', (trashed_job,)).fetchone())
+        self.assertTrue(kept_video.is_file())
+        self.assertEqual(self.store.batch(kept)['id'], kept)
+
     def test_bulk_is_atomic_when_one_target_is_busy_or_missing(self):
         idle, _, _ = self.batch('one.mp4')
         running, _, _ = self.batch('two.mp4')
@@ -145,7 +177,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.change([batch_id], origin='https://other.example').status_code, 403)
         for invalid in (dict(action='delete', batch_ids=[], confirm=True),
                         dict(action='delete', batch_ids=[batch_id], confirm=False),
-                        dict(action='purge', batch_ids=[batch_id], confirm=True),
+                        dict(action='erase', batch_ids=[batch_id], confirm=True),
                         dict(action='delete', batch_ids=[batch_id], confirm=True, path='anything')):
             self.assertEqual(self.client.post('/api/history', json=invalid, headers=self.headers).status_code, 422)
         self.assertEqual(self.change([batch_id, batch_id]).status_code, 400)
