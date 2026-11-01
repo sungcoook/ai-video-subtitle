@@ -7,11 +7,11 @@ analysis_status.py - 영상 하나의 목차 상태를 읽어 "지금 화면에 
 
 판정 원칙 ("현재 결과"의 조건, R-07):
   저장된 completed 실행이 있고, 아래가 모두 지금 자막과 일치해야 화면에 보여 준다.
-    1. 결과 형식이 schema v4(목차 전용)
+    1. 결과 형식이 schema v5(anchor 목차: 제목·소제목·구간 요약)
     2. 자막 저장 revision, 자막 내용 해시(input_hash), 고정 입력 해시(snapshot_hash)
     3. 파이프라인 이름(PIPELINE_V2)과 모델 신원·설정 지문
   하나라도 다르면 결과는 숨기고 status='stale'(갱신 필요)로 알린다.
-  v4 이전 형식(v1~v3)의 옛 결과도 여기서 stale 이 되어, 사용자가 다시 생성하면 된다.
+  이전 형식(v1~v4)의 옛 결과도 여기서 stale 이 되어, 사용자가 다시 생성하면 된다.
 
 의존:
     analysis_schema - capture_source, source_hash, snapshot_hash
@@ -21,8 +21,8 @@ import json
 
 from .errors import DomainError
 
-# 화면에 보여 줄 수 있는 목차 결과 형식. 2026-10-31에 v1~v3 읽기 호환을 삭제했다.
-CURRENT_SCHEMA = 4
+# 화면에 보여 줄 수 있는 목차 결과 형식. v1~v3 읽기 호환은 2026-10-31에, v4(Harrier DP)는 2026-11-01에 끝났다.
+CURRENT_SCHEMA = 5
 
 
 def stored_json(value):

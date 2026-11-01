@@ -5,7 +5,7 @@ analysis_schema.py - 목차·요약이 읽는 "고정 입력(snapshot)"과 KM101
   capture_source(db, job_id) 가 DB 의 자막(revision 0 이면 segments, 저장본이면 revisions)과 원본 인식
   결과를 읽어 SourceSnapshot 으로 고정한다. 이 JSON 이 analysis_requests·summary_runs 의 source_snapshot 에
   저장되고, 실행 때 validate_source 로 다시 읽어 snapshot_hash 가 같은지 확인한다.
-  KM101 다운로드(analysis_compat.saved_km101)는 ChapterOnlyProjection 으로 형식을 검증한다.
+  KM101 다운로드(analysis_compat.saved_km101)는 Km101Projection 으로 형식을 검증한다.
 
 원칙:
   1. 모든 계약은 strict·frozen·extra 금지다. "1" → 1 같은 형 변환, 모르는 필드를 허용하지 않는다.
@@ -44,7 +44,7 @@ def _nonblank(value):
 Millis = Annotated[int, Field(ge=0)]                                       # 0 이상 정수 ms
 Nonempty = Annotated[str, Field(min_length=1), AfterValidator(_nonblank)]  # 공백만 있는 문자열 금지
 Digest = Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]                   # SHA256 소문자 16진수
-Clock = Annotated[str, Field(pattern=r'^\d{2,}:[0-5]\d:[0-5]\d,\d{3}$')]  # SRT 시각. 예: "01:02:03,450"
+Clock = Annotated[str, Field(pattern=r'^\d{2,}:[0-5]\d:[0-5]\d$')]  # KM101 시각(초 단위). 예: "01:02:03"
 
 
 class SourceContractError(ValueError):
@@ -60,7 +60,7 @@ class SourceContractError(ValueError):
 
 
 class FrozenContract(BaseModel):
-    """엄격·불변 계약의 공통 부모. 모델 응답 스키마(analysis_generation.Titles)도 이것을 쓴다."""
+    """엄격·불변 계약의 공통 부모."""
     model_config = ConfigDict(strict=True, frozen=True, extra='forbid',
                               revalidate_instances='always')
 
@@ -308,18 +308,18 @@ class ContentsEntry(FrozenContract):
 
 
 def clock_ms(value):
-    """SRT 시각 "HH:MM:SS,mmm" → 정수 ms. 예: "00:00:12,180" → 12180."""
-    hour, minute, rest = value.split(':')
-    second, milli = rest.split(',')
-    return ((int(hour) * 60 + int(minute)) * 60 + int(second)) * 1000 + int(milli)
+    """KM101 시각 "HH:MM:SS" → 정수 ms. 예: "00:00:12" → 12000."""
+    hour, minute, second = value.split(':')
+    return ((int(hour) * 60 + int(minute)) * 60 + int(second)) * 1000
 
 
 class TimelineEntry(FrozenContract):
-    """KM101 시간표 항목(timeline_text). 시작 < 끝."""
+    """KM101 시간표 항목(timeline_text). 시작 < 끝. 시각은 reference 처럼 초 단위다."""
     timeline_start: Clock
     timeline_end: Clock
     timeline_title: Nonempty
     timeline_subtitle: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
+    timeline_summary: str
 
     @model_validator(mode='after')
     def positive_range(self):
@@ -329,15 +329,24 @@ class TimelineEntry(FrozenContract):
 
 
 class ChapterVideoEntry(FrozenContract):
-    """KM101 영상 하나(local[0]). 목차와 시간표가 같은 순서·제목이고 시간이 겹치지 않아야 한다."""
+    """KM101 영상 하나(local[0]). 필드와 순서는 reference 요약 결과파일(km101.json)과 같다.
+
+    목차와 시간표가 같은 순서·제목이고 시간이 겹치지 않아야 한다. ko2en 세 필드는 항상 빈 문자열이다
+    (영어 번역은 만들지 않는다. 사용자 확정 2026-11-01).
+    """
     contents_text: Annotated[tuple[ContentsEntry, ...], Field(min_length=1)]
     timeline_text: Annotated[tuple[TimelineEntry, ...], Field(min_length=1)]
     input_key: Nonempty
     input_name: Nonempty
+    tag_text: tuple[Nonempty, ...]
     timestamp_script: Nonempty
     timestamp_script_correction: str
     full_script: Nonempty
     full_script_correction: str
+    summary: str
+    ko2en_timestamp_script: Literal['']
+    ko2en_full_script: Literal['']
+    ko2en_summary: Literal['']
 
     @model_validator(mode='after')
     def consistent_chapters(self):
@@ -355,12 +364,19 @@ class ChapterVideoEntry(FrozenContract):
         return self
 
 
-class ChapterOnlyProjection(FrozenContract):
-    """KM101 v4 목차 전용 투영의 최상위. summary·tag 필드는 없다."""
-    schema_version: Literal[4]
-    analysis_kind: Literal['chapters_only']
+class Km101Projection(FrozenContract):
+    """KM101 투영의 최상위. reference 결과 JSON(tag_all_text·summary_all_text·error_message·local)과 같다."""
+    tag_all_text: tuple[Nonempty, ...]
+    summary_all_text: str
     error_message: Literal['']
     local: Annotated[tuple[ChapterVideoEntry, ...], Field(min_length=1, max_length=1)]
+
+    @model_validator(mode='after')
+    def whole_fields_match_video(self):
+        video = self.local[0]
+        if self.tag_all_text != video.tag_text or self.summary_all_text != video.summary:
+            raise ValueError('whole-video fields disagree with local[0]')
+        return self
 
 
 # ---------------------------------------------------------------------------

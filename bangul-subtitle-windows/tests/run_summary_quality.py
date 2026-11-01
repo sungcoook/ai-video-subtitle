@@ -63,7 +63,8 @@ def dataset(groups):
     for index, (title, rows) in enumerate(groups, 1):
         owned = snapshot.segments[offset:offset + len(rows)]
         offset += len(rows)
-        chapters.append(dict(id=f'chapter-{index:03}', title=title, owned_segment_ids=[row.id for row in owned],
+        chapters.append(dict(id=f'chapter-{index:03}', title=title, subtitle=[], summary=rows[0],
+                             owned_segment_ids=[row.id for row in owned],
                              start_ms=owned[0].start_ms, end_ms=owned[-1].end_ms))
     return snapshot, chapters
 

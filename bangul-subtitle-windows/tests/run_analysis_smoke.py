@@ -138,10 +138,10 @@ def run(profile=DEFAULT_SPEC.spec_id, seconds=600, output=None):
             assert status['available'], status
             assert client.get('/api/videos/analysis-fixture/analysis/download?format=zip').status_code == 200
             json_download = client.get('/api/videos/analysis-fixture/analysis/download?format=json').json()
-            assert json_download['schema_version'] == 4
-            compat = client.get('/api/videos/analysis-fixture/analysis/download?format=km101').json()
+            assert json_download['schema_version'] == 5
+            compat = json.loads(client.get('/api/videos/analysis-fixture/analysis/download?format=km101').content.decode('utf-8-sig'))
             assert len(compat['local']) == 1
-            assert len(compat['local'][0]) == 8  # km101 v4 목차 전용 투영은 8개 필드(test_analysis_projection 과 같음)
+            assert len(compat['local'][0]) == 13  # reference km101.json 과 같은 13개 필드(test_analysis_projection 과 같음)
 
 
 if __name__ == '__main__':

@@ -22,7 +22,6 @@ import unittest
 from unittest.mock import patch
 
 from backend.app.analysis_embedding import HARRIER_FILES, HARRIER_REVISION, HarrierEmbedding, last_token_pool
-from backend.app.analysis_boundaries import BoundarySettings
 from backend.app.errors import DomainError
 
 
@@ -85,9 +84,6 @@ class EmbeddingTests(unittest.TestCase):
             self.assertFalse(embedding.readiness()['available'])
             with self.assertRaises(DomainError):
                 embedding.start(lambda: None)
-        for options in (dict(min_depth=float('nan')), dict(context_units=0), dict(max_similarity=2)):
-            with self.subTest(options=options), self.assertRaises(ValueError):
-                BoundarySettings(**options)
 
     def test_inference_loading_is_local_only(self):
         """변조된 자원 파일이면 transformers 로딩을 부르기 전에 거부한다."""

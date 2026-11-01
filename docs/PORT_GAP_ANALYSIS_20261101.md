@@ -1,6 +1,6 @@
 # 이식 격차 분석 — reference(water_STT) 방식으로 목차·요약·키워드 바꾸기
 
-상태: **2026-11-01 분석 완료, 설계 제안 단계. 제품 코드 변경 없음.** 이식 작업은 별도 세션(Fable 5.1)에서 하며, 이 문서는 그 작업의 입력이다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
+상태: **2026-11-01 분석 완료 → 같은 날 1차 이식 구현 완료(실모델 검증은 8절·ENGINEERING 8.4).** 현재 사양은 [ENGINEERING](ENGINEERING.md) 7절이 정본이고, 이 문서는 이식 근거·결정 기록이다. 7절 지시 중 1~7·9번은 구현했고, 8번(실측)과 D11(구간 수 입력 UI)·화면 표시는 남았다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
 
 사용자 확정 요구사항(2026-11-01):
 1. 자막 생성 이후 단계(목차 나누기 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾼다.
@@ -102,7 +102,7 @@ J 3·5·6절에 필드별로 정리했다. 요약: 있음 9개(그대로), 형�
 | D9 | 목차 제목 생성 | ANCHOR_LABEL title / 방울 title_chapters 유지 | ANCHOR_LABEL로 통일하되 `korean`·`check_evidence` 검증 유지 | 호출 수 절약(구간당 1회) |
 | D10 | 경계 알고리즘 | — | **결정됨(2026-11-01)**: 영상 길이별 슬라이딩 창 임베딩 비교 → 의심 구간 → LLM 판단(anchor). Harrier를 그 임베딩에 쓰고, 후보 시각 목록을 ANCHOR_PLAN 프롬프트에 넣는다 | 사용자 확정 7, 1절 |
 | D15 | LLM 실행 방식 | — | **결정됨(2026-11-01)**: 로컬 CPU Qwen3.5-4B만. reference의 vLLM 서버·OpenAI API 모드는 이식하지 않음 | 사용자 확정 6 |
-| D11 | 사용자 구간 수 입력 UI | 추가 / 보류 | 1차 보류(API에 `target_count` 선택 인자만) | reference `--target-segments` |
+| D11 | 사용자 구간 수 입력 UI | 추가 / 보류 | 1차 보류(`plan_chapters(target_count=)` 인자만 있고 API·화면 없음) | reference `--target-segments` |
 | D12 | 단어 타임스탬프 없는 옛 작업 | 재인식 요구 / 자막 줄을 어절 균등 분배로 근사 | **어절 균등 분배 폴백**(실행 확인에서 쓴 방식) | DB 28행 중 17행이 words 없음 |
 | D13 | 파일 저장 형식 | utf-8-sig indent 4 / 현재 utf-8 indent 2 | **utf-8-sig, indent 4** | 목표 파일과 바이트 수준 일치 |
 | D14 | 기존 결과·테스트 호환 | 기존 v4 결과를 stale로 전환(pipeline 이름 변경) | 자연스럽게 stale(갱신 필요 표시) | `analysis_topics.py:34-36` |

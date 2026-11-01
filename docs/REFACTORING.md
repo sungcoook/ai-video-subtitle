@@ -77,7 +77,7 @@
 ## 발견한 결함 (리팩토링 중 기록, 아직 고치지 않음)
 
 - (수정함) `worker._recover_operation`: 목차 상태 저장 실패 때 화면 문구가 "요약 상태 저장에 실패했습니다"였다 → "목차 상태 저장에 실패했습니다"로 고쳤다(별도 fix 커밋).
-- 요약 캐시 키(`summary_generation._SummaryRun.request`)에 진행 표시 dict가 들어 있다. 같은 입력이면 재현되어 재개는 정상이지만, 진행 필드를 바꾸면 지문은 그대로인데 기존 캐시가 조용히 무효가 된다.
+- (2026-11-01 reference 요약으로 교체되어 캐시 자체가 없어짐) 예전 요약 캐시 키(`summary_generation._SummaryRun.request`)에 진행 표시 dict가 들어 있었다. 같은 입력이면 재현되어 재개는 정상이지만, 진행 필드를 바꾸면 지문은 그대로인데 기존 캐시가 조용히 무효가 된다.
 - `summary_service.cancel`은 `BEGIN IMMEDIATE` 없이 잠금만 잡는다(목차 cancel과 다름).
 - 제목 생성의 분할 재시도가 오류 문구 `'문맥 한도'` 포함 여부에 의존한다(전용 오류 코드가 없다).
 - `clip_retry.execute`의 전사 옵션이 `Worker.inference_options`와 같은 값을 따로 들고 있다.

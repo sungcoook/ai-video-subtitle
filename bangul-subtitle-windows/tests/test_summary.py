@@ -2,28 +2,28 @@
 test_summary.py - 영상 한 개의 전체 요약(summary_generation·summary_service) 계약. 격리 SQLite·모델 대역만 쓴다.
 
 무엇을 고정하나(생성, SummaryGenerationTests):
-  1. 짧은 영상도 실제 전체 자막으로 요약하고, 근거(summary_evidence)는 원래 자막 id 를 가리킨다.
-     단계 표시는 loading → chunking → chapter_summary → summary 순서다.
-  2. 검증된 체크포인트가 있으면 추론을 반복하지 않고, 입력이 바뀌었으면 체크포인트를 거부한다.
+  1. 목차별 제목·구간 요약 목록 하나로 요청 한 번에 전체 요약과 태그를 만든다(reference cascade).
+     단계 표시는 loading → summary 순서이고 결과에는 summary·tags·diagnostics 만 있다.
+  2. 입력이 바뀐 체크포인트는 거부한다(지문·자막·목차 해시).
   3. 내용 검사는 비지 않은 응답을 거부하거나 재시도하지 않는다(품질은 사람이 본다, 무한 보완 루프 금지).
-  4. 취소 검사는 chunking 단계에서도 동작한다.
+  4. 취소 검사는 첫 단계에서도 동작한다.
 무엇을 고정하나(서비스, SummaryServiceTests):
   5. STT 완료 트랜잭션에서 요약 요청이 함께 등록되고, 요약 모델은 목차 모델과 다른 객체다.
   6. 저장·제목 변경·소유 구간 변경은 요약을 stale 로 만들고 묶음의 workflow_completed 도 0 이 된다.
   7. 요약 실패·취소는 목차·자막·JSON 내보내기를 건드리지 않는다. 종료로 끊기면 queued 로 돌아가 이어 한다.
-  8. 취소 후 재시도는 완료된 목차별 메모(chapter notes)를 재사용한다. 게시 실패 뒤에도 체크포인트로 이어 한다.
+  8. 취소·게시 실패 뒤 재시도는 요청 한 번으로 다시 완료된다(요약 요청이 하나뿐이라 캐시가 없다).
   9. 요청 시점의 목차 제목을 고정(freeze)하며, 상태 조회·화면 이동은 절대 생성을 시작하지 않는다.
  10. 진행 중 요약이 있으면 파괴적 초기화를 막고, 동시 요청은 실행 하나를 공유한다.
  11. 목차가 없으면 SUMMARY_CHAPTERS_REQUIRED 로 실패하고, 목차 실패 시 대기 사유를 풀어 준다.
 왜: 요약은 목차(제목·소유 구간)와 자막 revision 둘 다에 묶인 결과다. 어느 하나가 바뀌면 최신이 아니다.
 
 가짜 객체:
-  Model         - test_analysis.Model(앱용 목차 대역)에 요약 스키마('selected'·'summary'·'note') 응답을
+  Model         - test_analysis.Model(앱용 목차 대역)에 요약 스키마('summary'+'tags') 응답을
                   summary_fixtures.answer 로 돌려주는 기능을 더했다. 앱의 목차·요약 모델로 함께 쓴다.
   PipelineModel - test_analysis_topics.Model 기반, 모든 생성 요청에 answer 로 답한다(생성 함수 직접 시험용).
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다:
-  Model (test_video_workflow), PipelineModel (test_summary_titles), SummaryServiceTests (test_summary_roles)
+  Model (test_video_workflow), PipelineModel (run_summary_quality), SummaryServiceTests (test_summary_roles)
 """
 from copy import deepcopy
 import json
@@ -45,7 +45,7 @@ from test_analysis import Model as OriginalModel
 from test_analysis_topics import Model as OriginalPipelineModel, source
 
 
-SUMMARY_SCHEMA_KEYS = ('selected', 'summary', 'note')  # 요약 단계의 응답 스키마 표지
+SUMMARY_SCHEMA_KEYS = ('tags',)  # 요약 단계의 응답 스키마 표지(목차 LABEL 스키마에는 tags 가 없다)
 
 
 class Model(OriginalModel):
@@ -68,36 +68,41 @@ class PipelineModel(OriginalPipelineModel):
         return answer(prompt, schema)
 
 
-def evidence_ids(value):
-    """요약 결과의 근거 자막 id 집합."""
-    return {segment_id for claim in value['summary_evidence'] for segment_id in claim['evidence_ids']}
-
-
 class SummaryGenerationTests(unittest.TestCase):
-    def test_short_summary_uses_actual_whole_text_and_original_evidence(self):
-        """짧은 영상 요약은 원문의 숫자를 담고 세 문장이며, 근거는 두 자막 모두다."""
+    def chapters(self, sample, summaries):
+        """자막 하나씩 소유하는 목차 목록(제목·구간 요약 포함)."""
+        return [dict(id=f'chapter-{index:03}', title=f'목차 {index}', subtitle=[], summary=summary,
+                     owned_segment_ids=[row.id], start_ms=row.start_ms, end_ms=row.end_ms)
+                for index, (row, summary) in enumerate(zip(sample.segments, summaries), 1)]
+
+    def test_one_request_builds_summary_and_tags_from_chapter_lines(self):
+        """목차 제목·구간 요약을 한 번에 넣어 요약(3문장)과 태그를 받고, 단계는 loading → summary 다."""
         sample = source(['장비를 점검합니다.', '작업 후 도구 3개를 정리합니다.'])
         model = PipelineModel()
         phases = []
-        value = generate(sample, model, lambda: None, phase=phases.append)
+        value = generate(sample, model, lambda: None, phase=phases.append,
+                         chapters=self.chapters(sample, ['장비 점검 요약.', '도구 3개 정리 요약.']))
         self.assertIn('3개', value['summary'])
-        self.assertEqual(sentence_count(value['summary']), 3)
-        self.assertEqual(evidence_ids(value), {'s0', 's1'})
-        self.assertEqual(value['diagnostics']['generation_calls'], 2)
-        self.assertNotIn('chapters', value)
-        self.assertEqual(phases, ['loading', 'chunking', 'chunking', 'chapter_summary', 'summary'])
+        self.assertGreaterEqual(sentence_count(value['summary']), 3)
+        self.assertEqual(value['tags'], ['목차', '1', '2'])
+        self.assertEqual(value['diagnostics']['generation_calls'], 1)
+        self.assertEqual(set(value), {'summary', 'tags', 'diagnostics'})
+        self.assertEqual(phases, ['loading', 'summary'])
+        self.assertEqual(len(model.calls), 1)
+        self.assertIn('1. [00:00:00 ~ 00:00:09] 목차 1\n   장비 점검 요약.', model.calls[0])
+        self.assertNotIn('장비를 점검합니다', model.calls[0])   # 전문은 넣지 않는다
 
-    def test_checkpoint_reuses_validated_generation_and_rejects_changed_input(self):
-        """체크포인트로 이어 하면 추론하지 않고, 다른 입력에 옛 체크포인트를 쓰면 거부한다."""
+    def test_checkpoint_rejects_changed_input(self):
+        """다른 입력에 옛 체크포인트를 쓰면 거부하고, 같은 입력이면 그대로 요청한다."""
         sample = source(['장비를 점검합니다.', '도구를 정리합니다.'])
         saved = []
         model = PipelineModel()
         value = generate(sample, model, lambda: None, save=lambda state: saved.append(deepcopy(state)))
-        with patch.object(model, 'generate', side_effect=AssertionError('inference repeated')):
-            resumed = generate(sample, model, lambda: None, checkpoint=saved[-1])
+        resumed = generate(sample, model, lambda: None, checkpoint=saved[-1])
         self.assertEqual(resumed['summary'], value['summary'])
-        with self.assertRaises(DomainError):
+        with self.assertRaises(DomainError) as error:
             generate(source(['바뀐 자막입니다.']), model, lambda: None, checkpoint=saved[-1])
+        self.assertEqual(error.exception.code, 'CHECKPOINT_INCOMPATIBLE')
 
     def test_content_checks_never_reject_a_nonempty_response_or_retry_it(self):
         """틀린 숫자·영어·조건 누락이 있어도 비지 않은 응답은 그대로 쓰고 다시 묻지 않는다."""
@@ -112,38 +117,30 @@ class SummaryGenerationTests(unittest.TestCase):
 
             def invalid(prompt, schema, check):
                 model.calls.append(prompt)
-                return {next(iter(schema['properties'])): wrong}
+                return dict(summary=wrong, tags=['장비'])
 
             model.generate = invalid
             result = generate(sample, model, lambda: None)
             self.assertEqual(result['summary'], wrong)
-            self.assertEqual(len(model.calls), 2)
+            self.assertEqual(len(model.calls), 1)
 
-    def test_cancel_check_during_chunking(self):
-        """첫 단계(chunking)의 취소 검사에서 InterruptedError 가 그대로 올라온다."""
+    def test_cancel_check_before_any_request(self):
+        """첫 단계(loading)의 취소 검사에서 InterruptedError 가 그대로 올라온다."""
         def cancel():
             raise InterruptedError()
 
         with self.assertRaises(InterruptedError):
             generate(source(['자막 원문입니다.']), PipelineModel(), cancel)
 
-    def test_conditions_are_prompt_guidance_not_a_blocking_repair_loop(self):
-        """메모가 조건 문장을 빠뜨려도 '검증 보완' 재요청 없이 두 번 호출로 끝나고 근거에는 남는다."""
-        sample = source(['장비를 점검합니다.', '확인 전에는 전원을 켜면 안 됩니다.', '도구를 정리합니다.'])
-        model = PipelineModel()
-        attempts = []
-
-        def omit(prompt, schema, check):
-            attempts.append(prompt)
-            if 'note' in schema['properties']:
-                return dict(note='장비를 점검하고 도구를 정리합니다.')
-            return answer(prompt, schema)
-
-        model.generate = omit
-        value = generate(sample, model, lambda: None)
-        self.assertIn('s1', evidence_ids(value))
-        self.assertFalse(any('검증 보완:' in prompt for prompt in attempts))
-        self.assertEqual(len(attempts), 2)
+    def test_empty_or_malformed_output_is_a_coded_failure(self):
+        """빈 요약은 OUTPUT_EMPTY, 키가 다른 응답은 OUTPUT_INVALID 이고 재시도하지 않는다."""
+        sample = source(['장비를 점검합니다.'])
+        for answer_value, code in ((dict(summary='  ', tags=['x']), 'OUTPUT_EMPTY'), (dict(note='x'), 'OUTPUT_INVALID')):
+            model = PipelineModel()
+            model.generate = lambda prompt, schema, check, value=answer_value: value
+            with self.assertRaises(DomainError) as error:
+                generate(sample, model, lambda: None)
+            self.assertEqual(error.exception.code, code)
 
 
 class SummaryServiceTests(unittest.TestCase):
@@ -242,8 +239,9 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertIsNot(self.summaries.model, self.client.app.state.analyses.model)
         result = self.finish()['result']
         self.assertIn('정리', result['summary'])
+        self.assertTrue(result['tags'])
         self.assertEqual(result['source_revision'], 0)
-        self.assertNotIn('chapter_summary', json.dumps(result))
+        self.assertNotIn('chapter_notes', json.dumps(result))
 
     def test_auth_missing_video_and_idempotent_request(self):
         """토큰 없음 403, 없는 영상 404, 완료 뒤 같은 요청은 같은 summary_id 이고 모델 호출이 없다."""
@@ -257,8 +255,8 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(response.json()['result']['summary_id'], first['summary_id'])
         self.assertEqual(self.summaries.model.calls, calls)
 
-    def test_save_invalidates_summary_and_refresh_uses_saved_whole_text(self):
-        """저장하면 stale, 다시 요청하면 저장한 자막(2개)으로 revision 1 요약을 만든다."""
+    def test_save_invalidates_summary_and_refresh_uses_saved_revision(self):
+        """저장하면 stale, 다시 요청하면 revision 1 요약이 새로 생긴다(내용은 목차 제목·구간 요약에서 오므로 목차를 갱신해야 고친 문구가 반영된다)."""
         old = self.finish()['result']
         row = self.store.result('summary-a')['segments'][-1]
         self.store.save('summary-a', 0, [dict(id=row['id'], text='마지막에는 보호구 2개를 정리합니다.')])
@@ -269,7 +267,7 @@ class SummaryServiceTests(unittest.TestCase):
         value = self.finish()['result']
         self.assertEqual(value['source_revision'], 1)
         self.assertGreater(value['summary_revision'], old['summary_revision'])
-        self.assertIn('2개', value['summary'])
+        self.assertTrue(value['summary'])
 
     def test_failure_does_not_invalidate_chapters_subtitles_or_json(self):
         """요약이 실패해도 목차 JSON·영상 상태·자막 TXT 다운로드는 그대로이고, 다시 요청하면 끝난다."""
@@ -314,18 +312,9 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(value['freshness'], 'stale')
         self.assertEqual(self.store.result('summary-a')['segments'][0]['saved_text'], '저장된 새로운 원문입니다.')
 
-    def test_cancelled_request_reuses_completed_chapter_notes_on_retry(self):
-        """최종 요약 단계에서 취소한 뒤 다시 하면 목차 메모는 캐시로 재사용해 호출이 한 번뿐이다."""
-        entered = threading.Event()
-        release = threading.Event()
-        original = self.summaries.model.generate
-
-        def held(prompt, schema, check):
-            if 'summary' in schema['properties']:
-                entered.set()
-                release.wait(3)
-            return original(prompt, schema, check)
-
+    def test_cancelled_request_is_regenerated_with_one_call_on_retry(self):
+        """요약 요청 중 취소한 뒤 다시 하면 요청 한 번으로 완료된다(캐시 없음)."""
+        held, entered, release = self.held_generation()
         with patch.object(self.summaries.model, 'generate', side_effect=held):
             self.summaries.recover()
             self.assertTrue(entered.wait(3))
@@ -336,7 +325,6 @@ class SummaryServiceTests(unittest.TestCase):
         self.summaries.model.calls.clear()
         self.summaries.request('summary-a')
         value = self.finish()['result']
-        self.assertGreater(value['diagnostics']['cache_hits'], 0)
         self.assertEqual(value['diagnostics']['generation_calls'], 1)
         self.assertEqual(len(self.summaries.model.calls), 1)
 
@@ -439,8 +427,8 @@ class SummaryServiceTests(unittest.TestCase):
         summary_pause.assert_called_once_with(self.bid)
         analysis_pause.assert_called_once_with(self.bid)
 
-    def test_failed_publication_reuses_validated_checkpoint_on_retry(self):
-        """게시 저장이 실패하면 STORAGE_FAILED, 다시 요청하면 추론 없이 체크포인트로 끝난다."""
+    def test_failed_publication_is_retried_with_a_new_request(self):
+        """게시 저장이 실패하면 STORAGE_FAILED, 다시 요청하면 요약을 다시 만들어 끝난다."""
         original = self.summaries.update
 
         def fail_publish(run_id, **values):
@@ -452,9 +440,8 @@ class SummaryServiceTests(unittest.TestCase):
             self.run_and_wait()
         self.assertEqual(self.summaries.status('summary-a')['status'], 'failed')
         self.assertEqual(self.summaries.status('summary-a')['error_code'], 'STORAGE_FAILED')
-        with patch.object(self.summaries.model, 'generate', side_effect=AssertionError('inference repeated')):
-            self.summaries.request('summary-a')
-            self.finish()
+        self.summaries.request('summary-a')
+        self.finish()
 
     def test_other_stt_work_precedes_summary_and_embedding_is_not_required(self):
         """영상이 STT 대기 중이면 요약을 시작하지 않고, 요약에는 임베딩 모델이 필요 없다."""
@@ -498,7 +485,7 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(self.summaries.status('summary-a')['error_code'], 'STORAGE_FAILED')
 
     def test_concurrent_requests_share_one_active_run(self):
-        """생성 중 동시에 온 두 요청은 같은 run_id 를 받고 모델 호출은 두 번(메모+요약)뿐이다."""
+        """생성 중 동시에 온 두 요청은 같은 run_id 를 받고 모델 호출은 한 번뿐이다."""
         held, entered, release = self.held_generation(timeout=5)
         responses = []
 
@@ -518,7 +505,7 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(len(responses), 2)
         self.assertTrue(all(response.status_code == 200 for response in responses))
         self.assertEqual(len({response.json()['run_id'] for response in responses}), 1)
-        self.assertEqual(len(self.summaries.model.calls), 2)
+        self.assertEqual(len(self.summaries.model.calls), 1)
 
     def test_title_only_change_marks_summary_and_workflow_stale(self):
         """목차 제목만 바뀌어도 요약은 stale, 묶음 workflow_completed 는 0, 새 요약의 chapter_hash 가 다르다."""
@@ -574,8 +561,8 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertNotEqual(old['diagnostics']['chapter_hash'], fresh['diagnostics']['chapter_hash'])
         self.assertEqual(fresh['source_revision'], old['source_revision'])
 
-    def test_status_exposes_chapter_progress_without_internal_notes(self):
-        """진행 중 상태는 chapter_summary 단계와 목차 번호·개수를 보여 주되 내부 메모는 숨긴다."""
+    def test_status_exposes_summary_progress_without_internal_notes(self):
+        """진행 중 상태는 summary 단계와 목차 개수를 보여 주되 내부 자료는 숨긴다."""
         original = self.summaries.model.generate
         seen = []
 
@@ -586,8 +573,7 @@ class SummaryServiceTests(unittest.TestCase):
         with patch.object(self.summaries.model, 'generate', side_effect=observe):
             self.finish()
         first = seen[0]
-        self.assertEqual(first['phase'], 'chapter_summary')
-        self.assertEqual(first['progress']['chapter_index'], 1)
+        self.assertEqual(first['phase'], 'summary')
         self.assertGreater(first['progress']['chapter_count'], 0)
         self.assertNotIn('chapter_notes', json.dumps(first))
 

@@ -32,12 +32,12 @@ def safe_stem(name):
 def export_files(result, compat=None):
     """목차 결과 → {파일명: 바이트}.
 
-    입력: result - analysis_runs.result (schema v4), compat - km101 JSON(없으면 생략)
+    입력: result - analysis_runs.result (schema v5), compat - km101 JSON(없으면 생략)
     출력 파일:
       <이름>.목차.txt      : 사람이 읽는 목차 (UTF-8 BOM, CRLF — 메모장에서 바로 열리도록)
       <이름>.analysis.json : 결과 원본 JSON
       <이름>.chapters.vtt  : 플레이어에서 쓰는 목차 트랙(WebVTT)
-      <이름>.km101.json    : compat 이 있을 때만
+      <이름>.km101.json    : compat 이 있을 때만 (UTF-8 BOM, 들여쓰기 4 — reference 결과 파일 형식)
     """
     stem = safe_stem(result['media']['filename'])
     lines = [result['media']['filename'],
@@ -45,7 +45,11 @@ def export_files(result, compat=None):
              '자동 생성 초안 · 원문과 대조하여 확인해주세요.', '', '[목차]']
     cues = ['WEBVTT', '']
     for number, chapter in enumerate(result['chapters'], 1):
-        lines.extend([f"{number}. {clock(chapter['start_ms'])}  {chapter['title']}", ''])
+        lines.append(f"{number}. {clock(chapter['start_ms'])}  {chapter['title']}")
+        lines.extend(['   - ' + item for item in chapter.get('subtitle', [])])
+        if chapter.get('summary'):
+            lines.append('   ' + chapter['summary'])
+        lines.append('')
         # VTT 큐 문구에는 '-->'·줄바꿈·HTML 특수문자가 들어가면 안 된다.
         title = chapter['title'].replace('-->', '→').replace('\n', ' ').replace('\r', ' ')
         title = title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -56,7 +60,8 @@ def export_files(result, compat=None):
         stem + '.chapters.vtt': ('\n'.join(cues) + '\n').encode('utf-8'),
     }
     if compat is not None:
-        files[stem + '.km101.json'] = (json.dumps(compat, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+        # reference 결과 파일(km101.json)과 같은 저장 형식: UTF-8 BOM, 들여쓰기 4
+        files[stem + '.km101.json'] = json.dumps(compat, ensure_ascii=False, indent=4).encode('utf-8-sig')
     return files
 
 

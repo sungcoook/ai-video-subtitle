@@ -4,6 +4,9 @@
 
 | 문서 | 보존 이유 / 현재와의 차이 |
 |---|---|
+| [HARRIER_QWEN35_DESIGN.md](HARRIER_QWEN35_DESIGN.md) | 2026-10-27~31 목차 방식(Harrier 전역 DP 경계 + Qwen 제목만)과 계층 요약 설계. 2026-11-01 reference anchor 방식으로 교체되어 현재 사양이 아님 |
+| [CHAPTER_BOUNDARY_ALIGNMENT_20261027.md](CHAPTER_BOUNDARY_ALIGNMENT_20261027.md) | DP 경계의 v6 자막 시작점 보정 원인·구현·검증. 보정 모듈은 2026-11-01에 삭제됨 |
+| [CHAPTER_SUMMARY_20261026.md](CHAPTER_SUMMARY_20261026.md) | 목차별 내부 요약 → 계층 축약 요약 v7 설계와 실측. 2026-11-01 reference cascade 요약으로 교체됨 |
 | [README_before_cleanup.md](README_before_cleanup.md) | 정리 전 상세 기술 설명 전체. Netflix 공식 근거, 알고리즘 상수·실험·안정성·Chrome 조사 유지. 앞부분과 후속 절이 다른 시기의 상태일 수 있음 |
 | [NEXTSTEP_before_cleanup.md](NEXTSTEP_before_cleanup.md) | 구현 프롬프트·퇴근/재개 기록 전체. 이미 구현한 구간 편집·CC·체크포인트를 미구현으로 적은 과거 계획은 현재 지시가 아님 |
 | [SPEC.md](SPEC.md) | 초기 요구사항/안전 원칙. React/Vite는 초기 제안이며 도입하지 않았음 |

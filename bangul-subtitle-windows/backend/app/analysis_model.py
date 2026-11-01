@@ -3,7 +3,7 @@ analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp CPU 서�
 
 전체 흐름에서의 위치:
   main.create_app → Analyses·Summaries 가 LlamaTextModel 을 하나씩 만든다(같은 가중치·같은 설정).
-  analysis_generation.title_chapters / summary_generation.generate 가 token_count·prompt_tokens·
+  analysis_anchor.plan_chapters / summary_generation.generate 가 token_count·prompt_tokens·
   generate(_summary) 를 부르고, 응답 JSON 은 각 모듈이 검증해 analysis_runs / summary_runs 에 저장된다.
   화면의 "모델 준비 필요" 안내는 readiness() 의 reason 문구다.
 
@@ -21,7 +21,7 @@ analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp CPU 서�
 주의:
   - 테스트가 이 모듈의 subprocess.Popen, socket.socket, os 를 patch 하므로 모듈째 import 해서
     호출 시점에 이름으로 찾는다(from … import 로 바꾸지 않는다).
-  - 오류 문구는 화면에 그대로 보인다. '문맥 한도' 문구는 analysis_generation 이 분할 재시도 판단에 쓴다.
+  - 오류 문구는 화면에 그대로 보인다.
 
 의존:
     analysis_model_spec - DEFAULT_SPEC (고정 가중치·문맥·샘플링)
@@ -328,7 +328,7 @@ class LlamaTextModel:
     def generate(self, prompt, schema, check, *, sampling=None, system_prompt=None):
         """JSON 스키마로 제한한 응답 하나를 받아 dict 로 돌려준다.
 
-        호출: analysis_generation(제목), summary_generation(요약, generate_summary 경유)
+        호출: analysis_anchor(목차 계획·LABEL·REFINE), summary_generation(요약, generate_summary 경유)
         출력: 응답 JSON 객체(dict). 내용 검증은 호출한 쪽이 한다.
         실패(화면에 문구가 보인다):
           - 입력 + 출력 예약 + 여유 > 문맥 → 409 '…문맥 한도를 초과했습니다…' (code 없음)

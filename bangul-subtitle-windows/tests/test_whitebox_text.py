@@ -166,7 +166,7 @@ def summary_source(texts, revision=3):
 
 
 def chapter(cid, ids, start, end, title='제목'):
-    return dict(id=cid, title=title, owned_segment_ids=ids, start_ms=start, end_ms=end)
+    return dict(id=cid, title=title, subtitle=[], summary='', owned_segment_ids=ids, start_ms=start, end_ms=end)
 
 
 class SummaryContextTests(TempDB):

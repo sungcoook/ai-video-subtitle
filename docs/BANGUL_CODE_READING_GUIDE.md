@@ -32,7 +32,7 @@
 Worker 스레드 (worker.py run → batch)
   → 영상 하나: _process_job (Whisper 음성 인식, 체크포인트)
       → Store.complete: 자막 저장 + 같은 트랜잭션에서 "목차 요청"·"요약 요청" 기록
-  → _finish_video: Analyses.execute (Harrier 경계 → Qwen 제목) → Summaries.execute (Qwen 요약)
+  → _finish_video: Analyses.execute (Harrier 창 신호 → Qwen anchor 목차·제목·소제목·구간 요약) → Summaries.execute (Qwen 전체 요약·키워드)
   → 다음 영상
 화면은 SSE(GET /api/batches/{id}/events)로 1초마다 진행 상태를 받는다 (app.js connectEvents)
 검토 화면: GET /api/videos/{id}/subtitles (자막), /analysis (목차), /summary (요약)
@@ -58,8 +58,8 @@ Worker 스레드 (worker.py run → batch)
 
 - 결과는 영상 한 개 단위다(R-06).
   - 자막 파일: TXT·SRT·VTT·SMI
-  - 목차(schema v4: 제목·시작·끝·소유 자막 ID)
-  - 전체 요약(3~10문장)
+  - 목차(schema v5: 제목·소제목·구간 요약·시작·끝·소유 자막 ID)
+  - 전체 요약(한 문단)과 키워드. km101 JSON은 reference 결과 파일과 같은 형식
 - `subtitle_exports.export_text`가 자막 파일 바이트를 만든다. 목차 파일은 `analysis_exports.export_files`가 만든다.
 - 이 단계에서는 알고리즘을 보지 않는다.
 
@@ -149,7 +149,7 @@ Worker 스레드 (worker.py run → batch)
 
 - 원칙: 원문을 새로 만들거나 시각을 비례 보간하지 않는다. 실제 단어 시각으로만 다시 나누고, 안전한 후보가 없으면 원래 구간을 유지한다.
 - 재구성 판단 내역(audit)을 저장하지 못하면 변환 자체를 채택하지 않는다(`store.complete`).
-- 첫 회독에서는 DP 비용 계수의 세부 값을 외우지 않는다. `_cue_shape_cost` docstring에서 각 항이 무엇을 벌주는지만 본다.
+- 첫 회독에서는 `AnchorSettings` 의 수치를 외우지 않는다. 각 값이 어느 단계(청크·매칭·REBALANCE)에 쓰이는지만 본다.
 
 **확인 질문:** "1~2어절짜리 짧은 자막이 연달아 나오면 어떻게 처리되고, 어떤 경우에 '분할 검토 필요'가 남는가?"
 
@@ -168,42 +168,39 @@ Worker 스레드 (worker.py run → batch)
 읽기: [analysis_requests.py](../bangul-subtitle-windows/backend/app/analysis_requests.py) `register_source:24` → [analysis_schema.py](../bangul-subtitle-windows/backend/app/analysis_schema.py) `capture_source:217`, `snapshot_hash:172` → [analysis_service.py](../bangul-subtitle-windows/backend/app/analysis_service.py) 머리 설명(상태 전이) → `recover:180` → `execute:287` → [analysis_status.py](../bangul-subtitle-windows/backend/app/analysis_status.py) `current:36`.
 
 - 요청할 때 자막을 "고정 입력(snapshot)"으로 얼려 둔다. 실행 도중 사용자가 자막을 고쳐도 그 실행은 얼린 입력으로 끝나고, 결과는 "갱신 필요"로 표시된다.
-- 화면에 보여 줄 수 있는 결과는 schema v4이면서 revision·해시·파이프라인·설정 지문이 모두 지금과 맞는 것뿐이다. 하나라도 다르면 `stale`이다.
+- 화면에 보여 줄 수 있는 결과는 schema v5이면서 revision·해시·파이프라인·설정 지문이 모두 지금과 맞는 것뿐이다. 하나라도 다르면 `stale`이다.
 
 **확인 질문:** "목차 생성 중에 자막을 저장하면 실행 중인 목차는 어떻게 되고, 화면에는 무엇이 보이는가?"
 
-### 12. 목차 ② 경계: Harrier 임베딩과 전역 DP
+### 12. 목차 ② 계획: Harrier 창 신호와 Qwen anchor (reference 방식)
 
-읽기: [analysis_topics.py](../bangul-subtitle-windows/backend/app/analysis_topics.py) `analyze:84` → [analysis_boundaries.py](../bangul-subtitle-windows/backend/app/analysis_boundaries.py) 머리 설명(알고리즘 전체) → `context_units:227` → `boundary_features:403` → `segment_dp:597` → `detect_boundaries:715` → [analysis_refinement.py](../bangul-subtitle-windows/backend/app/analysis_refinement.py) `refine_boundaries:225` → [analysis_embedding.py](../bangul-subtitle-windows/backend/app/analysis_embedding.py).
+읽기: [analysis_topics.py](../bangul-subtitle-windows/backend/app/analysis_topics.py) `analyze` → [analysis_anchor.py](../bangul-subtitle-windows/backend/app/analysis_anchor.py) 머리 설명(흐름·reference와 다른 점) → `window_signal` → `plan_chapters` → `split_chunks` → `find_anchor`·`apply_anchors`·`resolve_boundaries` → `_refine`·`_rebalance` → `snap_to_cues` → [analysis_embedding.py](../bangul-subtitle-windows/backend/app/analysis_embedding.py).
 
-- 경계는 LLM이 아니라 Python이 정한다. Qwen은 경계를 만들거나 바꾸지 않는다.
-- 머리 설명에서 두 식을 먼저 이해한다.
-  - 가중 SSE: Σw‖x‖² − ‖Σwx‖²/Σw, prefix 합으로 O(1)
-  - robust z: MAD×1.4826
-- 그다음 `_segment_costs:521` → `_solve:550` → `_backtrack:584` 순서로 본다.
-- 경계 보정(v6)은 내부 경계 ±30초 안의 실제 자막 시작점 중에서, 근거가 충분할 때만 옮긴다.
+- 경계는 "임베딩이 의심 구간을 고르고 Qwen이 구간 시작 발화를 인용(anchor)해 정한다". 인용 문장을 단어 목록에서 퍼지 매칭(difflib)해 시각을 얻고, 마지막에 가장 가까운 자막 시작으로 옮긴다.
+- 상수는 `AnchorSettings` 하나에 모여 있고 전부 지문에 들어간다(reference 출처는 [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)).
+- 모델 호출은 `_Caller.ask`가 하며 토큰 예산을 넘으면 입력 텍스트를 줄인다. 응답은 JSON 스키마로 제한된다.
 
-**확인 질문:** "목차 수는 누가, 어떤 벌점으로 정하는가? 최소 600자·30초 조건은 어디서 지켜지는가?"
+**확인 질문:** "anchor 를 못 찾으면 경계는 어디로 가는가? 30초보다 가까운 경계는 어떻게 되는가?"
 
-### 13. 목차 ③ 제목: Qwen과 llama.cpp
+### 13. 목차 ③ 제목·소제목·구간 요약: LABEL
 
-읽기: [analysis_generation.py](../bangul-subtitle-windows/backend/app/analysis_generation.py) `title_chapters:247` → `_chapter_excerpts:125` → `_request_titles:180`·`_split_request:210` → `_repair_scope:220` → [analysis_model.py](../bangul-subtitle-windows/backend/app/analysis_model.py)(llama-server 수명, JSON 스키마 제약 생성) → [analysis_validation.py](../bangul-subtitle-windows/backend/app/analysis_validation.py) `check_evidence`.
+읽기: [analysis_anchor.py](../bangul-subtitle-windows/backend/app/analysis_anchor.py) `plan_chapters` 안의 `label` → `LABEL_PROMPT`·`LABEL_SCHEMA` → `fallback_title` → [analysis_model.py](../bangul-subtitle-windows/backend/app/analysis_model.py)(llama-server 수명, JSON 스키마 제약 생성) → [analysis_validation.py](../bangul-subtitle-windows/backend/app/analysis_validation.py) `check_evidence`·`korean`.
 
-- 긴 목차는 시작부·본문 전체에 고루 걸친 발췌만 넣는다. 토큰 예산을 넘으면 목차 묶음을 반씩 나눠 요청한다.
-- 제목에 원문에 없는 숫자·한자가 있거나 번역된 문장이면 거부한다. 거부되면 오류 코드를 덧붙여 한 번 재시도한다.
+- 구간마다 요청 하나로 제목·소제목 2~4개·구간 요약을 받는다. 제목이 원문에 없는 숫자·한자·번역이면 실패시키지 않고 원문 첫 문장 20자로 바꾼다.
+- 같은 (시작, 끝) 구간은 한 번만 요청한다(REFINE·REBALANCE 뒤 경계가 바뀐 구간만 다시).
 
-**확인 질문:** "모델이 chapter_id를 하나 빠뜨리거나 지어내면 어떻게 되는가?"
+**확인 질문:** "LABEL 응답의 title 이 '구간 3' 처럼 자리표시자면 어떻게 되는가?"
 
-### 14. 전체 요약
+### 14. 전체 요약과 키워드
 
-읽기: [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명(analysis와 다른 점) → `register:61` → `status:141` → `execute:396` → [summary_generation.py](../bangul-subtitle-windows/backend/app/summary_generation.py) 머리 설명(흐름도·토큰 예산) → `_SummaryRun.run:381` → `chapter_note:359` → `reduce_round:320` → `request:237` → [summary_context.py](../bangul-subtitle-windows/backend/app/summary_context.py) → [diagnostics.py](../bangul-subtitle-windows/backend/app/diagnostics.py).
+읽기: [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명(analysis와 다른 점) → `register:61` → `status:141` → `execute:396` → [summary_generation.py](../bangul-subtitle-windows/backend/app/summary_generation.py) 머리 설명 → `cascade` → `generate` → [summary_context.py](../bangul-subtitle-windows/backend/app/summary_context.py) → [diagnostics.py](../bangul-subtitle-windows/backend/app/diagnostics.py).
 
-- 흐름: 목차별 조각 요약 → 목차별 축약 → 입력이 맞을 때까지 목차 묶음 축약 → 최종 3~10문장.
-- 원문을 자르거나 목차를 빼지 않는다.
+- 흐름: 목차별 "제목 + 구간 요약" 목록 → Qwen 요청 1회 → `summary`(한 문단)와 `tags`(키워드 목록). reference `Summarizer` cascade 모드다.
+- 전문은 넣지 않는다. 그래서 자막을 고쳐 저장하면 목차를 갱신해야 요약에 반영된다.
 - 내용 검증기로 결과를 거부하지 않는다. 확인하는 것은 응답 구조, 문맥 초과, 출력 잘림뿐이다(ENGINEERING 7.2).
-- 요약은 "현재 목차"에 묶인다. 목차가 갱신되면 요약도 갱신 필요가 된다.
+- 요약은 "현재 목차"(제목·소제목·구간 요약·소유 구간의 해시)에 묶인다. 목차가 갱신되면 요약도 갱신 필요가 된다.
 
-**확인 질문:** "요약 도중 서버를 끄고 다시 켜면 이미 요약한 목차를 다시 요약하는가?" (체크포인트 cache)
+**확인 질문:** "km101 JSON 의 tag_all_text 는 어디서 오고, 요약이 아직 없으면 무엇이 들어가는가?" (힌트: `analysis_compat.current_summary`)
 
 ### 15. 묶음 다운로드·초기화·작업 기록
 
@@ -263,7 +260,7 @@ Worker 스레드 (worker.py run → batch)
 3. `Worker.run` → `_dispatch` → `batch` → `Store.claim_job`(processing) → `_process_job` → `Checkpoints.transcribe`
 4. `Store.complete` → segments·recognition_originals 저장 + `register_source`(analysis_requests: pending) + 요약 `register`
 5. `_finish_video` → `Analyses.recover(job_id, enqueue=False)` (pending → materialized, analysis_runs queued) → `Analyses.execute`
-6. `analyze` → `detect_boundaries`(Harrier + DP + 보정) → `title_chapters`(Qwen) → `assemble` → analysis_runs.result (schema v4)
+6. `analyze` → `window_signal`(Harrier) → `plan_chapters`(Qwen PLAN·LABEL·REFINE·REBALANCE) → `snap_to_cues` → `assemble` → analysis_runs.result (schema v5)
 7. 화면: `analysis.js refresh` → GET /api/videos/{id}/analysis → `Analyses.status` → `analysis_status.current` → 목차 카드와 자막 앞의 제목(`owned_segment_ids`의 첫 ID)
 
 ### 예시 B: 자막 한 줄을 고쳐 저장하면 요약이 왜 "갱신 필요"가 되는가

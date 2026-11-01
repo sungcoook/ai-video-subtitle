@@ -14,10 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from backend.app.analysis_boundaries import BoundarySettings
 from backend.app.analysis_exports import export_files
-from backend.app.analysis_generation import korean, title_chapters
-from backend.app.analysis_refinement import discourse, _context, refine_boundaries, title_scope
 from backend.app.analysis_schema import (ChapterVideoEntry, SourceContractError, capture_source, snapshot_hash,
                                          validate_source, _milliseconds)
 from backend.app.analysis_topics import analyze, fingerprint, validate_new_chapters
@@ -67,10 +64,11 @@ class SchemaTests(unittest.TestCase):
 
     def test_chapter_video_entry_lengths_must_match(self):
         contents = [dict(main_title='가', subtitle=['나'])]
-        timeline = [dict(timeline_start='00:00:00,000', timeline_end='00:00:01,000', timeline_title='가',
-                         timeline_subtitle=['나'])]
-        base = dict(input_key='k', input_name='n', timestamp_script='s', timestamp_script_correction='',
-                    full_script='f', full_script_correction='')
+        timeline = [dict(timeline_start='00:00:00', timeline_end='00:00:01', timeline_title='가',
+                         timeline_subtitle=['나'], timeline_summary='')]
+        base = dict(input_key='k', input_name='n', tag_text=[], timestamp_script='s', timestamp_script_correction='',
+                    full_script='f', full_script_correction='', summary='', ko2en_timestamp_script='',
+                    ko2en_full_script='', ko2en_summary='')
         ChapterVideoEntry.model_validate_json(json.dumps(dict(base, contents_text=contents, timeline_text=timeline)))
         with self.assertRaises(ValueError):
             ChapterVideoEntry.model_validate_json(json.dumps(dict(base, contents_text=contents * 2, timeline_text=timeline)))
@@ -131,119 +129,12 @@ class CaptureSourceTests(unittest.TestCase):
         self.assertCode('ORIGINAL_MISSING', self.capture)
 
 
-class RefinementTests(unittest.TestCase):
-    def test_discourse_signals(self):
-        self.assertEqual(discourse('네, 다음으로 안전을 알아보겠습니다')['transition'], 1.0)
-        self.assertEqual(discourse('다음으로 넘어가요')['transition'], .65)
-        self.assertEqual(discourse('1. 장비를 살펴보겠습니다')['transition'], .8)
-        self.assertTrue(discourse('그래서 계속합니다')['continuation'])
-        self.assertTrue(discourse('짧음')['fragment'])
-        self.assertTrue(discourse('잘리고 있는 문장…')['fragment'])
-        self.assertTrue(discourse('잘 알아봤습니다')['closing'])
-
-    def test_context_limits(self):
-        rows = [row(0, '가나다'), row(1, '라마바'), row(2, '사아자')]
-        self.assertEqual(_context(rows, 3, -1, 7), '라마바 사아자')
-        self.assertEqual(_context(rows, 0, 1, 4), '가나다')  # remaining 0 after first part
-        self.assertEqual(_context(rows, 0, 1, 5), '가나다 라')
-
-    def settings(self, **changes):
-        return BoundarySettings(min_chapter_ms=0, min_chapter_chars=1, refine_max_candidates=2, **changes)
-
-    def embed(self, vectors=None):
-        return SimpleNamespace(encode=lambda texts, check: vectors(texts) if vectors else [[1., i] for i in range(len(texts))])
-
-    def test_not_needed(self):
-        rows = [row(0, '가'), row(1, '나')]
-        _, report = refine_boundaries(rows, [(rows[0],), (rows[1],)], [0, 1, 2], None, lambda: None, self.settings())
-        self.assertEqual(report['status'], 'not_needed')
-
-    def test_original_cue_is_always_a_candidate_and_signals(self):
-        rows = [row(0, '첫 주제의 설명입니다', end=500),
-                row(1, '다음으로 장비를 알아보겠습니다', start=600),
-                row(2, '그래서 짧음…'),
-                row(3, '마지막으로 정리를 살펴보겠습니다'),
-                row(4, '본격적으로 시작합니다'),
-                row(5, '끝입니다')]
-        units = [(rows[0], rows[1]), (rows[2], rows[3]), (rows[4], rows[5])]
-        chosen, report = refine_boundaries(rows, units, [0, 1, 3], self.embed(), lambda: None, self.settings())
-        candidates = report['adjustments'][0]['candidates']
-        self.assertIn(2, [c['index'] for c in candidates])
-        reasons = {r for c in candidates for r in c['reasons']}
-        self.assertTrue({'continuation', 'fragment'} <= reasons)
-        self.assertEqual(chosen[0], 0); self.assertEqual(chosen[-1], 6)
-
-    def test_zero_vector_rejected(self):
-        rows = [row(i, f'문장 {i}입니다') for i in range(6)]
-        units = [(rows[0], rows[1]), (rows[2], rows[3]), (rows[4], rows[5])]
-        with self.assertRaises(DomainError) as caught:
-            refine_boundaries(rows, units, [0, 1, 3], self.embed(lambda t: [[0., 0.]] * len(t)), lambda: None,
-                              self.settings())
-        self.assertEqual(caught.exception.code, 'EMBEDDING_INVALID')
-
-    def test_title_scope_statuses(self):
-        rows = [row(i, f'내용 {i}') for i in range(10)]
-        self.assertEqual(title_scope('가', rows)['status'], 'unverified')
-        self.assertEqual(title_scope('제목', [])['status'], 'unverified')
-        self.assertEqual(title_scope('없는말', rows)['status'], 'no_literal_anchor')
-        rows[7].text = '보호구 착용'
-        self.assertEqual(title_scope('보호구', rows)['status'], 'late_title_anchor')
-        self.assertEqual(title_scope('내용', rows)['status'], 'anchored')
-
-
-class TitleModel:
-    def __init__(self, budget=2000, answers=None, count=len):
-        self.spec = SimpleNamespace(source_token_budget=budget)
-        self.answers, self.count, self.prompts = list(answers or []), count, []
-    def token_count(self, text):
-        return self.count(text)
-    def generate(self, prompt, schema, check):
-        self.prompts.append(prompt)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception): raise answer
-        ids = schema['$defs']['Title']['properties']['chapter_id']['enum']
-        return dict(titles=[dict(chapter_id=i, title=answer(i) if callable(answer) else answer) for i in ids])
-
-
-def coded(code):
-    error = DomainError('x', 409); error.code = code
-    return error
-
-
-class GenerationTests(unittest.TestCase):
-    def setUp(self):
-        texts = [f'보호구 점검 내용 {i}입니다.' if i != 8 else '안전모 착용을 설명합니다.' for i in range(10)]
-        texts[0] = '보호구 점검을 시작합니다.'
-        self.source = source(texts)
-        self.chapters = [dict(id='chapter-001', owned_segment_ids=['s0', 's1'], start_ms=0, end_ms=19000),
-                         dict(id='chapter-002', owned_segment_ids=[f's{i}' for i in range(2, 10)], start_ms=20000, end_ms=99000)]
-
+class KoreanGuardTests(unittest.TestCase):
     def test_korean_guard(self):
+        from backend.app.analysis_validation import korean
         korean('Safety', [SimpleNamespace(text='English only')])  # no Hangul source: not enforced
         with self.assertRaises(DomainError):
             korean('Safety', [SimpleNamespace(text='보호구')])
-
-    def test_input_that_cannot_fit_fails(self):
-        model = TitleModel(count=lambda text: 10 ** 6)
-        with self.assertRaises(DomainError) as caught:
-            title_chapters(self.chapters, self.source, model, lambda: None)
-        self.assertEqual(caught.exception.code, 'TITLE_INPUT_TOO_LONG')
-
-    def test_budget_split_and_no_report(self):
-        model = TitleModel(budget=200, answers=['보호구 점검', '보호구 점검'], count=len)
-        result = title_chapters(self.chapters, self.source, model, lambda: None)
-        self.assertEqual(len(model.prompts), 2)  # one request per chapter after the budget split
-        self.assertEqual([c['title'] for c in result], ['보호구 점검', '보호구 점검'])
-
-    def test_late_title_repair_failure_paths(self):
-        late = lambda i: '안전모' if i == 'chapter-002' else '보호구 점검'
-        report = []
-        model = TitleModel(answers=[late, coded('UNSUPPORTED_NUMBER'), coded('UNSUPPORTED_NUMBER')])  # retried once
-        title_chapters(self.chapters, self.source, model, lambda: None, report=report)
-        self.assertEqual([r.get('repair_error_code') for r in report], [None, 'UNSUPPORTED_NUMBER'])
-        model = TitleModel(answers=[late, coded('MODEL_CRASHED')])
-        with self.assertRaises(DomainError):
-            title_chapters(self.chapters, self.source, model, lambda: None)
 
 
 class ExportTests(unittest.TestCase):
@@ -264,34 +155,27 @@ class TopicTests(unittest.TestCase):
         for chapters in ([], 'x'):
             with self.assertRaises(DomainError):
                 validate_new_chapters(chapters, s)
-        chapter = dict(id='chapter-001', title='가나다', owned_segment_ids=['zz'], source_segment_ids=['zz'],
-                       start_ms=0, end_ms=9000)
+        chapter = dict(id='chapter-001', title='가나다', subtitle=[], summary='', owned_segment_ids=['zz'],
+                       source_segment_ids=['zz'], start_ms=0, end_ms=9000)
         with self.assertRaisesRegex(DomainError, '원본에 없는 ID'):
             validate_new_chapters([chapter], s)
 
-    def test_checkpoint_structure_and_title_mismatch(self):
+    def test_checkpoint_structure_and_chapter_mismatch(self):
         s = source(['장비를 점검합니다.', '도구를 정리합니다.'])
         model = TopicModel()
         base = dict(fingerprint=fingerprint(model), snapshot_hash=snapshot_hash(s))
-        bad = dict(base, boundaries=[dict(id='chapter-009', owned_segment_ids=['s0', 's1'], start_ms=0, end_ms=19000)],
-                   boundary_diagnostics={})
         with self.assertRaises(DomainError) as caught:
-            analyze(s, model, lambda: None, checkpoint=bad)
+            analyze(s, model, lambda: None, checkpoint=dict(base, signal=[1, 2]))
         self.assertEqual(caught.exception.code, 'CHECKPOINT_INVALID')
-        boundaries = [dict(id='chapter-001', owned_segment_ids=['s0', 's1'], start_ms=0, end_ms=19000)]
-        chapters = [dict(boundaries[0], title='장비', source_segment_ids=['s0', 's1'], end_ms=19000)]
-        ok = analyze(s, model, lambda: None, checkpoint=dict(base, boundaries=boundaries, boundary_diagnostics={},
-                                                             chapters=chapters))
+        chapters = [dict(id='chapter-001', title='장비', subtitle=[], summary='', owned_segment_ids=['s0', 's1'],
+                         source_segment_ids=['s0', 's1'], start_ms=0, end_ms=19000)]
+        ok = analyze(s, model, lambda: None, checkpoint=dict(base, signal=None, chapters=chapters))
         self.assertEqual(ok['chapters'][0]['title'], '장비')
-        # Titles saved for a different (still valid) partition never replace the confirmed one.
-        split = [dict(id='chapter-001', title='장비', owned_segment_ids=['s0'], source_segment_ids=['s0'],
-                      start_ms=0, end_ms=9000),
-                 dict(id='chapter-002', title='도구', owned_segment_ids=['s1'], source_segment_ids=['s1'],
-                      start_ms=10000, end_ms=19000)]
+        self.assertEqual(model.calls, [])
+        bad = [dict(chapters[0], owned_segment_ids=['s0'], source_segment_ids=['s0'])]
         with self.assertRaises(DomainError) as caught:
-            analyze(s, model, lambda: None, checkpoint=dict(base, boundaries=boundaries, boundary_diagnostics={},
-                                                            chapters=split))
-        self.assertEqual(caught.exception.code, 'CHECKPOINT_INVALID')
+            analyze(s, model, lambda: None, checkpoint=dict(base, signal=None, chapters=bad))
+        self.assertEqual(caught.exception.code, 'PARTITION_INCOMPLETE')
 
 
 from fastapi.testclient import TestClient

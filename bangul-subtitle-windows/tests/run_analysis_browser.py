@@ -40,18 +40,17 @@ def serve(folder, port):
         """목차 분석은 test_analysis.Model, 요약 스키마는 summary_fixtures.answer 로 답하는 모델 대역."""
         def __init__(self, settings):
             super().__init__(settings)
+            self.split = True   # 압축 텍스트 줄마다 anchor 를 인용해 자막 두 줄이 목차 둘이 된다
             self.embedding = Embedding([[1., 0.], [0., 1.]])
 
         def generate(self, prompt, schema, check):
             model_calls.append(1)
-            summary = bool({'selected', 'summary', 'note'} & set(schema['properties']))
-            result = {} if summary else super().generate(prompt, schema, check)
-            if summary:
+            if 'tags' in schema['properties']:
                 from summary_fixtures import answer
-                result = answer(prompt, schema)
-            if 'titles' in result:
-                for index, item in enumerate(result['titles'], 1):
-                    item['title'] = '작업 준비' if index == 1 else '작업 후 정리'
+                return answer(prompt, schema)
+            result = super().generate(prompt, schema, check)
+            if 'title' in result:
+                result['title'] = '작업 준비' if '순서: 1번 구간' in prompt else '작업 후 정리'
             return result
 
     folder = Path(folder)

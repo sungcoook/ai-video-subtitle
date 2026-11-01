@@ -3,7 +3,6 @@
 - 텍스트 모델은 대역(double)만 쓴다. 실제 추론·사용자 데이터는 없다.
 - 결함 회귀: W21(소유 구간이 빈 목차는 IndexError 대신 TIME_MISMATCH).
 """
-from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
@@ -14,12 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi.testclient import TestClient
 
-from backend.app import summary_generation
 from backend.app.analysis_validation import validate_coverage
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.main import create_app
-from backend.app.summary_generation import generate, SummaryPolicy, INSTRUCTION
+from backend.app.summary_generation import generate
 from test_analysis_topics import source
 from test_summary import Model, PipelineModel
 
@@ -43,48 +41,25 @@ class SummaryGenerationBasisTests(unittest.TestCase):
             call()
         self.assertEqual(caught.exception.code, code)
 
-    def test_checkpoint_shape(self):
-        for checkpoint in ([], {'cache': []}):
-            self.assertCode('CHECKPOINT_INVALID', lambda: generate(self.source, PipelineModel(), lambda: None,
-                                                                   checkpoint=checkpoint))
+    def test_checkpoint_incompatible(self):
+        self.assertCode('CHECKPOINT_INCOMPATIBLE', lambda: generate(self.source, PipelineModel(), lambda: None,
+                                                                     checkpoint={'fingerprint': 'old'}))
 
-    def test_source_limit(self):
-        with patch.object(summary_generation, 'POLICY', SummaryPolicy(max_source_chars=5)):
-            self.assertCode('SUMMARY_LIMIT', lambda: generate(self.source, PipelineModel(), lambda: None))
-
-    def test_minimal_input_cannot_fit(self):
+    def test_input_cannot_fit(self):
         model = PipelineModel(); counting(model, limit=0)
         self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))
 
-    def test_request_rechecks_context_limit(self):
-        model = PipelineModel(); counting(model, limit=3)  # split, note request, final fit; summary request fails
-        self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))
-
-    def test_compression_level_limit(self):
-        model = PipelineModel(); counting(model, when=lambda value: value.startswith(INSTRUCTION))
-        with patch.object(summary_generation, 'POLICY', SummaryPolicy(max_compression_levels=0)):
-            self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))
-
-    def test_diagnostic_write_failure_never_masks_model_error(self):
+    def test_model_error_is_propagated_with_its_code(self):
         model = PipelineModel()
         def broken(*_args):
             error = DomainError('모델 오류', 503); error.code = 'MODEL_DOWN'; raise error
         model.generate = broken
-        def diagnostic(_record): raise OSError('disk full')
-        with self.assertLogs('uvicorn.error', level='WARNING'):
-            self.assertCode('MODEL_DOWN', lambda: generate(self.source, model, lambda: None, diagnostic=diagnostic))
+        self.assertCode('MODEL_DOWN', lambda: generate(self.source, model, lambda: None))
 
-    def test_invalid_cached_output_is_regenerated(self):
-        saved = []
+    def test_tags_are_deduplicated_and_stripped(self):
         model = PipelineModel()
-        generate(self.source, model, lambda: None, save=lambda value: saved.append(deepcopy(value)))
-        checkpoint = saved[-1]
-        checkpoint['cache'] = {key: {'wrong': 1} for key in checkpoint['cache']}
-        events, again = [], PipelineModel()
-        result = generate(self.source, again, lambda: None, checkpoint=checkpoint, diagnostic=events.append)
-        self.assertTrue(result['summary'])
-        self.assertEqual(len(again.calls), 2)
-        self.assertIn('checkpoint_cache_invalidated', {e['event'] for e in events})
+        model.generate = lambda prompt, schema, check: dict(summary='요약.', tags=[' 안전 ', '안전', '', '점검'])
+        self.assertEqual(generate(self.source, model, lambda: None)['tags'], ['안전', '점검'])
 
 
 class CoverageRegressionTests(unittest.TestCase):

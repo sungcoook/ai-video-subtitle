@@ -25,8 +25,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from backend.app import analysis_embedding as ae
 from backend.app import analysis_model as am
-from backend.app.analysis_boundaries import (BoundarySettings, agenda_hints, boundary_features, context_units,
-                                             detect_boundaries, segment_dp)
 from backend.app.analysis_compat import km101, saved_km101, validate_result
 from backend.app.analysis_embedding import HarrierEmbedding
 from backend.app.analysis_model import LlamaTextModel, configured_model_path
@@ -47,155 +45,8 @@ def loose(**changes):
     return BoundarySettings(**values)
 
 
-class BoundarySettingsTests(unittest.TestCase):
-    def test_each_invalid_group(self):
-        for changes in (dict(unit_chars=0), dict(unit_chars=1.0), dict(unit_max_chars=10, unit_chars=20),
-                        dict(min_chapter_ms=-1), dict(min_chapter_ms=1.5), dict(context_windows=[2]),
-                        dict(context_windows=()), dict(context_windows=(0,)), dict(context_windows=(1.0,)),
-                        dict(min_depth=-1), dict(transition_weight=math.inf), dict(max_similarity=math.nan),
-                        dict(max_similarity=1.1), dict(single_gap_similarity=math.nan),
-                        dict(single_gap_similarity=-.1), dict(complexity_penalty=math.inf),
-                        dict(complexity_penalty=-1), dict(refine_radius_ms=1.0), dict(refine_radius_ms=130000),
-                        dict(refine_max_candidates=1), dict(refine_max_candidates=2.0),
-                        dict(refine_context_chars=10), dict(refine_context_chars=50.0),
-                        dict(refine_min_gain=math.nan), dict(refine_min_gain=-1)):
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                BoundarySettings(**changes)
-        self.assertEqual(BoundarySettings(complexity_penalty=.5).complexity_penalty, .5)
-
-    def test_from_environment(self):
-        env = {'SUBTITLE_BOUNDARY_CONTEXT_WINDOWS': '3, ,5', 'SUBTITLE_BOUNDARY_COMPLEXITY_PENALTY': '0.25',
-               'SUBTITLE_BOUNDARY_MAX_CHAPTERS': '4', 'SUBTITLE_BOUNDARY_MIN_DEPTH': '0.1'}
-        with patch.dict(os.environ, env):
-            settings = BoundarySettings.from_environment()
-        self.assertEqual((settings.context_windows, settings.complexity_penalty, settings.max_chapters,
-                          settings.min_depth), ((3, 5), .25, 4, .1))
-        with patch.dict(os.environ, {'SUBTITLE_BOUNDARY_MAX_CHAPTERS': 'many'}), self.assertRaises(ValueError):
-            BoundarySettings.from_environment()
-
-
-class ContextUnitTests(unittest.TestCase):
-    def test_grouping_paths(self):
-        settings = BoundarySettings(unit_chars=10, unit_max_chars=20, unit_max_ms=5000)
-        rows = [row(0, '   '), row(1, '가' * 15), row(2, '나' * 15),          # blank skipped; max chars split
-                row(3, '다' * 4, start=3000), row(4, '라' * 4, start=9000),     # max ms split before row 4
-                row(5, '마' * 10 + '.', start=10000), row(6, '바', start=11000)]  # sentence end; short tail merged
-        units = context_units(rows, settings)
-        self.assertEqual([[r.id for r in unit] for unit in units], [['s1'], ['s2', 's3'], ['s4', 's5', 's6']])
-        self.assertEqual([[r.id for r in u] for u in context_units([row(0, '짧')], settings)], [['s0']])
-        long_ms = [row(0, '가' * 12, start=0, end=6000)]
-        self.assertEqual(len(context_units(long_ms + [row(1, '나' * 12, start=6000)], settings)), 2)
-
-    def test_agenda_hints(self):
-        units = [None] * 10
-        texts = ['오늘 교육 목차를 살펴보겠습니다', '1. 안전 수칙', '2. 장비 점검', '설명', '3. 정리']
-        hints, protected = agenda_hints(units, texts + [''] * 5)
-        self.assertEqual([h['title'] for h in hints], ['안전 수칙', '장비 점검'])
-        self.assertEqual(protected, {1, 2})
-        self.assertEqual(agenda_hints(units, ['목차를 알아보겠습니다', '1. ', '2. 끝'] + [''] * 7), ([], set()))
-        self.assertEqual(agenda_hints(units, ['목차를 알아보겠습니다', '1. 질문', '2. 끝'] + [''] * 7), ([], set()))
-        self.assertEqual(agenda_hints(units, ['목차를 알아보겠습니다', '1. 하나', '보통'] + [''] * 7), ([], set()))
-        # Prose before the list is skipped; a list running to the search limit ends the scan.
-        hints, _ = agenda_hints([None] * 4, ['오늘 강의 목차', '소개', '1. 가', '2. 나'])
-        self.assertEqual([h['unit'] for h in hints], [2, 3])
-
-
-class BoundaryFeatureTests(unittest.TestCase):
-    def features(self, texts, vectors, hints=(), hint_vectors=None, settings=None):
-        units = [(row(i, t),) for i, t in enumerate(texts)]
-        vectors = np.asarray(vectors, dtype=float)
-        hint_vectors = np.asarray(hint_vectors if hint_vectors is not None else np.zeros((0, vectors.shape[1])))
-        return boundary_features(units, texts, vectors, hint_vectors, list(hints), set(), settings or loose())
-
-    def test_transition_and_continuation_reasons(self):
-        texts = ['도입 설명입니다 길게', '지금부터 본론입니다', '퀴즈를 풀어보겠습니다', '그럼 시작합니다',
-                 '그러나 예외가 있죠?', '그리고 답입니다', '네', '설명하는데요', '1. 첫째 항목', '보통 문장입니다']
-        vectors = np.eye(len(texts))
-        features, diagnostics = self.features(texts, vectors)
-        reasons = {f['unit']: f['reasons'] for f in features[1:-1]}
-        self.assertIn('major_transition', reasons[1])
-        self.assertIn('activity_transition', reasons[2])
-        self.assertIn('weak_transition', reasons[3])
-        self.assertIn('discourse_continuation', reasons[4])
-        self.assertIn('question_answer', reasons[5])
-        self.assertIn('short_reply_before', reasons[7])
-        self.assertIn('explanation_follows', reasons[8])
-        self.assertIn('enumeration_not_chapter', reasons[8])
-        self.assertEqual(len(diagnostics['similarities']), len(texts) - 1)
-
-    def test_single_gap_and_agenda_change(self):
-        features, _ = self.features(['첫 주제 설명입니다', '둘째 주제 설명입니다'], [[1, 0], [0, 1]])
-        self.assertIn('single_gap', features[1]['reasons'])
-        self.assertGreater(features[1]['single_gap_strength'], 0)
-        hints = [{'title': 'a', 'unit': 0}, {'title': 'b', 'unit': 1}]
-        features, _ = self.features(['가 설명입니다 길게', '가 설명입니다 길게', '나 설명입니다 길게', '나 설명입니다 길게'],
-                                    [[1, 0], [1, 0], [0, 1], [0, 1]], hints, [[1, 0], [0, 1]])
-        self.assertIn('ordered_agenda_change', features[2]['reasons'])
-        self.assertIn('multiscale_semantic_peak', features[2]['reasons'])
-
-
-class SegmentDpTests(unittest.TestCase):
-    def test_guards_and_fixed_penalty(self):
-        units = [(row(i, '설명 문장입니다'),) for i in range(3)]
-        texts = ['설명 문장입니다'] * 3
-        vectors = np.asarray([[1., 0], [1, 0], [0, 1]])
-        features = [{'unit': i, 'score': 0.0, 'eligible': True} for i in range(4)]
-        with self.assertRaises(DomainError) as caught:
-            segment_dp(units, texts, vectors, features, np.zeros((0, 2)), [], loose(max_units=2))
-        self.assertEqual(caught.exception.code, 'TOO_MANY_ANALYSIS_UNITS')
-        with self.assertRaises(DomainError) as caught:
-            segment_dp([], [], np.zeros((0, 2)), [], np.zeros((0, 2)), [], loose())
-        self.assertEqual(caught.exception.code, 'NO_TEXT')
-        bounds, info = segment_dp(units, texts, vectors, features, np.zeros((0, 2)), [], loose(complexity_penalty=0.0))
-        self.assertEqual(info['per_extra_chapter_penalty'], 0.0)
-        self.assertEqual(bounds[0], 0)
-
-    def test_agenda_aligned_solution(self):
-        texts = ['가 설명입니다'] * 2 + ['나 설명입니다'] * 2
-        units = [(row(i, t),) for i, t in enumerate(texts)]
-        vectors = np.asarray([[1., 0], [1, 0], [0, 1], [0, 1]])
-        features = [{'unit': i, 'score': 0.0, 'eligible': True} for i in range(5)]
-        hints = [{'title': 'a', 'unit': 0}, {'title': 'b', 'unit': 2}]
-        bounds, info = segment_dp(units, texts, vectors, features, np.asarray([[1., 0], [0, 1]]), hints, loose())
-        self.assertEqual(bounds, [0, 2, 4])
-        self.assertGreater(info['solutions'][0]['agenda_count_prior'], 0)
-
-
-class Embedding:
-    fingerprint = 'synthetic'
-    def __init__(self, vectors):
-        self.vectors, self.metrics = vectors, {}
-    def encode(self, texts, check):
-        return self.vectors(texts) if callable(self.vectors) else self.vectors
-
-
-class DetectBoundariesTests(unittest.TestCase):
-    def test_embedding_and_unit_guards(self):
-        s = make_source(['안전 점검한다.', '장비 정리한다.'])
-        for vectors, code in (([[1, 0], [1]], 'EMBEDDING_INVALID'), ([[1, 0]], 'EMBEDDING_INVALID'),
-                              ([[1, 0], [math.nan, 1]], 'EMBEDDING_INVALID'), ([[0, 0], [1, 0]], 'EMBEDDING_INVALID'),
-                              ([1, 2], 'EMBEDDING_INVALID')):
-            with self.subTest(vectors=vectors), self.assertRaises(DomainError) as caught:
-                detect_boundaries(s, Embedding(vectors), lambda: None, loose())
-            self.assertEqual(caught.exception.code, code)
-        with self.assertRaises(DomainError) as caught:
-            detect_boundaries(s, Embedding([[1, 0], [0, 1]]), lambda: None, loose(max_units=1))
-        self.assertEqual(caught.exception.code, 'TOO_MANY_ANALYSIS_UNITS')
-        empty = SimpleNamespace(segments=[row(0, '  ')])
-        with self.assertRaises(DomainError) as caught:
-            detect_boundaries(empty, Embedding([]), lambda: None, loose())
-        self.assertEqual(caught.exception.code, 'NO_TEXT')
-
-    def test_default_settings_from_environment(self):
-        s = make_source(['안전 점검한다.'])
-        with patch.object(BoundarySettings, 'from_environment', return_value=loose()) as env:
-            chapters, _ = detect_boundaries(s, Embedding(lambda texts: [[1., 0.] for _ in texts]), lambda: None)
-        env.assert_called_once()
-        self.assertEqual(len(chapters), 1)
-
-
 class CompatTests(unittest.TestCase):
-    """analysis_compat: 목차 전용 v4 결과 검증과 km101 투영. v2·v3 읽기와 native_v1 은 삭제되어 검사하지 않는다."""
+    """analysis_compat: anchor 목차 v5 결과 검증과 km101 투영. v4 이하 읽기는 삭제되어 검사하지 않는다."""
 
     @classmethod
     def setUpClass(cls):
@@ -210,12 +61,13 @@ class CompatTests(unittest.TestCase):
     def mutate(self, base, change):
         value = copy.deepcopy(base); change(value); return value
 
-    def test_v4_chapters_only_rejects_summary(self):
+    def test_v5_chapter_result_rejects_whole_summary(self):
         validate_result(self.v4, self.source)
-        self.assertEqual(self.v4['schema_version'], 4)
+        self.assertEqual(self.v4['schema_version'], 5)
         self.assertCode('RESULT_INVALID', self.mutate(self.v4, lambda v: v.update(summary='x')))
+        self.assertCode('RESULT_INVALID', self.mutate(self.v4, lambda v: v.update(tags=['x'])))
         self.assertCode('RESULT_INVALID', self.mutate(self.v4, lambda v: v.update(analysis_kind='full')))
-        self.assertCode('RESULT_SOURCE_MISMATCH', self.mutate(self.v4, lambda v: v.update(schema_version=5)))
+        self.assertCode('RESULT_SOURCE_MISMATCH', self.mutate(self.v4, lambda v: v.update(schema_version=4)))
 
     def test_corrupt_v4_chapters_are_coded_not_server_errors(self):
         # W20(v4 판): 저장 결과의 목차 원소가 dict 가 아니면 TypeError(500)가 아니라 PARTITION_INVALID
@@ -224,7 +76,7 @@ class CompatTests(unittest.TestCase):
                 self.assertCode('PARTITION_INVALID', self.mutate(self.v4, lambda v: v.update(chapters=chapters)))
 
     def test_km101_requires_current_schema(self):
-        self.assertEqual(km101(self.v4, self.source)['analysis_kind'], 'chapters_only')
+        self.assertEqual(km101(self.v4, self.source)['error_message'], '')
         for call in (km101, lambda r, s: saved_km101(None, r)):
             with self.assertRaises(DomainError) as caught:
                 call({'schema_version': 1}, self.source)
@@ -233,12 +85,21 @@ class CompatTests(unittest.TestCase):
     def test_saved_km101_requires_snapshot(self):
         import sqlite3
         db = sqlite3.connect(':memory:'); db.row_factory = sqlite3.Row
-        db.execute('CREATE TABLE analysis_requests (id TEXT, source_snapshot TEXT)')
+        db.execute('CREATE TABLE analysis_requests (id TEXT, source_snapshot TEXT, job_id TEXT)')
+        db.execute('CREATE TABLE summary_runs (job_id TEXT, state TEXT, summary_revision INTEGER, result TEXT)')
         with self.assertRaises(DomainError) as caught:
             saved_km101(db, self.v4)
         self.assertEqual(caught.exception.code, 'SNAPSHOT_INVALID')
-        db.execute('INSERT INTO analysis_requests VALUES (?,?)', (self.v4['request_id'], self.source.model_dump_json()))
-        self.assertEqual(saved_km101(db, self.v4)['analysis_kind'], 'chapters_only')
+        db.execute('INSERT INTO analysis_requests VALUES (?,?,?)', (self.v4['request_id'], self.source.model_dump_json(), 'j'))
+        self.assertEqual(saved_km101(db, self.v4)['summary_all_text'], '')
+        from backend.app.summary_context import chapter_digest
+        current = json.dumps(dict(summary='요약 문단', tags=['태그'],
+                                  diagnostics=dict(chapter_hash=chapter_digest(self.v4['chapters']))))
+        db.execute("INSERT INTO summary_runs VALUES ('j','completed',1,?)", (current,))
+        db.execute("INSERT INTO summary_runs VALUES ('j','completed',2,?)", (json.dumps(dict(summary='낡음', tags=[], diagnostics=dict(chapter_hash='x'))),))
+        self.assertEqual(saved_km101(db, self.v4)['summary_all_text'], '')   # 최신 완료 요약의 목차 해시가 다르면 빈 값
+        db.execute('DELETE FROM summary_runs WHERE summary_revision=2')
+        self.assertEqual(saved_km101(db, self.v4)['tag_all_text'], ['태그'])
 
 
 class FakeTokenizer:

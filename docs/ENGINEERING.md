@@ -151,7 +151,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
 | 묶음·다운로드 | `batch_routes.py`, `batch_download*.py`, `batch_export_plan.py`, `download_names.py`, `history.py`, `reset_jobs.py`, `workflow_status.py` |
-| 목차 | `analysis_embedding.py`(Harrier), `analysis_boundaries.py`(전역 DP), `analysis_refinement.py`(v6 경계 보정), `analysis_generation.py`·`analysis_topics.py`(제목), `analysis_model*.py`(llama.cpp), `analysis_service.py`(요청·실행)·`analysis_status.py`(화면 상태 판정)·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`(결과 조립·km101 투영), `analysis_exports.py`, `analysis_routes.py` |
+| 목차 | `analysis_embedding.py`(Harrier 창 임베딩), `analysis_anchor.py`(reference 방식 계획: 압축 텍스트·Tier·청크·anchor 매칭·LABEL·REFINE·REBALANCE·자막 snap), `analysis_topics.py`(단계·체크포인트·검증), `analysis_model*.py`(llama.cpp), `analysis_service.py`(요청·실행)·`analysis_status.py`(화면 상태 판정)·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`(결과 조립·km101 투영), `analysis_exports.py`, `analysis_routes.py` |
 | 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py` |
 
 ### 4.2 프런트엔드 (`frontend/`)
@@ -193,9 +193,9 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 단일 Worker가 영상 하나를 끝까지 처리한 뒤 다음 영상을 시작한다.
 
 1. 음성 인식
-2. 목차 경계
-3. 목차 제목
-4. 전체 요약
+2. 목차 창 신호(Harrier)
+3. 목차 계획·제목·소제목·구간 요약(Qwen anchor)
+4. 전체 요약·키워드(Qwen)
 
 모델 자원 관리:
 - STT 모델은 목차 단계 전에 해제한다.
@@ -206,8 +206,8 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 처리 단계 4개의 이름(2026-11-01 개편, 사용자 지시): 음성 추출 / 자막 생성 / 목차 구성 / 내용 요약. 서버 처리 순서는 그대로이고 화면 판정만 바뀌었다(`progress-status.js`).
   - 음성 추출: 인식 모델 준비와 오디오 디코딩·음성 구간 검출(`processing_phase` `model_loading`·`audio_analysis`). 모델 준비를 여기에 넣어야 단계가 거꾸로 움직이지 않는다.
   - 자막 생성: 인식 창 진행과 저장(`transcription`·`saving`). 멈추거나 실패한 영상은 `progress>0`이면 이 단계로 본다.
-  - 목차 구성: 목차 경계 계산(`chapter_*`, 제목 단계 제외).
-  - 내용 요약: 목차별 제목 생성과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
+  - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외).
+  - 내용 요약: Qwen 목차 계획·제목·소제목·구간 요약과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
 - 상태 표시는 대기·진행 중·완료 세 가지뿐이다.
 - 처리 현황 제목 오른쪽에는 `#elapsed`만 표시한다(확정, 2026-10-30).
   - 처리 중에는 `경과 mm:ss`, 그 밖에는 작업 시작 전·일시중지됨·처리 종료·분석 미완료를 표시한다.
@@ -219,7 +219,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 일시중지와 실패:
 - 일시중지 요청 시점의 단계별 동작 (2026-10-31부터, 사용자 결정):
-  - **목차·제목·요약:** 바로 멈춘다. `Analyses.pause`·`Summaries.pause`가 llama-server를 닫아 생성 중인 요청을 끊고, 실행을 `cancelled`가 아니라 `queued`로 되돌린다. 재시작하면 체크포인트(경계·완료한 제목·목차 요약)부터 이어 한다.
+  - **목차·제목·요약:** 바로 멈춘다. `Analyses.pause`·`Summaries.pause`가 llama-server를 닫아 생성 중인 요청을 끊고, 실행을 `cancelled`가 아니라 `queued`로 되돌린다. 재시작하면 체크포인트(창 신호·완료한 목차)부터 이어 한다.
   - **음성 인식:** 지금 디코딩 중인 30초 창이 끝나면 멈춘다(보통 수 초). 처음 오디오 디코딩·모델 로딩 중이면 그 단계가 끝날 때까지 기다린다.
   - 실행이 실제로 멈출 때까지 묶음은 `stop_requested`(일시중지 처리 중)다. Worker가 멈춘 뒤 `finish_batch`로 `stopped`를 확정한다(묶음 처리 중이든, 큐로 들어온 단독 목차·요약 실행이든).
   - 일시중지·초기화 중인 묶음의 대기 실행은 Worker가 시작하지 않는다. claim할 때 묶음 상태를 확인한다.
@@ -319,50 +319,38 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ## 7. 목차와 전체 요약
 
-### 7.1 목차 (구현, schema v4 / `chapters_only`)
-처리 순서는 다음과 같다.
-1. 자막 snapshot을 만든다.
-2. Harrier 270M으로 여러 문맥 크기(2/4/8/16)를 임베딩한다.
-3. Python 전역 DP로 경계를 정한다.
-   - 최소 600자·30초, 최대 1,500단위·12목차
-4. v6 경계 보정을 한다.
-   - 내부 경계 ±30초 안의 실제 자막 시작점을 최대 8후보, 양쪽 180자 문맥으로 비교한다.
-   - 근거가 약하면 기존 경계를 유지하고 검토 표시를 남긴다.
-5. Qwen3.5-4B로 확정된 `chapter_id`마다 제목을 만든다. Qwen은 경계를 만들거나 바꾸지 않는다.
+### 7.1 목차 (구현, schema v5 / `anchor_chapters`, 2026-11-01 reference 방식으로 교체)
+reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이다(사용자 확정: 슬라이딩 창 임베딩 비교로 의심 구간을 고르고 LLM이 판단해 나눈다). 모듈은 `analysis_anchor.py`(계획)·`analysis_topics.py`(단계·체크포인트·검증)다. 처리 순서:
+1. 자막 snapshot을 만든다. 단어 시각은 인식 직후(revision 0)에만 인식 원본(`recognition_originals`)의 것을 쓰고, 사용자가 저장한 자막은 줄 문구를 시간에 비례해 어절로 나눈다(고친 문구가 제목·요약에 반영되게).
+2. **창 신호(Harrier):** 영상 길이별 창(30분 미만 30초, 2시간 미만 60초, 그 외 90초)을 15초 간격으로 임베딩해 이웃 창 유사도의 TextTiling depth 점수를 만든다. 단어 10개 이하·60초 미만이면 없음. 진행률 .25 체크포인트.
+3. **압축 텍스트·Tier·청크(Qwen 입력):** 10초마다 `[HH:MM:SS] 텍스트` 줄로 압축하고, 영상 길이(10/30분)와 압축 길이(4,000/12,000자)로 T1~T3를 정한다. 압축 텍스트가 5,000자를 넘는 청크는 신호가 센 곳(간격 180초 이상)에서 둘로 나눈다(최대 12청크). reference의 T1 70,000자 상한은 Qwen 문맥(8,192)에 들어가지 않아 쓰지 않는다.
+4. **PLAN:** 청크마다 Qwen에 압축 텍스트·권장 구간 수(T1 2~6, T2/T3 청크 길이별 1~3)·**임베딩 경계 후보 시각(상위 8개)**을 주고 "각 구간 시작 발화의 첫 6~10단어"(anchor_text)를 JSON 스키마로 받는다. 후보를 프롬프트에 넣는 것은 reference 현 코드에 없던 부분이다.
+5. **anchor → 시각:** anchor를 단어 목록에서 6~10단어 창 퍼지 매칭(difflib, 유사도 .80 이상)으로 찾아 그 단어의 시작 시각을 경계로 쓴다. 첫 anchor는 청크 시작에 고정, 못 찾은 anchor는 이웃 사이 균등 분할, 모든 경계는 다음 단어 시작으로 snap, 30초보다 가까운 경계는 버린다.
+6. **LABEL:** 구간마다 원문 전체를 주고 제목(20자)·소제목 2~4개·구간 요약(150자)을 JSON 스키마로 받는다. 제목이 비었거나 원문에 없는 숫자·한자·번역이면 실패 대신 원문 첫 문장 20자로 대체한다(reference와 같은 대체 규칙).
+7. **REFINE(T3만)·REBALANCE:** 청크 경계 ±60초의 이음매는 병합/경계 이동을 Qwen에 묻는다. 평균 × .5 미만 구간은 인접 구간과 합치고, 평균 × 1.8 초과이면서 15분 넘는 구간은 신호가 센 곳에서 나눈다(최대 3회). 경계가 바뀐 구간만 다시 LABEL 한다(reference는 전부 다시 요청).
+8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
+
+LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 재어 넘치면 입력 텍스트를 3/4씩 줄인다. 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
+
+설정은 `AnchorSettings`(`analysis_anchor.py`)에 있고 모두 지문에 들어간다. 환경변수로 바꾸지 않는다.
 
 출력과 호환:
-- 목차 파이프라인에서는 구간 요약·키워드·전체 요약을 만들지 않는다.
-- v4 이전(v1/v2/v3) 결과의 읽기 호환 코드는 2026-10-31에 삭제했다(사용자 결정). 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v4로 저장된다. 옛 행은 DB에 그대로 남는다.
+- 목차 결과 필드: `id, owned_segment_ids, source_segment_ids, start_ms, end_ms, title, subtitle[], summary`. 전체 요약·키워드는 요약 작업(7.2)의 몫이라 여기 없다.
+- v4(Harrier DP) 이하 결과의 읽기 호환은 없다. 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v5로 저장된다. 옛 행은 DB에 그대로 남는다.
 - 설정이 달라진 결과는 갱신 필요로 표시한다.
-- 내보내기: TXT, native JSON, 목차 VTT, ZIP.
-- `format=km101` v4 투영에는 대본·목차·시간 8개 필드만 있고 summary·tag 필드는 없다.
+- 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, ZIP.
+- `format=km101`은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식이다: 최상위 `tag_all_text[]`·`summary_all_text`·`error_message`·`local[1]`, `local[0]` 13필드(목차·시간표·`tag_text[]`·대본 4종·`summary`·ko2en 3종은 항상 ""), 시각은 초 단위 `HH:MM:SS`, 파일은 UTF-8 BOM·들여쓰기 4. 전체 요약·태그는 현재 목차 해시와 같은 완료 요약이 있을 때 채우고 없으면 ""·[]다. 필드 근거는 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md).
+- 화면은 아직 소제목·구간 요약을 그리지 않는다(후속). 검토 안내(diagnostics `title_scope`·`semantic_boundaries`)는 이 파이프라인이 만들지 않으므로 보이지 않는다.
 
-상세 설계와 검증 문서:
-- [HARRIER_QWEN35_DESIGN](HARRIER_QWEN35_DESIGN.md)
-- [CHAPTER_BOUNDARY_ALIGNMENT](CHAPTER_BOUNDARY_ALIGNMENT_20261027.md)
-- [목차 실측](audit/CHAPTERS_ONLY_20261023.md)
+검증(2026-11-01): 모델 대역 단위·계약 테스트(`test_analysis_topics`·`test_analysis_projection`·`test_analysis_chapters_only`·`test_analysis` 등) 통과. 실제 Qwen3.5-4B 스모크(`tests/run_analysis_smoke.py`, 합성 안전교육 자막 5줄·170초, 이 PC 16스레드): 완료 106초, 호출 4회(PLAN 1 + LABEL 3, 28·21·23·21초), prompt 1,698·completion 415 토큰, peak RSS 5.25GB. PLAN이 인용한 anchor 3개("작업 전에는 안전모와…", "이제 사고 발생 시 대응 절차를", "마지막으로 작업 후 정리입니다.")가 모두 실제 주제 전환 줄과 일치해 목차 3개(0~50초·70~125초·130~170초)가 자막 시작에 놓였고, 제목·소제목 3개·구간 요약이 모두 한국어로 채워졌다(결과는 `.state/analysis-smoke.json`, 호출 기록 `.state/analysis-smoke-qwen35-4b-q4-calls.jsonl`). **실영상(20·30분)으로는 아직 돌리지 않았다**(8.4). 실영상 판정 기준(실행 전 정의): anchor 매칭률(로그) 80% 이상, 구간 수가 권장 범위 안, km101 구조가 reference 파일과 동일, 호출 수·소요 시간 기록.
 
-### 7.2 전체 요약 (구현, v7, 외부 schema_version=1)
-- **생성 방식:** 공용 Qwen 프로세스가 목차별 내부 요약을 먼저 만들고, 그 결과를 한국어 3~10문장 한 문단으로 종합한다.
-- **긴 입력 처리:**
-  - 긴 목차는 자막 행·문장 경계로 나눠 요약한 뒤 합친다.
-  - 최종 입력이 길면 목차 요약 묶음을 단계적으로 종합한다.
-  - 원문 절단, 목차 생략, 검색 기반 선택은 하지 않는다.
-- **토큰 예산:** 입력 + 출력 1,500 + 안전 여유 256 토큰을 8,192 안에 맞춘다. 압축은 4단계, 요청은 64회, 원문은 200만 자까지로 제한한다.
-- **결과 거부 기준:**
-  - 내용 검증기(숫자·조건·어휘 정규식)로 결과를 거부하거나 보완 재생성하지 않는다.
-  - 응답 구조, 문맥 초과, 출력 잘림, 저장·취소 오류는 확인한다.
-- **저장과 표시:**
-  - 내부 요약은 체크포인트에만 보관한다.
-  - 자막 revision·해시·목차가 일치하는 요약만 현재 결과로 표시한다.
-  - 이전 리비전 기준으로 아직 시작하지 않은 대기 요청은 `stale`(갱신 필요)로 보고한다.
-  - 갱신을 요청하면 그런 대기 요청을 취소하고 새 요청으로 대체한다. 이미 실행 중인 요청만 취소 후 갱신(409)을 요구한다.
-- **오류 진단:**
-  - `.state/summary-errors.jsonl`에 단계·목차 ID·오류 코드·호출 시간·token 수를 기록한다. 자막과 응답 본문은 기록하지 않는다.
-  - 4MiB에서 회전하고 이전 3개를 보존한다.
-- **관측 (2026-10-26):** 246자막·3목차 영상에서 323초가 걸렸다. 모델 로딩은 7초, 관측한 최대 모델 RSS는 약 5.22GiB였다.
-- **한계:** 누락, 과잉 일반화, 원문 밖 생성이 생길 수 있다. 자동 생성 결과는 초안이며 원문과 대조해야 한다.
-- **상세:** [CHAPTER_SUMMARY](CHAPTER_SUMMARY_20261026.md)
+### 7.2 전체 요약 (구현, v8 reference cascade, 외부 schema_version=1)
+- **생성 방식:** 목차별 "제목 + 구간 요약" 목록과 영상 길이를 한 번에 넣어 전체 요약(200~500자 한 문단)과 태그 5~10개를 JSON 스키마로 받는다(reference `Summarizer` cascade 모드, 사용자 확정 2026-11-01). 요청은 1회다. 전문 전체를 넣는 direct 모드는 20분 넘는 영상에서 문맥을 넘어 쓰지 않는다.
+- **결과:** `summary`(문단), `tags`(키워드 목록, 중복·공백 제거), `diagnostics`(chapter_hash·문장 수·토큰 수 등). km101의 `summary_all_text`/`summary`와 `tag_all_text`/`tag_text`가 된다.
+- **한계:** 요약은 구간 요약에서만 만들어지므로 자막을 고쳐 저장한 뒤에는 목차를 갱신해야 고친 문구가 반영된다. 내용 검증기는 없다(형식만 검사). 영어 요약·영어 태그는 만들지 않는다.
+- **체크포인트:** 요청이 하나뿐이라 캐시가 없다. 지문·자막·목차 해시가 다른 체크포인트는 거부한다.
+- 이전(v7) 목차별 내부 요약 → 계층 축약 방식은 2026-11-01에 삭제했다(Git 이력, [docs/history](history/INDEX.md)).
+- **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다. 실영상 실측은 아직이다(8.4).
 - **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
 
 ## 8. 검증 상태
@@ -381,6 +369,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, reference 방식 목차·요약 교체 뒤):** Python unittest 712개 통과, 3 SKIP(삭제한 DP·계층 요약 테스트 제외, anchor 매칭·투영 테스트 추가). Node 단위 7 통과. Playwright와 실제 Qwen 실행은 돌리지 않았다.
 - **관측 (2026-11-01, 보안 검사를 순수 ASGI 미들웨어로 바꾼 뒤):** Python unittest 763개 통과, 3 SKIP. Playwright `playwright.config.cjs` 6, `whitebox-frontend` 52, `whitebox-shutdown` 2, `whitebox-upload` 2 통과. 격리 서버에서 파형 요청을 3초 뒤 끊자 디코딩 자식 프로세스가 0.23초 만에 끝났다.
 - **관측 (2026-11-01, 전체 감사 17~20번 수정 뒤):** Python unittest 762개 통과, 3 SKIP. Playwright `playwright.config.cjs` 6(실제 기록 관리 검사 포함), `whitebox-frontend` 52 통과.
   - `whitebox-frontend` 첫 실행에서 'review rendering'(라이트) 1건이 실패했다(`toBe(true)`가 false). 보고된 줄 번호가 다른 검사를 가리켜 어느 단계인지 확정하지 못했다. 그 검사만 다시 돌려 2/2, 전체를 다시 돌려 52/52 통과했다.
@@ -441,6 +430,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 작업 폴더를 옮기면 이어 하기(409)와 끝나지 않은 작업 초기화(503)가 막히던 문제(3.1). 회귀 테스트: `test_workspace_move.py`.
   - 자막 저장 트랜잭션이 실패하면 분할 판단 기록 파일만 남아, 그 영상은 다시 해도 원구간으로 저장되던 문제. 자막이 없음을 쓰기 잠금 안에서 확인한 뒤이므로 남은 기록은 덮어쓴다(`store.complete`). 회귀 테스트: `test_whitebox_core_store.py`의 `test_leftover_audit_from_failed_save_is_replaced`.
   - 위 회귀 테스트는 모두 고치기 전 코드에서 실패함을 확인했다.
+- 2026-11-01 교체(reference 방식 목차·요약): `test_summary_titles.py`·`test_analysis_refinement.py`와 DP·보정·제목 모듈 테스트를 삭제하고, anchor 매칭·투영·cascade 요약 테스트를 넣었다. Python unittest 712 통과·3 SKIP, Node 7, Playwright `whitebox-chapters` 2·`whitebox-frontend` 52 통과. 실제 Qwen 스모크는 7.1·7.2에 기록.
 - 2026-11-01 수정(전체 감사의 우선 항목 4개):
   - '서버 종료'가 실행 중인 묶음을 재시작·초기화할 수 없게 남기던 문제(3.2). 회귀 테스트: `test_whitebox_core_worker.py`의 `test_shutdown_mid_video_leaves_batch_restartable`(고치기 전 코드에서는 `interrupted`·전부 `failed`로 실패함을 확인).
   - 서버를 다시 켠 뒤 열린 화면의 저장이 모두 403으로 실패하던 문제(3.2). 회귀 테스트: `whitebox-frontend.spec.cjs`의 `api refreshes a stale token once after a server restart`. 실제 서버를 같은 DB로 다시 켠 뒤 저장해 '변경사항을 저장했습니다'를 확인했다(고치기 전: '앱 화면을 새로고침한 후 다시 시도해주세요').
@@ -484,6 +474,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 원인, 수정 내용, 검증은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절에 있다.
 
 ### 8.4 미검증 항목
+- reference 방식 목차·요약(7.1·7.2)의 실제 Qwen 실행: anchor 매칭률, 구간 수, 호출 수·시간. 모델 대역으로만 검증했다.
 - 다양한 실제 한국어 영상에서 목차 경계·제목·요약을 사람이 평가하는 작업
 - 세 Whisper 모델의 속도·메모리·품질 비교
 - 시스템 전체 최대 RAM, 대량 큐와 장시간 사용, 발열
@@ -499,7 +490,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
   - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
   - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
-- **reference 방법론 이식 (분석 완료 2026-11-01, 구현 전):**
+- **reference 방법론 이식 (1차 구현 2026-11-01, 실모델 검증 전):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 남은 것: 실제 Qwen 실측(8.4), 화면에 소제목·구간 요약 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
   - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).

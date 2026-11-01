@@ -22,7 +22,7 @@ from .analysis_validation import fail, validate_coverage
 from .json_text import compact_json
 
 # 목차 해시와 요약 입력에 쓰는 목차 필드
-CHAPTER_KEYS = ('id', 'title', 'owned_segment_ids', 'start_ms', 'end_ms')
+CHAPTER_KEYS = ('id', 'title', 'subtitle', 'summary', 'owned_segment_ids', 'start_ms', 'end_ms')
 
 
 def chapter_digest(chapters):
@@ -32,7 +32,7 @@ def chapter_digest(chapters):
 
 
 def prepare_chapters(source, chapters=None):
-    """목차를 검증해 [{id, title, owned_segment_ids, start_ms, end_ms, _source_revision}] 로 돌려준다.
+    """목차를 검증해 [{id, title, subtitle, summary, owned_segment_ids, start_ms, end_ms, _source_revision}] 로 돌려준다.
 
     입력: source - 고정 입력(자막), chapters - 저장 목차(없으면 측정용으로 "영상 전체" 한 목차를 만든다)
     실패: 필드·형식이 이상하거나 ID 중복, 원문 소유권 불일치 → SUMMARY_CHAPTERS_REQUIRED / PARTITION_INCOMPLETE
@@ -40,7 +40,8 @@ def prepare_chapters(source, chapters=None):
     if chapters is None:
         # 단독 평가 스크립트 호환용. 제품 서비스는 저장된 목차를 반드시 넘기며 이 합성 목차를 쓰지 않는다.
         rows = [row for row in source.segments if row.text.strip()]
-        chapters = [dict(id='chapter-001', title='영상 전체', owned_segment_ids=[row.id for row in rows],
+        chapters = [dict(id='chapter-001', title='영상 전체', subtitle=[], summary='',
+                         owned_segment_ids=[row.id for row in rows],
                          start_ms=rows[0].start_ms, end_ms=rows[-1].end_ms)] if rows else []  # W2: 빈 자막뿐이면 정해진 오류로
     if not isinstance(chapters, list) or not chapters:
         fail('SUMMARY_CHAPTERS_REQUIRED', '전체 요약에 사용할 목차와 제목을 먼저 준비해주세요.')
@@ -50,7 +51,8 @@ def prepare_chapters(source, chapters=None):
             item = {key: chapter[key] for key in CHAPTER_KEYS}
             item['_source_revision'] = chapter.get('_source_revision', source.source_revision)
             if (not isinstance(item['id'], str) or not item['id'] or not isinstance(item['title'], str)
-                    or not item['title'].strip() or not isinstance(item['owned_segment_ids'], list)):
+                    or not item['title'].strip() or not isinstance(item['owned_segment_ids'], list)
+                    or not isinstance(item['subtitle'], list) or not isinstance(item['summary'], str)):
                 raise ValueError()
             result.append(item)
         except (KeyError, TypeError, ValueError):

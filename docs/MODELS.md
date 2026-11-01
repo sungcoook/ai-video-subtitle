@@ -20,12 +20,12 @@
 
 ## 텍스트 분석
 
-경계는 Microsoft Harrier OSS v1 270M(MIT), 목차 제목과 영상 전체 요약은 **Qwen3.5-4B Q4_K_M(Apache-2.0) 하나를 공유**한다(사용자 결정, ENGINEERING 7.2). 구간(목차별) 요약과 키워드는 현재 생성하지 않는다. 알고리즘·추론 설정과 근거는 [HARRIER_QWEN35_DESIGN](HARRIER_QWEN35_DESIGN.md)을 따른다.
+목차 창 신호(임베딩)는 Microsoft Harrier OSS v1 270M(MIT), 목차 계획(anchor)·제목·소제목·구간 요약·전체 요약·키워드는 **Qwen3.5-4B Q4_K_M(Apache-2.0) 하나를 공유**한다(사용자 결정, ENGINEERING 7.2). 알고리즘·추론 설정과 근거는 [ENGINEERING](ENGINEERING.md) 7절을 따른다.
 
 | 역할 | 모델 | 고정 식별 | 위치 |
 |---|---|---|---|
-| 목차 경계 임베딩 | `microsoft/harrier-oss-v1-270m` | revision `31de22b673913c7d658c0f03f792d77c2dcf8ebd`, `model.safetensors` SHA256 `90933b68…cb51a` (536,221,640 B) | `models/harrier/` + `resource.json` |
-| 제목·전체 요약 | `Qwen/Qwen3.5-4B`, GGUF `unsloth/Qwen3.5-4B-GGUF` Q4_K_M | revision `e87f176479d0855a907a41277aca2f8ee7a09523`, SHA256 `00fe7986…ef11a4` (2,740,937,888 B) | `models/text-analysis/Qwen3.5-4B-Q4_K_M.gguf` + `resource.json` |
+| 목차 창 신호 임베딩 | `microsoft/harrier-oss-v1-270m` | revision `31de22b673913c7d658c0f03f792d77c2dcf8ebd`, `model.safetensors` SHA256 `90933b68…cb51a` (536,221,640 B) | `models/harrier/` + `resource.json` |
+| 목차 계획·제목·소제목·구간 요약·전체 요약·키워드 | `Qwen/Qwen3.5-4B`, GGUF `unsloth/Qwen3.5-4B-GGUF` Q4_K_M | revision `e87f176479d0855a907a41277aca2f8ee7a09523`, SHA256 `00fe7986…ef11a4` (2,740,937,888 B) | `models/text-analysis/Qwen3.5-4B-Q4_K_M.gguf` + `resource.json` |
 | 실행기 | llama.cpp `b11789` Windows CPU x64 `llama-server` | ZIP SHA256 `b99906dc…ed8f0` | `tools/llama/` |
 
 - 추론 설정: 문맥 8,192 토큰, 출력 예약 1,500, 여유 256, 제목 발췌 예산 2,800, temperature .2, top_p .8, top_k 20, presence .2, seed 42, thinking 끔(`analysis_model_spec.py` `DEFAULT_SPEC`). Harrier는 Transformers/PyTorch CPU float32, last-token pooling, L2 정규화.

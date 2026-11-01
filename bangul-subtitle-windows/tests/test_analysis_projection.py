@@ -1,16 +1,12 @@
 """
-test_analysis_projection.py - 목차 결과를 km101 JSON 으로 투영(projection)하는 계약.
+test_analysis_projection.py - km101 투영(analysis_compat.km101)의 필드·시각·교정 대본 계약.
 
 무엇을 고정하나:
-  1. 영상 하나당 local 항목 하나, 정확히 8개 필드. 목차(contents_text)와 타임라인(timeline_text)의 제목이 같다.
-     km101 JSON 은 BOM 없이 UTF-8 이고, 번역(ko2en) 필드가 없다.
-  2. 밀리초·1시간 넘는 시각·구간 사이 빈틈이 시각 문자열로 왕복해도 그대로다.
-  3. 교정 대본(*_correction)은 사용자가 실제로 저장한 revision 에서만 채우고, 결과와 다른 revision 이면 거부한다.
-  4. schema v4 결과에는 요약·키워드가 없고, v1 같은 옛 결과는 SCHEMA_UPGRADE_REQUIRED 로 거부한다.
-  5. 시간·소유 구간·요약·해시를 위조한 결과는 validate_result 가 거부한다.
-왜: km101 은 외부 시스템에 넘기는 고정 형식이다. 필드나 시각이 흔들리면 받는 쪽이 깨진다.
-
-가짜 객체: test_analysis_topics.Model(제목 모델 대역)과 source(합성 자막 입력)를 쓴다.
+  1. local 항목 하나·필드 13개(reference km101.json 과 같음), 목차와 타임라인의 제목·소제목이 같다, ko2en 은 빈 문자열.
+  2. 시각은 초 단위 'HH:MM:SS'(ms 반올림)이며 1시간 넘는 값도 자리수가 맞는다.
+  3. 저장된 revision 이면 원본·교정 대본이 따로 채워지고, 다른 revision 입력으로는 투영을 거부한다.
+  4. 옛 schema(v4 이하) 결과는 SCHEMA_UPGRADE_REQUIRED 로 거부한다.
+  5. 시간·소유 구간·전체 요약 섞임·해시를 위조한 결과는 validate_result 가 거부한다.
 """
 import copy
 import json
@@ -32,26 +28,28 @@ class ProjectionTests(unittest.TestCase):
         run = dict(id='run', analysis_revision=1, request_id='request', pipeline=PIPELINE_V2)
         return sample, assemble(sample, analyze(sample, model, lambda: None), run, {}, {})
 
-    def test_one_video_exact_fields_shared_titles_and_original_scripts(self):
-        """local 항목 하나·필드 8개, 목차와 타임라인 제목 일치, BOM·ko2en 없음."""
+    def test_one_video_exact_fields_shared_titles_and_empty_ko2en(self):
+        """local 항목 하나·필드 13개, 목차와 타임라인 제목·소제목 일치, ko2en 세 필드는 빈 문자열."""
         sample, result = self.fixture()
         value = km101(result, sample)
         self.assertEqual(len(value['local']), 1)
-        self.assertEqual(len(value['local'][0]), 8)
+        self.assertEqual(len(value['local'][0]), 13)
         local = value['local'][0]
         self.assertEqual(local['input_key'], 'test')
         self.assertEqual(local['input_name'], '합성')
         self.assertEqual(local['timestamp_script_correction'], '')
         self.assertEqual(local['full_script_correction'], '')
+        self.assertEqual(len(local['timeline_text']), 2)
         for content, timeline in zip(local['contents_text'], local['timeline_text']):
             self.assertEqual(content['main_title'], timeline['timeline_title'])
             self.assertEqual(content['subtitle'], timeline['timeline_subtitle'])
-        encoded = json.dumps(value, ensure_ascii=False).encode('utf-8')
-        self.assertFalse(encoded.startswith(b'\xef\xbb\xbf'))
-        self.assertNotIn('ko2en', encoded.decode())
+            self.assertIsInstance(timeline['timeline_summary'], str)
+        self.assertEqual([local[key] for key in ('ko2en_timestamp_script', 'ko2en_full_script', 'ko2en_summary')],
+                         ['', '', ''])
+        self.assertIsInstance(local['tag_text'], list)
 
-    def test_millisecond_hour_and_gaps_roundtrip(self):
-        """12.180초, 59.999초, 1시간 0.001초 같은 경계 시각이 문자열 왕복 후에도 같다."""
+    def test_second_rounding_hour_and_gaps_roundtrip(self):
+        """12.180초 → 00:00:12, 59.999초 → 00:01:00, 1시간 0.001초 → 01:00:00 처럼 초로 반올림한다."""
         value = source(['점검한다.', '정리한다.']).model_dump(mode='json')
         value['media']['duration_ms'] = 3601000
         for key in ('segments', 'recognition_original'):
@@ -59,10 +57,10 @@ class ProjectionTests(unittest.TestCase):
             value[key][1].update(start_ms=3600001, end_ms=3600909)
         sample, result = self.fixture(validate_source(value))
         timeline = km101(result, sample)['local'][0]['timeline_text']
-        self.assertEqual(clock_ms(timeline[0]['timeline_start']), 12180)
-        self.assertEqual(clock_ms(timeline[0]['timeline_end']), 59999)
-        self.assertEqual(timeline[1]['timeline_start'], '01:00:00,001')
-        self.assertEqual(clock_ms(timeline[1]['timeline_end']), 3600909)
+        self.assertEqual(timeline[0]['timeline_start'], '00:00:12')
+        self.assertEqual(timeline[0]['timeline_end'], '00:01:00')
+        self.assertEqual(timeline[1]['timeline_start'], '01:00:00')
+        self.assertEqual(clock_ms(timeline[1]['timeline_end']), 3601000)
 
     def test_saved_manual_only_correction_and_frozen_revision(self):
         """저장된 revision 이면 원본·교정 대본이 따로 채워지고, 다른 revision 입력으로는 투영을 거부한다."""
@@ -77,25 +75,24 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaises(DomainError):
             km101(result, validate_source(value))
 
-    def test_new_schema_has_no_summary_and_old_versions_need_upgrade(self):
-        """v4 결과·투영에 요약 필드가 없고, v1 결과는 SCHEMA_UPGRADE_REQUIRED 로 거부한다."""
+    def test_chapter_result_has_no_whole_summary_and_old_versions_need_upgrade(self):
+        """v5 결과에는 전체 요약·태그가 없고 목차에는 구간 요약이 있으며, v4 이하 결과는 SCHEMA_UPGRADE_REQUIRED 다."""
         sample, result = self.fixture()
-        self.assertEqual(result['schema_version'], 4)
+        self.assertEqual(result['schema_version'], 5)
         self.assertNotIn('summary', result)
-        self.assertNotIn('keywords', result)
-        self.assertNotIn('summary_all_text', km101(result, sample))
-        self.assertNotIn('summary', result['chapters'][0])
-        self.assertTrue(all('timeline_summary' not in item
-                            for item in km101(result, sample)['local'][0]['timeline_text']))
-        legacy = dict(schema_version=1, chapters=[dict(title='이전 제목', summary='이전 구간 요약')])
-        with self.assertRaises(DomainError) as error:
-            km101(legacy, sample)
-        self.assertEqual(error.exception.code, 'SCHEMA_UPGRADE_REQUIRED')
+        self.assertNotIn('tags', result)
+        self.assertIn('summary', result['chapters'][0])
+        self.assertIn('subtitle', result['chapters'][0])
+        for version in (1, 4):
+            legacy = dict(schema_version=version, chapters=[dict(title='이전 제목')])
+            with self.assertRaises(DomainError) as error:
+                km101(legacy, sample)
+            self.assertEqual(error.exception.code, 'SCHEMA_UPGRADE_REQUIRED')
 
     def test_mutated_time_ownership_summary_or_hash_rejected(self):
-        """끝 시각·소유 구간·요약 추가·해시 중 하나라도 바꾼 결과는 검증에서 거부한다."""
+        """끝 시각·소유 구간·전체 요약 추가·해시 중 하나라도 바꾼 결과는 검증에서 거부한다."""
         sample, result = self.fixture()
-        for key in ('time', 'ownership', 'summary', 'hash'):
+        for key in ('time', 'ownership', 'summary', 'hash', 'fields'):
             value = copy.deepcopy(result)
             if key == 'time':
                 value['chapters'][0]['end_ms'] += 1
@@ -105,6 +102,8 @@ class ProjectionTests(unittest.TestCase):
                 value['summary'] = '다른 문구'
             if key == 'hash':
                 value['snapshot_hash'] = 'f' * 64
+            if key == 'fields':
+                del value['chapters'][0]['subtitle']
             with self.subTest(key=key), self.assertRaises(DomainError):
                 validate_result(value, sample)
 

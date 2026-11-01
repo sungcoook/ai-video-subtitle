@@ -4,7 +4,7 @@ test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 �
 무엇을 고정하나:
   1. 영상 하나가 모든 단계를 끝낸 뒤에야 다음 영상의 STT 가 시작된다. 텍스트 모델은 동시에 하나만 올라와 있고,
      다음 STT 전에 반드시 내려간다. 인라인 실행이라 큐에 중복 작업을 넣지 않는다.
-  2. 화면 진행 표시(workflow_phase)는 chapter_waiting → chapter_boundaries → chapter_titles → summary_generation
+  2. 화면 진행 표시(workflow_phase)는 chapter_waiting → chapter_titles → summary_generation
      순서이며, 자막 완료(completed)와 전체 완료(workflow_completed)를 따로 센다.
   3. 목차 모델이 없으면 다음 영상을 기다리게 하고, 다시 시작해도 STT 를 반복하지 않는다.
      요청 뒤 설정이 바뀐(CONFIG_CHANGED) 목차 요청은 기다리지 않고 다음 영상으로 넘어간다.
@@ -37,16 +37,16 @@ from backend.app.worker import Worker
 from test_summary import Model
 
 
-ALL_STAGES = ('stt', 'boundaries', 'titles', 'chapter_note', 'summary')  # 영상 하나의 단계 순서
+ALL_STAGES = ('stt', 'plan', 'titles', 'summary')  # 영상 하나의 단계 순서(plan=anchor 인용, titles=LABEL)
 
 
 def phase_of(schema):
     """응답 스키마로 어느 단계의 생성 요청인지 판별한다."""
     properties = schema['properties']
-    if 'titles' in properties:
+    if 'segments' in properties:
+        return 'plan'
+    if 'title' in properties:
         return 'titles'
-    if 'note' in properties:
-        return 'chapter_note'
     return 'summary'
 
 
@@ -99,16 +99,6 @@ class VideoWorkflowTests(unittest.TestCase):
             model.start = start
             model.close = close
 
-        # ── 2. 임베딩: 경계 단계 기록 ──
-        encode = self.analyses.model.embedding.encode
-
-        def embed(texts, check):
-            self.events.append((self.current, 'boundaries'))
-            self.snapshots.append(self.snapshot())
-            return encode(texts, check)
-
-        self.analyses.model.embedding.encode = embed
-
         # ── 3. STT: 디코딩 없이 두 줄 자막 저장 ──
         def stt(job):
             self.assertFalse(self.resident, 'A text model must be released before the next STT')
@@ -135,7 +125,7 @@ class VideoWorkflowTests(unittest.TestCase):
         self.hook = fail
 
     def test_every_video_finishes_all_stages_before_next_stt(self):
-        """a 의 다섯 단계가 끝난 뒤 b 가 시작되고, 진행 표시 순서와 완료 집계가 맞는다."""
+        """a 의 네 단계가 끝난 뒤 b 가 시작되고, 진행 표시 순서와 완료 집계가 맞는다."""
         self.worker.batch(self.bid)
         self.assertEqual(self.events, [(job_id, phase) for job_id in ('a', 'b') for phase in ALL_STAGES])
         self.assertEqual(self.snapshot()['workflow_completed'], 2)
@@ -143,11 +133,10 @@ class VideoWorkflowTests(unittest.TestCase):
         self.assertTrue(self.worker.queue.empty(), 'Inline execution must not enqueue duplicate work')
         self.assertEqual(self.snapshots[0]['completed'], 1)  # 자막 완료 집계 계약은 그대로다.
         self.assertEqual(self.snapshots[0]['workflow_completed'], 0)
-        self.assertEqual([snapshot['jobs'][0]['workflow_phase'] for snapshot in self.snapshots[:5]],
-                         ['chapter_waiting', 'chapter_boundaries', 'chapter_titles',
-                          'summary_generation', 'summary_generation'])
-        self.assertTrue(all(snapshot['workflow_completed'] == 0 for snapshot in self.snapshots[:5]))
-        self.assertEqual(self.snapshots[5]['workflow_completed'], 1)
+        self.assertEqual([snapshot['jobs'][0]['workflow_phase'] for snapshot in self.snapshots[:4]],
+                         ['chapter_waiting', 'chapter_titles', 'chapter_titles', 'summary_generation'])
+        self.assertTrue(all(snapshot['workflow_completed'] == 0 for snapshot in self.snapshots[:4]))
+        self.assertEqual(self.snapshots[4]['workflow_completed'], 1)
         self.assertTrue(all(job['workflow_finished'] >= job['finished'] for job in self.snapshot()['jobs']))
 
     def test_model_missing_holds_next_video_and_resumes_without_repeating_stt(self):

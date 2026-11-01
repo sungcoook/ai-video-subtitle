@@ -7,13 +7,13 @@ test_analysis.py - 목차 생성의 API 수명주기·버전(stale) 판정·내�
   3. 완료된 요청을 다시 보내면 같은 결과를 돌려주고 모델을 다시 부르지 않는다(멱등).
   4. 자막을 저장하거나 모델 identity 가 바뀌면 결과는 '갱신 필요(stale)'가 되고 내보내기가 막힌다.
      생성 중에 저장이 끼어들면 완료된 결과는 revision 0 그대로 남고 stale 로 보인다.
-  5. TXT(BOM·CRLF)·JSON(schema v4)·VTT·km101(BOM 없음)·ZIP 은 같은 결과 하나(snapshot)를 공유한다.
-  6. 잘못된 커버리지·근거 없는 목차는 저장하지 않고 failed, 취소는 cancelled.
+  5. TXT(BOM·CRLF)·JSON(schema v5)·VTT·km101(BOM·들여쓰기 4, reference 형식)·ZIP 은 같은 결과 하나(snapshot)를 공유한다.
+  6. 모델이 엉뚱한 응답을 내도 anchor 가 없으면 목차 하나·대체 제목으로 완료되고(소유권은 항상 완전), 취소는 cancelled.
   7. 묶음 ZIP 은 영상마다 001_·002_ 폴더와 manifest 를 두고, 계획 이후 상태가 바뀌면 409 로 거부한다.
-  8. 제목 단계에서 실패해도 경계 체크포인트는 남아, 다시 하면 임베딩 없이 같은 프롬프트부터 이어 한다.
+  8. 목차 단계에서 실패해도 창 신호 체크포인트는 남아, 다시 하면 임베딩 없이 같은 프롬프트부터 이어 한다.
   9. 모델 자원이 없으면 waiting_resource 로 기다리고 자막 상태는 그대로다. 영상 삭제 시 목차 기록도 지워진다.
  10. 자동 실행: 영상마다 STT → 목차 순서로, 모두 같은 Worker 스레드에서 돈다.
- 11. 옛 schema(v1~v3) 결과는 읽지 않고 stale 로 숨기며, 다시 만들면 v4 가 된다(2026-10-31 결정).
+ 11. 옛 schema(v1~v4) 결과는 읽지 않고 stale 로 숨기며, 다시 만들면 v5 가 된다.
 왜: 결과 단위는 영상 한 개이며(AGENTS.md), 사용자가 고친 자막과 어긋난 목차가 최신처럼 내보내지면 안 된다.
 
 가짜 객체:
@@ -195,7 +195,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.store.result('a')['segments'][0]['saved_text'], '수정된 저장 자막입니다.')
 
     def test_txt_json_and_vtt_share_snapshot(self):
-        """TXT(BOM·CRLF)·JSON(v4, 요약 없음)·ZIP 안의 JSON·km101·VTT 가 같은 결과에서 나온다."""
+        """TXT(BOM·CRLF)·JSON(v5, 전체 요약 없음)·ZIP 안의 JSON·km101·VTT 가 같은 결과에서 나온다."""
         result = self.generate()['result']
         txt = self.client.get('/api/videos/a/analysis/download?format=txt')
         self.assertTrue(txt.content.startswith(b'\xef\xbb\xbf'))
@@ -204,13 +204,13 @@ class AnalysisTests(unittest.TestCase):
         json_response = self.client.get('/api/videos/a/analysis/download?format=json')
         self.assertEqual(json_response.status_code, 200)
         downloaded = json_response.json()
-        self.assertEqual(downloaded['schema_version'], 4)
+        self.assertEqual(downloaded['schema_version'], 5)
         self.assertEqual(downloaded['analysis_id'], result['analysis_id'])
         self.assertNotIn('summary', downloaded)
-        self.assertNotIn('summary_evidence', downloaded)
+        self.assertNotIn('tags', downloaded)
         self.assertTrue(downloaded['chapters'])
         self.assertEqual(set(downloaded['chapters'][0]),
-                         {'id', 'title', 'start_ms', 'end_ms', 'owned_segment_ids', 'source_segment_ids'})
+                         {'id', 'title', 'subtitle', 'summary', 'start_ms', 'end_ms', 'owned_segment_ids', 'source_segment_ids'})
 
         body = self.client.get('/api/videos/a/analysis/download?format=zip')
         with zipfile.ZipFile(io.BytesIO(body.content)) as archive:
@@ -221,20 +221,23 @@ class AnalysisTests(unittest.TestCase):
 
             self.assertEqual(len(names), 4)
             data = json.loads(member('.analysis.json'))
-            self.assertEqual(data['schema_version'], 4)
+            self.assertEqual(data['schema_version'], 5)
             self.assertEqual(data, downloaded)
-            compat = json.loads(member('.km101.json'))
+            compat = json.loads(member('.km101.json').decode('utf-8-sig'))
             self.assertEqual(len(compat['local']), 1)
             vtt = member('.vtt').decode()
             self.assertEqual(data['analysis_id'], result['analysis_id'])
             self.assertIn('00:00:02.000 --> 00:00:50.000', vtt)
 
-    def test_invalid_coverage_and_number_not_saved(self):
-        """자막 전체를 덮지 않는 목차 응답은 저장하지 않고 failed 다."""
+    def test_garbage_model_output_still_yields_one_fully_owned_chapter(self):
+        """스키마와 다른 응답이 와도 anchor 가 없으면 자막 전체를 소유한 목차 하나와 대체 제목으로 완료된다."""
         self.manager.model.generate = lambda *args: {'chapters': [
             {'end_index': 1, 'title': '작업', 'summary': '원문', 'source_indices': [1]}]}
-        self.request_and_wait()
-        self.assertEqual(self.manager.status('a')['status'], 'failed')
+        status = self.generate()
+        chapters = status['result']['chapters']
+        self.assertEqual(len(chapters), 1)
+        self.assertEqual(chapters[0]['title'], '작업 전 장비를 점검합니다')
+        self.assertEqual(chapters[0]['owned_segment_ids'], [row['id'] for row in self.store.result('a')['segments']])
 
     def test_cancel_running_work(self):
         """실행 중 취소하면 모델의 check() 에서 멈추고 cancelled 가 된다."""
@@ -288,25 +291,28 @@ class AnalysisTests(unittest.TestCase):
             self.assertTrue(any(name.startswith('002_') for name in names))
             self.assertEqual(len([name for name in names if name.endswith('.km101.json')]), 2)
 
-    def test_km101_download_uses_immutable_source_without_bom(self):
-        """km101 다운로드는 BOM 없음, 요약 없음, 교정 대본 비어 있음, 제목은 결과와 같다."""
+    def test_km101_download_uses_immutable_source_in_reference_format(self):
+        """km101 다운로드는 BOM 과 들여쓰기 4(reference 파일 형식), 요약 전이면 빈 요약·태그, 교정 대본 비어 있음, 제목은 결과와 같다."""
         result = self.generate()['result']
         response = self.client.get('/api/videos/a/analysis/download?format=km101')
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.content.startswith(b'\xef\xbb\xbf'))
-        value = response.json()
+        self.assertTrue(response.content.startswith(b'\xef\xbb\xbf'))
+        self.assertIn(b'\n    "local"', response.content)
+        value = json.loads(response.content.decode('utf-8-sig'))
         local = value['local'][0]
-        self.assertNotIn('summary_all_text', value)
-        self.assertNotIn('summary', local)
+        self.assertEqual(value['summary_all_text'], '')
+        self.assertEqual(value['tag_all_text'], [])
+        self.assertEqual(local['summary'], '')
         self.assertEqual(local['timestamp_script_correction'], '')
         self.assertEqual(local['contents_text'][0]['main_title'], result['chapters'][0]['title'])
+        self.assertEqual(local['timeline_text'][0]['timeline_start'], '00:00:02')
         json_download = self.client.get('/api/videos/a/analysis/download?format=json').json()
-        self.assertEqual(json_download['schema_version'], 4)
+        self.assertEqual(json_download['schema_version'], 5)
 
-    def test_old_schema_result_is_hidden_as_stale_and_regenerates_v4(self):
-        """2026-10-31: v1~v3 목차는 더 읽지 않는다. 옛 결과는 '갱신 필요'로 보이고 다시 생성하면 v4가 된다."""
+    def test_old_schema_result_is_hidden_as_stale_and_regenerates_v5(self):
+        """v1~v4 목차는 더 읽지 않는다. 옛 결과는 '갱신 필요'로 보이고 다시 생성하면 v5가 된다."""
         result = self.generate()['result']
-        legacy = {**result, 'schema_version': 3}
+        legacy = {**result, 'schema_version': 4}
         with self.store.connection() as db:
             # 실제 옛 결과처럼 파이프라인 이름과 설정 지문도 옛 값으로 바꾼다.
             db.execute(
@@ -320,7 +326,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertIsNone(status['result'])
         self.assertEqual(status['freshness'], 'stale')
         self.assertEqual(self.client.get('/api/videos/a/analysis/download?format=json').status_code, 409)
-        self.assertEqual(self.generate()['result']['schema_version'], 4)
+        self.assertEqual(self.generate()['result']['schema_version'], 5)
 
     def test_partial_batch_reports_analysis_exclusion_and_plan_change(self):
         """목차 없는 영상은 계획에서 제외로 세고, 계획 뒤 상태가 바뀌면 다운로드 요청은 409 다."""
@@ -337,8 +343,8 @@ class AnalysisTests(unittest.TestCase):
             'format': 'analysis', 'encoding': 'utf-8', 'plan_key': plan['plan_key'], 'allow_partial': True})
         self.assertEqual(response.status_code, 409)
 
-    def test_checkpoint_reuses_boundaries_after_title_failure(self):
-        """제목 단계 일시 실패 뒤 체크포인트에는 경계만 있고, 재시도는 임베딩 없이 같은 프롬프트로 시작한다."""
+    def test_checkpoint_reuses_signal_after_chapter_failure(self):
+        """목차 단계 일시 실패 뒤 체크포인트에는 창 신호만 있고, 재시도는 임베딩 없이 같은 프롬프트로 시작한다."""
         self.manager.cancel('a')
         source = self.settings.root / 'long.mp4'
         source.write_bytes(b'fixture')
@@ -366,7 +372,7 @@ class AnalysisTests(unittest.TestCase):
         with self.store.connection() as db:
             saved = json.loads(db.execute("SELECT checkpoint FROM analysis_runs WHERE job_id='long'").fetchone()[0])
         self.assertNotIn('chapters', saved, self.manager.status('long'))
-        self.assertIn('boundaries', saved)
+        self.assertIn('signal', saved)
 
         calls_before = len(attempts)
         embeddings_before = self.manager.model.embedding.calls
@@ -395,15 +401,8 @@ class AnalysisTests(unittest.TestCase):
             db.execute("DELETE FROM jobs WHERE id='a'")
             self.assertEqual(db.execute('SELECT count(*) FROM analysis_runs').fetchone()[0], 0)
 
-    def test_negative_or_unbacked_chapters_not_published(self):
-        """없는 자막 번호(99)를 근거로 든 목차 응답은 게시하지 않고 failed 다."""
-        self.manager.model.generate = lambda *args: {'chapters': [
-            dict(end_index=2, title='점검', summary='점검', source_indices=[99])]}
-        self.request_and_wait()
-        self.assertEqual(self.manager.status('a')['status'], 'failed')
-
     def test_automatic_analysis_runs_per_video_on_same_thread(self):
-        """묶음 시작 시 영상마다 STT → 목차 순서이며 네 단계 모두 같은 스레드에서 돈다."""
+        """묶음 시작 시 영상마다 STT → 목차(PLAN·LABEL) 순서이며 모두 같은 스레드에서 돈다."""
         events = []
 
         class ASR:
@@ -438,7 +437,7 @@ class AnalysisTests(unittest.TestCase):
                 response = client.post(f'/api/batches/{batch_id}/start', headers=headers, json={})
                 self.assertEqual(response.status_code, 200, response.text)
                 client.app.state.worker.queue.join()
-                self.assertEqual([kind for kind, _ in events], ['asr', 'analysis', 'asr', 'analysis'])
+                self.assertEqual([kind for kind, _ in events], ['asr', 'analysis', 'analysis'] * 2)
                 self.assertEqual(len({thread for _, thread in events}), 1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])
                 self.assertTrue(client.app.state.analyses.status('b')['available'])

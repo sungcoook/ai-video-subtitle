@@ -5,8 +5,9 @@ analysis_validation.py - 모델 출력과 목차 결과를 "기계적으로" 검
   - closed(): 모델 JSON이 정해진 구조·타입과 정확히 같은지 (여분 필드·형 변환 불허)
   - check_evidence(): 생성 문구의 숫자·단위·한자가 근거 원문에 실제로 있는지
   - validate_coverage(): 목차들이 원문 자막을 빠짐없이, 순서대로, 한 번씩 소유하는지
+  - korean(): 원문이 한국어면 생성 문구도 한국어인지(번역·새 문자 체계 금지)
 
-호출: analysis_generation(제목), analysis_topics(목차), analysis_boundaries, summary_context 등
+호출: analysis_topics(목차·제목), analysis_anchor(제목 검사), summary_context 등
 """
 import json
 import re
@@ -79,3 +80,22 @@ def validate_coverage(chapters, segments):
         # W21: 소유 구간이 빈 목차는 IndexError 대신 TIME_MISMATCH
         if not rows or chapter['start_ms'] != rows[0].start_ms or chapter['end_ms'] != rows[-1].end_ms:
             fail('TIME_MISMATCH', '목차 시각이 원문 소유 범위와 맞지 않습니다.')
+
+
+HANGUL = re.compile('[가-힣]')
+LATIN_WORD = re.compile('[A-Za-z]+')                       # 예: "API", "CPU"
+KANA_OR_CYRILLIC = re.compile('[぀-ヿЀ-ӿ]')   # 예: "ひらがな", "Привет"
+
+
+def korean(text, rows):
+    """원문이 한국어면 text 도 한국어여야 한다. 원문에 있던 영문 약어만 허용한다.
+
+    호출: analysis_topics.validate_new_chapters, analysis_anchor(제목 검사 → 실패 시 대체 제목)
+    실패: LANGUAGE_INVALID (번역·새 문자 체계 도입)
+    """
+    source = ' '.join(segment.text for segment in rows)
+    if HANGUL.search(source):
+        allowed = set(LATIN_WORD.findall(source))
+        if (not HANGUL.search(text) or KANA_OR_CYRILLIC.search(text)
+                or not set(LATIN_WORD.findall(text)).issubset(allowed)):
+            fail('LANGUAGE_INVALID', '제목과 요약은 번역 없이 한국어로 작성해야 합니다.')

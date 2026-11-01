@@ -3,10 +3,10 @@ analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) 
 
 전체 흐름에서의 위치:
   LlamaTextModel.embedding 으로 하나 만들어지고, analysis_topics.analyze 가 경계 계산 동안만 연다.
-  analysis_boundaries·analysis_refinement 가 encode(texts, check) 로 문맥 벡터를 받는다.
+  analysis_anchor.window_signal 이 encode(texts, check) 로 창 텍스트 벡터를 받는다.
   준비 파일은 prepare_analysis.py 가 models/harrier 에 내려받는다(추론 중 다운로드는 없다).
 
-원칙 (근거: docs/HARRIER_QWEN35_DESIGN.md "의미 분할 알고리즘과 근거" 2번, "생성·모델·메모리"):
+원칙 (근거: docs/history/HARRIER_QWEN35_DESIGN.md "의미 분할 알고리즘과 근거" 2번 — 임베딩 방식은 그대로다):
   1. 고정 snapshot(리비전·파일별 SHA256)을 처음 열 때 전부 확인한다. 파일 서명이 같으면 다시 하지 않는다.
   2. 공식 방식: float32, last-token pooling, L2 정규화. 양쪽 모두 "문서"라 검색 질의 지시문은 붙이지 않는다.
   3. 긴 문맥은 자르지 않는다. 토큰 한도(기본 512)를 넘으면 반으로 나눠 따로 인코딩하고,

@@ -6,7 +6,7 @@ analysis_model_spec.py - 목차 제목·전체 요약에 쓰는 Qwen GGUF 와 ll
   analysis_model.LlamaTextModel 이 같은 값으로 서버를 띄우고 문맥·출력 한도를 지킨다.
   spec.fingerprint 가 목차·요약 지문에 들어가므로, 값을 바꾸면 기존 결과가 "갱신 필요"로 표시된다.
 
-근거: docs/HARRIER_QWEN35_DESIGN.md "생성·모델·메모리", docs/QWEN4B_SUMMARY_INTEGRATION_20261025.md
+근거: docs/history/HARRIER_QWEN35_DESIGN.md "생성·모델·메모리", docs/QWEN4B_SUMMARY_INTEGRATION_20261025.md
   (context 8192 / source 2800 / output 1500 / seed 42, 제목과 요약이 같은 4B 모델을 공유)
 """
 from dataclasses import asdict, dataclass
@@ -26,7 +26,7 @@ class AnalysisModelSpec:
     """가중치 식별(저장소·리비전·파일·크기·SHA256)과 추론 한도·샘플링.
 
     context_tokens      - llama-server 문맥 크기(-c)
-    source_token_budget - 제목 생성 한 요청의 원문 발췌 토큰 예산(analysis_generation)
+    source_token_budget - 예전 제목 발췌 예산(지금은 지문에만 남는다. analysis_anchor 는 문맥 전체 예산을 쓴다)
     max_output_tokens   - 출력 예약, safety_tokens - 템플릿 오차 여유
     """
     spec_id: str

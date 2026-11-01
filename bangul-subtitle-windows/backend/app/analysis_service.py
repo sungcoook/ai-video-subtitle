@@ -6,7 +6,7 @@ analysis_service.py - 영상별 목차 생성 요청을 저장하고, 단일 Wor
      가 "목차 요청(pending)"을 남긴다(store.analysis_registration 이 그 훅이다).
   2. Worker 가 영상 하나의 STT 를 마치면 _finish_video → Analyses.recover(job_id, enqueue=False) 로
      요청을 실행 행(analysis_runs, queued)으로 바꾸고 바로 execute() 를 부른다.
-  3. execute() → analysis_topics.analyze (Harrier 경계 → Qwen 제목) → analysis_compat.assemble 로 결과 검증
+  3. execute() → analysis_topics.analyze (Harrier 창 신호 → Qwen anchor 목차·제목·소제목·요약) → analysis_compat.assemble 로 결과 검증
      → analysis_runs.result 에 저장. 화면은 analysis_status.current() 로 읽는다.
   사용자가 "목차 생성/갱신"을 누르면 POST /api/videos/{id}/analysis → request() 가 새 요청을 남긴다.
 
@@ -368,8 +368,12 @@ class Analyses:
         """목차를 만들고(경계→제목) 측정치를 붙여 검증된 결과 사전을 돌려준다."""
         before = dict(getattr(self.model, 'metrics', {}))
         check()
+        # 단어 시각은 불변 인식 원본에만 있다(snapshot 에는 없다). 원본은 트리거로 바뀌지 않으므로 실행 시점에 읽어도 같다.
+        with self.store.connection() as db:
+            raw = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (run['job_id'],)).fetchone()
         payload = analyze(
-            source, self.model, check, checkpoint=json.loads(run['checkpoint']),
+            source, self.model, check, words=json.loads(raw['content']) if raw else None,
+            checkpoint=json.loads(run['checkpoint']),
             phase=lambda phase: self._update(run_id, phase=phase),
             save=lambda state, progress: self._update(run_id, checkpoint=stored_json(state),
                                                       progress=progress, phase='chapters'))

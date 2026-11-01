@@ -215,7 +215,7 @@ def validate_output(pipeline, output):
     if not isinstance(output, dict):
         raise DomainError('평가 출력 형식이 유효하지 않습니다.', 409)
     if pipeline == 'topics_v3':
-        if output.get('analysis_kind') != 'chapters_only' or not output.get('chapters'):
+        if output.get('analysis_kind') != 'anchor_chapters' or not output.get('chapters'):
             raise DomainError('목차 평가 출력 형식이 유효하지 않습니다.', 409)
     elif (set(output) != {'summary'} or not isinstance(output['summary'], str)
             or not output['summary'].strip()):

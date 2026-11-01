@@ -1,34 +1,36 @@
 """
-test_analysis_topics.py - Harrier 경계 + Qwen 제목 파이프라인(analysis_topics.analyze)의 회귀 계약.
+test_analysis_topics.py - Harrier 창 신호 + Qwen anchor 목차 파이프라인(analysis_topics.analyze, analysis_anchor)의 회귀 계약.
 
 무엇을 고정하나:
-  1. 목차 경계는 임베딩(Harrier) 점수와 DP 최적화만으로 정해지고, 제목 모델(Qwen)은 경계를 바꿀 수 없다.
-  2. 제목 응답은 chapter_id 로만 짝지어진다(순서가 뒤집혀도, 모르는·중복·누락 id 가 와도 분할은 그대로).
-  3. 체크포인트로 이어 할 때 소유 구간을 다시 검증하고, 임베딩·제목 호출을 건너뛴다.
-  4. 숫자·단위·한자 검증(analysis_validation): 원문에 없는 한자를 섞은 문장은 거부한다.
-  5. 결과에는 요약 필드가 없다(목차 전용, analysis_kind='chapters_only').
+  1. 경계는 모델이 인용한 anchor 문장을 단어 시각에서 찾아 정하고, 항상 자막 시작으로 옮겨져 소유권이 완전하다.
+  2. 구간마다 제목·소제목·구간 요약이 붙는다. 검사에 걸리는 제목(원문에 없는 한자 등)은 실패 대신 원문 첫 문장으로 대체된다.
+  3. 체크포인트로 이어 할 때 소유 구간을 다시 검증하고, 임베딩·모델 호출을 건너뛴다.
+  4. 숫자·단위·한자 검증(analysis_validation)과 anchor 퍼지 매칭·균등 분할 대체·설정 지문.
+  5. 결과에는 전체 요약·키워드가 없다(analysis_kind='anchor_chapters'), 그것은 summary 의 몫이다.
 
 가짜 객체:
   Embedding - Harrier 임베딩 모델을 흉내 낸다. 주어진 벡터(없으면 모두 같은 벡터)를 돌려주고
               호출 횟수(calls)와 처리한 문장 수(metrics['texts'])를 센다.
-  Model     - 목차 파이프라인의 텍스트 모델(Qwen)을 흉내 낸다. 프롬프트의 '자료:' JSON 을 읽어
-              제목 응답(titles)이나 근거 문장 응답(claims)을 결정적으로 만든다.
+  Model     - 텍스트 모델(Qwen)을 흉내 낸다. PLAN 요청이면 압축 텍스트 줄에서 anchor 를 인용하고
+              (split=True 면 줄마다, 아니면 첫 줄만), LABEL 요청이면 결정적 제목·소제목·요약을 돌려준다.
+              invalid 가 참이면 제목에 원문에 없는 한자를 섞는다(검사 실패 → 대체 제목).
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다:
   source, Embedding, Model (test_analysis, test_analysis_chapters_only, test_analysis_projection,
-  test_analysis_refinement, test_analysis_requests, test_summary, run_summary_cpu, run_summary_quality,
-  run_whitebox_chapters_browser)
+  test_analysis_requests, test_summary, run_summary_cpu, run_summary_quality, run_whitebox_chapters_browser)
 """
 from copy import deepcopy
 from dataclasses import replace
-import json
+import re
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from backend.app.analysis_anchor import (AnchorSettings, Word, apply_anchors, find_anchor, snap_to_cues,
+                                         words_from_cues)
 from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.analysis_schema import validate_source
-from backend.app.analysis_topics import analyze, fingerprint
-from backend.app.analysis_boundaries import BoundarySettings, detect_boundaries
+from backend.app.analysis_topics import ANALYSIS_KIND, analyze, fingerprint
 from backend.app.analysis_validation import numbers, check_evidence
 from backend.app.errors import DomainError
 
@@ -75,19 +77,24 @@ class Embedding:
         check()
         self.metrics['texts'] = self.metrics.get('texts', 0) + len(texts)
         if self.vectors is not None:
-            return self.vectors
+            return [self.vectors[index % len(self.vectors)] for index in range(len(texts))]
         return [[1., 0.] for _ in texts]
 
     def close(self):
         self.closed = True
 
 
+# 합성 자막은 몇 십 초뿐이라 reference 의 분 단위 간격·길이 제한을 끈다.
+TEST_SETTINGS = AnchorSettings(min_boundary_gap_sec=1, min_chunk_gap_sec=1, rebalance_min_ratio=0,
+                               rebalance_max_ratio=1e9, rebalance_min_abs_sec=1e9)
+LINE = re.compile(r'^\[\d\d:\d\d:\d\d\] (.+)$', re.M)
+
+
 class Model:
     """목차 텍스트 모델(Qwen) 대역.
 
-    split=True 면 두 문장을 서로 다른 벡터로 주어 목차가 둘로 나뉜다.
-    invalid 가 참이면 제목 응답의 chapter_id 를 지어낸 값으로 바꾼다.
-    merge·compact 는 예전 호출자와의 호환을 위해 받기만 한다.
+    split=True 면 압축 텍스트 줄마다 anchor 를 인용해 자막마다 목차가 생긴다. 아니면 첫 줄만(목차 하나).
+    invalid 가 참이면 제목에 원문에 없는 한자를 섞는다. merge·compact·budget 은 예전 호출자와의 호환을 위해 받기만 한다.
     """
 
     spec = DEFAULT_SPEC
@@ -97,11 +104,9 @@ class Model:
         self.fingerprint = self.spec.fingerprint(2)
         self.calls = []
         self.invalid = 0
+        self.split = split
         self.embedding = Embedding([[1., 0.], [0., 1.]] if split else None)
-        self.boundary_settings = BoundarySettings(
-            unit_chars=1, unit_max_chars=420,
-            min_chapter_ms=0, min_chapter_chars=1, context_windows=(1,), depth_radius=1,
-        )
+        self.anchor_settings = TEST_SETTINGS
 
     def start(self, check):
         check()
@@ -115,29 +120,18 @@ class Model:
     def generate(self, prompt, schema, check):
         check()
         self.calls.append(prompt)
-        # 일본어 '資料:' 표지가 있으면 그것을, 아니면 한국어 '자료:' 표지 뒤의 JSON 을 읽는다.
-        if '資料:\n' in prompt:
-            payload = prompt.split('資料:\n')[-1]
-        else:
-            payload = prompt.split('자료:\n')[1]
-        data = json.JSONDecoder().raw_decode(payload)[0]
-        if 'titles' in schema['properties']:
-            return dict(titles=[
-                dict(chapter_id=('invented' if self.invalid else item['chapter_id']), title='안전 점검')
-                for item in data
-            ])
-        text = ' '.join(item['text'].split('.')[0] + '.' for item in data)
-        if len(text) > 1000:
-            text = data[0]['text'].split('.')[0] + '.'
-        return dict(claims=[dict(text=text, evidence_ids=[item['id'] for item in data])])
-
-
-def boundary_settings(**overrides):
-    """경계 검출 테스트용 최소 설정(모든 길이 제한을 끄고 창 하나만 쓴다)."""
-    values = dict(unit_chars=1, context_units=1, context_windows=(1,), depth_radius=1,
-                  min_chapter_ms=0, min_chapter_chars=1)
-    values.update(overrides)
-    return BoundarySettings(**values)
+        properties = schema['properties']
+        if 'segments' in properties:
+            lines = LINE.findall(prompt.split('[전사 텍스트]\n', 1)[1])
+            picks = lines if self.split else lines[:1]
+            return dict(segments=[dict(anchor_text=' '.join(line.split()[:8])) for line in picks])
+        if 'title' in properties:
+            text = prompt.split('[구간 텍스트]\n', 1)[1]
+            return dict(title='安全 점검' if self.invalid else '안전 점검', subtitle=['점검 절차', '정리 절차'],
+                        summary=text[:60])
+        if 'merge' in properties:
+            return dict(merge=False, new_anchor_text='')
+        raise AssertionError('Unexpected schema for the chapter model double')
 
 
 # ---------------------------------------------------------------------------
@@ -157,164 +151,142 @@ class TopicTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'UNSUPPORTED_SCRIPT')
         check_evidence('放入 금지', ['s1'], {'s1': SimpleNamespace(text='放入 금지라고 한다.')})
 
-    def test_qwen_cannot_set_boundaries_and_reversed_titles_map_by_id(self):
-        """제목 순서가 뒤집혀 와도 chapter_id 로 짝지으며, 경계는 임베딩이 정한 그대로다."""
+    def test_anchors_split_chapters_at_cue_starts_with_labels(self):
+        """anchor 가 자막마다 하나씩이면 자막마다 목차가 되고, 경계·소유·제목·소제목·요약이 모두 채워진다."""
         sample = source(['작업 전 점검한다.', '작업 후 정리한다.'])
         model = Model(split=True)
-        generate = model.generate
-
-        def reverse(prompt, schema, check):
-            value = generate(prompt, schema, check)
-            if 'titles' in value:
-                value['titles'].reverse()
-            return value
-
-        model.generate = reverse
         result = analyze(sample, model, lambda: None)
+        self.assertEqual(result['analysis_kind'], ANALYSIS_KIND)
         self.assertEqual([chapter['owned_segment_ids'] for chapter in result['chapters']], [['s0'], ['s1']])
         self.assertEqual([chapter['start_ms'] for chapter in result['chapters']], [0, 10000])
-        self.assertTrue(all('summary' not in chapter and 'key_facts' not in chapter
-                            for chapter in result['chapters']))
-        self.assertTrue(all('end_segment_id' not in prompt for prompt in model.calls))
-        self.assertNotIn('summary', result)
-        self.assertEqual(len(model.calls), 1)
-        self.assertTrue(model.embedding.closed)
+        self.assertEqual([chapter['end_ms'] for chapter in result['chapters']], [9000, 19000])
+        self.assertEqual([chapter['title'] for chapter in result['chapters']], ['안전 점검', '안전 점검'])
+        self.assertEqual(result['chapters'][0]['subtitle'], ['점검 절차', '정리 절차'])
+        self.assertIn('점검', result['chapters'][0]['summary'])
+        self.assertIn('정리', result['chapters'][1]['summary'])
+        self.assertTrue({'summary', 'tags', 'keywords'}.isdisjoint(result))
+        self.assertEqual(len(model.calls), 3)   # PLAN 1 + LABEL 2
+        self.assertIn('[임베딩 경계 후보', model.calls[0])
 
-    def test_single_topic_no_punctuation_short_and_blank_ownership(self):
-        """주제가 하나뿐이거나 문장부호·내용이 없는 자막도 목차 하나가 비지 않은 자막 전부를 소유한다."""
-        cases = (
-            ['짧은 안내'],
-            ['점검을 합니다', '전원을 끕니다', '도구를 정리합니다'],
-            ['점검한다.', ' ', '정리한다.'],
-        )
-        for texts in cases:
-            with self.subTest(texts=texts):
-                sample = source(texts)
-                result = analyze(sample, Model(), lambda: None)
-                self.assertEqual(len(result['chapters']), 1)
-                self.assertEqual(result['chapters'][0]['owned_segment_ids'],
-                                 [row.id for row in sample.segments if row.text.strip()])
+    def test_single_anchor_keeps_one_chapter_and_blank_cues_are_not_owned(self):
+        """anchor 가 하나면 목차 하나이며, 빈 자막은 어느 목차도 소유하지 않는다."""
+        sample = source(['점검한다.', '', '정리한다.'])
+        result = analyze(sample, Model(), lambda: None)
+        self.assertEqual(len(result['chapters']), 1)
+        self.assertEqual(result['chapters'][0]['owned_segment_ids'], ['s0', 's2'])
+        self.assertEqual(result['chapters'][0]['end_ms'], 29000)
 
-    def test_local_depth_detects_changes_and_merges_short_spans(self):
-        """벡터가 바뀌는 지점에서 나누고, 최소 길이보다 짧은 목차는 합친다."""
-        sample = source(['주제 설명입니다.'] * 9)
-        settings = boundary_settings()
-        vectors = [[1., 0., 0.]] * 3 + [[0., 1., 0.]] * 3 + [[0., 0., 1.]] * 3
-        chapters, diagnostics = detect_boundaries(sample, Embedding(vectors), lambda: None, settings)
-        self.assertEqual(diagnostics['selected_unit_offsets'], [3, 6])
-        self.assertEqual([len(chapter['owned_segment_ids']) for chapter in chapters], [3, 3, 3])
-        merged, _ = detect_boundaries(sample, Embedding(vectors), lambda: None,
-                                      replace(settings, min_chapter_ms=40000))
-        self.assertEqual(len(merged), 1)
+    def test_invalid_title_falls_back_to_first_sentence_instead_of_failing(self):
+        """원문에 없는 한자가 든 제목은 실패가 아니라 원문 첫 문장(20자)으로 대체된다."""
+        sample = source(['전원 차단 확인 전에는 손을 넣으면 안 됩니다.', '작업 뒤 도구를 정리합니다.'])
+        model = Model(split=True)
+        model.invalid = 1
+        result = analyze(sample, model, lambda: None)
+        self.assertEqual(result['chapters'][0]['title'], '전원 차단 확인 전에는 손을 넣으면...')
+        self.assertEqual(result['chapters'][1]['title'], '작업 뒤 도구를 정리합니다')
 
-    def test_global_optimizer_keeps_non_peak_boundaries_as_candidates(self):
-        """DP 최적화는 극대점이 아닌 경계도 후보로 남긴다."""
-        sample = source(['설명합니다.'] * 4)
-        vectors = [[1., 0.], [1., 0.], [0., 1.], [0., 1.]]
-        _, diagnostics = detect_boundaries(sample, Embedding(vectors), lambda: None, boundary_settings())
-        self.assertEqual(diagnostics['eligible_unit_offsets'], [1, 2, 3])
-
-    def test_similar_subtopics_do_not_force_a_chapter_count(self):
-        """주제가 같으면 목차 개수를 억지로 늘리지 않는다."""
-        sample = source(['장비 점검 설명입니다.'] * 6)
-        settings = BoundarySettings(unit_chars=1, min_chapter_ms=0, min_chapter_chars=1, context_windows=(1,))
-        result, _ = detect_boundaries(sample, Embedding([[1., 0.]] * 6), lambda: None, settings)
-        self.assertEqual(len(result), 1)
-
-    def test_checkpoint_revalidates_ownership_and_skips_embedding_and_titles(self):
-        """체크포인트로 이어 하면 임베딩·제목 호출이 없고, 위조된 소유 구간·다른 모델 지문은 거부한다."""
-        sample = source(['작업 점검한다.'])
+    def test_checkpoint_revalidates_ownership_and_skips_embedding_and_model(self):
+        """완료 체크포인트에서는 임베딩·모델 호출 없이 결과를 내고, 손상된 체크포인트는 거부한다."""
+        sample = source(['작업 전 점검한다.', '작업 후 정리한다.'])
         states = []
-        model = Model()
-        first = analyze(sample, model, lambda: None,
-                        save=lambda value, progress: states.append(deepcopy(value)))
-        resumed = Model()
-        second = analyze(sample, resumed, lambda: None, checkpoint=states[-1])
+        analyze(sample, Model(split=True), lambda: None,
+                save=lambda state, progress: states.append((deepcopy(state), progress)))
+        self.assertEqual([progress for _, progress in states], [.25, .9])
+        resumed = Model(split=True)
+        with patch.object(resumed, 'start', side_effect=AssertionError('unnecessary model start')):
+            result = analyze(sample, resumed, lambda: None, checkpoint=states[-1][0])
+        self.assertEqual(resumed.calls, [])
         self.assertEqual(resumed.embedding.calls, 0)
-        self.assertEqual(len(resumed.calls), 0)
-        self.assertEqual(first['chapters'], second['chapters'])
-
-        state = deepcopy(states[-1])
-        state['chapters'][0]['owned_segment_ids'] = ['invented']
-        with self.assertRaises(DomainError):
-            analyze(sample, Model(), lambda: None, checkpoint=state)
-
-        other = Model()
-        other.fingerprint = 'changed'
-        with self.assertRaises(DomainError):
-            analyze(sample, other, lambda: None, checkpoint=states[-1])
-
-    def test_unknown_duplicate_missing_title_ids_never_change_partition(self):
-        """제목 응답의 id 가 모르는 값·누락·경계 지정이면 실패하고, 중복은 단건 재시도로 복구한다."""
-        sample = source(['점검한다.', '정리한다.'])
-        for kind in ('unknown', 'duplicate', 'missing', 'boundary'):
-            model = Model(split=True)
-            original = model.generate
-
-            def broken(prompt, schema, check):
-                value = original(prompt, schema, check)
-                if 'titles' not in value:
-                    return value
-                titles = value['titles']
-                if kind == 'unknown':
-                    titles[0]['chapter_id'] = 'invented'
-                if kind == 'duplicate' and len(titles) > 1:
-                    titles[1]['chapter_id'] = titles[0]['chapter_id']
-                if kind == 'missing':
-                    value['titles'] = []
-                if kind == 'boundary':
-                    titles[0]['end_segment_id'] = 's1'
-                return value
-
-            model.generate = broken
-            if kind == 'duplicate':
-                result = analyze(sample, model, lambda: None)
-                self.assertEqual(len(result['chapters']), 2)  # 안전한 단건 제목 재시도로 복구된다.
-            else:
-                with self.subTest(kind=kind), self.assertRaises(DomainError):
-                    analyze(sample, model, lambda: None)
+        self.assertEqual(len(result['chapters']), 2)
+        # 신호만 있는 체크포인트: 임베딩은 건너뛰고 모델만 부른다
+        partial = Model(split=True)
+        analyze(sample, partial, lambda: None, checkpoint=states[0][0])
+        self.assertEqual(partial.embedding.calls, 0)
+        self.assertEqual(len(partial.calls), 3)
+        broken = dict(states[-1][0], chapters=[dict(states[-1][0]['chapters'][0], id='chapter-009')])
+        with self.assertRaises(DomainError) as error:
+            analyze(sample, Model(), lambda: None, checkpoint=broken)
+        self.assertEqual(error.exception.code, 'PARTITION_INVALID')
+        with self.assertRaises(DomainError) as error:
+            analyze(source(['다른 자막입니다.']), Model(), lambda: None, checkpoint=states[-1][0])
+        self.assertEqual(error.exception.code, 'CHECKPOINT_INCOMPATIBLE')
 
     def test_embedding_failure_and_cancellation_do_not_start_qwen(self):
-        """임베딩 단계에서 취소되거나 NaN 벡터가 나오면 제목 모델을 부르지 않는다."""
-        sample = source(['점검한다.', '정리한다.'])
+        """임베딩 오류·취소는 Qwen 을 띄우기 전에 그대로 올라온다."""
+        texts = [f'항목 {index}를 설명합니다.' for index in range(12)]
+        sample = source(texts)
         model = Model()
+        model.embedding.encode = lambda texts, check: (_ for _ in ()).throw(DomainError('임베딩 실패', 503))
+        with patch.object(model, 'start', side_effect=AssertionError('qwen started')):
+            with self.assertRaises(DomainError):
+                analyze(sample, model, lambda: None)
 
         def cancel():
             raise InterruptedError()
 
         with self.assertRaises(InterruptedError):
-            analyze(sample, model, cancel)
-        self.assertEqual(model.calls, [])
+            analyze(sample, Model(), cancel)
 
-        model.embedding = Embedding([[float('nan'), 0.], [0., 1.]])
+    def test_config_fingerprint_changes_with_settings_and_models(self):
+        """anchor 설정·임베딩 지문·모델 지문 중 하나라도 다르면 설정 지문이 다르다."""
+        model = Model()
+        base = fingerprint(model)
+        model.anchor_settings = replace(TEST_SETTINGS, fuzzy_threshold=.9)
+        self.assertNotEqual(fingerprint(model), base)
+        model.anchor_settings = TEST_SETTINGS
+        model.embedding.fingerprint = 'other'
+        self.assertNotEqual(fingerprint(model), base)
+
+
+class AnchorMatchingTests(unittest.TestCase):
+    def setUp(self):
+        self.words = words_from_cues([
+            dict(start=0, end=10, text='오늘은 물 분자의 구조를 먼저 살펴보고 넘어가겠습니다'),
+            dict(start=10, end=20, text='다음으로 수돗물 정수 과정의 단계를 하나씩 설명하겠습니다'),
+        ])
+
+    def test_words_are_spread_evenly_when_timestamps_are_missing(self):
+        self.assertEqual(len(self.words), 14)
+        self.assertEqual(self.words[0].word, '오늘은')
+        self.assertAlmostEqual(self.words[0].end, 10 / 7)
+        self.assertAlmostEqual(self.words[7].start, 10.0)
+        with_times = words_from_cues([dict(start=0, end=1, text='가 나', words=[dict(word='가', start=0, end=.4),
+                                                                              dict(word='나', start=.5, end=1)])])
+        self.assertEqual([w.start for w in with_times], [0, .5])
+
+    def test_exact_fuzzy_and_missing_anchors(self):
+        settings = AnchorSettings()
+        index, score = find_anchor('다음으로 수돗물 정수 과정의 단계를 하나씩', self.words, 0, settings)
+        self.assertEqual(index, 7)
+        self.assertGreaterEqual(score, .99)
+        index, score = find_anchor('다음으로 수돗물 정수과정의 단계을 하나씩', self.words, 0, settings)   # 오타·띄어쓰기
+        self.assertEqual(index, 7)
+        index, _ = find_anchor('전혀 다른 문장이 여기에 있습니다 정말로', self.words, 0, settings)
+        self.assertIsNone(index)
+        self.assertEqual(find_anchor('짧음', self.words, 0, settings), (None, 0.0))
+
+    def test_failed_anchor_is_filled_evenly_and_snapped_to_next_word(self):
+        settings = AnchorSettings()
+        bounds = apply_anchors(['첫 발화', '전혀 다른 문장이 여기에 있습니다 정말로', '다음으로 수돗물 정수 과정의'],
+                               self.words, 0.0, 20.0, settings)
+        self.assertEqual(bounds[0], 0.0)
+        self.assertAlmostEqual(bounds[2], 10.0)
+        self.assertAlmostEqual(bounds[1], 40 / 7)   # 0 과 10 사이 균등 분할(5.0) → 다음 단어 시작(5.71)
+
+    def test_snap_to_cues_merges_boundaries_landing_on_the_same_cue(self):
+        rows = [SimpleNamespace(id=f's{i}', start_ms=i * 10000, end_ms=i * 10000 + 9000, text=f'문장 {i}입니다.')
+                for i in range(3)]
+        plans = [dict(start=0, end=11, title='가', subtitle=['a'], summary='x'),
+                 dict(start=11, end=21, title='나', subtitle=[], summary=''),
+                 dict(start=21, end=25, title='다', subtitle=['b'], summary='y'),
+                 dict(start=25, end=30, title='라', subtitle=[], summary='')]   # 남은 자막이 없어 버려진다
+        chapters = snap_to_cues(plans, rows)
+        self.assertEqual([c['owned_segment_ids'] for c in chapters], [['s0'], ['s1'], ['s2']])
+        self.assertEqual([c['title'] for c in chapters], ['가', '나', '다'])
+        self.assertEqual([c['start_ms'] for c in chapters], [0, 10000, 20000])
+        self.assertEqual(chapters[2]['id'], 'chapter-003')
         with self.assertRaises(DomainError):
-            analyze(sample, model, lambda: None)
-        self.assertEqual(model.calls, [])
-
-    def test_config_fingerprint_changes_with_thresholds(self):
-        """경계 임계값이 바뀌면 설정 지문이 달라지고, 진단의 임베딩 수치는 실행마다 따로 센다."""
-        first_model = Model()
-        second_model = Model()
-        second_model.boundary_settings = replace(second_model.boundary_settings, min_depth=.2)
-        self.assertNotEqual(fingerprint(first_model), fingerprint(second_model))
-
-        sample = source(['장비를 점검한다.', '도구를 정리한다.'])
-        first = analyze(sample, first_model, lambda: None)
-        second = analyze(sample, first_model, lambda: None)
-        self.assertEqual(first['diagnostics'][0]['embedding_metrics']['texts'], 2)
-        self.assertEqual(second['diagnostics'][0]['embedding_metrics']['texts'], 2)
-        self.assertEqual(first_model.embedding.metrics['texts'], 4)
-
-    def test_very_long_cue_has_only_title_and_original_times(self):
-        """토큰 예산을 넘는 긴 자막 한 줄도 원래 시간 그대로 목차 하나가 되고 요약 근거는 없다."""
-        sample = source(['장비 점검한다. ' * 500])
-        result = analyze(sample, Model(budget=400), lambda: None)
-        chapter = result['chapters'][0]
-        self.assertEqual(chapter['owned_segment_ids'], ['s0'])
-        self.assertEqual((chapter['start_ms'], chapter['end_ms']), (0, 9000))
-        self.assertEqual(result['analysis_kind'], 'chapters_only')
-        self.assertEqual(len(result['chapters']), 1)
-        self.assertNotIn('summary_evidence', result)
+            snap_to_cues(plans, [])
 
 
 if __name__ == '__main__':
