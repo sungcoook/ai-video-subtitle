@@ -94,8 +94,10 @@ class Checkpoints:
     def identity(self, job, options):
         """이 체크포인트를 이어 써도 되는 조건 묶음. 저장된 identity 와 하나라도 다르면 재개를 거부한다.
 
-        포함: 원본 파일 SHA-256·크기·경로, 모델 이름·revision·파일 크기·수정 시각,
+        포함: 원본 파일 SHA-256·크기, 모델 이름·revision·파일 크기·수정 시각,
               faster-whisper·CTranslate2 버전, 추론 옵션, 분할 방식·간격, prompt·분할 정책 이름
+        경로는 넣지 않는다. 작업 폴더를 옮기면 relocate_media 가 영상 경로를 고치는데, 경로가 다르다고
+        이어 하기를 거부해 처음부터 다시 인식해야 했다. 같은 파일인지는 SHA-256·크기로 확인한다.
         """
         from .file_safety import regular_media_file
         from .recognition_model import PROMPT_POLICY
@@ -112,7 +114,7 @@ class Checkpoints:
                     stat = path.stat()
                     files[name] = [stat.st_size, stat.st_mtime_ns]
         return dict(job_id=job['id'], batch_id=job['batch_id'], source_sha256=sha256_file(source),
-                    source_size=source.stat().st_size, source_path=str(source.resolve()),
+                    source_size=source.stat().st_size,
                     model=job.get('model_repo', job['model']), model_revision=job.get('model_revision'),
                     model_files=files, faster_whisper=version('faster-whisper'),
                     ctranslate2=version('ctranslate2'),
@@ -186,7 +188,8 @@ class Checkpoints:
             payload = dict(version=PAYLOAD_VERSION, identity=identity, status='initialized', cursor=0,
                            raw=[], prompt=[], original_boundary=0, chunks=[], audio_sha256=None)
             self.write(job['id'], payload)
-        elif payload['identity'] != identity:
+        elif {key: value for key, value in payload['identity'].items() if key != 'source_path'} != identity:
+            # 예전 체크포인트에 남은 source_path 는 비교하지 않는다(위 identity 설명).
             raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
         if payload['status'] != 'initialized':
             path = safe_directory(self.root, job['id']) / AUDIO_FILE

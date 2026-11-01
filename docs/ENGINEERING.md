@@ -93,6 +93,8 @@
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
 - 작업 폴더(`workspace/`)를 다른 위치로 옮겨도 된다. DB의 영상·MP4 경로는 절대 경로라, 서버 시작 때 `Store.relocate_media`가 옛 위치를 가리키는 경로를 새 위치로 고친다.
+  - 이어 하기 체크포인트는 원본 영상의 경로가 아니라 SHA-256·크기로 같은 파일인지 본다(2026-11-01). 예전 체크포인트에 남은 `source_path`는 비교하지 않는다.
+  - 끝나지 않은 작업 초기화 계획은 만들 때의 작업 폴더(`root`)를 함께 기록하고, 이어 갈 때 대상 경로를 지금 작업 폴더 기준으로 바꾼다. 바꾼 경로도 소유·링크 검사를 다시 거친다. `root`가 없는 예전 계획은 그대로 둔다.
   - 기록된 파일이 없고, 앱이 만든 폴더 구조(`uploads/<묶음>/<영상>/<이름>`, 옛 평면 `uploads/<영상>.<확장자>`, `outputs/<렌더>/subtitled.mp4`)대로 새 위치에 링크가 아닌 파일이 있을 때만 바꾼다.
   - 한계: 재개 체크포인트의 신원에는 원본 절대 경로가 들어 있어, 옮기기 전에 멈춘 영상은 재시작할 때 "처음부터" 확인을 받는다.
 
@@ -223,6 +225,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 기록 관리에서 휴지통으로 옮길 수도 있다. 일시중지 작업의 대기 목차·요약은 삭제를 막지 않고 그대로 두며, 복원 후 재시작하면 이어서 처리된다(`history.History.busy`).
 - 목차·요약의 일반 실패는 원문을 보존하고 다음 영상으로 넘어간다.
 - 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인).
+- 요청 뒤 설정이 바뀌어(CONFIG_CHANGED, 업데이트 뒤 재시작 등) 막힌 목차·요약 요청은 기다리지 않고 다음 영상으로 넘어간다(2026-11-01). 사용자가 다시 요청해야 풀리는 상태라, 기다리면 묶음이 영원히 '실행 중'이고 다른 시작·재시도도 409였다.
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
 
 ### 5.2 음성 인식 (구현)
@@ -370,6 +373,8 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-01, 전체 감사 다음 항목 4개 수정 뒤):** Python unittest 755개 통과, 3 SKIP. Playwright `whitebox-editor` 4(새 2건 포함), `whitebox-frontend` 50, `playwright.config.cjs` 6 통과.
+  - `theme.spec`은 첫 실행에서 1건 실패했다('테마 전환 중 결과 요청 없음' 검사에 목차·요약 상태 조회 GET 2건이 걸림). 다시 돌린 3번은 모두 통과했다. 목차·요약 칸이 자기 주기로 상태를 다시 묻는 시점이 전환 창에 겹친 것으로 보며, 이번 수정과 관계없는 시간 의존 검사다(원인은 확정하지 않음).
 - **관측 (2026-11-01, 전체 감사 우선 항목 4개 수정 뒤):** Python unittest 752개 통과, 3 SKIP. Playwright `whitebox-frontend` 50(새 4건 포함), `whitebox-shutdown` 2, `playwright.config.cjs` 6 통과.
   - 종료·파형 회귀 테스트는 고치기 전 코드에서 실패하는 것을 확인했다. 토큰 수정은 실제 서버를 같은 DB로 다시 켜서 확인했다(고치기 전: 새로고침 안내). 설치 검사 테스트는 고치기 전 코드로 돌려 보지 않았다.
   - 이 PC의 `.venv`에서 `windows_environment.py --check`: 첫 실행 51초(검사 후 표시를 남김), 두 번째 0.4초.
@@ -401,10 +406,6 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 8.3 알려진 결함
 - 미해결 결함(2026-11-01 전체 감사, 코드는 아직 바꾸지 않음):
-  - 구간 편집을 실행 취소한 뒤 저장하면 문구 수정이 빠진 빈 수정이 저장된다(`segment-editor.js` payload).
-  - 대기 중인 목차 요청이 CONFIG_CHANGED로 막히면 묶음이 다음 영상으로 넘어가지 않고 '실행 중'에 머문다(`worker.py` `_finish_video`).
-  - 작업 폴더를 옮기면 체크포인트(절대 경로 비교)와 끝나지 않은 작업 초기화 계획이 거부된다(`checkpoints.py` identity, `reset_jobs.py` manifest).
-  - 자막 저장 트랜잭션이 실패하면 분할 판단 기록 파일이 남아 그 영상은 다시 해도 자동 분할을 못 한다(`store.complete`).
   - 모델 기록 JSON 하나가 깨지면 작업 기록 목록 전체가 409다(`store.batches`).
   - MP4 일괄 다운로드를 취소하면 그 렌더가 '대기'로 남아 다음 MP4 요청이 '취소됨'으로 실패한다(`batch_download.py`).
   - 일괄 다운로드 상태 확인이 한 번 실패하면 영구 실패가 되고, 목차 칸은 첫 요청 실패 뒤 다시 시도하지 않는다(`batch-download.js`, `analysis.js`).
@@ -413,6 +414,12 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - Whisper 모델 파일을 `MODEL_MANIFEST.json` 해시와 비교하지 않고, 다운로드는 몇 초 끊기면 처음부터 다시 받는다(`download_models.py`).
   - 휴지통 작업의 파일은 지울 방법이 없다(이 PC 업로드 6.62GB 중 6.24GB).
   - `librosa`·`soynlp`는 어디서도 쓰지 않는데 설치된다(딸린 패키지 약 310MB).
+- 2026-11-01 수정(전체 감사의 다음 항목 4개):
+  - 구간 편집을 실행 취소한 뒤 저장하면 고친 문구가 빠진 빈 수정이 저장되던 문제. 구조 편집은 행의 저장 문구를 그때의 초안으로 바꿔 두므로, 저장 본문은 마지막 저장본(baseline)과 비교해 만든다(`segment-editor.js` payload). 회귀 테스트: `whitebox-editor.spec.cjs`의 `undoing every structure edit still saves the text edits`.
+  - 설정이 바뀐(CONFIG_CHANGED) 목차 요청 하나 때문에 묶음이 멈추던 문제(5.1). 회귀 테스트: `test_video_workflow.py`의 `test_config_changed_chapter_request_does_not_hold_the_batch`.
+  - 작업 폴더를 옮기면 이어 하기(409)와 끝나지 않은 작업 초기화(503)가 막히던 문제(3.1). 회귀 테스트: `test_workspace_move.py`.
+  - 자막 저장 트랜잭션이 실패하면 분할 판단 기록 파일만 남아, 그 영상은 다시 해도 원구간으로 저장되던 문제. 자막이 없음을 쓰기 잠금 안에서 확인한 뒤이므로 남은 기록은 덮어쓴다(`store.complete`). 회귀 테스트: `test_whitebox_core_store.py`의 `test_leftover_audit_from_failed_save_is_replaced`.
+  - 위 회귀 테스트는 모두 고치기 전 코드에서 실패함을 확인했다.
 - 2026-11-01 수정(전체 감사의 우선 항목 4개):
   - '서버 종료'가 실행 중인 묶음을 재시작·초기화할 수 없게 남기던 문제(3.2). 회귀 테스트: `test_whitebox_core_worker.py`의 `test_shutdown_mid_video_leaves_batch_restartable`(고치기 전 코드에서는 `interrupted`·전부 `failed`로 실패함을 확인).
   - 서버를 다시 켠 뒤 열린 화면의 저장이 모두 403으로 실패하던 문제(3.2). 회귀 테스트: `whitebox-frontend.spec.cjs`의 `api refreshes a stale token once after a server restart`. 실제 서버를 같은 DB로 다시 켠 뒤 저장해 '변경사항을 저장했습니다'를 확인했다(고치기 전: '앱 화면을 새로고침한 후 다시 시도해주세요').

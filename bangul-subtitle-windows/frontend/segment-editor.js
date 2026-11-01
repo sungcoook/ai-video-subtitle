@@ -124,9 +124,16 @@ window.SegmentEditor = (() => {
     }
   }
 
-  /** 저장 요청 본문: 구조가 바뀌었으면 전체 구간, 아니면 문구 변경 목록만. */
+  /**
+   * 저장 요청 본문: 구조가 바뀌었으면 전체 구간, 아니면 문구 변경 목록만.
+   * 문구는 baseline(마지막 저장본)과 비교한다. 구조 편집은 행의 saved_text 를 그때의 초안으로 바꿔 두므로
+   * 실행 취소로 구조가 처음과 같아지면 draftChanges()는 고친 줄을 놓쳐 빈 수정이 저장됐다.
+   */
   function payload() {
-    return structureChanged() ? { changes: [], segments: serialize() } : { changes: draftChanges() };
+    if (structureChanged()) return { changes: [], segments: serialize() };
+    if (!active()) return { changes: draftChanges() };
+    const saved = new Map(baseline.segments.map(segment => [segment.id, segment.saved_text]));
+    return { changes: rows().filter(segment => text(segment) !== saved.get(segment.id)).map(segment => ({ id: segment.id, text: text(segment) })) };
   }
 
   // ─── 검증 ───

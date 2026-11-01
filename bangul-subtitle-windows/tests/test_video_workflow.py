@@ -7,6 +7,7 @@ test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 �
   2. 화면 진행 표시(workflow_phase)는 chapter_waiting → chapter_boundaries → chapter_titles → summary_generation
      순서이며, 자막 완료(completed)와 전체 완료(workflow_completed)를 따로 센다.
   3. 목차 모델이 없으면 다음 영상을 기다리게 하고, 다시 시작해도 STT 를 반복하지 않는다.
+     요청 뒤 설정이 바뀐(CONFIG_CHANGED) 목차 요청은 기다리지 않고 다음 영상으로 넘어간다.
   4. 마지막 영상 제목 단계에서 일시정지하면 재시작 후 남은 요약만 한다. 일시정지 중에는 복구가 대기를 우회하지 못한다.
   5. 요약·제목 실패는 자막·목차를 지우지 않고 다음 영상으로 넘어가며 완료로 세지 않는다.
   6. 자막을 저장하면 그 영상은 결과를 다시 만들 때까지 완료에서 빠진다(chapter_stale).
@@ -162,6 +163,30 @@ class VideoWorkflowTests(unittest.TestCase):
         self.worker.batch(self.bid)
         self.assertEqual(sum(phase == 'stt' for _, phase in self.events), 2)
         self.assertEqual(self.snapshot()['workflow_completed'], 2)
+
+    def test_config_changed_chapter_request_does_not_hold_the_batch(self):
+        """a 의 목차 요청 뒤 설정 지문이 바뀌면(업데이트 뒤 재시작 등) a 는 사용자 재요청을 기다리게 두고 b 로 넘어간다.
+        예전에는 a 에서 영원히 기다려 묶음이 '실행 중'에 머물고 다른 시작·재시도도 409 였다."""
+        import backend.app.analysis_service as service_module
+        original = service_module.fingerprint
+        changed = {'on': False}
+        self.stub.stop()
+
+        def stt_then_change(job):
+            changed['on'] = False
+            self.current = job['id']
+            self.events.append((job['id'], 'stt'))
+            self.store.complete(job['id'], [dict(start=0, end=20, text='작업 전에 안전 점검을 합니다.'),
+                                            dict(start=25, end=50, text='작업 후 도구를 정리합니다.')])
+            changed['on'] = job['id'] == 'a'   # a 의 요청이 등록된 뒤 설정이 달라진 상황
+
+        with patch.object(service_module, 'fingerprint', lambda model: original(model) + ('-new' if changed['on'] else '')), \
+                patch.object(self.worker, '_process_job', side_effect=stt_then_change):
+            self.worker.batch(self.bid)
+        self.assertEqual([event for event in self.events if event[1] == 'stt'], [('a', 'stt'), ('b', 'stt')])
+        self.assertEqual(self.analyses.status('a').get('blocked_reason'), 'CONFIG_CHANGED')
+        self.assertEqual(self.store.batch(self.bid)['state'], 'completed')
+        self.assertEqual(self.snapshot()['workflow_completed'], 1)   # b 는 모든 단계를 끝냈다
 
     def test_pause_during_last_video_titles_resumes_only_remaining_summary(self):
         """b 제목 단계에서 일시정지하면 b 요약 전에 멈추고, 재시작 뒤 b 의 각 단계는 한 번씩만 돈다."""

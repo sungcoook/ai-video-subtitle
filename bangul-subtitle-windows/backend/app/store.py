@@ -643,7 +643,8 @@ class Store:
         주의:
           - 일시중지 요청이 경합할 수 있어 트랜잭션 안에서 상태를 다시 확인하고 JobStopped 를 던진다.
           - auto·adaptive 분할은 판단 기록(outputs/segmentation_metadata/<ID>.json)을 함께 남겨야
-            분할 결과를 쓴다. 기록 파일은 절대 덮어쓰지 않는다(이미 있으면 실패로 본다).
+            분할 결과를 쓴다. 이 영상의 자막이 없음을 쓰기 잠금 안에서 확인한 뒤 쓰므로, 이미 있는 기록은
+            롤백된 이전 시도가 남긴 것이라 덮어쓴다(예전에는 덮어쓰지 않아 그 영상은 다시 해도 원구간이었다).
             기록을 남기지 못하면(OSError·TypeError·ValueError) 분할하지 않은 원구간을 저장하고
             segmentation_note 로 사용자에게 알린다.
         """
@@ -672,11 +673,9 @@ class Store:
                 partial = target.with_suffix('.' + uuid.uuid4().hex + '.tmp')
                 try:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    # 이전 진단 기록은 절대 덮어쓰지 않는다.
-                    if target.exists():
-                        raise OSError('Existing segmentation audit')
                     partial.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
-                    partial.rename(target)
+                    # 위에서 이 영상의 자막이 없음을 확인했다. 남아 있는 기록은 실패한 이전 저장의 것이다.
+                    partial.replace(target)
                 except (OSError, TypeError, ValueError):
                     # 판단 기록이 없는 변환 결과는 받아들이지 않는다.
                     canonical, timing = segments, mode + '-original'

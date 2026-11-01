@@ -211,13 +211,15 @@ async function save() {
     toast('한글 입력을 완료한 후 변경 저장을 눌러주세요.');
     return;
   }
-  const changes = draftChanges();
+  const body = editPayload();
+  // 사전 학습에 넘길 문구 변경. 구조 편집 본문은 changes 가 비어 있어 초안 비교로 가린다.
+  const changes = body.changes.length ? body.changes : draftChanges();
   const excluded = window.KoreanReview?.learningExclusions() || [];
   const jobId = state.selected;
   state.busy = true;
   updateControls();
   try {
-    const result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...editPayload()})});
+    const result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...body})});
     if (window.SegmentEditor?.active()) SegmentEditor.accepted(result);
     else state.result = result;
     const composing = Boolean(composingInput());

@@ -525,8 +525,8 @@ class Worker:
 
         왜 큐에 넣지 않는가: 이 Worker 가 자기 큐를 기다리면 지금 실행 중인 batch 항목이 끝나지 않아
             교착된다. 그래서 recover(enqueue=False) 로 요청 ID 만 받아 그 자리에서 execute 한다.
-        출력: True - 다음 영상으로 가도 됨(완료·실패·일시중지)
-              False - 요청이 아직 queued·running(pending) 이라 이 영상에서 기다려야 함
+        출력: True - 다음 영상으로 가도 됨(완료·실패·일시중지, 또는 설정이 바뀌어 사용자가 다시 요청해야 하는 요청)
+              False - 요청이 아직 queued·running(pending) 이라 이 영상에서 기다려야 함(모델 파일 없음 등)
         """
         for service in (self.analyses, self.summaries):
             if not service or self.stop_event.is_set():
@@ -543,8 +543,11 @@ class Worker:
             # 일시중지로 끊긴 실행은 queued 로 남는다. 기다리지 않고 batch() 가 finish_batch 로 stopped 를 확정하게 한다.
             if not self._batch_running(batch_id):
                 return True
-            if service.status(job_id)['status'] in ('queued', 'running'):
-                return False
+            status = service.status(job_id)
+            if status['status'] in ('queued', 'running'):
+                # CONFIG_CHANGED(요청 뒤 업데이트 등으로 설정이 바뀜)는 사용자가 다시 요청해야 풀린다. 여기서 기다리면
+                # 묶음이 영원히 '실행 중'이고 다른 작업도 시작하지 못했다. 이 영상의 남은 단계는 두고 넘어간다.
+                return status.get('blocked_reason') == 'CONFIG_CHANGED'
         return True
 
     # -----------------------------------------------------------------------

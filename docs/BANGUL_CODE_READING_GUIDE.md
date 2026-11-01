@@ -135,7 +135,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 08. 음성 인식과 체크포인트(이어 하기)
 
-읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:554` → `inference_options:662` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:175` → `prepare:201` → `transcribe:247` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
+읽기: [worker.py](../bangul-subtitle-windows/backend/app/worker.py) `_process_job:557` → `inference_options:665` → [checkpoints.py](../bangul-subtitle-windows/backend/app/checkpoints.py) 머리 설명 → `open:177` → `prepare:204` → `transcribe:250` → [recognition_model.py](../bangul-subtitle-windows/backend/app/recognition_model.py).
 
 - 재개 위치(cursor)는 VAD로 압축한 음성 위의 **디코더 seek** 위치다. 자막 끝 시각이 아니다. "다음 디코딩 창이 시작됐다"는 것이 앞 창이 다 끝났다는 증거다.
 - 체크포인트의 신원(identity)에는 원본 해시, 모델 파일 크기·시각, 추론 옵션, 분할 정책이 들어 있다. 하나라도 다르면 이어 하지 않고, 처음부터 할지 사용자에게 묻는다.

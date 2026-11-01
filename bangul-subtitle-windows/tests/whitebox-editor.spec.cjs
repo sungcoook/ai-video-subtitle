@@ -21,6 +21,72 @@ const {
   stopServer
 } = require('./support/server.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+for (const theme of ['light', 'dark']) test(`undoing every structure edit still saves the text edits (${theme})`, async () => {
+  // 회귀: 문구를 고치고 병합한 뒤 실행 취소로 구조를 처음과 같게 되돌리면 저장 본문이 빈 수정({changes: []})이
+  // 되어 고친 문구가 저장되지 않았다(구조 편집이 행의 saved_text 를 그때의 초안으로 바꿔 두기 때문).
+  const out = path.join(root, '.state/whitebox-editor');
+  fs.mkdirSync(out, {
+    recursive: true
+  });
+  const server = await startServer({
+    script: 'run_review_browser.py',
+    dir: fs.mkdtempSync(path.join(out, 'undo-')),
+    polls: 300
+  });
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch({
+      channel: 'chrome',
+      headless: true
+    });
+    const page = await browser.newPage({
+      viewport: {
+        width: 1440,
+        height: 900
+      }
+    });
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.route('**/api/videos/*/review', r => r.fulfill({
+      json: {
+        dictionary_version: 'qa',
+        items: r.request().postDataJSON().segments.map(s => ({
+          ...s,
+          issues: []
+        }))
+      }
+    }));
+    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await page.goto(server.url);
+    await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
+    await page.locator('#edit').click();
+    await page.locator('#subtitle-rows textarea').nth(5).fill('여섯 번째 자막을 사용자가 고침');
+    await page.evaluate(() => SegmentEditor.merge(state.result.segments[0].id, 1));
+    await page.getByRole('button', {
+      name: '확인하고 초안에 적용',
+      exact: true
+    }).click();
+    await expect(page.locator('.segment')).toHaveCount(23);
+    await page.getByRole('button', {
+      name: '구간 편집 실행 취소',
+      exact: true
+    }).click();
+    await expect(page.locator('.segment')).toHaveCount(24);
+    const bodies = [];
+    page.on('request', request => {
+      if (request.method() === 'PUT') bodies.push(request.postDataJSON());
+    });
+    await page.locator('#save').click();
+    await page.waitForFunction(() => !state.busy && !state.editing);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].changes.map(change => change.text)).toEqual(['여섯 번째 자막을 사용자가 고침']);
+    expect(await page.evaluate(() => state.result.segments[5].saved_text)).toBe('여섯 번째 자막을 사용자가 고침');
+    expect(errors).toEqual([]);
+  } finally {
+    if (browser) await browser.close();
+    stopServer(server);
+  }
+});
 for (const theme of ['light', 'dark']) test(`actual edit controls preserve source mapping through merge and split (${theme})`, async () => {
   const out = path.join(root, '.state/whitebox-editor');
   fs.mkdirSync(out, {

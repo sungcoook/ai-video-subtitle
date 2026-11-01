@@ -270,23 +270,36 @@ class CompleteTests(StoreBase):
         self.completed()
         self.assertDomain(409, self.store.complete, 'job', [dict(start=0, end=1, text='새')])
 
-    def test_existing_audit_falls_back_to_original_cues(self):
-        self.batch('a'); self.store.claim_job('a')
+    def test_leftover_audit_from_failed_save_is_replaced(self):
+        """저장 트랜잭션이 실패해 롤백되면 분할 기록 파일만 남는다. 다시 저장할 때 그 기록을 덮어쓰고 자동 분할을 쓴다.
+        예전에는 '이미 있는 기록은 덮어쓰지 않는다' 규칙 때문에 그 영상은 다시 해도 계속 원구간(auto-original)이었다."""
+        bid = self.store.register([self.entry('a', duration=60)])
+        self.store.start(bid, 'turbo')
+        self.store.claim_job('a')
+        text = '오늘은 자막 분할 검사를 합니다 그리고 다음 문장으로 넘어갑니다 여기서 조금 더 길게 이야기를 이어 가겠습니다 마지막 문장입니다'
+        words = [dict(start=i * .4, end=i * .4 + .35, word=' ' + word) for i, word in enumerate(text.split())]
+        segments = [dict(start=0, end=20, text=text, words=words)]
+
+        def fail_once():
+            self.store.analysis_registration = None
+            raise OSError('synthetic disk full at commit')
+
+        self.store.analysis_registration = fail_once
+        with self.assertRaises(OSError):
+            self.store.complete('a', segments)
         target = self.root / 'outputs/segmentation_metadata/a.json'
-        target.parent.mkdir(parents=True); target.write_text('{}', encoding='utf-8')
-        segments = [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')]
+        self.assertTrue(target.exists())
+        self.assertEqual(self.store.segments('a'), [])
         self.store.complete('a', segments)
         job = self.store.job('a')
-        self.assertEqual(job['segmentation_timing'], 'auto-original')
-        self.assertIn('원구간을 유지', job['segmentation_note'])
-        self.assertEqual([s['saved_text'] for s in self.store.segments('a')], ['하나', '둘'])
-        self.assertEqual(target.read_text(encoding='utf-8'), '{}')
-        report = self.store.result('a')['segmentation_report']
-        self.assertEqual(report['status'], 'unavailable')
+        self.assertEqual(job['segmentation_timing'], 'auto-reflow')
+        self.assertNotIn('원구간을 유지', job['segmentation_note'] or '')
+        self.assertGreater(len(self.store.segments('a')), 1)
+        self.assertNotEqual(self.store.result('a')['segmentation_report'].get('status'), 'unavailable')
 
     def test_audit_rename_failure_cleans_partial_even_if_unlink_fails(self):
         self.batch('a'); self.store.claim_job('a')
-        with patch.object(Path, 'rename', side_effect=OSError('locked')), \
+        with patch.object(Path, 'replace', side_effect=OSError('locked')), \
              patch.object(Path, 'unlink', side_effect=OSError('locked')):
             self.store.complete('a', [dict(start=0, end=1, text='하나')])
         self.assertEqual(self.store.job('a')['segmentation_timing'], 'auto-original')

@@ -146,7 +146,8 @@ class ResetJobs:
         for path in sorted(set(paths), key=str):
             path = self.validate_path(path)
             entries.append(dict(path=str(path), fingerprint=_fingerprint(path)))
-        manifest = dict(batch_id=batch_id, jobs=[[job['id'], job['revision'], job['state']] for job in jobs],
+        manifest = dict(batch_id=batch_id, root=str(self.settings.root.absolute()),
+                        jobs=[[job['id'], job['revision'], job['state']] for job in jobs],
                         entries=entries, names=[job['name'] for job in jobs])
         manifest['plan_key'] = hashlib.sha256(canonical_json(manifest).encode()).hexdigest()
         return manifest
@@ -269,10 +270,11 @@ class ResetJobs:
             folder = safe_directory(self.trash, data['trash_id'])
             folder.mkdir(parents=True, exist_ok=True)
             if intent['state'] == 'moving':
+                entries = self._rebased(data)
                 # 파형 추출이 영상을 열어 두면 Windows 가 폴더를 옮기지 못한다. 먼저 멈추고 새 추출을 막는다.
                 if self.waveforms:
-                    self.waveforms.release([entry['path'] for entry in data['entries']])
-                self._quarantine(data['entries'], folder)
+                    self.waveforms.release([entry['path'] for entry in entries])
+                self._quarantine(entries, folder)
                 self._delete_rows(batch_id)
             self._purge(folder)
             with self.store.connection() as db:
@@ -307,6 +309,23 @@ class ResetJobs:
     # -----------------------------------------------------------------------
     # 상태 기계의 단계
     # -----------------------------------------------------------------------
+
+    def _rebased(self, data):
+        """기록된 대상 경로를 지금 작업 폴더 기준으로 바꾼다. 바꾼 경로도 _quarantine 이 validate_path 로 다시 확인한다.
+
+        왜: 계획은 만들 때의 절대 경로다. 끝나지 않은 초기화가 있는 채로 작업 폴더를 옮기면 옛 경로를 소유 밖으로
+            보고 매번 거부해, 그 묶음은 재시작·초기화·휴지통 이동이 모두 막혔다.
+        주의: root 를 기록하기 전에 만든 계획은 그대로 둔다(옮기지 않았다면 결과가 같다).
+        """
+        old_root = Path(data.get('root', self.settings.root)).absolute()
+        new_root = self.settings.root.absolute()
+        entries = []
+        for entry in data['entries']:
+            path = Path(entry['path'])
+            if path.is_relative_to(old_root):
+                path = new_root / path.relative_to(old_root)
+            entries.append({**entry, 'path': str(path)})
+        return entries
 
     def _quarantine(self, entries, folder):
         """moving 단계: 대상을 격리 폴더의 <번호> 로 옮긴다. 이미 옮긴 항목(원본 없음)은 건너뛴다."""
