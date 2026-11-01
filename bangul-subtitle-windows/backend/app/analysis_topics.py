@@ -33,7 +33,7 @@ from .json_text import compact_json
 
 # 결과·체크포인트·화면 상태가 "현재 파이프라인으로 만든 목차인가"를 가르는 이름.
 # 바꾸면 기존 목차가 모두 "갱신 필요"로 보인다.
-PIPELINE_V2 = 'harrier-window-anchor-qwen35-4b-label-v7'
+PIPELINE_V2 = 'harrier-window-anchor-qwen35-4b-label-v8'   # v8: REFINE 병합 한도
 ANALYSIS_KIND = 'anchor_chapters'
 
 SIGNAL_PROGRESS = .25     # 창 신호 저장 시 진행률

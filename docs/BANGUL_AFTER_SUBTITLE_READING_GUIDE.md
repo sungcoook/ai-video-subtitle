@@ -139,7 +139,7 @@ reference 가이드와 같다. 단계마다 다섯 가지를 직접 써 본다.
 
 - LABEL 입력은 압축 텍스트가 아니라 구간 **원문 전체**다(`text_range`). 출력은 `title`(20자 요청, 50자 절단)·`subtitle[]`·`summary`(150자 요청, 300자 절단).
 - 제목 검사(`validate_title`: 원문에 없는 숫자·한자, 번역)에 걸리거나 "구간 N" 같은 자리표시자면 **실패시키지 않고** 원문 첫 문장 20자로 바꾼다(reference 의 `_generate_fallback_title` 과 같다).
-- REFINE: T3 이고 청크가 둘 이상일 때, 청크 시작 ±60초 이음매마다 `{merge, new_anchor_text}` 를 묻는다.
+- REFINE: T3 이고 청크가 둘 이상일 때, 청크 시작 ±60초 이음매마다 `{merge, new_anchor_text}` 를 묻는다. **병합 한도(reference 에 없음):** 합친 길이가 평균 × 1.8 과 900초 중 큰 값을 넘으면 merge 답을 무시한다(`_refine` 의 `limit`).
 - REBALANCE: 평균 × .5 미만 → 인접 구간과 병합, 평균 × 1.8 초과이고 15분 넘음 → 신호가 센 곳에서 분할(최대 3회).
 - 경계가 바뀐 구간만 다시 LABEL 한다(같은 시작·끝은 `labels` 캐시). reference 는 구간 수가 바뀌면 전부 다시 요청했다.
 
@@ -230,7 +230,7 @@ EDO 가이드의 단계 번호를 왼쪽에 두고, 그 코드가 방울자막 �
 | 10 임베딩 | `embedder.py`, `boundary_detector.py` | `analysis_embedding.py`, `analysis_anchor.py` `window_signal` | 창 크기 30/60/90, step 15, depth 점수, `_find_best_boundary_within` | 모델 Harrier 270M; 후보 시각을 PLAN 프롬프트에 **넣는다** | `PLAN_PROMPT` 의 `[임베딩 경계 후보…]` 항목 |
 | 11 LLM 통신 | `vllm_client.py` | `analysis_model.py` `LlamaTextModel`, `analysis_anchor._Caller` | 시스템+유저 프롬프트, JSON 응답 | JSON 스키마 강제, 토큰 사전 검사·입력 축소, 동시 1, 온도 재시도 없음 | `_Caller.ask`, `_completion_body` |
 | 12 anchor → 시각 | `word_lookup.py` | `analysis_anchor.py` `normalize`·`find_anchor`·`apply_anchors`·`resolve_boundaries` | 정규화 `[^\w가-힣]+`, 창 6~10단어, 임계 .80, 첫 anchor 고정, 균등 분할 대체, snap next, 30초 간격 | difflib(rapidfuzz 없음); 목록 끝에 단어가 모자라도 남은 단어로 한 번 비교(reference 는 건너뛰어 마지막 anchor 를 놓쳤다) | `find_anchor` 의 `end = min(i + size, len(words))` 주석 |
-| 13 LABEL·REFINE·REBALANCE | `_run_label`, `_run_refine`, `_rebalance_by_duration` | `label`, `_refine`, `_rebalance` | 프롬프트 내용, 절단 길이, 비율 .5/1.8/900초/3회, placeholder 대체 제목 | ko2en 출력 없음; 제목 검사 실패 → 대체 제목; 바뀐 구간만 재LABEL | `label` 의 `labels` 캐시 |
+| 13 LABEL·REFINE·REBALANCE | `_run_label`, `_run_refine`, `_rebalance_by_duration` | `label`, `_refine`, `_rebalance` | 프롬프트 내용, 절단 길이, 비율 .5/1.8/900초/3회, placeholder 대체 제목 | ko2en 출력 없음; 제목 검사 실패 → 대체 제목; 바뀐 구간만 재LABEL; REFINE 병합 한도(합친 길이 > max(평균 × 1.8, 900초)면 merge 무시) | `label` 의 `labels` 캐시 |
 | 14 전체 요약·교정 | `summarizer.py`, `CORRECTION_*` | `summary_generation.py` | cascade 입력 형식 `i. [시작 ~ 끝] 제목 / 요약`, 태그 5~10개 | direct 모드·ko2en·SRT 교정 없음; 태그가 목록 스키마 | `cascade`, `SCHEMA` |
 | 15 저장·완료 | `_plans_to_sections`, `save_all` | `assemble`, `_publish_result`, `analysis_exports.export_files` | km101 형식 파일 | DB 저장이 1차, 파일은 다운로드 때 생성; `last_result.json`·`_eng.srt` 없음 | `export_files` |
 | 16 웹 화면 | `manager.py`, `app.js` | `analysis_routes.py`, `frontend/analysis.js`·`whole-summary.js` | 상태 폴링, 목차·요약 표시 | 프롬프트 편집 화면 없음; 소제목·구간 요약·태그 표시는 후속 | `analysis.js` `chapterButton` |
@@ -262,7 +262,7 @@ reference 에서 **옮기지 않은 것**(의도): vLLM/OpenAI 모드, SRT LLM �
 5. **저장본과 단어 시각:** 사용자가 자막을 고치면 단어 시각 정밀도를 잃고(어절 균등 분배) 문구 반영을 택한다.
 6. **지문(fingerprint)이 곧 호환성:** 프롬프트 한 글자, `AnchorSettings` 한 값, 모델 파일 해시가 바뀌면 모든 기존 결과가 갱신 필요가 된다. 바꾸기 전에 그 영향을 안다.
 7. **CPU 시간:** 실영상 실측(ENGINEERING 7.1)에서 LABEL 은 구간 원문 길이에 비례해 24~105초, PLAN 은 청크당 24~97초였다(16스레드). 20분 영상 목차 450초, 33분 영상 896초.
-8. **REFINE 은 병합 쪽으로 기운다:** 33분 영상(T3)에서 이음매 4곳이 모두 merge 로 답해 구간 6개가 2개가 됐다. 07번을 읽을 때 "merge 가 틀렸다면 어디서 되돌릴 수 있는가"를 같이 본다(현재는 되돌리는 단계가 없다. 대안은 ENGINEERING 7.1).
+8. **REFINE 은 병합 쪽으로 기운다:** 33분 영상(T3)에서 이음매 4곳이 모두 merge 로 답해 구간 6개가 2개가 됐다. 그래서 reference 에 없는 병합 한도를 `_refine` 에 넣었다(07번). 07번을 읽을 때 "한도가 없었다면 어떻게 됐을까"를 같이 본다(실측 수치는 ENGINEERING 7.1).
 
 ## 7. 정독 완료 기준과 다음 질문
 

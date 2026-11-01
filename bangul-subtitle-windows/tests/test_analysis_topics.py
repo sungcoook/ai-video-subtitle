@@ -273,6 +273,25 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertAlmostEqual(bounds[2], 10.0)
         self.assertAlmostEqual(bounds[1], 40 / 7)   # 0 과 10 사이 균등 분할(5.0) → 다음 단어 시작(5.71)
 
+    def test_refine_merge_stops_at_the_long_chapter_limit(self):
+        """모델이 모든 이음매에 merge 라 답해도 합친 길이가 REBALANCE 긴 구간 기준을 넘으면 경계를 둔다."""
+        from backend.app.analysis_anchor import _refine
+        plans = [dict(start=i * 300., end=(i + 1) * 300., title=f't{i}', subtitle=[], summary='') for i in range(6)]
+        chunks = [dict(start=0.), dict(start=600.), dict(start=1200.), dict(start=1500.)]
+        asked = []
+
+        class Caller:
+            def ask(self, template, fields, variable, schema):
+                asked.append(fields['prev_title'])
+                return dict(merge=True, new_anchor_text='')
+
+        settings = replace(TEST_SETTINGS, rebalance_max_ratio=1.8, rebalance_min_abs_sec=700.)   # 한도 max(540, 700)
+        out = _refine(plans, chunks, [], Caller(), settings)
+        self.assertEqual(asked, ['t4', 't3', 't1'])                 # 이음매(600·1200·1500초 ±60초) 셋만, 뒤에서부터 묻는다
+        # t4+t5(600초)와 t1+t2(600초)는 합치고, t3 까지 더하면 900초라 한도를 넘어 경계를 둔다
+        self.assertEqual([(p['start'], p['end']) for p in out],
+                         [(0., 300.), (300., 900.), (900., 1200.), (1200., 1800.)])
+
     def test_snap_to_cues_merges_boundaries_landing_on_the_same_cue(self):
         rows = [SimpleNamespace(id=f's{i}', start_ms=i * 10000, end_ms=i * 10000 + 9000, text=f'문장 {i}입니다.')
                 for i in range(3)]

@@ -1,6 +1,6 @@
 # 이식 격차 분석 — reference(water_STT) 방식으로 목차·요약·키워드 바꾸기
 
-상태: **2026-11-01 분석 완료 → 같은 날 1차 이식 구현 완료(실모델 검증은 8절·ENGINEERING 8.4).** 현재 사양은 [ENGINEERING](ENGINEERING.md) 7절이 정본이고, 이 문서는 이식 근거·결정 기록이다. 7절 지시 중 1~9번을 구현·실측했고(8번 실측 결과는 ENGINEERING 7.1·7.2: anchor 매칭 100%, km101 구조 동일, 33분 영상은 REFINE 병합으로 구간 2개라 구간 수 기준 미달), D11(구간 수 입력 UI)·화면 표시·REFINE 과병합 대안은 남았다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
+상태: **2026-11-01 분석 완료 → 같은 날 1차 이식 구현 완료(실모델 검증은 8절·ENGINEERING 8.4).** 현재 사양은 [ENGINEERING](ENGINEERING.md) 7절이 정본이고, 이 문서는 이식 근거·결정 기록이다. 7절 지시 중 1~9번을 구현·실측했고(8번 실측 결과는 ENGINEERING 7.1·7.2: anchor 매칭 100%, km101 구조 동일, 33분 영상은 REFINE 병합으로 구간 2개라 구간 수 기준 미달), 그 뒤 REFINE 에 병합 한도를 추가했다(사용자 결정, ENGINEERING 7.1). D11(구간 수 입력 UI)·화면 표시는 남았다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
 
 사용자 확정 요구사항(2026-11-01):
 1. 자막 생성 이후 단계(목차 나누기 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾼다.
@@ -22,7 +22,7 @@
 | 임베딩 신호 | sentence-transformers e5-large/MiniLM TextTiling depth | Harrier 270M + 다중 창 + DP | **대체 가능**: `BoundaryDetector` 인터페이스(`embed(texts)`→벡터, `cosine_sim`)에 `HarrierEmbedding.encode`를 어댑터로 연결하면 모델 추가 없이 reference 신호 계산 가능(제안) |
 | 경계 결정 | ANCHOR_PLAN(LLM, 압축 텍스트만 입력) → `word_lookup` 퍼지 매칭 → snap. 임베딩 후보는 계산만 하고 LLM에 미전달 | `segment_dp` + `refine_boundaries`(LLM 없음) | **교체**(사용자 확정 7): 임베딩 창 비교로 의심 구간 후보 → ANCHOR_PLAN 프롬프트에 후보 시각 목록을 넣어 LLM이 판단 → anchor → 단어 시각. 방울 계약 "경계 = 자막 사이, 소유권 완전 분할"(`validate_coverage`) 유지 → anchor 시각을 가장 가까운 자막 시작으로 snap하는 단계 추가(제안) |
 | 구간 제목·소제목·요약 | ANCHOR_LABEL 1회/구간(제목+소제목 2~4+요약 150자+ko2en) | `title_chapters`(제목만, 발췌 700토큰, 스키마 강제, 한국어 검증) | **교체 또는 결합**: LABEL 프롬프트를 Qwen JSON 스키마로 강제해 호출. 방울의 `check_evidence`·`korean` 검증은 제목에 유지 권장 |
-| 이음매 REFINE | T3만, LLM `{merge, new_anchor_text}` | 없음 | 신규 이식(T3 영상에만) |
+| 이음매 REFINE | T3만, LLM `{merge, new_anchor_text}` | 없음 | 신규 이식(T3 영상에만) + 병합 한도(reference 에 없음, 실측 뒤 추가) |
 | REBALANCE | 길이 비율 병합/분할 + 사용자 target_count | DP 벌점(K 1..12) | 신규 이식 |
 | 전체 요약 | `Summarizer` 1회: direct(전문 전체) / cascade(제목+요약 목록) | 계층 축약(조각 NOTE → 목차 메모 → REDUCE → 최종) | **결정 필요**(3절): direct는 Qwen 문맥 초과. 제안: reference `SUMMARY_SYSTEM`의 출력 형식(summary+tags)을 방울 최종 호출에 적용하고 입력은 방울 계층 축약 또는 cascade 목록 |
 | 키워드 | `SUMMARY_SYSTEM` `tags` 콤마 문자열 | 없음 | **신규**: 전체 요약 호출 응답에 `tags` 배열 추가 → `tag_text`/`tag_all_text` list |

@@ -486,8 +486,12 @@ def _distribute(chunks, target):
 
 
 def _refine(plans, chunks, words, caller, settings):
-    """청크 시작 경계 ±refine_seam_sec 안의 이음매마다 merge 또는 경계 이동을 모델에 묻는다."""
+    """청크 시작 경계 ±refine_seam_sec 안의 이음매마다 merge 또는 경계 이동을 모델에 묻는다.
+    병합 한도: 합친 길이가 REBALANCE 의 '긴 구간' 기준(평균 × rebalance_max_ratio 와 rebalance_min_abs_sec 중 큰 값)을
+    넘으면 merge 답을 무시하고 경계를 둔다. 실측에서 4B 모델이 이음매 4곳을 모두 합쳐 33분 영상이 2구간이 된 것을 막는다."""
     seams = {round(c['start'], 1) for c in chunks[1:]}
+    limit = max(statistics.mean(p['end'] - p['start'] for p in plans) * settings.rebalance_max_ratio,
+                settings.rebalance_min_abs_sec)
     for i in range(len(plans) - 2, -1, -1):
         prev, nxt = plans[i], plans[i + 1]
         if not any(abs(prev['end'] - s) < settings.refine_seam_sec for s in seams):
@@ -498,7 +502,8 @@ def _refine(plans, chunks, words, caller, settings):
                       next_text=text_range(words, nxt['start'], nxt['end'])[:300])
         answer = caller.ask(REFINE_PROMPT, fields, 'prev_text', REFINE_SCHEMA)
         if answer.get('merge'):
-            plans[i:i + 2] = [dict(prev, end=nxt['end'])]
+            if nxt['end'] - prev['start'] <= limit:
+                plans[i:i + 2] = [dict(prev, end=nxt['end'])]
         elif str(answer.get('new_anchor_text', '')).strip():
             start_idx = next((k for k, w in enumerate(words) if w.start >= prev['start']), 0)
             index, _ = find_anchor(answer['new_anchor_text'], words, start_idx, settings)
