@@ -87,7 +87,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 04. 앱 조립과 보안 관문
 
-읽기: [main.py](../bangul-subtitle-windows/backend/app/main.py) 머리 설명 → `create_app:252` → lifespan(생성 순서 그림) → `build_services:130` → `security_guard:191` → [instance_lock.py](../bangul-subtitle-windows/backend/app/instance_lock.py).
+읽기: [main.py](../bangul-subtitle-windows/backend/app/main.py) 머리 설명 → `create_app:274` → lifespan(생성 순서 그림) → `build_services:131` → `SecurityGuard:192`(순수 ASGI 보안 검사) → [instance_lock.py](../bangul-subtitle-windows/backend/app/instance_lock.py).
 
 - 모든 쓰기 요청은 세 가지를 통과해야 한다: same-origin 검사, `X-Workspace-Token` 일치, 종료 중이 아님. 화면 쪽은 `app.js api:112`가 토큰을 붙인다.
 - 라우트는 파일별로 등록한다. 등록 순서 자체가 테스트(`test_behavior_baseline`)로 고정되어 있다.

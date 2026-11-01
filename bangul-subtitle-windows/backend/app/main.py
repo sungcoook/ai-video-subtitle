@@ -8,7 +8,7 @@ main.py - FastAPI 앱을 조립한다: 서비스 생성, 보안 검사, 라우�
 
 담는 것:
   1. lifespan: 인스턴스 잠금 → 서비스 생성·복구 → Worker 시작 → (서비스) → 정리
-  2. security_guard: 모든 요청의 Origin·작업 토큰·종료 중 검사와 보안 헤더(CSP nonce)
+  2. SecurityGuard: 모든 요청의 Origin·작업 토큰·종료 중 검사와 보안 헤더(CSP nonce). 순수 ASGI 미들웨어
   3. 앱 공통 라우트(/api/config, /api/server/shutdown, /)와 다른 모듈의 register_*_routes 호출
   4. LocalStaticFiles: /assets 정적 파일의 MIME·캐시 헤더
 
@@ -39,6 +39,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .api_models import SaveBody, StartBody
@@ -188,8 +189,8 @@ def build_services(app, settings, worker, *, model_factory, analysis_factory, su
 # 보안 검사 미들웨어
 # ---------------------------------------------------------------------------
 
-def security_guard(token, shutdown_requested):
-    """모든 HTTP 요청에 거는 검사 함수를 만든다(app.middleware('http') 로 등록).
+class SecurityGuard:
+    """모든 HTTP 요청에 거는 보안 검사. 순수 ASGI 미들웨어다(app.add_middleware 로 가장 바깥에 등록).
 
     요청마다 하는 일:
       1. 인라인 스타일용 nonce 를 만든다(request.state.style_nonce → index.html·CSP).
@@ -198,39 +199,60 @@ def security_guard(token, shutdown_requested):
          - Origin 이 있으면 같은 scheme·host 여야 한다(다른 사이트의 CSRF 차단, 403)
          - X-Workspace-Token 이 /api/config 가 준 토큰과 같아야 한다(403)
          - 서버 종료 중이면 종료 요청 외에는 503
-      4. 응답에 nosniff·no-referrer·CSP 를 붙이고, /api/* 는 캐시하지 않는다(no-store).
+      4. 응답(거절 응답 포함)에 nosniff·no-referrer·CSP 를 붙이고, /api/* 는 캐시하지 않는다(no-store).
+    왜 순수 ASGI 인가: 예전에는 @app.middleware('http')(Starlette BaseHTTPMiddleware)였다. 그 아래에서는
+        엔드포인트의 request.is_disconnected() 가 브라우저가 떠난 것을 보지 못해, 버려진 파형 추출이 끝까지
+        돌았다(2026-11-01 측정: 미들웨어 없는 앱 1.0초, BaseHTTPMiddleware 아래 8초 동안 못 봄).
+        이 클래스는 receive 를 그대로 넘기므로 끊김 신호가 엔드포인트까지 간다.
     입력: token - create_app 이 만든 작업 토큰, shutdown_requested - 종료 요청 threading.Event
     """
-    async def guard(request, call_next):
-        request.state.style_nonce = secrets.token_urlsafe(24)
-        root = request.scope.get('root_path', '').rstrip('/')
-        incoming = request.scope['path']
+
+    def __init__(self, app, token, shutdown_requested):
+        self.app, self.token, self.shutdown_requested = app, token, shutdown_requested
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        nonce = secrets.token_urlsafe(24)
+        scope.setdefault('state', {})['style_nonce'] = nonce
+        root = scope.get('root_path', '').rstrip('/')
+        incoming = scope['path']
         # 접두사를 떼는 프록시는 root_path 가 /subtitle 이어도 /assets/... 를 넘길 수 있다.
         # StaticFiles 마운트는 전체 ASGI 경로가 필요하다(Uvicorn --root-path 처리와 같다).
         # 이미 접두사가 붙어 있으면 두 번 붙이지 않는다.
         if root and incoming != root and not incoming.startswith(root + '/'):
-            request.scope['path'] = root + incoming
-            if 'raw_path' in request.scope:
-                request.scope['raw_path'] = quote(root, safe='/').encode('ascii') + request.scope['raw_path']
-        path = route_path(request.scope)
-        if request.method not in SAFE_METHODS:
-            if not _same_origin(request):
-                return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
-            sent_token = request.headers.get('x-workspace-token', '').encode('utf-8')
-            if not secrets.compare_digest(sent_token, token.encode('utf-8')):
-                return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
-            if shutdown_requested.is_set() and path != '/api/server/shutdown':
-                return JSONResponse({'detail': '서버를 종료하고 있습니다. 다시 사용하려면 방울자막 실행 파일을 실행해주세요.'}, status_code=503)
-        response = await call_next(request)
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY.format(
-            nonce=request.state.style_nonce)
-        if path.startswith('/api/'):
-            response.headers['Cache-Control'] = 'no-store'
-        return response
+            scope['path'] = root + incoming
+            if 'raw_path' in scope:
+                scope['raw_path'] = quote(root, safe='/').encode('ascii') + scope['raw_path']
+        path = route_path(scope)
 
-    return guard
+        async def send_with_headers(message):
+            if message['type'] == 'http.response.start':
+                headers = MutableHeaders(scope=message)
+                headers['X-Content-Type-Options'] = 'nosniff'
+                headers['Referrer-Policy'] = 'no-referrer'
+                headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY.format(nonce=nonce)
+                if path.startswith('/api/'):
+                    headers['Cache-Control'] = 'no-store'
+            await send(message)
+
+        rejection = self._rejection(Request(scope), path)
+        if rejection:
+            return await rejection(scope, receive, send_with_headers)
+        await self.app(scope, receive, send_with_headers)
+
+    def _rejection(self, request, path):
+        """쓰기 요청이 통과하지 못하면 보낼 JSON 응답, 통과하면 None."""
+        if request.method in SAFE_METHODS:
+            return None
+        if not _same_origin(request):
+            return JSONResponse({'detail': '다른 사이트에서 요청할 수 없습니다.'}, status_code=403)
+        sent_token = request.headers.get('x-workspace-token', '').encode('utf-8')
+        if not secrets.compare_digest(sent_token, self.token.encode('utf-8')):
+            return JSONResponse({'detail': '앱 화면을 새로고침한 후 다시 시도해주세요.'}, status_code=403)
+        if self.shutdown_requested.is_set() and path != '/api/server/shutdown':
+            return JSONResponse({'detail': '서버를 종료하고 있습니다. 다시 사용하려면 방울자막 실행 파일을 실행해주세요.'}, status_code=503)
+        return None
 
 
 def _same_origin(request):
@@ -337,12 +359,12 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.shutdown_requested = shutdown_requested
 
-    # ── 미들웨어 (마지막에 등록한 security_guard 가 가장 바깥에서 먼저 실행된다) ──
+    # ── 미들웨어 (마지막에 등록한 SecurityGuard 가 가장 바깥에서 먼저 실행된다) ──
     from .analysis_routes import register_analysis_routes
     register_analysis_routes(app)
     app.add_middleware(UploadGuard, settings=settings)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
-    app.middleware('http')(security_guard(token, shutdown_requested))
+    app.add_middleware(SecurityGuard, token=token, shutdown_requested=shutdown_requested)
 
     @app.exception_handler(DomainError)
     async def domain_handler(request, exc):

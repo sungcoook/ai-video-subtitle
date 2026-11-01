@@ -6,7 +6,7 @@ analysis_routes.py - 영상 한 개의 목차·전체 요약 API.
     GET/POST /api/videos/{id}/analysis (+ /cancel, /download) → Analyses (analysis_service)
     GET/POST /api/videos/{id}/summary  (+ /cancel)            → Summaries (summary_service)
   결과 단위는 영상 한 개다. 폴더(묶음) 전체를 합친 목차·요약은 만들지 않는다(AGENTS.md).
-  토큰·Origin 검사는 main.security_guard 가 모든 요청에 똑같이 건다.
+  토큰·Origin 검사는 main.SecurityGuard 가 모든 요청에 똑같이 건다.
 
 주의:
   - 등록 순서(목차 GET·POST → 요약 3개 → 목차 cancel·download)는 tests/test_behavior_baseline.py
