@@ -83,9 +83,9 @@ function renderQueue() {
   updateQueueControls();
 }
 
-/** 전체 진행 표시(progress-status.js)를 다시 그린다. app.js가 1초마다도 부른다. */
+/** 처리 현황(progress-status.js)을 고른 영상 기준으로 다시 그린다. app.js가 1초마다·영상을 고를 때도 부른다. */
 function renderProgress() {
-  ProgressStatus.render(state.batch);
+  ProgressStatus.render(state.batch, state.selected);
 }
 
 /**

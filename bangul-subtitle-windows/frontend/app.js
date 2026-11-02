@@ -351,6 +351,7 @@ async function selectJob(id) {
   state.result = null;
   state.remoteRevision = null;
   renderQueue();
+  renderProgress();
   renderResult();
   await loadResult(id);
 }

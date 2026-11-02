@@ -1,14 +1,15 @@
 /*
  * progress-status.js - 처리 현황의 경과 시간·단계 표시·오류 문구와 영상 목록의 완료 개수를 그린다.
  *
- * 화면에서 맡는 부분: #queue-completed,
+ * 화면에서 맡는 부분: #queue-completed(묶음 전체),
  *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 단계 목록).
+ *   처리 현황(#elapsed·오류 띠·단계)은 영상 목록에서 고른 영상 기준이다(검토 영역과 같은 영상).
  * API 호출 없음. app.js가 SSE/폴링으로 받은 묶음(batch) 상태를 넘겨주면 그대로 그린다.
  * 원칙: 서버가 확인한 상태만 보여 준다. 추론이 언제 끝날지 예측해 표시를 앞당기지 않는다.
  * 로드 순서: app.js보다 먼저 로드된다(app.js가 window.ProgressStatus를 바로 쓴다).
  *   그래서 전역 $ 대신 document.getElementById를 쓴다.
  * 다른 파일과의 연결:
- *   window.ProgressStatus.render(batch) - app.js renderProgress가 부른다.
+ *   window.ProgressStatus.render(batch, selectedId) - queue-view.js renderProgress가 부른다(영상을 고를 때·SSE·1초마다).
  *   window.ProgressStatus.connection(bool) - app.js SSE 연결/끊김, server-control.js 종료 시 부른다.
  *   진행률 숫자와 파형은 검토 영역의 선택 영상 파형(file-waveforms.js review)이 그린다. 사이드바에는 두지 않는다.
  */
@@ -41,24 +42,27 @@
    * 묶음 상태로 현재 영상 진행 영역 전체를 다시 그린다.
    * 호출: app.js renderProgress (SSE 메시지·폴링 응답마다)
    * 입력: batch - GET /api/batches/{id} 응답(jobs 배열, state, workflow_completed, worker 등). 없으면 빈 상태.
-   * 출력: "현재 영상"으로 고른 작업의 진행률·경과 시간·단계별 상태·오류 문구.
+   *       selectedId - 영상 목록에서 고른 영상 id(app.js state.selected). 검토 영역과 같은 영상을 보인다.
+   * 출력: 고른 영상(없으면 자동으로 고른 "현재 영상")의 경과 시간·단계별 상태·오류 문구.
    */
-  function render(batch) {
+  function render(batch, selectedId) {
     // ── 1. 지금 보여 줄 '현재 영상' 고르기 ──
-    // 처리 중 → (실행 중이면) 후속 분석 대기 중인 완료 영상·대기 영상 → (멈췄으면) 일시중지된 영상 → 마지막 완료/실패 영상
+    // 영상 목록에서 고른 영상. 고른 영상이 없으면 처리 중 → (실행 중이면) 후속 분석 대기 중인 완료 영상·대기 영상
+    // → (멈췄으면) 일시중지된 영상 → 마지막 완료/실패 영상
     const jobs = batch?.jobs || [];
-    const processing = jobs.find(job => job.state === 'processing' || job.workflow_state === 'processing');
+    const isProcessing = job => job?.state === 'processing' || job?.workflow_state === 'processing';
+    const processing = jobs.find(isProcessing);
     const running = batch?.state === 'running' || Boolean(processing);
     const finished = [...jobs].reverse().find(job => ['completed', 'failed'].includes(job.state));
     const paused = jobs.find(job => ['stop_requested', 'stopped'].includes(job.state) && job.started);
-    const current = processing || (running ? jobs.find(job => job.state === 'completed' && ['queued', 'blocked'].includes(job.workflow_state)) || jobs.find(job => job.state === 'queued') : paused || jobs.find(job => job.state === 'completed' && job.workflow_state !== 'completed') || finished);
+    const current = jobs.find(job => job.id === selectedId) || processing || (running ? jobs.find(job => job.state === 'completed' && ['queued', 'blocked'].includes(job.workflow_state)) || jobs.find(job => job.state === 'queued') : paused || jobs.find(job => job.state === 'completed' && job.workflow_state !== 'completed') || finished);
 
     // ── 2. 완료 개수 ──
     el('queue-completed').textContent = `${batch?.workflow_completed || 0}개 완료`;
 
-    // ── 3. 경과 시간 문구 ──
-    const elapsed = processing?.started ? clock((Date.now() / 1000) - processing.started) : null;
-    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
+    // ── 3. 경과 시간 문구 (고른 영상이 처리 중일 때만 경과 시간) ──
+    const elapsed = isProcessing(current) && current.started ? clock((Date.now() / 1000) - current.started) : null;
+    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : processing && !isProcessing(current) ? '다른 영상 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
     const stage = el('processing-stage');
     stage.hidden = true;
     stage.dataset.active = 'false';

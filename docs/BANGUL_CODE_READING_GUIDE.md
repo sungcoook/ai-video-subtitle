@@ -227,6 +227,7 @@ Worker 스레드 (worker.py run → batch)
 
 읽기: [generation-controls.js](../bangul-subtitle-windows/frontend/generation-controls.js) `controlState:125` → `startReason:142` → `updateControls:160` → `controlGeneration:323` → [queue-view.js](../bangul-subtitle-windows/frontend/queue-view.js) `renderQueue:41` → [progress-status.js](../bangul-subtitle-windows/frontend/progress-status.js) `render:83` → [file-waveforms.js](../bangul-subtitle-windows/frontend/file-waveforms.js) `tick:99`(과거 결함 주석).
 
+- 처리 현황(`progress-status.js`)은 영상 목록에서 고른 영상(`state.selected`) 기준으로 그린다. 고른 영상이 없을 때만 처리 중인 영상을 스스로 고른다.
 - `controlState`는 DOM 없이 계산하는 순수 함수다. 그래서 Node 테스트(`test_frontend_values.cjs`)가 이 함수를 잘라 실행해 값을 고정한다.
 
 **확인 질문:** "시작 버튼이 비활성일 때 그 아래 안내 문구는 어떤 우선순위로 정해지는가?"

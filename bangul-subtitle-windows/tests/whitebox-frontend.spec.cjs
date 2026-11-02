@@ -3869,6 +3869,23 @@ for (const theme of ['light', 'dark']) {
         await render({...base, state: batchState, jobs: [job(over), {...base.jobs[1], state: 'queued'}]});
         expect(await stageStates(), JSON.stringify(over)).toEqual(expected);
       }
+      // 처리 현황은 영상 목록에서 고른 영상 기준이다(2026-11-02). 다른 영상을 처리 중이어도 고른 완료 영상은 완료로 보인다.
+      const pick = (b, id) => page.evaluate(([b, id]) => {
+        state.batch = b;
+        state.selected = id;
+        ProgressStatus.connection(true);
+        renderProgress();
+      }, [b, id]);
+      const mixed = {...base, state: 'running', jobs: [
+        job({state: 'processing', workflow_state: 'processing', processing_phase: 'transcription', progress: .2, started: t0}),
+        {...base.jobs[1], state: 'completed', workflow_state: 'completed', workflow_phase: 'completed', progress: 1}]};
+      await pick(mixed, base.jobs[1].id);
+      expect(await stageStates()).toEqual(['done', 'done', 'done', 'done']);
+      await expect(page.locator('#elapsed')).toHaveText('다른 영상 처리 중');
+      await expect(page.locator('#workflow-stages [data-pulsing=true]')).toHaveCount(0);
+      await pick(mixed, mixed.jobs[0].id);
+      expect(await stageStates()).toEqual(['done', 'active', 'waiting', 'waiting']);
+      await expect(page.locator('#elapsed')).toHaveText(/^경과 /);
       // 작업 스레드·저장소 오류, 단계 오류, 묶음 종료 오류는 단계 줄에 보인다.
       for (const [b, text] of [[{
         ...base,
@@ -3914,7 +3931,8 @@ for (const theme of ['light', 'dark']) {
           workflow_state: 'queued'
         })]
       });
-      await expect(page.locator('#workflow-stages li').first()).toHaveAttribute('data-state', 'waiting');
+      // 고른 영상 기준(2026-11-02): 인식이 진행된(progress 1) 멈춘 영상은 음성 추출 완료, 나머지는 대기이고 진행 중은 없다.
+      expect(await stageStates()).toEqual(['done', 'waiting', 'waiting', 'waiting']);
       // 파형 요청 실패: 요청 한도는 다시 시도, 잘못된 데이터·서버 오류는 막대로 대체.
       for (const mode of ['429', 'bad', '500']) {
         waveform = mode;
