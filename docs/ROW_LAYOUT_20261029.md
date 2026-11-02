@@ -24,6 +24,6 @@ workspace-shell에 `--subtitle-gutter`로 기존 본체 가로 여백을 정의�
 최종 관측: 신규48조건의1개 runner 통과, 기존 편집74·사이드바103·테마/기하204·검토/메뉴56, 합계437개 단언의4개 runner 통과다. 목록 전체 대신 개별 행만 확장하도록 범위를 좁힌 뒤 신규48조건과 편집/테마/검토3개 runner를 다시 실행해 모두 종료 코드0을 확인했다. JS 예외0이며 양 테마의 기하 동일성·동적 창 크기 변경·초안/커서/합성 IME 보존도 기존 검사로 확인했다. 기존 검토 fixture의 review503/합성 waveform422는 검사 보고서에 기록되어 있으며 모든 HTTP 응답이 정상이었다고 주장하지 않는다. 운영 DB·영상·결과 파일에는 쓰지 않으며 정적 새로고침으로 적용한다. Linux/Chrome94 실기·물리 IME·보조기기는 이번 검사 범위 밖이다.
 
 ```
-node <playwright/cli.js> test --config=bangul-subtitle-windows/tests/row-layout.playwright.config.cjs
-node <playwright/cli.js> test editor-density.spec.cjs light-sidebar.spec.cjs theme-polish.spec.cjs web_design.spec.cjs --config=bangul-subtitle-windows/tests/playwright.config.cjs
+npx playwright test row-layout                                              # tests 폴더에서, 설정은 playwright.config.cjs 하나(2026-11-02)
+npx playwright test editor-density.spec.cjs light-sidebar.spec.cjs theme-polish.spec.cjs web_design.spec.cjs --project design
 ```

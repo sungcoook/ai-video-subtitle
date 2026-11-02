@@ -117,8 +117,8 @@
 - `processingTimeLabel`은 화면에서 쓰지 않지만 `tests/test_frontend_values.cjs`가 기준값으로 검사하므로 남겼다. `WholeSummaryUI.progressFor`는 사용처가 없어 삭제했다.
 
 ### 신규 검사
-- `tests/whitebox-frontend.spec.cjs`(23개 × 양 테마 = 46건), 설정 `tests/whitebox-frontend.playwright.config.cjs`.
-- 실행: `tests`에서 `npx playwright test --config whitebox-frontend.playwright.config.cjs`(`BANGUL_TEST_PYTHON` 필요). 픽스처 서버는 종류·테마마다 임시 DB로 따로 띄운다.
+- `tests/whitebox-frontend.spec.cjs`(26개 × 양 테마 = 52건), 설정은 `tests/playwright.config.cjs`의 `whitebox-frontend` 프로젝트.
+- 실행: `tests`에서 `npx playwright test --project whitebox-frontend`(`BANGUL_TEST_PYTHON` 필요). 픽스처 서버는 종류·테마마다 임시 DB로 따로 띄운다.
 - 범위: API 오류·연결 끊김·동일 출처 검사, 모델 선택·등록 메뉴·툴팁 키보드 조작, 폴더 업로드·제외 목록·전송 실패·끌어놓기, 재시도·재시작의 "처음부터" 확인, 작업 초기화, 빈 상태·경고·긴 비교, MP4 렌더 폴링과 저장된 렌더 복구, 이벤트 스트림(원격 저장·기록 삭제·서버 종료), 저장소 거부, 테마 전환 중 배치 불변, 영상 80개·긴 파일명, 목차·전체 요약 상태 전부, 구조 편집(자동 정리·검증·미리보기 무효화·품질 제안·공백 행·실행 취소 30개 한도), 구간 재인식 폴링, 용어 교정 적용 분기, 사전 등록, 일괄 ZIP 상태, 기록 관리, 재생기 자막 트랙·영상 오류, 진행 표시 애니메이션, 늦은 응답 무시, 시작 실패.
 - 테마 전환 불변 검사: 화면의 모든 요소에 대해 위치·크기·글꼴·여백·테두리 두께를 비교한다(라이트↔다크↔라이트). 기본·메뉴 열림·편집·재생기·목차·비교 대화상자·초안 사이드바·390px 폭에서 차이 0. 그림자(`box-shadow`)는 테마별 디자인 값이 달라 비교에서 제외했다(레이아웃 영향 없음).
 

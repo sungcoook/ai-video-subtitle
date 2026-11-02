@@ -1,6 +1,6 @@
 {
   "name": "bangul-subtitle-browser-qa",
   "private": true,
-  "scripts": {"design": "playwright test --config playwright.config.cjs"},
+  "scripts": {"design": "playwright test --project design"},
   "devDependencies": {"@playwright/test": "1.62.1"}
 }

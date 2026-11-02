@@ -374,7 +374,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
-| 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --config <설정>`. spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
+| 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 
 브라우저 검사 실행 조건:
 - `BANGUL_TEST_PYTHON`을 앱 `.venv`의 python으로 지정한다.
@@ -382,6 +382,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, 코드 다이어트 6단계 뒤):** 통합 `playwright.config.cjs`(프로젝트 design·ui·whitebox·whitebox-frontend·whitebox-batch, 총 79건)로 design 6, ui 3, whitebox 14 통과. whitebox-frontend 52 는 4단계 뒤 통과한 것과 같은 spec(소스맵 주석 한 줄만 삭제). whitebox-batch 4 는 SUBTITLE_FFMPEG 가 필요해 돌리지 않았다.
 - **관측 (2026-11-02, 코드 다이어트 5단계 뒤):** Python unittest 687개 통과, 3 SKIP(중복 메서드 15건·죽은 헬퍼 삭제, 검사 동작은 유지).
 - **관측 (2026-11-02, 코드 다이어트 4단계 뒤):** Python unittest 703개 통과, 3 SKIP(문장 분할·별칭·옛 호환 검사 10건 삭제). Playwright `whitebox-frontend` 52, 설계 스펙 6 통과. Node 단위 3 통과.
 - **관측 (2026-11-02, 코드 다이어트 2단계 뒤):** Playwright `playwright.config.cjs` 6 통과(0단계에서 실패한 3건은 다른 세션의 미커밋 화면 변경이 원인이었고 그 커밋 99451f7 뒤 통과), `whitebox-chapters` 2, `whitebox-frontend` 52 통과. Node 단위 `test_frontend_values` 3 통과(processingTimeLabel 검사 1건 삭제). 전체 unittest 는 Python 변경이 테스트 보조 파일뿐이라 `test_summary*` 39건만 돌렸다.
@@ -530,6 +531,8 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 4단계 결과(2026-11-02): 옛 데이터 호환 분기 제거(사용자 승인). (1) 문장 분할 모드 `sentence_regroup` 과 전용 상수·`segmentation.py` 분기·StartBody Literal·파일명 라벨·화면 분기를 삭제하고 옛 행은 `Store` 가 읽을 때 `auto` 로 매핑(한 줄, shortcut 주석). `sentence_segmentation.py` 는 공용 도구(Kiwi·timed_units·is_protected_pair·한도)만 남아 305→128줄. (2) 옛 화면의 interval 추정 `_segmentation_mode` 를 한 줄로. (3) 옛 평면 업로드(`uploads/<작업 ID>.<확장자>`)는 작업 폴더 이동 때 옮기지 않고 초기화 소유로도 보지 않는다. (4) 환경변수 별칭 `SUBTITLE_ANALYSIS_MODEL`·`SUBTITLE_SUMMARY_MODEL` 기본값 제거(`SUBTITLE_TEXT_MODEL` 만; 테스트가 명시적으로 넘기는 model_env 는 그대로). (5) 요청 기록 없는 옛 대기 실행 정리, 분할 기록 버전 1, 체크포인트 `source_path` 허용 삭제. 테스트·fixture 는 같은 커밋에서 맞췄다. 검증 수치는 8.2 관측.
 
 5단계 결과(2026-11-02): 계획은 "중복 600~900줄 병합"이었으나 메서드 단위(assert 단위)로 대조한 결과 `test_whitebox_core_analysis*`·`_summary`(46개)는 진짜 중복 2개, `test_basis_*`(5파일)는 9개, `test_readable_cues` 3개뿐이고 나머지는 다른 파일에 없는 실패 경로 검사였다. 따라서 파일 삭제·이동은 하지 않고 **확인된 중복 메서드 15개와 죽은 헬퍼(`row`·`loose`)·안 쓰는 import 만** 지웠다(테스트 −약 120줄). 남은 검사 수는 줄지만 검사하는 동작은 줄지 않는다. 지운 중복마다 같은 동작을 검사하는 대상: whitebox_core_analysis2 `test_missing_original`→compat `test_s1_t06_missing_original_is_never_fabricated`, whitebox_core_summary `test_checkpoint_incompatible`→test_summary `test_checkpoint_rejects_changed_input`, chapters_only `test_complete_checkpoint_needs_no_embedding_or_model_start`→topics `test_checkpoint_revalidates_ownership_and_skips_embedding_and_model`, basis_checkpoint_open `test_prepared_resume_with_valid_audio`→whitebox_core_checkpoints `test_windows_persist_prompt_and_boundaries`, basis_dispatch `test_worker_whisper_options`→worker_pipeline_contract 기준 fixture·`test_audio_gate_*`→test_media_probe, basis_worker_errors `test_audio_domain_error_preserved`·`test_cleanup_error_keeps_completed_subtitles`→test_media_probe·whitebox_core_worker, basis_media_probe 4건→test_media_probe, readable_cues 3건→whitebox_text·whitebox_core_config.
+
+6단계 결과(2026-11-02): Playwright 설정 12개를 `tests/playwright.config.cjs` 하나의 `projects`(design·ui·whitebox·whitebox-frontend·whitebox-batch)로 합쳤다. 설정끼리 다른 것은 testMatch·timeout·outputDir 뿐이었다. `whitebox-frontend.spec.cjs` 끝의 417KB 인라인 소스맵 주석(어떤 원본도 가리키지 않음)을 지워 598KB→181KB. 분할 spec 7개와 테마 spec 3개의 "겹치는" 단언은 각각 다른 서버·실제 저장 경로를 거치는 종단 검사라 지우지 않았다(조사 추정 약 155줄, 검증 가치가 더 큼).
 
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 

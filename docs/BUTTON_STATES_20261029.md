@@ -50,8 +50,8 @@ primary는 현재 주요 행동이고 disabled는 사용 불가다. 사용 가�
 기존 사이드바103·테마/기하204·검토/메뉴56, 총363개 단언의3개 browser runner 통과. 체크포인트 재시작12·영상별 처리/중지/재개10개 Python 회귀 통과. 영상별 흐름 검사 중 의도한 OSError 오류 주입 로그가 있으며 테스트 실패가 아니다. 기존 브라우저 fixture의 review503/합성 waveform422는 해당 보고서에 남아 있으므로 모든 HTTP 응답 성공으로 보고하지 않는다. 구문 검사 통과. 실제 사용자 데이터에 쓰지 않으며 서버 재시작 없이 정적 새로고침으로 적용한다.
 
 ```
-node <playwright/cli.js> test --config=bangul-subtitle-windows/tests/generation-state.playwright.config.cjs
-node <playwright/cli.js> test light-sidebar.spec.cjs theme-polish.spec.cjs web_design.spec.cjs --config=bangul-subtitle-windows/tests/playwright.config.cjs
+npx playwright test generation-state                                        # tests 폴더에서, 설정은 playwright.config.cjs 하나(2026-11-02)
+npx playwright test light-sidebar.spec.cjs theme-polish.spec.cjs web_design.spec.cjs --project design
 python -B -m unittest discover -s tests -p test_checkpoint_routes.py
 python -B -m unittest discover -s tests -p test_video_workflow.py
 ```
