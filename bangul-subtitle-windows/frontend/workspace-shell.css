@@ -361,19 +361,18 @@ dialog { border-radius: 20px; }
   .setup .workflow-stages li { line-height: 20px; }
 }
 
-/* 검토 영역 플레이어: [영상] [도구 칸]. 도구 칸은 머리(원본 영상·길이)·안내 / 파형 카드 / 자막 선택 줄을 세로로 쌓는다.
-   파형 카드는 TDS 카드(1px 헤어라인·모서리 12px·안쪽 12px)이고 파형 높이는 64px이다. 760px 이하는 한 칸으로 쌓는다. */
+/* 검토 영역 플레이어: [영상] [도구 칸]. 도구 칸은 파형 카드 / 자막 선택 줄을 세로로 쌓는다.
+   파형 카드는 TDS 카드(1px 헤어라인·모서리 12px·안쪽 12px)이고 파형 높이는 112px이다(머리 줄을 없앤 높이만큼 키움, 2026-11-02).
+   카드 아래 줄: 왼쪽 상태(자막 생성 N%·재생 위치), 그 옆 안내·영상 상태 문구. 760px 이하는 한 칸으로 쌓는다. */
 .player-content { grid-template-columns: clamp(300px, 36%, 520px) minmax(0, 1fr); align-items: stretch; gap: 20px; }
 .player-tools { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.player-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.player-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--color-ink); }
-.player-duration { font-size: 12px; line-height: 20px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.player-tools #player-status { margin-top: -8px; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.review-wave-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 8px; }
+.player-tools #player-status { margin: 0; min-width: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); }
 .player-tools #player-status.error { color: var(--color-danger); }
 .review-wave-card { padding: 12px; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-surface); }
-#review-waveform { min-height: 64px; }
+#review-waveform { min-height: 112px; }
 #review-waveform[data-mode=playback]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; border-radius: 4px; }
-.review-wave-status { margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.review-wave-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .review-wave-status:empty { display: none; }
 .player-tools .player-options { margin-top: 0; }
 @media (max-width: 760px) { .player-content { grid-template-columns: minmax(0, 1fr); gap: 12px; } }

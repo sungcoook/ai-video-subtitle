@@ -2,7 +2,7 @@
  * file-waveforms.js - 검토 영역에서 선택한 영상의 실제 오디오 파형을 그린다.
  *   처리 중이면 음성 인식 진행률을, 처리가 끝났으면 영상 재생 위치를 파형 위에 칠한다.
  *
- * 화면에서 맡는 부분: #review-waveform(파형), #review-wave-status(아래 상태 글자), #review-duration(영상 길이).
+ * 화면에서 맡는 부분: #review-waveform(파형), #review-wave-status(아래 상태 글자).
  *   파형을 쓸 수 없으면 '파형을 표시할 수 없습니다'를 보인다.
  * API: GET /api/videos/{id}/waveform → {duration: 초, peaks: [-1~1 실수, 최대 16384개]}
  *   전역 fetch를 이름으로 부른다(테스트가 window.fetch를 바꿔 끼운다). 429(다른 파형 준비 중)는 RETRY_MS 간격으로 계속 다시 묻는다.
@@ -119,7 +119,6 @@
       view.cursorMode = playback;
       view.wave.setOptions({ cursorWidth: playback ? 1 : 0, cursorColor: playback ? waveColors(view.host).progressColor : 'transparent' });
     }
-    document.getElementById('review-duration').textContent = duration ? clock(duration) : '';
     let text;
     if (playback) {
       const time = Math.min(duration || 0, video?.currentTime || 0);
@@ -290,7 +289,7 @@
     try {
       wave = WaveSurfer.create({
         container: view.canvas,
-        height: view.review ? 64 : 38,
+        height: view.review ? 112 : 38,
         cspNonce: document.querySelector('meta[name=wave-style-nonce]')?.content,
         ...waveColors(view.host),
         cursorWidth: 0,
@@ -420,7 +419,6 @@
       dispose(host);
       host.replaceChildren();
       status.textContent = '';
-      document.getElementById('review-duration').textContent = '';
       return;
     }
     const view = attach(host, null, null, job);

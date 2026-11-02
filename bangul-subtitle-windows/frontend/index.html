@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="assets/korean-review.css?v=20261028-theme">
   <link rel="stylesheet" href="assets/file-waveforms.css?v=20261101-review-wave">
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
-  <script src="assets/file-waveforms.js?v=20261102-label" defer></script>
+  <script src="assets/file-waveforms.js?v=20261102-tall" defer></script>
   <script src="assets/progress-status.js?v=20261101-review-wave" defer></script>
   <script src="assets/video-review.js?v=20261102-side" defer></script>
   <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
@@ -47,7 +47,7 @@
   <script src="assets/korean-review.js?v=20261102-side" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261102-glow">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261102-tall">
 </head>
 <body>
 <!-- 아이콘 심볼(<use href="#i-…">로 쓴다) -->
@@ -121,10 +121,8 @@
      <div id="inline-captions" class="inline-captions" aria-hidden="true" hidden></div>
     </div>
     <div class="player-tools">
-     <div class="player-head"><strong class="player-title">원본 영상</strong><span id="review-duration" class="player-duration"></span></div>
-     <p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p>
      <!-- 선택 영상의 실제 오디오 파형(file-waveforms.js review): 처리 중이면 인식 진행률, 완료면 재생 위치 -->
-     <div class="review-wave-card"><div id="review-waveform"></div><p id="review-wave-status" class="review-wave-status"></p></div>
+     <div class="review-wave-card"><div id="review-waveform"></div><div class="review-wave-foot"><p id="review-wave-status" class="review-wave-status"></p><p id="player-status" role="status" aria-live="polite">영상을 불러오는 중입니다.</p></div></div>
      <p class="sr-only">파형의 진행률은 음성 인식 단계에만 해당합니다. 처리가 끝난 영상에서는 재생 위치를 표시하며, 파형을 누르거나 왼쪽·오른쪽 방향키로 이동할 수 있습니다.</p>
      <div class="player-options"><button id="cc-toggle" type="button" aria-pressed="true" disabled>자막 끄기</button><label><input id="follow-caption" type="checkbox" checked> 현재 자막 따라가기</label></div>
      <p id="cc-version" class="help" role="status" aria-live="polite"></p>
