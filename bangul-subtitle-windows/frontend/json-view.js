@@ -4,7 +4,7 @@
  * 화면에서 맡는 부분: 보기 버튼 #json-toggle, 결과 칸 #json-view(#json-status·#json-code).
  * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'AI 분석 JSON'과 같은 내용이다.
  * 다른 파일과의 연결: transcript.js renderResult가 끝에서 window.JsonView.sync()를 불러 선택 영상을 따라간다.
- *   곁 패널에는 하나만 보인다: JSON을 켜면 목차·전체 요약 패널을 닫고, analysis.js가 그 패널을 열 때 close()로 JSON을 닫는다.
+ *   곁 패널에는 하나만 보인다: JSON을 켜면 목차/요약 패널을 닫고, analysis.js가 그 패널을 열 때 close()로 JSON을 닫는다.
  * 원칙: JSON 글은 textContent로만 넣는다(HTML로 해석되지 않게).
  */
 (() => {
@@ -17,8 +17,8 @@
     active = on;
     $('json-toggle').setAttribute('aria-pressed', String(on));
     $('json-view').hidden = !on;
-    // 곁 패널에는 하나만: 열린 목차·전체 요약 패널을 그 닫기 버튼으로 닫는다(포커스 처리는 analysis.js가 맡음).
-    if (on) for (const id of ['whole-summary', 'chapter-navigation']) if (!$(id).hidden) $(id).querySelector('.overview-close').click();
+    // 곁 패널에는 하나만: 열린 목차/요약 패널을 그 닫기 버튼으로 닫는다(포커스 처리는 analysis.js가 맡음).
+    if (on && !$('overview').hidden) $('overview').querySelector('.overview-close').click();
     shown = '';
     if (on) sync();
   }

@@ -3,7 +3,7 @@
  *
  * 화면에서 맡는 부분: #whole-summary 패널(#whole-summary-state, #whole-summary-status, #whole-summary-content),
  *   #summary-generate, #summary-cancel 버튼.
- *   패널 열기·닫기(#summary-toggle)는 analysis.js가 맡는다.
+ *   #whole-summary는 목차/요약 패널(#overview)의 위쪽 칸이다. 패널 열기·닫기(#overview-toggle)는 analysis.js가 맡는다.
  * API:
  *   GET  /api/videos/{id}/summary → {status, phase, progress, available, result: {summary}, source_revision, freshness, …}
  *   POST /api/videos/{id}/summary (생성),  POST /api/videos/{id}/summary/cancel (취소)

@@ -1,15 +1,16 @@
 /*
  * analysis.js - 영상 한 개의 "목차" 기능: 저장된 목차 상태를 보여 주고, 목차 생성·취소·다운로드를 하고,
- *   자막 목록 사이에 목차 제목을 끼워 넣어 누르면 그 위치로 이동한다.
+ *   자막 목록 사이에 목차 제목을 끼워 넣어 누르면 그 위치로 이동한다. 목차/요약 곁 패널을 열고 닫는다.
  *
  * 화면에서 맡는 부분:
  *   #analysis-panel(상태 #analysis-status, 진행 #analysis-progress, #analysis-generate, #analysis-cancel, #analysis-resource),
- *   #chapter-navigation(목차 목록 #chapter-list, #chapter-count, #analysis-version),
- *   #subtitle-rows 안의 .transcript-chapter 제목(자막 행 사이), 목차·요약 패널 열기 버튼(#chapters-toggle, #summary-toggle),
- *   목차 다운로드 버튼(#download-analysis-txt / -zip / -km101).
+ *   목차/요약 패널 #overview와 열기 버튼 #overview-toggle(패널 위쪽 #whole-summary는 whole-summary.js가 그린다),
+ *   #chapter-navigation(목차 목록 #chapter-list: 목차마다 시각·제목 이동 버튼과 그 아래 목차별 요약, #chapter-count, #analysis-version),
+ *   #subtitle-rows 안의 .transcript-chapter 제목(자막 행 사이), 목차 다운로드 버튼(#download-analysis-txt / -zip / -km101).
  * API:
  *   GET  /api/videos/{id}/analysis → {status, phase, progress, available, result: {chapters, diagnostics, analysis_id},
  *        source_revision, freshness, km101_ready, resource, blocked_reason, error}
+ *        목차 하나: {id, start_ms, end_ms, title, subtitle, summary(목차별 요약), owned_segment_ids, …}
  *   POST /api/videos/{id}/analysis (생성),  POST …/analysis/cancel (취소),
  *   GET  …/analysis/download?format=txt|zip|km101 (triggerDownload로 받음)
  * 원칙: 저장된 결과만 보여 준다. 화면 이동이나 다운로드는 모델 추론을 부르지 않는다(생성 버튼만 요청).
@@ -36,42 +37,38 @@ window.AnalysisUI = (() => {
   let timer = null;
   let loading = false; // 생성 요청 중
   let pending = null; // 영상이 아직 로드되지 않아 미뤄 둔 목차 이동 {ms, id, chapterId}
-  const panels = [['summary-toggle', 'whole-summary'], ['chapters-toggle', 'chapter-navigation']]; // [열기 버튼, 패널]
+  const toggle = $('overview-toggle'), overview = $('overview'); // 목차/요약 열기 버튼과 패널(위 전체 요약, 아래 목차)
 
-  // ─── 요약·목차 패널 열고 닫기 (자막 옆 곁 패널, 한 번에 하나) ───
+  // ─── 목차/요약 패널 열고 닫기 (자막 옆 곁 패널, 결과 JSON과 번갈아 하나만) ───
 
   function overviewState() {
-    for (const [button, id] of panels) {
-      const open = !$(id).hidden;
-      $(button).setAttribute('aria-expanded', String(open));
-      $(button).classList.toggle('overview-active', open);
-    }
+    toggle.setAttribute('aria-expanded', String(!overview.hidden));
+    toggle.classList.toggle('overview-active', !overview.hidden);
   }
 
   let editingInput = null; // 패널을 열 때 쓰던 자막 입력칸(닫으면 초안을 쓰던 자리로 포커스를 돌려줌)
 
   /** 패널을 닫는다. 패널 안에 포커스가 있었으면 쓰던 자막 입력칸, 없으면 열기 버튼으로 돌려준다. */
-  function closeOverview(id) {
-    if ($(id).hidden) return;
-    const focused = $(id).contains(document.activeElement);
-    $(id).hidden = true;
+  function closeOverview() {
+    if (overview.hidden) return;
+    const focused = overview.contains(document.activeElement);
+    overview.hidden = true;
     overviewState();
-    if (focused) (editingInput?.isConnected ? editingInput : $(panels.find(([, panel]) => panel === id)[0])).focus({ preventScroll: true });
+    if (focused) (editingInput?.isConnected ? editingInput : toggle).focus({ preventScroll: true });
   }
 
   /**
-   * 패널을 열거나 닫는다. 곁 패널에는 하나만 보이므로 열 때 다른 패널과 결과 JSON 보기를 닫는다.
+   * 패널을 열거나 닫는다. 곁 패널에는 하나만 보이므로 열 때 결과 JSON 보기를 닫는다.
    * 자막 칸과 따로 있으므로 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다.
    */
-  function toggleOverview(id) {
-    if (!$(id).hidden) {
-      closeOverview(id);
+  function toggleOverview() {
+    if (!overview.hidden) {
+      closeOverview();
       return;
     }
     if (document.activeElement?.matches('#subtitle-rows textarea')) editingInput = document.activeElement;
-    for (const [, other] of panels) if (other !== id) $(other).hidden = true;
     window.JsonView?.close();
-    $(id).hidden = false;
+    overview.hidden = false;
     overviewState();
   }
 
@@ -164,7 +161,7 @@ window.AnalysisUI = (() => {
     const structureChanged = Boolean(window.SegmentEditor?.structureChanged());
     $('chapter-navigation').dataset.ready = String(available && data?.status === 'completed' && data?.km101_ready && !dirty() && !structureChanged && !data?.error && data?.freshness !== 'stale');
     $('analysis-panel').hidden = job?.state !== 'completed' || state.result?.job.id !== selected;
-    for (const [button] of panels) $(button).disabled = $('analysis-panel').hidden;
+    toggle.disabled = $('analysis-panel').hidden;
 
     // ── 1. 상태 문구 ──
     const phases = {
@@ -203,7 +200,7 @@ window.AnalysisUI = (() => {
     $('download-analysis-km101').title = data?.km101_reason === 'schema_upgrade_required' ? 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.' : '';
     $('analysis-resource').textContent = data?.resource && !data.resource.available ? data.resource.reason : '';
 
-    // ── 4. 목차 목록 (내용이 같으면 다시 만들지 않음) ──
+    // ── 4. 목차 목록: 시각·제목 이동 버튼 아래에 목차별 요약 (내용이 같으면 다시 만들지 않음) ──
     const list = $('chapter-list');
     const signature = available ? JSON.stringify([data.result.analysis_id, data.result.chapters, structureChanged]) : '';
     if (list.dataset.analysis !== signature) {
@@ -212,6 +209,8 @@ window.AnalysisUI = (() => {
       for (const chapter of available ? data.result.chapters : []) {
         const row = node('li', 'chapter-item');
         row.append(chapterButton(chapter));
+        // 요약은 이동 버튼 밖의 글로 둔다(버튼 이름이 길어지지 않고, 글을 골라 복사할 수 있게).
+        if (chapter.summary) row.append(node('p', 'chapter-summary', chapter.summary));
         list.append(row);
       }
     }
@@ -276,7 +275,7 @@ window.AnalysisUI = (() => {
 
   /**
    * 선택 영상이나 revision이 바뀌었으면 상태·미뤄 둔 이동·패널을 모두 비우고 다시 불러온다. 그다음 다시 그린다.
-   * 다른 영상으로 바꾸면 열려 있던 요약·목차 패널을 닫는다.
+   * 다른 영상으로 바꾸면 열려 있던 목차/요약 패널을 닫는다.
    */
   function sync() {
     const id = state.selected || null;
@@ -289,7 +288,7 @@ window.AnalysisUI = (() => {
       pending = null;
       requestVersion++;
       clearTimeout(timer);
-      for (const [, panel] of panels) $(panel).hidden = true;
+      overview.hidden = true;
       overviewState();
       $('chapter-list').replaceChildren();
       $('chapter-list').dataset.analysis = '';
@@ -352,17 +351,15 @@ window.AnalysisUI = (() => {
 
   // ─── 이벤트 연결 ───
 
-  for (const [button, id] of panels) {
-    $(button).onclick = () => toggleOverview(id);
-    $(id).querySelector('.overview-close').onclick = () => closeOverview(id);
-    $(id).addEventListener('keydown', event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeOverview(id);
-        $(button).focus({ preventScroll: true });
-      }
-    });
-  }
+  toggle.onclick = toggleOverview;
+  overview.querySelector('.overview-close').onclick = closeOverview;
+  overview.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeOverview();
+      toggle.focus({ preventScroll: true });
+    }
+  });
   $('analysis-generate').onclick = generate;
   $('analysis-cancel').onclick = async () => {
     if (!selected) return;

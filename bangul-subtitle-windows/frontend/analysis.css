@@ -1,5 +1,6 @@
 /*
- * analysis.css - 목차·전체 요약 패널(.review-overview), 목차 목록과 자막 사이 목차 제목(.transcript-chapter) 모양. analysis.js·whole-summary.js가 그린다.
+ * analysis.css - 목차/요약 패널(.review-overview: 위 전체 요약, 아래 목차 칸 .overview-section), 목차 목록(시각·제목 아래 목차별 요약)과
+ *   자막 사이 목차 제목(.transcript-chapter) 모양. analysis.js·whole-summary.js가 그린다.
  */
 .review-heading-actions {display:flex;gap:6px;align-items:center}
 .result-top .review-heading-actions button {height:30px;padding:0 10px;font-size:12px}
@@ -13,15 +14,26 @@
 .overview-close:focus-visible, .result-top .overview-active:focus-visible {outline:2px solid var(--color-primary);outline-offset:2px}
 .result-top .overview-active {border-color:var(--color-primary);color:var(--color-primary);background:var(--color-selected)}
 .overview-state {margin-left:8px;font-size:11px;font-weight:400;color:var(--muted)}
-.whole-summary-content {padding:12px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9}
+/* 칸 제목(전체 요약·목차)은 TDS list-header처럼 작은 보조색 머리글, 두 칸 사이는 1px 구분선 */
+.overview-section h4 {margin:0 0 6px;font-size:12px;font-weight:600;line-height:1.5;color:var(--color-label)}
+#chapter-navigation {margin-top:16px;padding-top:14px;border-top:1px solid var(--color-border)}
+/* 한국어 요약 글은 어절 단위로 줄을 바꾼다(keep-all, 너무 긴 낱말만 anywhere로 끊음) */
+.whole-summary-content {padding:2px 0 4px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;line-height:1.9}
 .analysis-actions {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .analysis-actions button {height:30px;font-size:12px;padding:0 10px}
 #analysis-status,#analysis-resource,#analysis-version {font-size:12px;line-height:1.6}
 #analysis-status {margin-top:10px}
 #analysis-status.error {color:var(--color-danger)}
 #whole-summary-status.error {color:var(--color-danger)}
-#chapter-list {list-style:none;margin:8px 0 0;padding:0}
-.chapter-item {border-top:1px solid var(--color-divider);padding:6px 0}
+/* 목차 목록(TDS list-row): 시각 + 제목(굵게) 아래 목차별 요약(보조색)이 제목 첫 글자에 맞춰 붙는다. 구분선 없이 간격으로 나누고,
+   재생 중인 목차는 줄 전체(제목·요약)를 선택 면으로 칠한다. 요약 왼쪽 여백 = 버튼 안쪽 6 + 시각 칸 52 + 간격 10. */
+#chapter-list {list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.chapter-item {padding:2px 0 8px;border-radius:var(--radius-small)}
+.chapter-item:has(> .chapter-jump.active) {background:var(--color-selected)}
+#chapter-list .chapter-jump {color:var(--color-ink);font-weight:600}
+#chapter-list .chapter-jump.active {background:transparent}
+#chapter-list .chapter-time {flex:0 0 52px;line-height:inherit}
+.chapter-summary {margin:0;padding:0 10px 0 68px;font-size:13px;line-height:1.6;color:var(--color-label);white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 .chapter-jump {display:flex;justify-content:flex-start;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere;text-align:left;border:0;padding:6px}
 .chapter-time {flex-shrink:0;font-variant-numeric:tabular-nums;font-size:11px;color:var(--color-primary)}
 .chapter-jump.active {background:var(--color-selected);color:var(--color-primary)}
@@ -29,4 +41,4 @@
 .transcript-chapter .chapter-jump {font-weight:700;background:var(--color-surface-subtle)}
 .transcript-chapter .chapter-jump.active {background:var(--color-selected)}
 .download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:480px){.chapter-jump{gap:6px}.review-heading{flex-wrap:wrap}.result-top .section-heading{gap:6px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:12px}.overview-head{gap:8px}}
+@media(max-width:480px){.chapter-jump{gap:6px}.chapter-summary{padding-left:64px}.review-heading{flex-wrap:wrap}.result-top .section-heading{gap:6px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:12px}.overview-head{gap:8px}}

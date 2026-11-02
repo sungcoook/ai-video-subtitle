@@ -57,8 +57,7 @@ textarea,input { caret-color:var(--color-primary); }
 .transcript-chapter { margin:12px 0 3px; padding:5px 0; border-color:var(--color-border); }
 .transcript-chapter .chapter-jump { background:var(--color-chapters-surface); border-radius:8px; }
 .review-overview { padding:16px 18px; border-radius:12px; border-color:var(--color-border); box-shadow:none; }
-#whole-summary { background:var(--color-summary-surface); }
-#chapter-navigation { background:var(--color-chapters-surface); border-color:var(--color-border); }
+#overview { background:var(--color-summary-surface); }
 .overview-head { padding-bottom:10px; margin-bottom:10px; border-color:var(--color-border); }
 .overview-head h3 { color:var(--color-ink); font-size:14px; }
 .whole-summary-content { line-height:1.85; max-width:78ch; }
@@ -66,7 +65,7 @@ textarea,input { caret-color:var(--color-primary); }
 .overview-close { border:0; border-radius:7px; color:var(--color-label); background:transparent; }
 .chapter-jump { border:0; border-radius:7px; background:transparent; color:var(--color-label); }
 .chapter-jump.active { background:var(--color-selected); color:var(--color-primary-active); }
-.review-overview[data-ready=true] .analysis-actions,
+.overview-section[data-ready=true] .analysis-actions,
 #whole-summary[data-ready=true] #whole-summary-status,
 #chapter-navigation[data-ready=true] #analysis-status { display:none; }
 
@@ -193,7 +192,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .view-controls button { height: 36px; padding: 0 12px; border-radius: 8px; }
 .player-content { align-items: start; }
 #review-video { height: clamp(150px,24vh,220px); height: clamp(150px,24dvh,220px); }
-.review-overview,#whole-summary,#chapter-navigation { border-color: transparent; }
+.review-overview { border-color: transparent; }
 .overview-close { height: 28px; padding: 0 10px; background: var(--color-control); }
 .overview-close:hover:not(:disabled) { background: var(--color-control-hover); }
 #subtitle-body .segment { border-bottom-color: transparent; }
@@ -220,7 +219,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 }
 
 /* Light visibility: edges on inner panels, body ink on light-blue selections, and a gray switch track. */
-:root[data-theme=light] .review-overview,:root[data-theme=light] #whole-summary,:root[data-theme=light] #chapter-navigation { border-color: var(--color-border); }
+:root[data-theme=light] .review-overview { border-color: var(--color-border); }
 :root[data-theme=light] .view-controls button[aria-expanded=true],:root[data-theme=light] .result-top .overview-active,
 :root[data-theme=light] .chapter-jump.active,:root[data-theme=light] .player-options button[aria-pressed=true],
 :root[data-theme=light] .actions #batch-download-start,:root[data-theme=light] .notice { color: var(--color-on-selected); }
@@ -394,16 +393,16 @@ dialog { border-radius: 20px; }
 /* 360px 이하에서는 보기 칩 네 개가 한 줄에 들지 않으므로 JSON 칩이 다음 줄로 내려간다. */
 @media (max-width: 360px) { .view-controls { flex-wrap: wrap; } }
 
-/* 자막 칸 + 곁 패널(2026-11-02): 목차·전체 요약·결과 JSON은 자막 오른쪽 곁 패널에 하나만 보인다.
+/* 자막 칸 + 곁 패널(2026-11-02): 목차/요약(위 전체 요약, 아래 목차)과 결과 JSON은 자막 오른쪽 곁 패널에 하나만 보인다.
    자막은 늘 보이고, 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다. 아무 패널도 열지 않으면 곁 패널을 숨긴다.
-   보기 칩: [영상] 다음에 간격을 두고 [전체 요약][목차][JSON]이 곁 패널 선택 묶음이다(펼침 화살표 없음). */
+   보기 칩: [영상] 다음에 간격을 두고 [목차/요약][JSON]이 곁 패널 선택 묶음이다(펼침 화살표 없음). */
 .review-main { flex: 1; min-height: 0; display: flex; }
 .review-main > #subtitle-body { flex: 1; min-width: 0; }
 .review-side { flex: none; width: clamp(320px, 36%, 480px); min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--color-divider); }
 .review-side:has(#json-view:not([hidden])) { width: clamp(360px, 48%, 720px); }
 .review-side:not(:has(#analysis-panel:not([hidden]) .review-overview:not([hidden]), #json-view:not([hidden]))) { display: none; }
 .review-side .review-overview { margin: 0; }
-.view-controls #summary-toggle::after, .view-controls #chapters-toggle::after { content: none; }
+.view-controls #overview-toggle::after { content: none; }
 .view-controls #player-toggle { margin-right: 8px; }
 /* 1100px 이하는 자막과 곁 패널을 나란히 둘 폭이 없고, 펼친 영상 아래 남는 높이도 70~130px뿐이라 나누면 둘 다 읽기 어렵다.
    그래서 패널을 열면 그 자리를 패널이 모두 쓰고(자막은 잠시 숨김), 닫으면 자막이 돌아온다. */

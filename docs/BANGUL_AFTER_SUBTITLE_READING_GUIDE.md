@@ -14,7 +14,7 @@ reference 는 "main.py 한 번 실행 = 영상 하나 끝까지" 였다. 방울�
 | 목차 | 자막 → Harrier 창 신호 → Qwen 이 구간 시작 발화 인용(anchor) → 구간별 제목·소제목·구간 요약 | `analysis_service.py` `execute` → `analysis_topics.py` `analyze` → `analysis_anchor.py` |
 | 전체 요약·키워드 | 목차별 제목+구간 요약 목록 → Qwen 요청 1회 → 전체 요약 + 태그 | `summary_service.py` `execute` → `summary_generation.py` `generate` |
 | 내보내기 | 목차 결과(+요약) → TXT·VTT·native JSON·**km101 JSON**·ZIP | `analysis_routes.py` `download` → `analysis_compat.py` `saved_km101` → `analysis_exports.py` |
-| 화면 | 목차 카드·요약 카드·처리 현황 4단계 | `frontend/analysis.js`, `whole-summary.js`, `progress-status.js` |
+| 화면 | 목차/요약 패널(위 전체 요약, 아래 목차·목차별 요약)·처리 현황 4단계 | `frontend/analysis.js`, `whole-summary.js`, `progress-status.js` |
 
 **중요: 모델은 두 개이고 메모리에는 한 번에 하나만 올라간다.** Harrier(임베딩, 270M)는 창 신호를 만들 때만, Qwen3.5-4B(llama.cpp CPU)는 목차 계획·LABEL·전체 요약에서만 켜진다. reference 의 vLLM GPU 서버·OpenAI API 모드는 없다(사용자 확정: 로컬 CPU 만).
 
@@ -233,7 +233,7 @@ EDO 가이드의 단계 번호를 왼쪽에 두고, 그 코드가 방울자막 �
 | 13 LABEL·REFINE·REBALANCE | `_run_label`, `_run_refine`, `_rebalance_by_duration` | `label`, `_refine`, `_rebalance` | 프롬프트 내용, 절단 길이, 비율 .5/1.8/900초/3회, placeholder 대체 제목 | ko2en 출력 없음; 제목 검사 실패 → 대체 제목; 바뀐 구간만 재LABEL; REFINE 병합 한도(합친 길이 > max(평균 × 1.8, 900초)면 merge 무시) | `label` 의 `labels` 캐시 |
 | 14 전체 요약·교정 | `summarizer.py`, `CORRECTION_*` | `summary_generation.py` | cascade 입력 형식 `i. [시작 ~ 끝] 제목 / 요약`, 태그 5~10개 | direct 모드·ko2en·SRT 교정 없음; 태그가 목록 스키마 | `cascade`, `SCHEMA` |
 | 15 저장·완료 | `_plans_to_sections`, `save_all` | `assemble`, `_publish_result`, `analysis_exports.export_files` | km101 형식 파일 | DB 저장이 1차, 파일은 다운로드 때 생성; `last_result.json`·`_eng.srt` 없음 | `export_files` |
-| 16 웹 화면 | `manager.py`, `app.js` | `analysis_routes.py`, `frontend/analysis.js`·`whole-summary.js` | 상태 폴링, 목차·요약 표시 | 프롬프트 편집 화면 없음; 소제목·구간 요약·태그 표시는 후속 | `analysis.js` `chapterButton` |
+| 16 웹 화면 | `manager.py`, `app.js` | `analysis_routes.py`, `frontend/analysis.js`·`whole-summary.js` | 상태 폴링, 목차·목차별 요약·전체 요약 표시 | 프롬프트 편집 화면 없음; 소제목·태그 표시는 후속 | `analysis.js` `chapterButton`·`paint` |
 | 17~18 Java 데몬 | `AnlsRequestJob`, `SaveResultJob` | 없음 | — | 방울자막은 Java 와 연결하지 않는다. Java 가 요구하는 JSON 규칙(error_message 문자열, 목록 타입, HH:MM:SS 시각)은 km101 투영이 지킨다 | RESULT_JSON_FORMAT 4절 |
 
 reference 에서 **옮기지 않은 것**(의도): vLLM/OpenAI 모드, SRT LLM 교정, ko2en 전부, T1 70,000자 단일 청크, direct 요약, `achat_many`·`segment_adjuster`·`SEGMENT_PLAN_*`(reference 에서도 죽은 코드).

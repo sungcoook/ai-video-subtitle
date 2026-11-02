@@ -37,17 +37,17 @@
   <script src="assets/downloads.js?v=20261031-whitebox2" defer></script>
   <!-- 보조 모듈: app 조각 뒤에 실린다(로드 때 app 전역을 쓸 수 있다). -->
   <script src="assets/server-control.js?v=20261031-whitebox" defer></script>
-  <link rel="stylesheet" href="assets/analysis.css?v=20261102-side">
-  <script src="assets/analysis.js?v=20261102-side2" defer></script>
-  <script src="assets/whole-summary.js?v=20261101-tone" defer></script>
-  <script src="assets/json-view.js?v=20261102-side" defer></script>
+  <link rel="stylesheet" href="assets/analysis.css?v=20261102-overview">
+  <script src="assets/analysis.js?v=20261102-overview" defer></script>
+  <script src="assets/whole-summary.js?v=20261102-overview" defer></script>
+  <script src="assets/json-view.js?v=20261102-overview" defer></script>
   <script src="assets/history.js?v=20261101-history-purge" defer></script>
   <link rel="stylesheet" href="assets/history.css?v=20261031-settings">
   <script src="assets/batch-download.js?v=20261031-whitebox" defer></script>
   <script src="assets/korean-review.js?v=20261102-side" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261102-tall">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261102-overview">
 </head>
 <body>
 <!-- 아이콘 심볼(<use href="#i-…">로 쓴다) -->
@@ -111,7 +111,7 @@
   <div class="result-top">
    <h2 class="sr-only">자막 검토</h2>
    <div class="file-navigation"><div class="file-title"><svg aria-hidden="true"><use href="#i-video"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" title="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" title="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
-   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="summary-toggle" type="button" aria-expanded="false" aria-controls="whole-summary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>전체 요약</span></button><button id="chapters-toggle" type="button" aria-expanded="false" aria-controls="chapter-navigation" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차</span></button><button id="json-toggle" type="button" aria-pressed="false" aria-controls="json-view" title="선택 영상의 결과 JSON 보기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H7a2 2 0 00-2 2v4l-2 2 2 2v4a2 2 0 002 2h1M16 4h1a2 2 0 012 2v4l2 2-2 2v4a2 2 0 01-2 2h-1"/></svg><span>JSON</span></button></div>
+   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차/요약</span></button><button id="json-toggle" type="button" aria-pressed="false" aria-controls="json-view" title="선택 영상의 결과 JSON 보기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H7a2 2 0 00-2 2v4l-2 2 2 2v4a2 2 0 002 2h1M16 4h1a2 2 0 012 2v4l2 2-2 2v4a2 2 0 01-2 2h-1"/></svg><span>JSON</span></button></div>
   </div>
   <!-- 원본 영상 플레이어(video-review.js) -->
   <div id="review-player" class="review-player player-collapsed" hidden>
@@ -130,19 +130,21 @@
    </div>
   </div>
   <!-- 검토 본문: 요약·목차(whole-summary.js, analysis.js)와 자막 행(transcript.js) -->
-  <!-- 자막 칸과 곁 패널: 곁 패널에는 목차·전체 요약·결과 JSON 중 하나만 보인다(analysis.js·json-view.js) -->
+  <!-- 자막 칸과 곁 패널: 곁 패널에는 목차/요약(위 전체 요약, 아래 목차별 시각·제목·요약)과 결과 JSON 중 하나만 보인다(analysis.js·json-view.js) -->
   <div class="review-main">
   <div id="subtitle-body" class="subtitle-body has-empty-state" role="region" aria-label="자막 검토" tabindex="0">
   <div id="subtitle-rows"><div class="empty-state"><svg aria-hidden="true"><use href="#i-video"/></svg><h3>아직 검토할 자막이 없어요</h3><p>왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요<br>처리가 끝난 영상부터 바로 검토할 수 있습니다</p></div></div>
   </div>
-  <aside id="review-side" class="review-side" aria-label="목차·전체 요약·결과 JSON">
+  <aside id="review-side" class="review-side" aria-label="목차/요약·결과 JSON">
   <section id="analysis-panel" class="analysis-panel" aria-label="영상 요약과 목차" hidden>
-   <section id="whole-summary" class="review-overview" aria-labelledby="whole-summary-title" hidden><div class="overview-head"><h3 id="whole-summary-title">영상 전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></h3><button type="button" class="overview-close" aria-label="전체 요약 닫기">닫기</button></div><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div></section>
-   <section id="chapter-navigation" class="review-overview" aria-labelledby="chapter-navigation-title" hidden><div class="overview-head"><h3 id="chapter-navigation-title">목차 <span id="chapter-count" class="overview-state"></span></h3><button type="button" class="overview-close" aria-label="목차 닫기">닫기</button></div>
+   <section id="overview" class="review-overview" aria-labelledby="overview-title" hidden><div class="overview-head"><h3 id="overview-title">목차/요약</h3><button type="button" class="overview-close" aria-label="목차/요약 닫기">닫기</button></div>
+   <section id="whole-summary" class="overview-section" aria-labelledby="whole-summary-title"><h4 id="whole-summary-title">전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></h4><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div></section>
+   <section id="chapter-navigation" class="overview-section" aria-labelledby="chapter-navigation-title"><h4 id="chapter-navigation-title">목차 <span id="chapter-count" class="overview-state"></span></h4>
    <p id="analysis-status" role="status" aria-live="polite"></p><p id="analysis-resource" class="help"></p>
    <progress id="analysis-progress" max="1" value="0" hidden aria-label="완료된 분석 창 비율"></progress>
    <div class="analysis-actions"><button id="analysis-generate" type="button" disabled>목차 생성</button><button id="analysis-cancel" type="button" hidden>생성 취소</button></div>
-   <p id="analysis-version" class="help"></p><ol id="chapter-list" aria-label="시간순 목차"></ol>
+   <p id="analysis-version" class="help"></p><ol id="chapter-list" aria-label="시간순 목차와 목차별 요약"></ol>
+   </section>
    </section>
   </section>
   <section id="json-view" class="json-view" aria-label="결과 JSON" hidden><p id="json-status" class="json-status" role="status" aria-live="polite"></p><pre id="json-code" class="json-code" tabindex="0"></pre></section>

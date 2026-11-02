@@ -72,7 +72,7 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.locator('#json-toggle').click();
     await expect(page.locator('#json-view')).toBeHidden();
     await expect(page.locator('#subtitle-body')).toBeVisible();
-    await page.locator('#chapters-toggle').click();
+    await page.locator('#overview-toggle').click();
     await expect(page.locator('#chapter-list button')).toHaveCount(2);
     async function split() {
       const row = page.locator('#subtitle-rows .segment').first();
@@ -113,7 +113,7 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.locator('#save').click();
     await page.waitForFunction(() => !state.busy && !state.editing && state.result.job.revision === 1);
     await expect(page.locator('#chapter-count')).toContainText('갱신 필요');
-    await page.locator('#chapters-toggle').click();
+    await page.locator('#overview-toggle').click();
     const failedAnalysis = r => r.request().method() === 'POST' ? r.fulfill({
       status: 503,
       json: {
@@ -128,7 +128,8 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await expect(page.locator('#chapter-count')).toContainText('준비 완료', {
       timeout: 30000
     });
-    await page.locator('#summary-toggle').click();
+    // 전체 요약은 같은 목차/요약 패널 위쪽에 이미 보인다.
+    await expect(page.locator('#whole-summary')).toBeVisible();
     await expect(page.locator('#whole-summary-state')).toContainText('갱신 필요');
     const failedSummary = r => r.request().method() === 'POST' ? r.fulfill({
       status: 503,

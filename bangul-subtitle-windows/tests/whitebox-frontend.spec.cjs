@@ -1539,8 +1539,8 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('.segment textarea').first()).toHaveValue('테마 전환 중 초안');
       await expect(page.locator('#player-content')).toBeVisible();   // 영상은 기본으로 펼쳐져 있다
       await compare('player open');
-      await page.locator('#chapters-toggle').click();
-      await compare('chapters open');
+      await page.locator('#overview-toggle').click();
+      await compare('overview open');
       page.__dialog = d => d.accept();
       await page.locator('#cancel').click();
       await page.locator('#compare').click();
@@ -1727,12 +1727,14 @@ for (const theme of ['light', 'dark']) {
       const chapters = [{
         id: 'chapter-001',
         title: '첫 목차',
+        summary: '첫 목차에서 다룬 내용 요약',
         start_ms: 0,
         end_ms: 20000,
         owned_segment_ids: [ids[0]]
       }, {
         id: 'chapter-002',
         title: '둘째 목차',
+        summary: '둘째 목차에서 다룬 내용 요약',
         start_ms: 20000,
         end_ms: 40000,
         source_segment_ids: [ids[8]]
@@ -1787,34 +1789,36 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#analysis-generate')).toBeDisabled();
       await expect(page.locator('#analysis-generate')).toHaveText('목차 준비됨');
       await expect(page.locator('#chapter-count')).toHaveText('3개 · 준비 완료');
-      // 개요 패널: 토글·전환·Escape·닫기 버튼은 초점을 되돌린다. 편집 중인 textarea 는 초점을 지킨다.
-      await page.locator('#chapters-toggle').click();
-      await expect(page.locator('#chapter-navigation')).toBeVisible();
-      await expect(page.locator('#chapters-toggle')).toHaveAttribute('aria-expanded', 'true');
-      // 곁 패널에는 하나만: 요약을 열면 목차가 닫힌다.
-      await page.locator('#summary-toggle').click();
+      // 목차/요약 패널 하나에 위 전체 요약, 아래 목차가 있다. 목차마다 시각·제목 이동 버튼 아래에 목차별 요약 글이 붙는다(요약 없는 목차는 글 없음).
+      await expect(page.locator('#chapter-list .chapter-summary')).toHaveText(['첫 목차에서 다룬 내용 요약', '둘째 목차에서 다룬 내용 요약']);
+      expect(await page.evaluate(() => [...document.querySelectorAll('#chapter-list .chapter-item')].map(item => [item.children.length, item.querySelector('button').textContent.includes('요약')]))).toEqual([[2, false], [2, false], [1, false]]);
+      // 토글·Escape·닫기 버튼은 초점을 되돌린다. 편집 중인 textarea 는 초점을 지킨다.
+      await page.locator('#overview-toggle').click();
+      await expect(page.locator('#overview')).toBeVisible();
+      await expect(page.locator('#overview-toggle')).toHaveAttribute('aria-expanded', 'true');
       await expect(page.locator('#whole-summary')).toBeVisible();
-      await expect(page.locator('#chapter-navigation')).toBeHidden();
-      await page.locator('#whole-summary .overview-close').focus();
+      await expect(page.locator('#chapter-navigation')).toBeVisible();
+      expect(await page.evaluate(() => Boolean(document.querySelector('#whole-summary').compareDocumentPosition(document.querySelector('#chapter-navigation')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+      await page.locator('#overview .overview-close').focus();
       await page.keyboard.press('Escape');
-      await expect(page.locator('#whole-summary')).toBeHidden();
-      expect(await page.evaluate(() => document.activeElement.id)).toBe('summary-toggle');
-      await page.locator('#chapters-toggle').click();
-      await page.locator('#chapter-navigation .overview-close').click();
-      await expect(page.locator('#chapter-navigation')).toBeHidden();
-      await page.locator('#chapters-toggle').click();
-      await page.locator('#chapters-toggle').click();
-      await expect(page.locator('#chapter-navigation')).toBeHidden();
+      await expect(page.locator('#overview')).toBeHidden();
+      expect(await page.evaluate(() => document.activeElement.id)).toBe('overview-toggle');
+      await page.locator('#overview-toggle').click();
+      await page.locator('#overview .overview-close').click();
+      await expect(page.locator('#overview')).toBeHidden();
+      await page.locator('#overview-toggle').click();
+      await page.locator('#overview-toggle').click();
+      await expect(page.locator('#overview')).toBeHidden();
       await page.locator('#edit').click(); // 코드로 토글하면 textarea 초점이 남고, 포인터 클릭은 토글 버튼에 초점을 준다.
       await page.locator('.segment textarea').nth(3).focus();
-      await page.evaluate(() => document.querySelector('#chapters-toggle').click());
-      await page.locator('#chapter-navigation .overview-close').click();
+      await page.evaluate(() => document.querySelector('#overview-toggle').click());
+      await page.locator('#overview .overview-close').click();
       expect(await page.evaluate(() => document.activeElement.matches('.segment textarea'))).toBe(true);
       page.__dialog = d => d.accept();
       await page.locator('#cancel').click();
       // 영상이 불러오기 전의 이동은 metadata 를 기다렸다가 찾아가고, 범위 밖 목차는 오류를 알린다.
       expect(await page.evaluate(() => document.querySelector('#review-video').readyState)).toBe(0);
-      await page.locator('#chapters-toggle').click();
+      await page.locator('#overview-toggle').click();
       await page.locator('#chapter-list button').nth(1).click();
       await expect(page.locator('#analysis-status')).toHaveText('영상을 불러온 뒤 선택한 목차로 이동합니다.');
       release();
@@ -1827,6 +1831,11 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#chapter-list button').nth(0).click();
       await page.waitForFunction(() => document.querySelector('#review-video').currentTime < .6);
       await page.waitForFunction(() => document.querySelector('#chapter-list button.active')?.dataset.chapter === 'chapter-001');
+      // 재생 중인 목차는 제목과 그 요약을 함께 감싼 줄 전체가 선택 면이다.
+      expect(await page.evaluate(() => {
+        const item = document.querySelector('#chapter-list button.active').closest('.chapter-item');
+        return [getComputedStyle(item).backgroundColor !== 'rgba(0, 0, 0, 0)', getComputedStyle(item.nextElementSibling).backgroundColor];
+      })).toEqual([true, 'rgba(0, 0, 0, 0)']);
       expect(await page.evaluate(async () => [await ReviewPlayer.seek(NaN), await ReviewPlayer.seek(1, {
         expectedJob: 'other'
       })])).toEqual([false, false]);
@@ -2014,7 +2023,7 @@ for (const theme of ['light', 'dark']) {
       const status = page.locator('#whole-summary-status'),
         badge = page.locator('#whole-summary-state'),
         button = page.locator('#summary-generate');
-      await page.locator('#summary-toggle').click();
+      await page.locator('#overview-toggle').click();
       await expect(status).toHaveText('아직 작성된 전체 요약이 없습니다.');
       await expect(badge).toHaveText('준비 전');
       await expect(button).toHaveText('전체 요약 생성');
@@ -4244,7 +4253,7 @@ for (const theme of ['light', 'dark']) {
     });
     try {
       // 분석 생성: 불러오는 중 두 번째 클릭은 무시하고, 이전 영상에 대한 늦은 응답은 버린다.
-      await page.locator('#chapters-toggle').click();
+      await page.locator('#overview-toggle').click();
       await page.locator('#analysis-generate').click();
       await page.evaluate(() => {
         AnalysisUI.sync();
@@ -4254,8 +4263,8 @@ for (const theme of ['light', 'dark']) {
       await page.waitForFunction(() => state.selected === 'review-b' && !state.loading);
       holds.analysis();
       await page.waitForTimeout(200);
-      // 요약 동작: 같은 보호.
-      await page.locator('#summary-toggle').click();
+      // 요약 동작: 같은 보호(영상을 바꾸면 패널이 닫히므로 다시 연다).
+      await page.locator('#overview-toggle').click();
       await page.locator('#summary-generate').click();
       await page.locator('#previous').click();
       await page.waitForFunction(() => state.selected === 'review-a' && !state.loading);

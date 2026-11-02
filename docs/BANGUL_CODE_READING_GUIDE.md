@@ -233,7 +233,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 18. 프런트엔드 ③ 검토·편집 화면
 
-읽기: [transcript.js](../bangul-subtitle-windows/frontend/transcript.js) `renderResult:136` → `save:212` → `inlineDiff:267` → [segment-editor.js](../bangul-subtitle-windows/frontend/segment-editor.js)(병합·분할·시간 수정·구간 다시 인식) → [video-review.js](../bangul-subtitle-windows/frontend/video-review.js)(플레이어·자막 따라가기) → [analysis.js](../bangul-subtitle-windows/frontend/analysis.js)·[whole-summary.js](../bangul-subtitle-windows/frontend/whole-summary.js)(목차·요약 카드) → [korean-review.js](../bangul-subtitle-windows/frontend/korean-review.js)·[dictionary-learning.js](../bangul-subtitle-windows/frontend/dictionary-learning.js)(용어 사전).
+읽기: [transcript.js](../bangul-subtitle-windows/frontend/transcript.js) `renderResult:136` → `save:212` → `inlineDiff:267` → [segment-editor.js](../bangul-subtitle-windows/frontend/segment-editor.js)(병합·분할·시간 수정·구간 다시 인식) → [video-review.js](../bangul-subtitle-windows/frontend/video-review.js)(플레이어·자막 따라가기) → [analysis.js](../bangul-subtitle-windows/frontend/analysis.js)·[whole-summary.js](../bangul-subtitle-windows/frontend/whole-summary.js)(목차/요약 패널: 위 전체 요약, 아래 목차와 목차별 요약) → [korean-review.js](../bangul-subtitle-windows/frontend/korean-review.js)·[dictionary-learning.js](../bangul-subtitle-windows/frontend/dictionary-learning.js)(용어 사전).
 
 - 화면 DOM은 `node()`/`textContent`로만 만든다. innerHTML을 쓰지 않는다(자막 안의 `<script>` 같은 문자열이 실행되지 않게).
 - 저장 요청 중에 계속 입력한 글자, IME 조합 중인 글자를 잃지 않는 처리가 `save`에 있다.
@@ -263,7 +263,7 @@ Worker 스레드 (worker.py run → batch)
 4. `Store.complete` → segments·recognition_originals 저장 + `register_source`(analysis_requests: pending) + 요약 `register`
 5. `_finish_video` → `Analyses.recover(job_id, enqueue=False)` (pending → materialized, analysis_runs queued) → `Analyses.execute`
 6. `analyze` → `window_signal`(Harrier) → `plan_chapters`(Qwen PLAN·LABEL·REFINE·REBALANCE) → `snap_to_cues` → `assemble` → analysis_runs.result (schema v5)
-7. 화면: `analysis.js refresh` → GET /api/videos/{id}/analysis → `Analyses.status` → `analysis_status.current` → 목차 카드와 자막 앞의 제목(`owned_segment_ids`의 첫 ID)
+7. 화면: `analysis.js refresh` → GET /api/videos/{id}/analysis → `Analyses.status` → `analysis_status.current` → 목차/요약 패널의 목차 목록(제목 아래 목차별 요약)과 자막 앞의 제목(`owned_segment_ids`의 첫 ID)
 
 ### 예시 B: 자막 한 줄을 고쳐 저장하면 요약이 왜 "갱신 필요"가 되는가
 
