@@ -461,7 +461,7 @@ class Summaries:
             before = dict(getattr(self.model, 'metrics', {}))
             payload = generate(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
                 save=lambda value: self.update(run_id, checkpoint=json.dumps(value, ensure_ascii=False)),
-                phase=set_phase, chapters=chapters, diagnostic=write_diagnostic, progress=set_progress)
+                phase=set_phase, chapters=chapters, progress=set_progress)
             check()
             metrics = dict(getattr(self.model, 'metrics', {}))
             for key in METRIC_KEYS:
@@ -495,15 +495,14 @@ class Summaries:
                 self.paused.discard(run_id)
 
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
-        """실패를 진단 로그(generate 가 이미 남기지 않았을 때만)와 summary_runs 에 기록한다."""
+        """실패를 진단 로그와 summary_runs 에 기록한다."""
         code = getattr(exc, 'code', 'SUMMARY_FAILED')
-        if not getattr(exc, 'summary_diagnostic_logged', False):
-            log_message = isinstance(exc, DomainError) and code not in UNLOGGED_MESSAGE_CODES
-            write_diagnostic(dict(event='summary_failed', stage=stage, attempt=None,
-                code=code, exception_type=type(exc).__name__, retryable=False, retrying=False,
-                exception_frames=exception_frames(exc),
-                error_message=str(exc)[:ERROR_MESSAGE_LOG_CHARS] if log_message else None,
-                diagnostics=getattr(exc, 'diagnostics', {})))
+        log_message = isinstance(exc, DomainError) and code not in UNLOGGED_MESSAGE_CODES
+        write_diagnostic(dict(event='summary_failed', stage=stage, attempt=None,
+            code=code, exception_type=type(exc).__name__, retryable=False, retrying=False,
+            exception_frames=exception_frames(exc),
+            error_message=str(exc)[:ERROR_MESSAGE_LOG_CHARS] if log_message else None,
+            diagnostics=getattr(exc, 'diagnostics', {})))
         if isinstance(exc, (DomainError, SourceContractError)):
             message = str(exc)
         else:

@@ -15,7 +15,6 @@ main.py - FastAPI 앱을 조립한다: 서비스 생성, 보안 검사, 라우�
 주의 (바꾸면 안 되는 것):
   - 라우트 등록 순서는 tests/test_behavior_baseline.py 가 전체 목록으로 비교한다.
     create_app 안의 register_* 호출 순서를 바꾸지 않는다.
-  - StartBody·SaveBody 는 테스트가 이 모듈에서 import 하므로 다시 내보낸다(__all__).
   - 작업 토큰·same-origin·Host 검사·CSP 는 보안 경계다(docs/SECURITY_INTEGRITY.md).
 
 의존: config, store, worker, errors, api_models, instance_lock, upload_guard,
@@ -42,7 +41,6 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .api_models import SaveBody, StartBody
 from .batch_download import BatchDownloads
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
@@ -58,7 +56,7 @@ from .upload_routes import EXTENSIONS, register_upload_routes
 from .video_routes import register_video_routes
 from .worker import Worker
 
-__all__ = ['app', 'create_app', 'SaveBody', 'StartBody']
+__all__ = ['app', 'create_app']
 
 FRONTEND = Path(__file__).resolve().parents[2] / 'frontend'
 

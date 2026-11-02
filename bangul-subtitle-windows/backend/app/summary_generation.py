@@ -93,14 +93,13 @@ def validate_output(value):
 
 
 def generate(source, model, check, *, checkpoint=None, save=None, phase=None,
-             chapters=None, diagnostic=None, progress=None):
+             chapters=None, progress=None):
     """영상 하나의 전체 요약과 태그를 만든다.
 
     호출: summary_service.Summaries.execute (Worker 스레드), 측정 스크립트
     입력: source   - 고정 입력(자막), model - LlamaTextModel(또는 같은 메서드를 가진 대역)
           check    - 취소 확인, chapters - 저장 목차(제목·구간 요약 포함; 없으면 "영상 전체" 한 목차)
-          phase(stage)/progress(dict) - 화면 진행 표시. checkpoint·save·diagnostic 은 호환용으로 받기만 한다
-          (요청이 한 번뿐이라 체크포인트 캐시가 필요 없다).
+          phase(stage)/progress(dict) - 화면 진행 표시, checkpoint/save - 지문이 같은 이전 체크포인트 재사용·저장
     출력: {'summary': 문단, 'tags': [키워드…], 'diagnostics': {...}}
     실패: 문맥 초과 SUMMARY_INPUT_TOO_LONG, 형식 OUTPUT_INVALID/OUTPUT_EMPTY, 모델 오류는 그대로.
     """

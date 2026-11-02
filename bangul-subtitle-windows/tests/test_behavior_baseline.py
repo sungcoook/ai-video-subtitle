@@ -20,7 +20,8 @@ from backend.app.config import Settings, MODEL_REPOS
 from backend.app.download_names import download_filename
 from backend.app.analysis_exports import safe_stem
 from backend.app.batch_download import archive_names
-from backend.app.main import create_app, StartBody, SaveBody
+from backend.app.api_models import SaveBody, StartBody
+from backend.app.main import create_app
 from backend.app.worker import Worker
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/behavior_baseline.json').read_text(encoding='utf-8'))

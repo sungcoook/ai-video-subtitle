@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.errors import DomainError
-from backend.app.main import StartBody, create_app
+from backend.app.api_models import StartBody
+from backend.app.main import create_app
 
 RETIRED_MODELS = ('komix-medium', 'qwen3-asr', 'large-v3')
 

@@ -17,7 +17,7 @@ analysis_schema.py - 목차·요약이 읽는 "고정 입력(snapshot)"과 KM101
 의존:
     pydantic  - 계약 검증
     json_text - canonical_json
-    store     - export_text (SRT 문자열 만들기, 지연 import: 순환 참조 방지)
+    subtitle_exports - export_text (SRT 문자열 만들기, 지연 import: 순환 참조 방지)
 """
 from __future__ import annotations
 
@@ -279,7 +279,7 @@ def capture_source(db, job_id, revision=None, source_kind=None):
 
 def _render_scripts(cues):
     """(SRT 문자열, 줄바꿈을 공백으로 바꿔 이은 전체 대본)."""
-    from .store import export_text
+    from .subtitle_exports import export_text
     rows = [dict(start=cue.start_ms / 1000, end=cue.end_ms / 1000, saved_text=cue.text)
             for cue in cues]
     srt = export_text(rows, 'srt').decode('utf-8')

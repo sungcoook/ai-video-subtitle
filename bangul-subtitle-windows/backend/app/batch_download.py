@@ -21,7 +21,7 @@ batch_download.py - 묶음의 저장본 자막·MP4·목차를 ZIP 하나로 만
   - 임대 중인 작업은 지우지 않는다. 작업 초기화(reset_jobs)·기록 삭제(history)도 공개 메서드
     busy_batch_ids()·batch_tasks()·forget_batch() 로 상태를 확인한다.
 
-의존: store(DB·export_text), batch_export_plan.build_plan, download_names, worker(MP4 렌더·목차 모델),
+의존: store(DB), subtitle_exports.export_text, batch_export_plan.build_plan, download_names, worker(MP4 렌더·목차 모델),
       analysis_status·analysis_exports(목차 ZIP, 지연 import)
 """
 import json
@@ -40,7 +40,7 @@ from .download_names import download_filename
 from .errors import DomainError
 from .file_safety import MIB
 from .history import ensure_batch_visible
-from .store import export_text
+from .subtitle_exports import export_text
 
 FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'analysis')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')   # 생성 스레드가 더 손대지 않는 상태

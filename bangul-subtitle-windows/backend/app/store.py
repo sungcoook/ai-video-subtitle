@@ -21,7 +21,7 @@ store.py - 작업 묶음·영상·자막·저장본·렌더를 SQLite(workspace.
   - segment_subtitles 는 이 모듈 전역 이름으로 complete() 호출 시점에 조회된다
     (tests 가 'backend.app.store.segment_subtitles' 를 patch 한다).
   - time.time 도 같은 이유로 `import time` 후 time.time() 으로 부른다('backend.app.store.time.time').
-  - DomainError, JobStopped, export_text, safe_relative 는 다른 모듈·테스트가 여기서 import 한다.
+  - natural_key, safe_relative 는 다른 모듈·테스트가 여기서 import 한다.
 
 의존: store_schema, history, subtitle_results, subtitle_exports, segmentation, segment_edits, config
 """
@@ -45,7 +45,7 @@ from .subtitle_exports import export_text
 from .subtitle_results import prepare_generated_segments, validate_generated_segments
 from .upload_storage import validate_upload_name
 
-__all__ = ['DomainError', 'JobStopped', 'Store', 'export_text', 'natural_key', 'safe_relative']
+__all__ = ['Store', 'natural_key', 'safe_relative']
 
 # 저장소 이름 → 화면 모델 ID (DB 의 jobs.model 에는 저장소 이름이 기록된다)
 MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
@@ -379,18 +379,6 @@ class Store:
         with self.connection() as db:
             return current_segments(db, job_id)
 
-    def analysis_source(self, job_id, revision=None):
-        """목차·요약의 입력이 될 고정 자막 계약을 읽는다. 자막 상태는 바꾸지 않는다."""
-        from .analysis_schema import capture_source, SourceContractError
-        try:
-            with self.connection() as db:
-                db.execute('BEGIN')
-                return capture_source(db, job_id, revision)
-        except SourceContractError as exc:
-            error = DomainError(str(exc), exc.status)
-            error.code = exc.code
-            raise error from None
-
     def download_name(self, job_id, extension):
         """내려받을 파일 이름(download_names.download_filename 규칙)."""
         from .download_names import download_filename
@@ -439,7 +427,7 @@ class Store:
         current = [dict(start=segment['start'], end=segment['end'], text=segment['saved_text'])
                    for segment in segments]
         measures = quality(current)
-        measures['fragmented_cues'] = len(fragmented_indices(current, row['segmentation_mode']))
+        measures['fragmented_cues'] = len(fragmented_indices(current))
         measures['needs_review'] = bool(measures['fragmented_cues'] or measures['long_over_8s']
                                         or measures['long_over_48chars'] or measures['high_reading_speed'])
         result['segmentation_quality'] = measures

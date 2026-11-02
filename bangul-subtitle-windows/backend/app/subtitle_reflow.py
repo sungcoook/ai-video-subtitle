@@ -103,12 +103,11 @@ def quality(cues):
                 peak_cps=max((metrics(cue)['cps'] for cue in cues), default=0))
 
 
-def fragmented_indices(sources, mode='auto'):
+def fragmented_indices(sources):
     """과분할 패턴에 속한 자막 번호 집합. 홀로 있는 정상적인 한 단어 응답은 고르지 않는다.
 
     FRAGMENT_WINDOW 개씩 미끄러지는 창마다: 강한 경계·긴 휴지가 없고, 짧은 구간이 75% 이상이며,
     중앙 길이가 1.8초 미만이면 창 전체를 고른다. 숫자 세기 구간은 제외한다.
-    mode 는 호출 호환을 위해 받지만 지금 판정에는 쓰지 않는다.
     """
     result = set()
     protected = _countdown_indices(sources)
@@ -147,7 +146,7 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
     주의: 입력 sources 는 바꾸지 않는다. 마지막에 전체 출력을 원본 계약으로 다시 검증한다.
     """
     validate_timeline(sources, duration)
-    fragments = fragmented_indices(sources, mode)
+    fragments = fragmented_indices(sources)
     countdown = _countdown_indices(sources)
     selected = _select_sources(sources, mode, fragments, countdown)
 
@@ -183,7 +182,7 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
     validate_timeline(outputs, duration)
     if sources:
         validate_candidate(sources, list(range(len(sources))), coverage, duration)
-    remaining = fragmented_indices(outputs, mode)
+    remaining = fragmented_indices(outputs)
     before, after = quality(sources), quality(outputs)
     applied = sum(decision['action'] != 'keep' for decision in decisions)
     needs_review = bool(remaining or after['long_over_8s'] or after['long_over_48chars']
