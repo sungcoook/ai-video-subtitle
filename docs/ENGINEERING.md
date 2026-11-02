@@ -302,7 +302,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 새 방식에서 그 영상은 버킷 중앙값 0.23·80% 이상 2.1%다. 다른 평가 영상 3개(클리핑 0%)는 0.13~0.24·0~0.4%다.
     - 화면처럼 300픽셀로 모아 그린(픽셀마다 최대) 높이 중앙값: 서양철학 0.72, 마케팅 0.63, 회귀분석 0.44, 기술창업 0.38. 예전 방식은 서양철학 1.00, 마케팅 0.89, 회귀분석 0.34였다.
     - 사용자 선택(2026-10-31): 처음 적용한 'RMS 99.5 백분위 기준 + 제곱근' 방식은 다른 영상까지 뚱뚱해 보였다(같은 기준 0.83~0.91). 그래서 네 방식을 실제 영상으로 비교한 뒤 사용자가 이 방식을 골랐다.
-    - 동시 추출은 1개, LRU 캐시는 16개, 길이는 3시간 이하만 지원한다.
+    - 동시 추출은 1개, LRU 캐시는 16개, 길이는 5시간 이하만 지원한다(2026-11-02 3시간 → 5시간, 사용자 지시: 4시간 강의 대비).
     - 다른 파형을 만드는 중이면 서버는 429를 준다. 화면은 1.5초 간격으로 포기하지 않고 다시 묻는다(2026-11-01). 예전에는 진행 상황이 올 때마다 바로 다시 물어 3번을 2초 안에 쓰고 '파형을 표시할 수 없습니다'로 굳었다. 다른 탭이 같은 때 파형을 만들면 이 경우가 생긴다.
     - 같은 영상 요청은 429 대신 돌고 있는 추출을 기다려 그 결과를 받는다(2026-11-01). 다른 영상 요청만 429다.
     - 브라우저가 요청을 버리면(새로고침·영상 전환·탭 닫기) 서버가 알아채고 디코딩 자식 프로세스를 끝낸다. 측정: 끊은 뒤 0.23초에 자식이 사라졌다.
@@ -323,14 +323,14 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이다(사용자 확정: 슬라이딩 창 임베딩 비교로 의심 구간을 고르고 LLM이 판단해 나눈다). 모듈은 `analysis_anchor.py`(계획)·`analysis_topics.py`(단계·체크포인트·검증)다. 처리 순서:
 1. 자막 snapshot을 만든다. 단어 시각은 인식 직후(revision 0)에만 인식 원본(`recognition_originals`)의 것을 쓰고, 사용자가 저장한 자막은 줄 문구를 시간에 비례해 어절로 나눈다(고친 문구가 제목·요약에 반영되게).
 2. **창 신호(Harrier):** 영상 길이별 창(30분 미만 30초, 2시간 미만 60초, 그 외 90초)을 15초 간격으로 임베딩해 이웃 창 유사도의 TextTiling depth 점수를 만든다. 단어 10개 이하·60초 미만이면 없음. 진행률 .25 체크포인트.
-3. **압축 텍스트·Tier·청크(Qwen 입력):** 10초마다 `[HH:MM:SS] 텍스트` 줄로 압축하고, 영상 길이(10/30분)와 압축 길이(4,000/12,000자)로 T1~T3를 정한다. 압축 텍스트가 5,000자를 넘는 청크는 신호가 센 곳(간격 180초 이상)에서 둘로 나눈다(최대 12청크). reference의 T1 70,000자 상한은 Qwen 문맥(8,192)에 들어가지 않아 쓰지 않는다.
+3. **압축 텍스트·Tier·청크(Qwen 입력):** 10초마다 `[HH:MM:SS] 텍스트` 줄로 압축하고, 영상 길이(10/30분)와 압축 길이(4,000/12,000자)로 T1~T3를 정한다. 압축 텍스트가 5,000자를 넘는 청크는 신호가 센 곳(간격 180초 이상)에서 둘로 나눈다(최대 12청크). **12청크에 닿아도 PLAN 프롬프트가 문맥에 안 드는 청크는 같은 방법으로 더 나눈다**(2026-11-02, `split_chunks(fits=…)`). 예전에는 4시간 영상의 청크(약 9,400자)가 넘쳐 뒤가 잘렸다. 문맥에 드는 영상은 청크가 예전과 같다. reference의 T1 70,000자 상한은 Qwen 문맥(8,192)에 들어가지 않아 쓰지 않는다.
 4. **PLAN:** 청크마다 Qwen에 압축 텍스트·권장 구간 수(T1 2~6, T2/T3 청크 길이별 1~3)·**임베딩 경계 후보 시각(상위 8개)**을 주고 "각 구간 시작 발화의 첫 6~10단어"(anchor_text)를 JSON 스키마로 받는다. 후보를 프롬프트에 넣는 것은 reference 현 코드에 없던 부분이다.
 5. **anchor → 시각:** anchor를 단어 목록에서 6~10단어 창 퍼지 매칭(difflib, 유사도 .80 이상)으로 찾아 그 단어의 시작 시각을 경계로 쓴다. 첫 anchor는 청크 시작에 고정, 못 찾은 anchor는 이웃 사이 균등 분할, 모든 경계는 다음 단어 시작으로 snap, 30초보다 가까운 경계는 버린다.
 6. **LABEL:** 구간마다 원문 전체를 주고 제목(20자)·소제목 2~4개·구간 요약(150자)을 JSON 스키마로 받는다. 제목이 비었거나 원문에 없는 숫자·한자·번역이면 실패 대신 원문 첫 문장 20자로 대체한다(reference와 같은 대체 규칙).
 7. **REFINE(T3만)·REBALANCE:** 청크 경계 ±60초의 이음매는 병합/경계 이동을 Qwen에 묻는다. **병합 한도(2026-11-01 추가, 사용자 결정):** 합친 길이가 REBALANCE 의 긴 구간 기준(REFINE 시작 시점 평균 × 1.8 과 900초 중 큰 값)을 넘으면 merge 답을 무시하고 경계를 둔다(reference 에는 없는 규칙. 실측에서 4B 모델이 이음매를 전부 합친 것을 막는다, 아래 실측). 평균 × .5 미만 구간은 인접 구간과 합치고, 평균 × 1.8 초과이면서 15분 넘는 구간은 신호가 센 곳에서 나눈다(최대 3회). 경계가 바뀐 구간만 다시 LABEL 한다(reference는 전부 다시 요청).
 8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
 
-LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 재어 넘치면 입력 텍스트를 3/4씩 줄인다. 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
+LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 잰다. 입력은 자르지 않는다(2026-11-02, 사용자 확정: 시간이 늘어도 품질 유지): PLAN 은 청크를 더 나누고, LABEL 은 구간 원문이 넘치면 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받은 뒤 `LABEL_MERGE_PROMPT` 로 구간 하나의 제목·소제목·요약으로 합친다. 그래도 넘칠 때(180초 미만이라 더 못 나누는 청크 등)만 마지막 안전장치로 뒤를 3/4씩 잘라 보내고 진단 `truncated_calls` 에 센다(정상이면 0). 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
 
 설정은 `AnchorSettings`(`analysis_anchor.py`)에 있고 모두 지문에 들어간다. 환경변수로 바꾸지 않는다.
 
@@ -358,6 +358,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 
 ### 7.2 전체 요약 (구현, v8 reference cascade, 외부 schema_version=1)
 - **생성 방식:** 목차별 "제목 + 구간 요약" 목록과 영상 길이를 한 번에 넣어 전체 요약(200~500자 한 문단)과 태그 5~10개를 JSON 스키마로 받는다(reference `Summarizer` cascade 모드, 사용자 확정 2026-11-01). 요청은 1회다. 전문 전체를 넣는 direct 모드는 20분 넘는 영상에서 문맥을 넘어 쓰지 않는다.
+- **목차가 많아 한 번에 안 들어갈 때(2026-11-02):** 실패하거나 구간 요약을 자르지 않고 2단계로 한다. 목차를 시간 순서 묶음(한도에 드는 만큼)으로 나눠 같은 지시문으로 부분 요약·태그를 받고, `MERGE_INSTRUCTION` 으로 부분 요약(시각 범위 포함)과 부분 태그 후보를 넣어 최종 요약·태그를 받는다. 진단 `mode='reference_cascade_two_stage'`, `group_count`, `generation_calls`(묶음 수 + 1). 목차 하나도 안 들어갈 때만 `SUMMARY_INPUT_TOO_LONG`. 한 번에 들어가는 영상은 예전과 같은 1회 호출이라 요약 지문이 바뀌지 않는다.
 - **결과:** `summary`(문단), `tags`(키워드 목록, 중복·공백 제거), `diagnostics`(chapter_hash·문장 수·토큰 수 등). km101의 `summary_all_text`/`summary`와 `tag_all_text`/`tag_text`가 된다.
 - **한계:** 요약은 구간 요약에서만 만들어지므로 자막을 고쳐 저장한 뒤에는 목차를 갱신해야 고친 문구가 반영된다. 내용 검증기는 없다(형식만 검사). 영어 요약·영어 태그는 만들지 않는다.
 - **체크포인트:** 요청이 하나뿐이라 캐시가 없다. 지문·자막·목차 해시가 다른 체크포인트는 거부한다.
@@ -382,6 +383,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, 긴 영상 대비 수정 뒤):** 실제 Qwen 실행 없이 코드 경로만 점검했다(사용자 요청). rs101(4시간, 자막 2,855줄, 압축 116,922자)을 가짜 모델로 `plan_chapters` 에 넣고 토큰을 보수적으로 1자=1토큰으로 셌다: 청크 12 → 32, PLAN 프롬프트 최대 4,636자로 모두 문맥 안, `truncated_calls` 0, 목차가 0초부터 14,421초(끝)까지 이어졌다. 실제 Qwen 토크나이저는 한 토큰에 한국어를 더 많이 담으므로 청크는 이보다 적다. 처리 시간과 사람 품질 평가는 측정하지 않았다. 단위 테스트 결과는 커밋 메시지.
 - **관측 (2026-11-02, 코드 다이어트 6단계 뒤):** 통합 `playwright.config.cjs`(프로젝트 design·ui·whitebox·whitebox-frontend·whitebox-batch, 총 79건)로 design 6, ui 3, whitebox 14 통과. whitebox-frontend 52 는 4단계 뒤 통과한 것과 같은 spec(소스맵 주석 한 줄만 삭제). whitebox-batch 4 는 SUBTITLE_FFMPEG 가 필요해 돌리지 않았다.
 - **관측 (2026-11-02, 코드 다이어트 5단계 뒤):** Python unittest 687개 통과, 3 SKIP(중복 메서드 15건·죽은 헬퍼 삭제, 검사 동작은 유지).
 - **관측 (2026-11-02, 코드 다이어트 4단계 뒤):** Python unittest 703개 통과, 3 SKIP(문장 분할·별칭·옛 호환 검사 10건 삭제). Playwright `whitebox-frontend` 52, 설계 스펙 6 통과. Node 단위 3 통과.
@@ -427,6 +429,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
+- 2026-11-02 수정: 4시간 영상에서 목차 입력 뒤가 잘리던 문제(PLAN·LABEL)와 목차가 많으면 전체 요약이 `SUMMARY_INPUT_TOO_LONG` 으로 실패하던 문제(7.1·7.2). 회귀 테스트: `test_analysis_topics.py` 의 `test_overflowing_chunks_are_split_beyond_max_chunks_without_losing_text`·`test_long_section_is_labelled_in_parts_and_merged_without_cutting`·`test_truncation_is_only_a_counted_last_resort`, `test_summary.py` 의 `test_too_many_chapters_are_summarized_in_two_stages_without_cutting`(세 목차 테스트는 고치기 전 코드에서 실패함을 확인).
 - 현재 미해결 결함은 없다(2026-11-01 전체 감사 20개 항목과 그 뒤 남은 연결 끊김 문제까지 처리). 감사에서 목록에 넣지 않은 작은 항목 16개(고장 난 `.venv` 재생성, 패키지 전체 고정, Python 3.10·3.11 허용 등)는 고치지 않았다.
 - 2026-11-01 수정: 브라우저가 버린 요청을 서버가 알아채지 못하던 문제(6절 파형). 보안 검사를 BaseHTTPMiddleware 에서 순수 ASGI 미들웨어(`main.SecurityGuard`)로 바꿨다. 검사 내용(nonce·root_path·Origin·토큰·종료 중 503·보안 헤더)은 같고, 거절 응답에도 보안 헤더가 붙는다. 회귀 테스트: `test_security_guard.py`(실제 Uvicorn 서버에서 0.5초 만에 끊은 요청을 엔드포인트가 3초 안에 감지. 고치기 전 코드에서는 감지하지 못해 실패함을 확인).
 - 2026-11-01 수정(전체 감사의 17~20번):
@@ -533,6 +536,20 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 5단계 결과(2026-11-02): 계획은 "중복 600~900줄 병합"이었으나 메서드 단위(assert 단위)로 대조한 결과 `test_whitebox_core_analysis*`·`_summary`(46개)는 진짜 중복 2개, `test_basis_*`(5파일)는 9개, `test_readable_cues` 3개뿐이고 나머지는 다른 파일에 없는 실패 경로 검사였다. 따라서 파일 삭제·이동은 하지 않고 **확인된 중복 메서드 15개와 죽은 헬퍼(`row`·`loose`)·안 쓰는 import 만** 지웠다(테스트 −약 120줄). 남은 검사 수는 줄지만 검사하는 동작은 줄지 않는다. 지운 중복마다 같은 동작을 검사하는 대상: whitebox_core_analysis2 `test_missing_original`→compat `test_s1_t06_missing_original_is_never_fabricated`, whitebox_core_summary `test_checkpoint_incompatible`→test_summary `test_checkpoint_rejects_changed_input`, chapters_only `test_complete_checkpoint_needs_no_embedding_or_model_start`→topics `test_checkpoint_revalidates_ownership_and_skips_embedding_and_model`, basis_checkpoint_open `test_prepared_resume_with_valid_audio`→whitebox_core_checkpoints `test_windows_persist_prompt_and_boundaries`, basis_dispatch `test_worker_whisper_options`→worker_pipeline_contract 기준 fixture·`test_audio_gate_*`→test_media_probe, basis_worker_errors `test_audio_domain_error_preserved`·`test_cleanup_error_keeps_completed_subtitles`→test_media_probe·whitebox_core_worker, basis_media_probe 4건→test_media_probe, readable_cues 3건→whitebox_text·whitebox_core_config.
 
 6단계 결과(2026-11-02): Playwright 설정 12개를 `tests/playwright.config.cjs` 하나의 `projects`(design·ui·whitebox·whitebox-frontend·whitebox-batch)로 합쳤다. 설정끼리 다른 것은 testMatch·timeout·outputDir 뿐이었다. `whitebox-frontend.spec.cjs` 끝의 417KB 인라인 소스맵 주석(어떤 원본도 가리키지 않음)을 지워 598KB→181KB. 분할 spec 7개와 테마 spec 3개의 "겹치는" 단언은 각각 다른 서버·실제 저장 경로를 거치는 종단 검사라 지우지 않았다(조사 추정 약 155줄, 검증 가치가 더 큼).
+
+최종 결과(2026-11-02, 커밋 eebb1f1→379fe78, 단계별 커밋 b5294ad·5817b74·0c34ff7·64e6b8f·6e5b4f5·379fe78):
+
+| 항목 | 기준선 | 뒤 | 비고 |
+|---|---|---|---|
+| 현행 md / history md | 54 / 21 | 23 / 52 | 이동만, 삭제 없음 |
+| `backend/app` 줄 | 12,118 | 12,010 | 다이어트 −278 +53 (같은 기간 다른 세션의 기능 커밋 포함) |
+| `frontend` 줄 | 5,846 | 5,847 | 다이어트 −약 40, 같은 기간 다른 세션의 곁 패널·JSON 보기 기능 +약 150 |
+| `tests` Python 줄 | 15,775 | 14,319 | −1,915 +139 (CDP 스크립트·중복 메서드) |
+| `tests` Playwright 파일 | 32 | 21 | 설정 12→1, spec 598KB→181KB |
+| unittest | 713 | 687 | 삭제한 26건은 삭제 코드의 검사 10건 + 중복 15건 + 환경변수 별칭 1건 |
+| Playwright | 설계 3/6 | 79건 중 75 통과 확인(whitebox-batch 4 는 FFmpeg 필요로 미실행) | 기준선 실패 3건은 다른 세션 변경 탓 |
+
+하지 않은 것: 분할 spec 의 겹치는 단언 정리(6단계 사유), unittest 파일 병합·이동(5단계 사유), 단일 파일 json·vtt 형식과 `jobs.processed`(3단계 사유), Git 밖 `.state/`·점-폴더 정리(사용자 확인 뒤 별도).
 
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 
