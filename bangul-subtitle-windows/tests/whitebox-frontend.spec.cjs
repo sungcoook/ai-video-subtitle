@@ -1803,12 +1803,15 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#chapters-toggle').click();
       await expect(page.locator('#chapter-navigation')).toBeVisible();
       await expect(page.locator('#chapters-toggle')).toHaveAttribute('aria-expanded', 'true');
+      // 곁 패널에는 하나만: 요약을 열면 목차가 닫힌다.
       await page.locator('#summary-toggle').click();
       await expect(page.locator('#whole-summary')).toBeVisible();
+      await expect(page.locator('#chapter-navigation')).toBeHidden();
       await page.locator('#whole-summary .overview-close').focus();
       await page.keyboard.press('Escape');
       await expect(page.locator('#whole-summary')).toBeHidden();
       expect(await page.evaluate(() => document.activeElement.id)).toBe('summary-toggle');
+      await page.locator('#chapters-toggle').click();
       await page.locator('#chapter-navigation .overview-close').click();
       await expect(page.locator('#chapter-navigation')).toBeHidden();
       await page.locator('#chapters-toggle').click();
@@ -1862,6 +1865,9 @@ for (const theme of ['light', 'dark']) {
       await toast(page, '합성 목차 조회 오류');
       await page.evaluate(() => AnalysisUI.refresh());
       await expect(page.locator('#analysis-status')).toHaveText('합성 목차 조회 오류');
+      // 열린 다운로드 메뉴는 오른쪽 곁 패널 아래쪽을 덮으므로 닫고 이어 간다(사용자도 바깥을 누르면 닫힘).
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#download-menu')).toBeHidden();
       // 상태 표.
       const cases = [[{
         ...done,

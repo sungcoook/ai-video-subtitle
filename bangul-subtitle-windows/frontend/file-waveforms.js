@@ -272,11 +272,11 @@
     const item = view.item;
     const data = cache.get(item.id);
     if (inactive(item) && !data && !view.review) {
-      view.hint.textContent = '파형을 표시할 수 없습니다';
+      view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
       return;
     }
     if (!window.WaveSurfer || item.error) {
-      view.hint.textContent = '파형을 표시할 수 없습니다';
+      view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
       view.host.title = item.error || '파형 실행기를 불러오지 못했습니다.';
       paint(item);
       return;
@@ -311,7 +311,7 @@
       wave.on('error', () => {
         if (view.wave === wave) {
           release(view);
-          view.hint.textContent = '파형을 표시할 수 없습니다';
+          view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
         }
       });
       // 오디오 파일 없이(빈 URL) 미리 계산한 봉우리 값으로만 그린다.
@@ -326,7 +326,7 @@
     } catch {
       if (views.has(view.host) && view.wave === wave) {
         release(view);
-        view.hint.textContent = '파형을 표시할 수 없습니다';
+        view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
       }
     }
   }

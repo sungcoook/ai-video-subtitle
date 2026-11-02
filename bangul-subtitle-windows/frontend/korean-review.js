@@ -2,7 +2,7 @@
  * korean-review.js - 수정 모드에서 사용자 사전(용어 사전)에 등록된 교정 대상을 자막 입력칸 위에 주황색으로 표시하고,
  *   누르면 초안에 교정을 적용한다.
  *
- * 화면에서 맡는 부분: #korean-review-notice(안내 줄, #subtitle-body 바로 앞에 만든다),
+ * 화면에서 맡는 부분: #korean-review-notice(안내 줄, 자막 칸·곁 패널(.review-main) 바로 앞에 만든다),
  *   각 자막 입력칸을 감싸는 .review-editor(입력칸 뒤 강조 층 .review-backdrop + 제안 버튼 .review-hints).
  * API: POST /api/videos/{id}/review {revision, segments: [{id, text}]} → {dictionary_version, items: [{id, text, issues}]}
  *   한 번에 최대 8구간·2000자씩 나눠 보내고, 1000자가 넘는 구간은 검사하지 않는다(수동 확인 안내).
@@ -46,7 +46,8 @@ window.KoreanReview = (() => {
       noticeElement = document.createElement('div');
       noticeElement.id = 'korean-review-notice';
       noticeElement.setAttribute('role', 'status');
-      $('subtitle-body').before(noticeElement);
+      // 자막 칸과 곁 패널을 감싼 .review-main 위에 한 줄로 둔다(그 안에 넣으면 자막 칸 폭을 빼앗음).
+      document.querySelector('.review-main').before(noticeElement);
     }
     noticeElement.hidden = !state.editing;
     noticeElement.textContent = '● 주황색 표시는 사용자 사전에 등록된 교정 대상입니다. 클릭하면 수정됩니다.' + (message ? ' ' + message : '') + (feedback ? ' ' + feedback : '');

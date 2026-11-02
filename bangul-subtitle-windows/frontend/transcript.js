@@ -182,6 +182,7 @@ function renderResult() {
   }
   updateControls();
   window.AnalysisUI?.rendered();
+  window.JsonView?.sync();
   body.scrollTop = scroll;
   ReviewPlayer.rendered();
   window.KoreanReview?.sync();

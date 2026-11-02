@@ -203,7 +203,7 @@ test('blue workspace visual and interaction contracts', async () => {
       check(width + ': download menu remains inside viewport', menu.x >= 0 && menu.x + menu.width <= width + 1 && menu.y >= 0 && menu.y + menu.height <= height + 1);
       await page.keyboard.press('Escape');
       if (width === 1440) {
-        check('video, summary and chapters share the ordered view group', await page.locator('.view-controls button').evaluateAll(elements => elements.map(e => e.id).join(',') === 'player-toggle,summary-toggle,chapters-toggle'));
+        check('video, summary, chapters and JSON share the ordered view group', await page.locator('.view-controls button').evaluateAll(elements => elements.map(e => e.id).join(',') === 'player-toggle,summary-toggle,chapters-toggle,json-toggle'));
         check('collapsed video consumes no separate header space', !(await page.locator('#review-player').isVisible()));
         await page.locator('#player-toggle').click();
         check('grouped video control expands media', (await page.locator('#review-player').isVisible()) && (await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true');
@@ -265,22 +265,25 @@ test('blue workspace visual and interaction contracts', async () => {
       const cue = rows.querySelector('.segment');
       body.scrollTop += cue.getBoundingClientRect().top - body.getBoundingClientRect().top;
       const offset = cue.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      // 곁 패널(2026-11-02): 요약·목차를 열고 바꾸고 닫는 동안 자막 읽기 위치가 움직이지 않는다.
       const deltas = [];
-      for (const order of [['whole-summary', 'chapter-navigation'], ['chapter-navigation', 'whole-summary']]) {
-        document.querySelector('#summary-toggle').click();
-        document.querySelector('#chapters-toggle').click();
-        for (const panel of order) document.querySelector('#' + panel + ' .overview-close').click();
+      for (const order of [['summary-toggle', 'chapters-toggle'], ['chapters-toggle', 'summary-toggle']]) {
+        for (const id of order) {
+          document.querySelector('#' + id).click();
+          deltas.push(cue.getBoundingClientRect().top - body.getBoundingClientRect().top - offset);
+        }
+        document.querySelector('#' + order[1]).click();
         deltas.push(cue.getBoundingClientRect().top - body.getBoundingClientRect().top - offset);
       }
       spacer.remove();
       summary.textContent = original;
       return deltas;
     });
-    check('both overview close orders restore transcript position', restoration.every(n => Math.abs(n) < 2));
+    check('opening, switching and closing side panels keeps the transcript position', restoration.every(n => Math.abs(n) < 2));
     await page.locator('#summary-toggle').click();
-    await page.locator('#chapters-toggle').click();
     await page.waitForFunction(() => document.querySelector('#whole-summary-state').textContent.includes('완료'));
-    check('summary and chapters open together', (await page.locator('#whole-summary').isVisible()) && (await page.locator('#chapter-navigation').isVisible()));
+    await page.locator('#chapters-toggle').click();
+    check('side panel shows one of summary and chapters beside the visible transcript', !(await page.locator('#whole-summary').isVisible()) && (await page.locator('#chapter-navigation').isVisible()) && (await page.locator('#subtitle-body').isVisible()));
     await page.locator('#subtitle-body').evaluate(e => e.scrollTop = 0);
     await screenshot('overview-1440');
     await page.setViewportSize({

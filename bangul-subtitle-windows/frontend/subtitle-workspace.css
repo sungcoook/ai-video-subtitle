@@ -72,7 +72,6 @@
 .smi-encoding-label select { height: 32px; font-size: 12px; }
 /* Empty notices fill the available review space; completed cues keep their normal flow. */
 .subtitle-body.has-empty-state { display: flex; flex-direction: column; }
-.subtitle-body.has-empty-state > #analysis-panel { flex: none; }
 .subtitle-body.has-empty-state > #subtitle-rows { display: flex; flex: 1 0 auto; min-width: 0; }
 .subtitle-body.has-empty-state .empty-state { flex: 1; min-height: 0; padding-block: 0; }
 .empty-state { gap: 10px; padding: 32px 24px; }

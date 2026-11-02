@@ -354,17 +354,17 @@ test('themes preserve workspace state and restore explicit preferences', async (
         body.scrollTop += cue.getBoundingClientRect().top - body.getBoundingClientRect().top;
         const offset = cue.getBoundingClientRect().top - body.getBoundingClientRect().top,
           deltas = [];
-        for (const order of [['whole-summary', 'chapter-navigation'], ['chapter-navigation', 'whole-summary']]) {
-          document.querySelector('#summary-toggle').click();
-          document.querySelector('#chapters-toggle').click();
-          for (const id of order) document.querySelector('#' + id + ' .overview-close').click();
+        // 곁 패널: 요약·목차를 열고 바꾸고 닫아도 자막 읽기 위치는 그대로다.
+        for (const order of [['summary-toggle', 'chapters-toggle'], ['chapters-toggle', 'summary-toggle']]) {
+          for (const id of order) document.querySelector('#' + id).click();
+          document.querySelector('#' + order[1]).click();
           deltas.push(cue.getBoundingClientRect().top - body.getBoundingClientRect().top - offset);
         }
         spacer.remove();
         summary.textContent = original;
         return deltas;
       });
-      check(theme + ': both overview close orders restore reading position', restore.every(n => Math.abs(n) < 2), restore);
+      check(theme + ': side panels keep the reading position', restore.every(n => Math.abs(n) < 2), restore);
       await page.locator('#summary-toggle').click();
       await page.locator('#whole-summary .overview-close').click();
       check(theme + ': overview close returns focus to its trigger', await page.evaluate(() => document.activeElement.id === 'summary-toggle'));
@@ -372,9 +372,8 @@ test('themes preserve workspace state and restore explicit preferences', async (
         width: 1440,
         height: 900
       });
-      await page.locator('#summary-toggle').click();
       await page.locator('#chapters-toggle').click();
-      await page.waitForFunction(() => !document.querySelector('#whole-summary').hidden && !document.querySelector('#chapter-navigation').hidden);
+      await page.waitForFunction(() => !document.querySelector('#chapter-navigation').hidden);
       await page.locator('#subtitle-body').evaluate(e => e.scrollTop = 50);
       const panel = await page.evaluate(() => ({
         scroll: document.querySelector('#subtitle-body').scrollTop,
@@ -382,7 +381,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       }));
       await page.locator('#theme-toggle').click();
       await sleep(200);
-      check(theme + ': independent open panels and scroll survive theme click', await page.evaluate(b => document.querySelector('#subtitle-body').scrollTop === b.scroll && document.querySelector('#analysis-panel').innerHTML === b.html && !document.querySelector('#whole-summary').hidden && !document.querySelector('#chapter-navigation').hidden, panel));
+      check(theme + ': open side panel and transcript scroll survive theme click', await page.evaluate(b => document.querySelector('#subtitle-body').scrollTop === b.scroll && document.querySelector('#analysis-panel').innerHTML === b.html && !document.querySelector('#chapter-navigation').hidden, panel));
       await page.locator('#theme-toggle').click();
       for (const stateName of ['overview', 'edit', 'menu', 'compare', 'tooltip', 'toast', 'error-toast']) {
         if (stateName === 'edit') {

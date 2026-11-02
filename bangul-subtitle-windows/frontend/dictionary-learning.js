@@ -25,7 +25,7 @@ window.DictionaryLearning = (() => {
       panel.id = 'dictionary-learning';
       panel.hidden = true;
       panel.setAttribute('aria-label', '수정한 표현 사전 등록');
-      $('subtitle-body').before(panel);
+      document.querySelector('.review-main').before(panel); // 자막 칸·곁 패널 위 한 줄
     }
     return panel;
   }

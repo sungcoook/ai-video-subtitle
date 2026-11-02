@@ -37,42 +37,9 @@ window.AnalysisUI = (() => {
   let timer = null;
   let loading = false; // 생성 요청 중
   let pending = null; // 영상이 아직 로드되지 않아 미뤄 둔 목차 이동 {ms, id, chapterId}
-  const returns = new Map(); // 패널 ID → 패널을 열기 전 검토 위치(닫을 때 되돌림)
   const panels = [['summary-toggle', 'whole-summary'], ['chapters-toggle', 'chapter-navigation']]; // [열기 버튼, 패널]
 
-  // ─── 요약·목차 패널 열고 닫기 (검토 위치 보존) ───
-
-  /**
-   * 지금 검토 화면에서 보이는 첫 자막 행과 그 위치, 포커스된 입력칸을 기억한다.
-   * 패널을 닫을 때 같은 자리로 돌아가고, 쓰던 입력칸(저장 안 한 초안)에 포커스를 되돌리기 위해서다.
-   */
-  function anchor() {
-    const body = $('subtitle-body');
-    const bounds = body.getBoundingClientRect();
-    const top = bounds.top;
-    const row = [...$('subtitle-rows').querySelectorAll('.segment')].find(segmentRow => {
-      const rect = segmentRow.getBoundingClientRect();
-      return rect.bottom > top && rect.top < bounds.bottom;
-    });
-    const input = document.activeElement;
-    return {
-      id: row?.dataset.segment,
-      offset: row ? row.getBoundingClientRect().top - top : 0,
-      scroll: body.scrollTop,
-      input: body.contains(input) && input.matches('textarea') ? input : null
-    };
-  }
-
-  /** anchor()로 기억한 위치로 스크롤을 되돌린다. 그 행이 사라졌으면 기억한 scrollTop을 쓴다. */
-  function restore(id) {
-    const value = returns.get(id);
-    returns.delete(id);
-    if (!value) return;
-    const body = $('subtitle-body');
-    const row = [...$('subtitle-rows').querySelectorAll('.segment')].find(segmentRow => segmentRow.dataset.segment === value.id);
-    body.scrollTop = row ? body.scrollTop + row.getBoundingClientRect().top - body.getBoundingClientRect().top - value.offset : value.scroll;
-    if (value.input?.isConnected) value.input.focus({ preventScroll: true });
-  }
+  // ─── 요약·목차 패널 열고 닫기 (자막 옆 곁 패널, 한 번에 하나) ───
 
   function overviewState() {
     for (const [button, id] of panels) {
@@ -82,33 +49,31 @@ window.AnalysisUI = (() => {
     }
   }
 
+  let editingInput = null; // 패널을 열 때 쓰던 자막 입력칸(닫으면 초안을 쓰던 자리로 포커스를 돌려줌)
+
+  /** 패널을 닫는다. 패널 안에 포커스가 있었으면 쓰던 자막 입력칸, 없으면 열기 버튼으로 돌려준다. */
   function closeOverview(id) {
     if ($(id).hidden) return;
     const focused = $(id).contains(document.activeElement);
-    const retainInput = returns.get(id)?.input?.isConnected;
     $(id).hidden = true;
     overviewState();
-    restore(id);
-    // 패널 안에 포커스가 있었고 돌아갈 입력칸이 없으면 열기 버튼으로 포커스를 돌려준다.
-    if (focused && !retainInput) $(panels.find(([, panel]) => panel === id)[0]).focus({ preventScroll: true });
+    if (focused) (editingInput?.isConnected ? editingInput : $(panels.find(([, panel]) => panel === id)[0])).focus({ preventScroll: true });
   }
 
   /**
-   * 패널을 열거나 닫는다. 열 때는 패널이 검토 화면 맨 위에 오게 스크롤한다.
-   * 다른 패널이 이미 열려 있으면 그 패널이 기억한 원래 위치를 이어받는다(두 번 열어도 처음 위치로 돌아감).
+   * 패널을 열거나 닫는다. 곁 패널에는 하나만 보이므로 열 때 다른 패널과 결과 JSON 보기를 닫는다.
+   * 자막 칸과 따로 있으므로 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다.
    */
   function toggleOverview(id) {
-    const panel = $(id);
-    const body = $('subtitle-body');
-    if (!panel.hidden) {
+    if (!$(id).hidden) {
       closeOverview(id);
       return;
     }
-    const previous = panels.find(([, other]) => !$(other).hidden)?.[1];
-    returns.set(id, (previous && returns.get(previous)) || anchor());
-    panel.hidden = false;
+    if (document.activeElement?.matches('#subtitle-rows textarea')) editingInput = document.activeElement;
+    for (const [, other] of panels) if (other !== id) $(other).hidden = true;
+    window.JsonView?.close();
+    $(id).hidden = false;
     overviewState();
-    body.scrollTop += panel.getBoundingClientRect().top - body.getBoundingClientRect().top;
   }
 
   // ─── 준비 상태 판단 ───
@@ -264,7 +229,8 @@ window.AnalysisUI = (() => {
     const valid = ready() && !window.SegmentEditor?.structureChanged();
     const time = video.currentTime * 1000;
     const active = valid && !video.ended ? data.result.chapters.find(chapter => time >= chapter.start_ms && time < chapter.end_ms)?.id : null;
-    for (const button of $('subtitle-body').querySelectorAll('.chapter-jump')) {
+    // 자막 사이 목차 제목과 곁 패널 목차 목록을 함께 표시한다.
+    for (const button of document.querySelector('.review-main').querySelectorAll('.chapter-jump')) {
       button.classList.toggle('active', button.dataset.chapter === active);
       if (button.dataset.chapter === active) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
@@ -324,7 +290,6 @@ window.AnalysisUI = (() => {
       pending = null;
       requestVersion++;
       clearTimeout(timer);
-      returns.clear();
       for (const [, panel] of panels) $(panel).hidden = true;
       overviewState();
       $('chapter-list').replaceChildren();
@@ -374,7 +339,6 @@ window.AnalysisUI = (() => {
         body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top;
       }
     };
-    returns.clear();
     scrollToCue();
     if (video.readyState < 1 && !video.error) {
       pending = { ms, id, chapterId };
@@ -415,7 +379,8 @@ window.AnalysisUI = (() => {
     }
   };
   // 자막 목록 안 목차 제목 버튼은 다시 그려질 수 있어 부모(#subtitle-body)에서 한 번에 받는다.
-  $('subtitle-body').addEventListener('click', event => {
+  // 목차 버튼은 자막 사이 제목과 곁 패널 목록 두 곳에 있어 둘을 감싼 .review-main에서 받는다.
+  document.querySelector('.review-main').addEventListener('click', event => {
     const button = event.target.closest('.chapter-jump');
     if (button && !button.disabled) jump(Number(button.dataset.ms), selected, button.dataset.chapter);
   });

@@ -185,11 +185,11 @@
 
   /**
    * 재생 중인 자막 행이 화면 밖이면 스크롤해 보이게 한다.
-   * '자막 따라가기'가 꺼졌거나, 수정 모드이거나, 요약·목차 패널이 열려 있으면 움직이지 않는다
-   * (편집 중 스크롤이 튀거나 패널을 읽는 중에 자리가 바뀌지 않게).
+   * '자막 따라가기'가 꺼졌거나 수정 모드이면 움직이지 않는다(편집 중 스크롤이 튀지 않게).
+   * 요약·목차·JSON은 자막 옆 곁 패널에 있어 자막 따라가기를 막지 않는다.
    */
   function follow(row) {
-    if (!row || !el('follow-caption').checked || state.editing || el('subtitle-body').querySelector('.review-overview:not([hidden])')) return;
+    if (!row || !el('follow-caption').checked || state.editing) return;
     const body = el('subtitle-body');
     const bounds = body.getBoundingClientRect();
     const item = row.getBoundingClientRect();

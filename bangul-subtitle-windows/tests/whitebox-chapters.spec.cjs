@@ -62,6 +62,16 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length === 2 && !state.busy && document.querySelectorAll('#chapter-list button').length === 2);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    // 결과 JSON 보기: { } JSON 칩을 누르면 자막 옆 곁 패널에 선택 영상의 AI 분석 JSON(km101)을 보이고(자막은 그대로 보임), 다시 누르면 닫힌다.
+    await page.locator('#json-toggle').click();
+    await expect(page.locator('#json-status')).toContainText('AI 분석 JSON(km101)');
+    expect(await page.evaluate(() => {
+      const data = JSON.parse(document.querySelector('#json-code').textContent);
+      return [document.querySelector('#json-toggle').getAttribute('aria-pressed'), getComputedStyle(document.querySelector('#subtitle-body')).display !== 'none', Array.isArray(data.local)];
+    })).toEqual(['true', true, true]);
+    await page.locator('#json-toggle').click();
+    await expect(page.locator('#json-view')).toBeHidden();
+    await expect(page.locator('#subtitle-body')).toBeVisible();
     await page.locator('#chapters-toggle').click();
     await expect(page.locator('#chapter-list button')).toHaveCount(2);
     async function split() {
