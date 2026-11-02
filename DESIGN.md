@@ -203,5 +203,5 @@
   - 다크 색 회귀(직전 커밋과 계산 색 비교)
   - 보이는 모든 요소의 글자 대비와 면·테두리 대비
   - 로고 문구-발끝 정렬(320~1920px)
-- 기록: [THEME_POLISH](docs/THEME_POLISH_20261029.md), [CONTROL_POLISH](docs/CONTROL_POLISH_20261029.md), [WORKFLOW_STATUS](docs/WORKFLOW_STATUS_20261029.md), [WHITE_BOX_TEST_PLAN](docs/WHITE_BOX_TEST_PLAN.md)
+- 기록: [THEME_POLISH](docs/history/THEME_POLISH_20261029.md), [CONTROL_POLISH](docs/CONTROL_POLISH_20261029.md), [WORKFLOW_STATUS](docs/WORKFLOW_STATUS_20261029.md), [WHITE_BOX_TEST_PLAN](docs/WHITE_BOX_TEST_PLAN.md)
 - 한계: 최신 Chrome의 격리 검사를 Linux·Chrome 94 실기, 실제 200% 확대, 물리 IME·보조기기, 장시간 업무의 통과로 해석하지 않는다.
