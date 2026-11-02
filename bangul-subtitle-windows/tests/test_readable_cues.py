@@ -6,7 +6,7 @@
 - 화자 변경·긴 쉼·대화 표시·카운트다운·짧은 응답·보조용언/부정/수식어 경계는 함부로 잇거나 자르지 않는다.
 - 분석 실패·감사 기록 실패 시 원본을 그대로 두고 검토 필요로 표시한다.
 - 재배치 미리보기는 초안일 뿐 저장하지 않으며, 저장 시 인식 원본·원래 자막을 보존하고 revision 을 올린다.
-- 이전 창의 타임스탬프 토큰만 프롬프트에서 빼는 정책(text-context-v1)과, 정책이 없는 옛 체크포인트의 명시적 재시작.
+- 이전 창의 타임스탬프·쉼표 토큰을 프롬프트에서 빼는 정책(text-context-v2)과, 정책이 없는 옛 체크포인트의 명시적 재시작.
 가짜 객체: Base 가 faster_whisper.WhisperModel(get_prompt·transcribe)을, Tokenizer 가 timestamp_begin 만 가진
 토크나이저를 흉내 낸다. 영상은 디코딩하지 않는 합성 바이트이고 Store 는 실제 SQLite 를 쓴다.
 """
@@ -249,6 +249,8 @@ class PromptPolicyTests(unittest.TestCase):
 
     def test_adapter_preserves_current_timestamps_prefix_and_hotwords(self):
         class Base:
+            hf_tokenizer = SimpleNamespace(get_vocab=lambda: {',': 4, 'Ġ,': 5})
+
             def __init__(self, path, **kwargs):
                 pass
 
@@ -260,8 +262,8 @@ class PromptPolicyTests(unittest.TestCase):
 
         with patch('faster_whisper.WhisperModel', Base):
             model = create_whisper_model('local-only', device='cpu')
-        tokens, options = model.get_prompt(Tokenizer(), [1000, 2, 3, 1040], prefix='지금', hotwords='고유명사')
-        self.assertEqual(tokens, [2, 3])
+        tokens, options = model.get_prompt(Tokenizer(), [1000, 2, 4, 3, 5, 1040], prefix='지금', hotwords='고유명사')
+        self.assertEqual(tokens, [2, 3])   # 이전 창의 timestamp(1000 이상)와 쉼표(4·5)만 빠진다
         self.assertFalse(options['without_timestamps'])
         self.assertEqual(options['prefix'], '지금')
         self.assertEqual(options['hotwords'], '고유명사')
@@ -295,7 +297,7 @@ class PromptCheckpointTests(ReflowFixture):
         options = Worker.inference_options(job)
         self.assertTrue(options['word_timestamps'])
         payload = manager.open(job, options, create=True)
-        self.assertEqual(payload['identity']['prompt_policy'], 'text-context-v1')
+        self.assertEqual(payload['identity']['prompt_policy'], 'text-context-v2')
         self.assertEqual(payload, manager.open(job, options))
         # 정책 표시가 없는 옛 체크포인트로 바꾼다.
         del payload['identity']['prompt_policy']
@@ -324,7 +326,7 @@ class PromptCheckpointTests(ReflowFixture):
         class Base:
             max_length = 448
             feature_extractor = SimpleNamespace(time_per_frame=.01)
-            hf_tokenizer = SimpleNamespace(token_to_id=lambda _: 1000)
+            hf_tokenizer = SimpleNamespace(token_to_id=lambda _: 1000, get_vocab=lambda: {',': 7, 'a': 12})
 
             def __init__(self, *args, **kwargs):
                 pass
@@ -344,7 +346,7 @@ class PromptCheckpointTests(ReflowFixture):
                 def generate():
                     for seek, start, end, label in windows:
                         yield SimpleNamespace(seek=seek, start=start, end=end, text=label, words=None,
-                                              tokens=[1000, 12, 1040], temperature=0)
+                                              tokens=[1000, 12, 7, 1040], temperature=0)   # 7 = 쉼표
                 return generate(), None
 
         with patch('faster_whisper.WhisperModel', Base):

@@ -146,7 +146,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
-| 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v1`) |
+| 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
@@ -236,7 +236,12 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 5.2 음성 인식 (구현)
 - **설정:** faster-whisper/CTranslate2, int8, 한국어, beam 5, VAD, 단어 시각.
 - **모델 선택:** 생성을 시작하기 전에 고르고, 시작한 작업에서는 잠근다. 재개와 재시도는 그 작업에 저장된 모델을 그대로 쓴다.
-- **어댑터 `text-context-v1`:** 이전 prompt에서 timestamp token만 제거해, 앞 구간의 시각 패턴이 뒤로 번지는 것을 줄인다.
+- **어댑터 `text-context-v2`:** 앞 창에서 넘겨받는 prompt에서 timestamp token과 쉼표가 들어간 token(어휘 30개)을 뺀다. 마침표·낱말 문맥은 그대로 넘긴다.
+  - timestamp 제거(v1, 2026-10-26)는 앞 구간의 시각 패턴이 뒤로 번지는 것을 줄인다.
+  - 쉼표 제거(v2, 2026-11-02)는 쉼표 많은 문맥을 모델이 따라 해 쉼표가 늘고, 그 출력이 다시 문맥이 되는 고리를 끊는다. 4시간 rs101에서 3시간 10분 뒤로 거의 어절마다 쉼표가 붙었다(8.2).
+  - 대안: 문맥을 통째로 끄면(`condition_on_previous_text=False`) 2026-10-26 조사에서 18초 긴 자막이 생겼다. 일정 간격마다 문맥을 비우는 안은 간격을 따로 정해야 하고 비우기 전까지 고리가 다시 자랄 수 있다. 쉼표만 빼는 쪽이 원인 토큰만 끊고 나머지 문맥은 지킨다.
+  - 정책 이름은 체크포인트 identity에 들어간다. v1로 중단된 작업은 이어 하지 않고 처음부터 재시작을 확인받는다. 완료된 결과는 바뀌지 않는다.
+  - 한계: 잘못 들은 낱말(예: rs101 후반의 '재엄소')이 문맥으로 이어지는 것은 그대로다. 물음표 등 다른 문장부호가 같은 식으로 번지는지, 4시간 전체를 다시 인식했을 때의 결과는 확인하지 않았다.
 - **CPU 스레드:**
   - 기본값은 논리 프로세서 전체(`os.cpu_count()`)이고, `SUBTITLE_CPU_THREADS`를 지정하면 그 값을 쓴다.
   - `/api/config`의 `worker.cpu`는 논리 수, 설정값, 로드된 모델에 실제로 적용된 값을 따로 보여 준다.
@@ -390,6 +395,18 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, rs101 후반 쉼표 남발 원인과 text-context-v2):**
+  - 증상: 다른 PC에서 rs101(4시간)을 Turbo·자동 분할로 만든 SRT(3,684구간)에서 100자당 쉼표가 0~3시간 10분은 0.1~0.9였는데, 두 번째 강사가 시작한 3시간 10분부터 3.3 → 6.8 → 10.7 → 12.4(10분 단위)로 늘고 끝까지 줄지 않았다. 같은 위치의 reference 결과(water_STT)는 0.3~0.6이다. 후처리(`subtitle_reflow`·readable cue)는 글자를 만들지 않으므로 쉼표는 Whisper 출력이다.
+  - 재현(이 PC, 제품 래퍼·옵션 그대로, Turbo int8 CPU 4스레드, faster-whisper 1.2.1): rs101의 2분 조각 세 개를 문맥 조건만 바꿔 인식했다. 문맥은 받은 SRT 또는 reference 결과에서 조각 직전 1,500자다. 표의 값은 100자당 쉼표다. 결과는 `.state/comma-loop-20261102/`(Git 제외).
+
+    | 조각 | 문맥 없음 | 받은 SRT(쉼표 많음) | 그 문맥에서 쉼표만 지움 | reference 문맥 | 받은 SRT 문맥 + v2 래퍼 |
+    |---|---|---|---|---|---|
+    | 3:35~3:37(심한 구간) | 0.25 | 9.35 | 0.0 | 0.12 | 0.0 |
+    | 3:10~3:12(시작 구간) | 0.15 | 2.16 | 0.42 | 0.15 | 0.28 |
+    | 0:30~0:32(대조) | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+
+  - 판정: 같은 음성에서 쉼표 많은 문맥만 쉼표를 크게 늘렸고(3:35에서 37배), 문맥에서 쉼표만 지우면 사라졌다. 3시간 10분부터 깨끗한 문맥으로 10분을 이어 인식하면 2분 단위 0.0~0.25로 쌓이지 않았다. 고리는 한 번 들어가면 문맥을 비우는 조건(창 temperature > 0.5)에 걸리지 않아 끝까지 간다.
+  - 한계: 4시간 전체를 다시 인식하지 않았다(이 PC CPU로 수 시간). 구간 수·길이 지표는 조건 사이에 뚜렷한 차이가 없었다. 사람 정확도 평가는 하지 않았다. Python unittest 692개 통과, 3 SKIP.
 - **관측 (2026-11-02, 목차/요약 패널 합친 뒤):** 화면만 바뀌었다(서버·저장 형식 불변). Playwright `playwright.config.cjs` 로 design 6, ui 3, whitebox 14, whitebox-frontend 52 모두 통과(목차별 요약 표시·재생 중 목차 줄 강조·한 버튼 열고 닫기 단언을 더하고 바꿈). Node `test_frontend_values` 통과. Python unittest 는 Python 변경이 없어 돌리지 않았다. 확인용 캡처(라이트·다크 1440px, 20자 안팎 목차 제목·150자 목차별 요약 4개)로 요약이 어절 단위로 줄바꿈되고 재생 중 목차는 제목·요약 줄 전체가 선택 면임을 봤다. 보기 칩 3개는 320·360·375px 에서 한 줄에 든다. 실제 Qwen 결과로 본 화면 확인은 하지 않았다.
 - **관측 (2026-11-02, 긴 영상 대비 수정 뒤):** 실제 Qwen 실행 없이 코드 경로만 점검했다(사용자 요청). rs101(4시간, 자막 2,855줄, 압축 116,922자)을 가짜 모델로 `plan_chapters` 에 넣고 토큰을 보수적으로 1자=1토큰으로 셌다: 청크 12 → 32, PLAN 프롬프트 최대 4,636자로 모두 문맥 안, `truncated_calls` 0, 목차가 0초부터 14,421초(끝)까지 이어졌다. 실제 Qwen 토크나이저는 한 토큰에 한국어를 더 많이 담으므로 청크는 이보다 적다. 처리 시간과 사람 품질 평가는 측정하지 않았다. 단위 테스트 결과는 커밋 메시지.
 - **관측 (2026-11-02, 코드 다이어트 6단계 뒤):** 통합 `playwright.config.cjs`(프로젝트 design·ui·whitebox·whitebox-frontend·whitebox-batch, 총 79건)로 design 6, ui 3, whitebox 14 통과. whitebox-frontend 52 는 4단계 뒤 통과한 것과 같은 spec(소스맵 주석 한 줄만 삭제). whitebox-batch 4 는 SUBTITLE_FFMPEG 가 필요해 돌리지 않았다.
@@ -437,6 +454,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
+- 2026-11-02 수정: 긴 영상 후반에 쉼표가 어절마다 붙던 문제(5.2 `text-context-v2`). 회귀 테스트: `test_whitebox_core_config.py` 의 `test_comma_tokens_are_found_in_the_byte_bpe_vocabulary`·`test_text_context_drops_timestamp_tokens`, `test_readable_cues.py` 의 `PromptPolicyTests`·재개 prompt 검사(저장·디코딩 prompt 양쪽에서 쉼표 토큰이 빠지는지).
 - 2026-11-02 수정: 4시간 영상에서 목차 입력 뒤가 잘리던 문제(PLAN·LABEL)와 목차가 많으면 전체 요약이 `SUMMARY_INPUT_TOO_LONG` 으로 실패하던 문제(7.1·7.2). 회귀 테스트: `test_analysis_topics.py` 의 `test_overflowing_chunks_are_split_beyond_max_chunks_without_losing_text`·`test_long_section_is_labelled_in_parts_and_merged_without_cutting`·`test_truncation_is_only_a_counted_last_resort`, `test_summary.py` 의 `test_too_many_chapters_are_summarized_in_two_stages_without_cutting`(세 목차 테스트는 고치기 전 코드에서 실패함을 확인).
 - 현재 미해결 결함은 없다(2026-11-01 전체 감사 20개 항목과 그 뒤 남은 연결 끊김 문제까지 처리). 감사에서 목록에 넣지 않은 작은 항목 16개(고장 난 `.venv` 재생성, 패키지 전체 고정, Python 3.10·3.11 허용 등)는 고치지 않았다.
 - 2026-11-01 수정: 브라우저가 버린 요청을 서버가 알아채지 못하던 문제(6절 파형). 보안 검사를 BaseHTTPMiddleware 에서 순수 ASGI 미들웨어(`main.SecurityGuard`)로 바꿨다. 검사 내용(nonce·root_path·Origin·토큰·종료 중 503·보안 헤더)은 같고, 거절 응답에도 보안 헤더가 붙는다. 회귀 테스트: `test_security_guard.py`(실제 Uvicorn 서버에서 0.5초 만에 끊은 요청을 엔드포인트가 3초 안에 감지. 고치기 전 코드에서는 감지하지 못해 실패함을 확인).

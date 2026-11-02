@@ -21,7 +21,7 @@ from backend.app.config import Settings, MODEL_REPOS
 from backend.app.errors import DomainError, JobStopped
 from backend.app.history import History, ensure_batch_visible, ensure_job_visible, runtime_busy
 from backend.app import media_probe
-from backend.app.recognition_model import create_whisper_model, text_context_tokens
+from backend.app.recognition_model import comma_token_ids, create_whisper_model, text_context_tokens
 from backend.app.store import Store
 
 APP = Path(__file__).resolve().parents[1]
@@ -175,13 +175,19 @@ class FfmpegAndStateTests(ConfigBase):
 class RecognitionModelTests(unittest.TestCase):
     def test_text_context_drops_timestamp_tokens(self):
         self.assertEqual(text_context_tokens([1, 5, 50364, 7], 50364), [1, 5, 7])
+        # 쉼표 토큰도 뺀다(text-context-v2): 쉼표 많은 문맥이 다음 창의 쉼표를 늘리는 고리를 끊는다.
+        self.assertEqual(text_context_tokens([1, 11, 5, 50364, 7], 50364, frozenset({11})), [1, 5, 7])
+
+    def test_comma_tokens_are_found_in_the_byte_bpe_vocabulary(self):
+        vocab = {',': 11, 'Ġ,': 3182, '),': 3824, ',"': 2494, '.': 13, 'ìķĪ': 5, '<|0.00|>': 50364}
+        self.assertEqual(comma_token_ids(vocab), {11, 3182, 3824, 2494})
 
     def test_text_context_model_paths(self):
         calls = []
         class FakeWhisper:
             def __init__(self, path, **kwargs):
                 calls.append((path, kwargs))
-                self.hf_tokenizer = SimpleNamespace(token_to_id=lambda _token: self.boundary)
+                self.hf_tokenizer = SimpleNamespace(token_to_id=lambda _token: self.boundary, get_vocab=lambda: {',': 5})
             def get_prompt(self, tokenizer, previous_tokens, **kwargs):
                 return previous_tokens, kwargs
         with patch('faster_whisper.WhisperModel', FakeWhisper):
@@ -191,8 +197,8 @@ class RecognitionModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.prompt_context([1])
         model.boundary = 10
-        self.assertEqual(model.prompt_context([1, 10, 11, 2]), [1, 2])
-        tokens, kwargs = model.get_prompt(SimpleNamespace(timestamp_begin=10), [3, 12, 4], prefix='p')
+        self.assertEqual(model.prompt_context([1, 5, 10, 11, 2]), [1, 2])   # 5 = 쉼표, 10 이상 = timestamp
+        tokens, kwargs = model.get_prompt(SimpleNamespace(timestamp_begin=10), [3, 5, 12, 4], prefix='p')
         self.assertEqual((tokens, kwargs['prefix'], kwargs['without_timestamps']), ([3, 4], 'p', False))
 
 
