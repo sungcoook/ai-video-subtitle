@@ -9,7 +9,6 @@ import copy
 from dataclasses import replace
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import sys
@@ -19,7 +18,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import urllib.error
 
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -31,18 +29,6 @@ from backend.app.analysis_model import LlamaTextModel, configured_model_path
 from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.errors import DomainError
 from test_analysis_topics import source as make_source
-
-
-def row(i, text, start=None, end=None):
-    start = i * 1000 if start is None else start
-    return SimpleNamespace(id=f's{i}', text=text, start_ms=start, end_ms=end if end is not None else start + 900)
-
-
-def loose(**changes):
-    values = dict(unit_chars=1, unit_max_chars=420, min_chapter_ms=0, min_chapter_chars=1,
-                  context_windows=(1,), depth_radius=1)
-    values.update(changes)
-    return BoundarySettings(**values)
 
 
 class CompatTests(unittest.TestCase):

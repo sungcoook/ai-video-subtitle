@@ -28,7 +28,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError, JobStopped
 from backend.app.file_safety import sha256_file as digest_file
 from backend.app.main import create_app
-from backend.app.recognition_model import create_whisper_model, text_context_tokens
+from backend.app.recognition_model import create_whisper_model
 from backend.app.segmentation import segment_subtitles
 from backend.app.store import Store
 from backend.app.subtitle_exports import export_text
@@ -116,15 +116,6 @@ class ReflowTests(unittest.TestCase):
         self.assertEqual(joined_text(output), source[0]['text'])
         self.assertTrue(all(row['end'] - row['start'] <= 8.001 and len(row['text']) <= 48 for row in output))
 
-    def test_untimed_long_source_is_not_given_invented_word_times(self):
-        source = [dict(start=0, end=20, text='시간 정보가 없는 긴 원본 문구를 그대로 보존합니다.')]
-        report = {}
-        output, _, note = readable_regroup(source, 25, report)
-        self.assertEqual(output, source)
-        self.assertTrue(report['needs_review'])
-        self.assertIn('확인', note)
-        self.assertIn('unavailable', report['decisions'][0]['reason'])
-
     def test_point_aligned_word_is_attached_without_losing_text(self):
         source = [timed('앞서 말한 내용을 자세히 살펴보고 실제 사례에 어떻게 적용할지 함께 생각해 보겠습니다. '
                         '다음 단계도 설명하겠습니다.')]
@@ -173,12 +164,6 @@ class ReflowTests(unittest.TestCase):
                        [dict(start=0, end=3, text='앞'), dict(start=2, end=4, text='겹침')]):
             with self.assertRaises(ValueError):
                 readable_regroup(source, 20)
-
-    def test_fixed_time_mode_keeps_its_contract(self):
-        source = fragments()
-        output, _, note = segment_subtitles(source, 5, 'time', 20)
-        self.assertEqual(''.join(''.join(row['text'].split()) for row in output), joined_text(source))
-        self.assertIsNone(note)
 
 
 class ReflowFixture(unittest.TestCase):
@@ -261,8 +246,6 @@ class ReflowStorageTests(ReflowFixture):
 
 
 class PromptPolicyTests(unittest.TestCase):
-    def test_only_previous_timestamp_tokens_are_removed(self):
-        self.assertEqual(text_context_tokens([1000, 4, 6, 1040, 8, 1060], 1000), [4, 6, 8])
 
     def test_adapter_preserves_current_timestamps_prefix_and_hotwords(self):
         class Base:

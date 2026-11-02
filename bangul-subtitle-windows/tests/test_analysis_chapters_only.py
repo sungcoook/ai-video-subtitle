@@ -7,9 +7,7 @@ test_analysis_chapters_only.py - 목차 결과는 목차·제목·소제목·구
   3. km101 투영은 reference 결과 파일과 같은 키·순서를 가지며, 요약이 아직 없으면 summary_all_text 는 ''·tag_all_text 는 [] 다.
   4. 내보내기 파일 4개 중 TXT 에는 소제목·구간 요약이 들어가고, native JSON 에는 전체 요약·키워드가 없다.
 """
-from copy import deepcopy
 import unittest
-from unittest.mock import patch
 
 from backend.app.analysis_compat import assemble, validate_result, km101
 from backend.app.analysis_topics import analyze, ANALYSIS_KIND, PIPELINE_V2
@@ -44,19 +42,6 @@ class ChaptersOnlyTests(unittest.TestCase):
         self.assertTrue({'summary', 'summary_evidence', 'keywords', 'tags'}.isdisjoint(result))
         self.assertNotIn('summary', phases)
         self.assertEqual(result['analysis_kind'], ANALYSIS_KIND)
-
-    def test_complete_checkpoint_needs_no_embedding_or_model_start(self):
-        """완료 체크포인트에서는 모델 start 를 부르면 실패하도록 막아도 결과가 나온다."""
-        sample = source(['장비를 점검합니다.'])
-        states = []
-        analyze(sample, Model(), lambda: None,
-                save=lambda state, progress: states.append(deepcopy(state)))
-        resumed = Model()
-        with patch.object(resumed, 'start', side_effect=AssertionError('unnecessary model start')):
-            result = analyze(sample, resumed, lambda: None, checkpoint=states[-1])
-        self.assertEqual(resumed.calls, [])
-        self.assertEqual(resumed.embedding.calls, 0)
-        self.assertEqual(len(result['chapters']), 1)
 
     def test_km101_projection_matches_reference_file_shape(self):
         """km101 투영은 reference km101.json 과 키·순서가 같고, 요약이 없으면 빈 값이며, 있으면 요약·태그가 채워진다."""

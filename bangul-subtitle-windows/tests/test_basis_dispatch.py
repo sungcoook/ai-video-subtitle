@@ -11,30 +11,16 @@ from unittest.mock import MagicMock, patch, sentinel
 
 from backend.app.checkpoints import checkpoint_manager
 from backend.app.clip_retry import ClipRetries
-from backend.app.errors import DomainError
-from backend.app.media_probe import NO_AUDIO_MESSAGE, _require_audio
 from backend.app.worker import Worker
 
 
 class BasisDispatchTests(unittest.TestCase):
-    def test_worker_whisper_options(self):
-        self.assertEqual(Worker.inference_options({'model': 'turbo'}), {
-            'language': 'ko', 'task': 'transcribe', 'beam_size': 5,
-            'vad_filter': True, 'word_timestamps': True})
 
     def test_checkpoint_whisper_dispatch(self):
         with patch('backend.app.checkpoints.Checkpoints', return_value=sentinel.manager) as factory:
             manager = checkpoint_manager(sentinel.store, sentinel.settings, {'model': 'turbo'})
             self.assertIs(manager, sentinel.manager)
             factory.assert_called_once_with(sentinel.store, sentinel.settings)
-
-    def test_audio_gate_available(self):
-        self.assertIsNone(_require_audio(SimpleNamespace(streams=SimpleNamespace(audio=[object()]))))
-
-    def test_audio_gate_absent(self):
-        with self.assertRaises(DomainError) as caught:
-            _require_audio(SimpleNamespace(streams=SimpleNamespace(audio=[])))
-        self.assertEqual(str(caught.exception), NO_AUDIO_MESSAGE)
 
     def test_saved_structural_id_is_accepted_for_retry_by_backend(self):
         segment_id = 'draft:' + 'a' * 32

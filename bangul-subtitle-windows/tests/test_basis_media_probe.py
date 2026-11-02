@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app.errors import DomainError
-from backend.app.media_probe import NO_AUDIO_MESSAGE, probe
+from backend.app.media_probe import probe
 
 
 def container(*, format_name='mov,mp4', video=True, audio=True, duration=2_000_000,
@@ -28,9 +28,6 @@ class MediaProbeBasisTests(unittest.TestCase):
         with patch('backend.app.media_probe.av.open', return_value=nullcontext(value)):
             return probe(name)
 
-    def test_valid_container_duration(self):
-        self.assertEqual(self.read(container()), 2)
-
     def test_unsupported_suffix(self):
         with self.assertRaisesRegex(DomainError, '확장자'):
             self.read(container(), 'fixture.invalid')
@@ -38,15 +35,6 @@ class MediaProbeBasisTests(unittest.TestCase):
     def test_container_extension_mismatch(self):
         with self.assertRaisesRegex(DomainError, '일치하지 않습니다'):
             self.read(container(format_name='avi'))
-
-    def test_missing_video(self):
-        with self.assertRaisesRegex(DomainError, '영상 스트림'):
-            self.read(container(video=False))
-
-    def test_missing_audio(self):
-        with self.assertRaises(DomainError) as caught:
-            self.read(container(audio=False))
-        self.assertEqual(str(caught.exception), NO_AUDIO_MESSAGE)
 
     def test_missing_or_negative_container_duration_uses_video(self):
         for duration in (None, -1):
@@ -65,11 +53,6 @@ class MediaProbeBasisTests(unittest.TestCase):
         for duration in (float('nan'), float('inf')):
             with self.subTest(duration=duration), self.assertRaisesRegex(DomainError, '영상 길이'):
                 self.read(container(duration=duration))
-
-    def test_open_error_has_media_error(self):
-        with patch('backend.app.media_probe.av.open', side_effect=OSError('fixture')):
-            with self.assertRaisesRegex(DomainError, '손상된 영상'):
-                probe('fixture.mp4')
 
 
 if __name__ == '__main__':

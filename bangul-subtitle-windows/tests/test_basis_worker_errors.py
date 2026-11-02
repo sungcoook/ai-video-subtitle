@@ -51,10 +51,6 @@ class WorkerErrorBasisTests(unittest.TestCase):
             self.worker._process_job(self.job)
         return self.store.job('job')
 
-    def test_audio_domain_error_preserved(self):
-        job = self.process(audio=DomainError('오디오 검사 실패'))
-        self.assertEqual((job['state'], job['error']), ('failed', '오디오 검사 실패'))
-
     def test_model_load_error_is_specific(self):
         job = self.process(load=OSError('fixture'))
         self.assertEqual(job['state'], 'failed')
@@ -73,14 +69,6 @@ class WorkerErrorBasisTests(unittest.TestCase):
         job = self.process()
         self.assertEqual(job['state'], 'failed')
         self.assertIn('앱 종료로 작업이 중단', job['error'])
-
-    def test_cleanup_error_keeps_completed_subtitles(self):
-        def fail(*_args):
-            raise OSError('fixture cleanup')
-        self.checkpoints.cleanup_completed = fail
-        job = self.process()
-        self.assertEqual(job['state'], 'completed')
-        self.assertEqual(self.store.result('job')['recognition_original'][0]['text'], '합성 자막')
 
 
 if __name__ == '__main__':

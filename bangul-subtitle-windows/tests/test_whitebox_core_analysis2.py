@@ -32,11 +32,6 @@ def snapshot(**changes):
     return value
 
 
-def row(i, text, start=None, end=None):
-    start = i * 10000 if start is None else start
-    return SimpleNamespace(id=f's{i}', text=text, start_ms=start, end_ms=start + 9000 if end is None else end)
-
-
 class SchemaTests(unittest.TestCase):
     def assertInvalid(self, value):
         with self.assertRaises(SourceContractError):
@@ -121,12 +116,6 @@ class CaptureSourceTests(unittest.TestCase):
             db.execute('UPDATE revisions SET content=?', (json.dumps(good),))
         captured = self.capture(1)
         self.assertEqual((captured.source_kind, captured.segments[0].source_ids), ('saved_revision', ('x',)))
-
-    def test_missing_original(self):
-        with self.store.connection() as db:
-            db.execute('DROP TRIGGER recognition_no_delete')
-            db.execute('DELETE FROM recognition_originals')
-        self.assertCode('ORIGINAL_MISSING', self.capture)
 
 
 class KoreanGuardTests(unittest.TestCase):

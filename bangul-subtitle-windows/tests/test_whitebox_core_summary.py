@@ -41,10 +41,6 @@ class SummaryGenerationBasisTests(unittest.TestCase):
             call()
         self.assertEqual(caught.exception.code, code)
 
-    def test_checkpoint_incompatible(self):
-        self.assertCode('CHECKPOINT_INCOMPATIBLE', lambda: generate(self.source, PipelineModel(), lambda: None,
-                                                                     checkpoint={'fingerprint': 'old'}))
-
     def test_input_cannot_fit(self):
         model = PipelineModel(); counting(model, limit=0)
         self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))

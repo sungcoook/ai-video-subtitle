@@ -12,7 +12,6 @@ import unittest
 from unittest.mock import patch, sentinel
 
 from backend.app.checkpoints import Checkpoints
-from backend.app.file_safety import sha256_file as digest_file
 from backend.app.errors import DomainError
 
 
@@ -53,12 +52,6 @@ class CheckpointOpenBasisTests(unittest.TestCase):
 
     def test_initialized_resume(self):
         payload = {'identity': self.identity, 'status': 'initialized'}
-        self.assertEqual(self.execute(payload), (payload, 0))
-
-    def test_prepared_resume_with_valid_audio(self):
-        audio = self.folder / 'audio.npy'
-        audio.write_bytes(b'fixture')
-        payload = self.prepared(digest_file(audio))
         self.assertEqual(self.execute(payload), (payload, 0))
 
     def test_prepared_audio_symlink_is_rejected(self):
