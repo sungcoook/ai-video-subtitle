@@ -250,9 +250,11 @@ dialog { border-radius: 20px; }
 @media(max-width:760px) { .panel { border-radius: 16px; } }
 
 /* 처리 단계: TDS progress-stepper. 노드(완료·진행 중·대기)와 연결선으로 순서를 보인다. */
+/* 가로 정렬: 노드(2~13px)와 선(7~8px)의 좌우 끝을 모두 정수 px로 두고 둘 다 7.5px를 중심으로 대칭시킨다.
+   반 픽셀 위치(예: left 6.5px)는 화면 배율마다 반올림 방향이 달라 선이 원 중심에서 비켜나므로 쓰지 않는다. */
 .setup .workflow-stages li { position: relative; padding-left: 20px; }
-.setup .workflow-stages li::before { content: ''; position: absolute; left: 2px; top: 50%; width: 10px; height: 10px; margin-top: -5px; box-sizing: border-box; border: 2px solid var(--color-step-idle); border-radius: 50%; background: var(--color-sidebar); }
-.setup .workflow-stages li:not(:last-child)::after { content: ''; position: absolute; left: 6.5px; top: calc(50% + 5px); width: 1px; height: calc(100% + var(--stage-gap, 4px) - 10px); background: var(--color-step-idle); }
+.setup .workflow-stages li::before { content: ''; position: absolute; left: 2px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; box-sizing: border-box; border: 2px solid var(--color-step-idle); border-radius: 50%; background: var(--color-sidebar); }
+.setup .workflow-stages li:not(:last-child)::after { content: ''; position: absolute; left: 7px; top: calc(50% + 5.5px); width: 1px; height: calc(100% + var(--stage-gap, 4px) - 11px); background: var(--color-step-idle); }
 .setup .workflow-stages li[data-state=done]::before { border-color: var(--color-sidebar-success); background: var(--color-sidebar-success); }
 .setup .workflow-stages li[data-state=done]:not(:last-child)::after { background: var(--color-sidebar-success); }
 .setup .workflow-stages li[data-state=active]::before { border-color: var(--color-stage-pulse); background: var(--color-stage-pulse); box-shadow: 0 0 0 3px var(--color-step-glow), 0 0 8px 2px var(--color-step-halo); }
