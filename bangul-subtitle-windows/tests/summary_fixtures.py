@@ -8,7 +8,7 @@ summary_fixtures.py - 요약 API·수명주기 회귀 테스트용 결정적(det
     실제 품질 판정은 run_summary_quality.py 와 사람 검토가 맡는다.
 문장 분리는 제품과 같은 Kiwi(sentence_segmentation.kiwi_analyzer)를 쓴다.
 
-다른 파일이 import 하는 이름이라 바꾸면 안 된다: answer (test_summary, run_analysis_browser)
+다른 파일이 import 하는 이름이라 바꾸면 안 된다: answer (test_summary)
 """
 import re
 

@@ -10,7 +10,7 @@
 //
 // 다른 파일과 주고받는 것:
 //   - 이 파일의 최상위 이름은 classic script 전역이라 다른 파일이 이름으로 부른다.
-//     `api`는 테스트(run_analysis_browser.py 등)가 `api=async(...)=>...`로 바꿔 끼우므로
+//     `api`는 테스트(tests/*.spec.cjs 등)가 `api=async(...)=>...`로 바꿔 끼우므로
 //     반드시 재할당 가능한 `function api` 선언으로 두고, 다른 파일도 호출할 때마다 전역 `api`를 불러야 한다.
 //   - 로드 순서(index.html): progress-status·video-review 등 → app.js → queue-view.js → generation-controls.js
 //     → upload.js → transcript.js → downloads.js → 나머지 모듈. 이 파일들의 함수는 서로를 실행 시점에만 부르고,

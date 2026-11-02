@@ -1,8 +1,8 @@
 /*
  * whole-summary.js - 영상 한 개의 "전체 요약" 패널: 요약 상태를 확인하고, 요약 생성·취소를 요청하고, 요약 글을 보여 준다.
  *
- * 화면에서 맡는 부분: #whole-summary 패널(#whole-summary-state, #whole-summary-status, #whole-summary-content,
- *   #whole-summary-version), #summary-generate, #summary-cancel 버튼.
+ * 화면에서 맡는 부분: #whole-summary 패널(#whole-summary-state, #whole-summary-status, #whole-summary-content),
+ *   #summary-generate, #summary-cancel 버튼.
  *   패널 열기·닫기(#summary-toggle)는 analysis.js가 맡는다.
  * API:
  *   GET  /api/videos/{id}/summary → {status, phase, progress, available, result: {summary}, source_revision, freshness, …}
@@ -13,7 +13,6 @@
  * 다른 파일과의 연결 (window.WholeSummaryUI, app.js·analysis.js 뒤에 로드):
  *   sync() - analysis.js paint가 끝에 부른다(선택 영상·revision이 바뀌면 상태를 비우고 다시 불러옴).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
- *   window.AnalysisUI.legacySummary() - 아래 '과거 저장 요약' 참고.
  */
 'use strict';
 window.WholeSummaryUI = (() => {
@@ -33,16 +32,11 @@ window.WholeSummaryUI = (() => {
   /**
    * 요약 패널 전체를 지금 상태로 다시 그린다.
    * ready: 요약이 있고, 지금 선택·표시 중인 영상의 현재 저장 revision으로 만든 것일 때만 참.
-   * 과거 저장 요약(legacy): 예전 목차 결과(schema v1~v3)에 들어 있던 요약을 보여 주던 경로다.
-   *   지금 백엔드는 목차 결과에 요약을 넣지 않으므로(schema v4 chapters_only) 실제 서버 응답에서는
-   *   늘 null이다. tests/run_analysis_browser.py가 이 경로로 '요약 글이 HTML로 해석되지 않는지'를
-   *   검사하므로 남겨 둔다.
    */
   function paint() {
     const job = state.batch?.jobs.find(item => item.id === selected);
     const ready = Boolean(data?.available && selected === state.selected && state.result?.job.id === selected && data.source_revision === revision && job?.revision === revision);
-    const legacy = !ready && data?.freshness !== 'stale' ? window.AnalysisUI?.legacySummary() : null;
-    const summary = ready ? data.result.summary : legacy;
+    const summary = ready ? data.result.summary : null;
     const stale = data?.freshness === 'stale' || Boolean(data?.available && !ready);
     $('whole-summary').dataset.ready = String(ready && !stale && !dirty() && !error && !data?.error && data?.status === 'completed' && !data?.blocked_reason);
     const labels = {
@@ -90,7 +84,6 @@ window.WholeSummaryUI = (() => {
     generate.textContent = stale ? '전체 요약 갱신' : data?.status === 'failed' || data?.status === 'cancelled' ? '전체 요약 다시 시도' : ready ? '전체 요약 준비됨' : '전체 요약 생성';
     $('summary-cancel').hidden = !busy();
     $('summary-cancel').disabled = loading;
-    $('whole-summary-version').textContent = ready ? '' : legacy ? '과거 저장 요약 · 현재 저장 자막 기준' : '';
   }
 
   // ─── 폴링 (analysis.js와 같은 구조) ───

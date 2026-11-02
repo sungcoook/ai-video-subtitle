@@ -20,7 +20,6 @@
  *   sync() - generation-controls.js updateControls가 끝에 부른다(선택 영상·결과가 바뀌었는지 확인).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
  *   rendered() - transcript.js renderResult가 자막 목록을 다시 그린 뒤 부른다(목차 제목을 다시 끼워 넣음).
- *   legacySummary() - whole-summary.js가 부른다(아래 설명 참고).
  *   paint 끝에서 window.WholeSummaryUI.sync()를 부른다.
  *   쓰는 전역: state, api, node, timecode, dirty, toast, triggerDownload, setDownloadMenu,
  *     ReviewPlayer.seek(video-review.js), window.SegmentEditor.structureChanged(), window.ServerControl.
@@ -426,11 +425,6 @@ window.AnalysisUI = (() => {
   return {
     sync,
     refresh,
-    rendered,
-    // 과거 목차 결과(schema v1~v3)에 들어 있던 전체 요약 글. 지금 백엔드는 목차 결과에 summary를 넣지 않으므로
-    // (analysis_compat.validate_result가 거절) 실제 서버 응답에서는 늘 null이다.
-    // tests/run_analysis_browser.py(184~186행)가 summary를 주입해 '요약 글이 HTML로 해석되지 않는지'를
-    // 이 경로로 검사하므로 남겨 둔다. 지우려면 그 검사를 /summary 응답 주입으로 옮겨야 한다.
-    legacySummary: () => ready() && typeof data.result.summary === 'string' ? data.result.summary : null
+    rendered
   };
 })();

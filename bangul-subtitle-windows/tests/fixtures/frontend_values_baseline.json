@@ -1,37 +1,4 @@
 {
-  "jobs": [
-    {},
-    {
-      "state": "completed",
-      "started": 0,
-      "finished": 61.99
-    },
-    {
-      "state": "completed",
-      "started": -1,
-      "finished": 0
-    },
-    {
-      "state": "completed",
-      "started": 3,
-      "finished": 2
-    },
-    {
-      "state": "completed",
-      "started": "0",
-      "finished": 2
-    },
-    {
-      "state": "completed",
-      "started": 0,
-      "finished": 3661
-    },
-    {
-      "state": "processing",
-      "started": 0,
-      "finished": 2
-    }
-  ],
   "intervals": [
     [
       null,
@@ -162,15 +129,6 @@
     }
   ],
   "expected": {
-    "times": [
-      "—",
-      "01분 01초",
-      "00분 01초",
-      "—",
-      "—",
-      "61분 01초",
-      "—"
-    ],
     "labels": [
       "자동",
       "5초 목표",

@@ -1153,18 +1153,6 @@ for (const theme of ['light', 'dark']) {
         renderQueue();
       });
       await expect(page.locator('#queue .queue-row').nth(1).locator('.retry')).toBeVisible();
-      // processingTimeLabel 경계값(tests/test_frontend_values.cjs 용으로 남은 함수. 지금 화면은 그리지 않는다).
-      expect(await page.evaluate(() => [processingTimeLabel({
-        state: 'failed'
-      }), processingTimeLabel({
-        state: 'completed',
-        started: 10,
-        finished: 5
-      }), processingTimeLabel({
-        state: 'completed',
-        started: 0,
-        finished: 125.9
-      })])).toEqual(['—', '—', '02분 05초']);
       // 선택 없음: 자리표시 제목과 개수.
       await page.evaluate(() => {
         state.selected = null;
@@ -2140,7 +2128,6 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#whole-summary-content')).toHaveText('합성 전체 요약');
       await expect(badge).toHaveText('준비 완료');
       await expect(button).toBeDisabled();
-      await expect(page.locator('#whole-summary-version')).toHaveText('');
       await page.locator('#edit').click();
       await page.locator('.segment textarea').first().fill('요약 화면의 미저장 수정');
       await expect(badge).toHaveText('저장본 기준 · 미저장 수정 있음');
@@ -2159,7 +2146,7 @@ for (const theme of ['light', 'dark']) {
       await expect(badge).toHaveText('갱신 필요');
       await expect(status).toContainText('현재 저장본으로 갱신이 필요합니다');
       await expect(button).toHaveText('전체 요약 갱신');
-      // 현재 요약이 없으면 저장된 분석의 과거 요약을 보인다.
+      // 저장된 분석에 과거 요약(schema v1~v3)이 있어도 더는 보이지 않는다(legacy 경로 2026-11-02 삭제).
       analysis = {
         status: 'completed',
         available: true,
@@ -2185,8 +2172,7 @@ for (const theme of ['light', 'dark']) {
         status: 'unavailable',
         available: false
       });
-      await expect(page.locator('#whole-summary-content')).toHaveText('과거 분석 요약');
-      await expect(page.locator('#whole-summary-version')).toHaveText('과거 저장 요약 · 현재 저장 자막 기준');
+      await expect(page.locator('#whole-summary-content')).not.toHaveText('과거 분석 요약');
       // 생성: 거부 후 대기. 요청 중 선택이 바뀌면 늦은 응답은 버린다.
       await set({
         status: 'failed',

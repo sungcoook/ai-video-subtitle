@@ -10,17 +10,6 @@
 
 // ─── 처리 현황 목록 ───
 
-/**
- * 완료된 영상의 처리 시간 "MM분 SS초". 완료가 아니거나 시각이 없거나 뒤집혀 있으면 '—'.
- * 주의: tests/test_frontend_values.cjs가 이 함수만 잘라 Node에서 실행한다.
- *       본문에 문자열·정규식·주석으로 중괄호를 넣지 말고, 다른 전역을 쓰지 않는다.
- */
-function processingTimeLabel(job) {
-  if (job.state !== 'completed' || !Number.isFinite(job.started) || !Number.isFinite(job.finished) || job.finished < job.started) return '—';
-  const seconds = Math.floor(job.finished - job.started);
-  return `${String(Math.floor(seconds/60)).padStart(2,'0')}분 ${String(seconds%60).padStart(2,'0')}초`;
-}
-
 // 영상 id → 목록 행 DOM. 행을 매번 새로 만들지 않고 고쳐 써서 포커스·파형이 끊기지 않게 한다.
 const queueRows = new Map();
 

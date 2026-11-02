@@ -296,7 +296,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
     - 처리가 끝난 영상: 영상 재생 위치를 칠하고 1px 위치선을 보인다. 파형을 누르면 그 시각으로, ←/→는 5초, Home/End는 처음·끝으로 이동한다(`role=slider`, 사용자 결정). 이전 원칙('재생 위치가 파형을 움직이지 않는다')은 처리 중 영상에만 남는다.
     - 대기·일시중지·실패 영상도 회색 파형을 받아 보인다. 파형을 못 그리면 상태 줄에 '파형을 표시할 수 없습니다'를 붙인다(처리 중이면 진행률 글자는 남김).
     - 근거: 영상 오른쪽 빈 공간을 쓰므로 검토 목록 높이가 줄지 않고, 끝난 영상에서는 말소리·무음 구간을 보고 바로 이동하는 탐색 도구가 된다. 한계: 처리 중인 영상과 다른 영상을 보고 있으면 퍼센트는 보이지 않는다(단계 목록의 진행 중 빛과 영상 목록 배지로 확인).
-    - `tests/run_waveform_browser.py`의 단독 CDP 검사 모드는 옛 사이드바 파형(#current-waveform)과 이전 라임 색을 기준으로 작성돼 있어 이번 구조에 맞게 다시 써야 한다(이번 작업에서 실행하지 않음). 서버 모드(`--serve`)는 theme.spec이 그대로 쓴다.
+    - `tests/run_waveform_browser.py`는 theme.spec 이 쓰는 합성 서버(`--serve`)만 남겼다(옛 사이드바 파형 기준의 CDP 검사 모드는 2026-11-02 삭제).
     - 서버가 8kHz mono로 스트리밍 디코딩해 8,192개 버킷마다 RMS(평균 음량)를 구하고, 가장 큰 버킷 RMS를 1로 맞춰 `[-v, v]` 쌍으로 보낸다(응답 `version` 2). 무음이면 모두 0이다.
     - 근거(2026-10-31 측정): 예전 방식(버킷별 최소·최대 봉우리)에서는 크게 녹음돼 샘플의 4.6%가 잘린(클리핑) 강의 영상(서양철학, 31분, 버킷 0.225초)의 말소리 버킷마다 봉우리가 최대치에 닿았다. 그래서 높이 중앙값 1.0, 최대의 80% 이상 버킷 61%로 사각형처럼 보였다.
     - 새 방식에서 그 영상은 버킷 중앙값 0.23·80% 이상 2.1%다. 다른 평가 영상 3개(클리핑 0%)는 0.13~0.24·0~0.4%다.
@@ -374,7 +374,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
-| 브라우저 | `tests/run_*_browser.py`: 표준 라이브러리 CDP로 격리 Chrome을 조작. 다크 테마는 `tests/run_whitebox_dark_browser.py <모듈명>`<br>`tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --config <설정>` |
+| 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --config <설정>`. spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 
 브라우저 검사 실행 조건:
 - `BANGUL_TEST_PYTHON`을 앱 `.venv`의 python으로 지정한다.
@@ -382,6 +382,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, 코드 다이어트 2단계 뒤):** Playwright `playwright.config.cjs` 6 통과(0단계에서 실패한 3건은 다른 세션의 미커밋 화면 변경이 원인이었고 그 커밋 99451f7 뒤 통과), `whitebox-chapters` 2, `whitebox-frontend` 52 통과. Node 단위 `test_frontend_values` 3 통과(processingTimeLabel 검사 1건 삭제). 전체 unittest 는 Python 변경이 테스트 보조 파일뿐이라 `test_summary*` 39건만 돌렸다.
 - **관측 (2026-11-02, 코드 다이어트 0단계 기준선):** Python unittest 713개 통과, 3 SKIP(655초). Playwright `playwright.config.cjs` 6개 중 3 통과·3 실패(`editor-density`·`theme`·`web_design`, 8.5 참고). 코드는 바꾸지 않았다. 서버 헬퍼(`tests/support/server.cjs`)는 `BANGUL_TEST_PYTHON` 이 없으면 시스템 `python` 을 쓰므로 venv 경로를 넘겨야 한다.
 - **관측 (2026-11-01, reference 방식 실영상 실측):** 실제 Qwen3.5-4B 로 20분·33분 영상 각 1건, 목차 450·896초 + 전체 요약 55·59초. anchor 매칭 5/5·8/8, km101 구조 reference 와 동일. 33분 영상은 REFINE 병합으로 구간 2개(7.1 참고, 기준 미달). 제품 코드는 바꾸지 않았다.
 - **관측 (2026-11-01, REFINE 병합 한도 추가 뒤):** Python unittest 713개 통과, 3 SKIP(새 `test_refine_merge_stops_at_the_long_chapter_limit` 포함). 콘솔을 UTF-8 로 강제한 환경에서 돌리면 `test_invalid_numeric_env_fails_fast_at_import` 1건이 자식 프로세스 stderr 디코딩(cp949) 오류로 실패하는데, 보통 환경에서 다시 돌려 통과했다(제품 코드와 무관). 실제 Qwen 33분 영상 재실측은 7.1·7.2 참고(구간 2 → 4).
@@ -519,6 +520,8 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라이트에서 편집기 높이 계약 5건), `theme`(테마 토글이 `/analysis`·`/summary` GET 2건을 보냄), `web_design`(영상·요약·목차 보기 묶음 순서 1건). 측정 시점의 작업 트리에는 다른 세션이 작업 중인 미커밋 화면 변경(`index.html`·`transcript.js`·`workspace-shell.css`·`json-view.js`·`whitebox-chapters.spec.cjs`)이 있었으므로 실패 원인이 커밋된 코드인지 그 변경인지는 가리지 않았다. 다이어트 범위가 아니므로 고치지 않았고, 각 단계의 판정은 "3 통과 유지"로 둔다. 별도 수정 대상.
 
 1단계 결과(2026-11-02): 폐기 설계·완료 계획·대체된 UI 안 md 31개와 감사 증거 JSON 3개를 `docs/history/`(audit 포함)로 `git mv`. 현행 md 23개, history 52개. 링크 80곳을 새 경로로 고치고 이전부터 깨져 있던 링크 9곳(README 의 CHAPTER_SUMMARY, history 안 상대 경로, 정독 가이드의 개인 PC 절대 경로 → `../reference_project/`)도 함께 고쳐 추적 md 75개의 상대 링크 깨짐 0. 코드 변경은 `analysis_model_spec.py` 주석의 문서 경로 한 줄뿐이며 unittest `test_analysis_model` 14 통과.
+
+2단계 결과(2026-11-02): 참조 0건인 `frontend/images/bangwooli_header.png`(715KB), 격리 Chrome CDP 검사 스크립트(`run_reflow_browser`·`run_whitebox_dark_browser`·`whitebox_button_inventory`, `support/cdp.py`·`browser.py`)를 삭제하고, Playwright spec 이 합성 서버로 쓰는 `run_review_browser`·`run_analysis_browser`·`run_waveform_browser`는 `--serve` 부분만 남겼다(495→98, 435→78, 311→77줄). 처음 조사에서 "손으로만 돌린다"고 본 세 스크립트는 spec 이 서버로 쓰고 있었으므로 통째로 지우지 않았다. 화면에서는 늘 null 이던 `legacySummary`(analysis.js·whole-summary.js, 과거 저장 요약 문구 `#whole-summary-version` 포함)와 그리지 않는 `processingTimeLabel`(queue-view.js)을 그 검사와 함께 제거. 첫 정리에서 whole-summary.js 아래쪽의 `legacy` 참조 한 곳을 놓쳐 화면 초기화가 멈췄고(Playwright 전부 실패), 합성 서버를 브라우저로 열어 ReferenceError 를 찾아 고쳤다. `tools/llama-*.zip`은 Git 미추적이라 그대로 둔다. 검증: Node 단위 3 통과, unittest `test_summary*` 39 통과, Playwright 설계 스펙 6/6·whitebox-chapters 2/2·whitebox-frontend 52/52 통과(합성 서버 3종이 --serve 전용으로도 뜬다는 증거).
 
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 

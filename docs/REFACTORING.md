@@ -82,4 +82,3 @@
 - 제목 생성의 분할 재시도가 오류 문구 `'문맥 한도'` 포함 여부에 의존한다(전용 오류 코드가 없다).
 - `clip_retry.execute`의 전사 옵션이 `Worker.inference_options`와 같은 값을 따로 들고 있다.
 - `subtitle_reflow.fragmented_indices`의 `mode` 인자는 판정에 쓰이지 않는다.
-- `analysis.js`의 `legacySummary`는 현재 백엔드에서 항상 null이다. `tests/run_analysis_browser.py`가 그 경로를 검사하므로 남겨 두었다.

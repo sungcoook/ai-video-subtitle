@@ -24,7 +24,7 @@ const sources = fs.readdirSync(frontend)
 /**
  * `function 이름(` 선언 하나를 소스에서 찾아 그 본문 끝 `}`까지 잘라 돌려준다.
  * 주의: 중괄호 개수만 세므로, 대상 함수 안 문자열·정규식에 `{` `}`가 있으면 잘못 자른다.
- *       지금 대상(processingTimeLabel, intervalLabel, controlState)에는 그런 문자열이 없다.
+ *       지금 대상(intervalLabel, controlState)에는 그런 문자열이 없다.
  */
 function declaration(name) {
   const signature = 'function ' + name + '(';
@@ -42,8 +42,8 @@ function declaration(name) {
   return source.slice(begin, end);
 }
 
-const code = ['processingTimeLabel', 'intervalLabel', 'controlState'].map(declaration).join('\n');
-const values = vm.runInNewContext(code + ';({processingTimeLabel, intervalLabel, controlState})');
+const code = ['intervalLabel', 'controlState'].map(declaration).join('\n');
+const values = vm.runInNewContext(code + ';({intervalLabel, controlState})');
 
 // 기준 fixture가 기록한 6개 플래그만 비교한다(controlState는 선택 모델도 함께 돌려준다).
 const flags = state => {
@@ -52,10 +52,6 @@ const flags = state => {
 };
 // JSON 비교에서 undefined가 사라지지 않도록 표식 객체로 바꾼다.
 const normalize = value => JSON.parse(JSON.stringify(value, (_key, item) => item === undefined ? {undefined: true} : item));
-
-test('elapsed labels preserve finite checks and minute formatting', () => {
-  assert.deepEqual(normalize(fixture.jobs.map(values.processingTimeLabel)), fixture.expected.times);
-});
 
 test('segmentation labels preserve legacy and numeric modes', () => {
   assert.deepEqual(normalize(fixture.intervals.map(args => values.intervalLabel(...args))), fixture.expected.labels);
