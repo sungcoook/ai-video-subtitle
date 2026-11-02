@@ -34,7 +34,7 @@ FALLBACK_STEM = '영상'
 # 파일명에 쓰는 모델 이름. turbo 는 'Turbo' 로 쓴다. config.MODEL_LABELS('Large')와 일부러 다르다.
 # 화면 표시는 Large 지만 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다.
 MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo'}
-SEGMENTATION_LABELS = {'auto': '자동', 'adaptive': '가독성최적화-실험', 'sentence': '문장우선-이전'}
+SEGMENTATION_LABELS = {'auto': '자동', 'adaptive': '가독성최적화-실험'}
 INTERVAL_RANGE_SECONDS = (1, 60)  # 고정 간격 분할로 인정하는 범위(초)
 
 

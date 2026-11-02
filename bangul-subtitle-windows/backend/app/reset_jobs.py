@@ -9,7 +9,7 @@ reset_jobs.py - 작업 묶음 하나를 영상·자막·체크포인트·렌더�
   서버가 시작될 때 main 의 lifespan 이 recover() 로 중단된 초기화를 먼저 마무리한다.
 
 삭제 대상(manifest 가 고른다): 앱이 소유했다고 확인된 경로만
-  - uploads/<묶음 ID>/<작업 ID>/ (옛 평면 업로드는 uploads/<작업 ID>.<확장자> 파일 하나)
+  - uploads/<묶음 ID>/<작업 ID>/
   - data/checkpoints/<작업 ID>/, outputs/<렌더 ID>/, outputs/batch_downloads/<ZIP 작업 ID>/
   - outputs/model_metadata/<ID>.json, outputs/segmentation_metadata/<ID>.json
   - DB: 묶음의 jobs·segments·revisions·renders·inference_checkpoints·recognition_originals, batches 행
@@ -170,18 +170,16 @@ class ResetJobs:
     def _job_paths(self, db, batch_id, job):
         """영상 하나가 소유한 업로드 경로와 체크포인트 폴더.
 
-        묶음 업로드(uploads/<묶음>/<작업>/<원본 이름>)는 영상 전용 폴더째 소유한다.
-        옛 평면 업로드(uploads/<작업 ID>.<확장자>)는 그 파일 하나만 소유한다.
+        묶음 업로드(uploads/<묶음>/<작업>/<원본 이름>)만 영상 전용 폴더째 소유한다.
         """
         path = Path(job['path']).absolute()
         root = self.settings.uploads.absolute()
-        legacy = path.parent == root and path.stem == job['id']
         expected = root / batch_id / job['id'] / job['name']
         grouped = (bool(SAFE_IDENTIFIER.fullmatch(job['id']))
                    and path == expected and validate_upload_name(job['name']) == job['name'])
-        if not (legacy or grouped) or path.suffix.lower() not in VIDEO_SUFFIXES:
+        if not grouped or path.suffix.lower() not in VIDEO_SUFFIXES:
             raise DomainError('서버가 소유한 업로드 영상이 아니므로 초기화하지 않았습니다.', 409)
-        owned = path.parent if grouped else path
+        owned = path.parent
         self.validate_path(owned)
         if grouped and owned.is_dir() and any(item != path for item in owned.iterdir()):
             raise DomainError('영상 폴더에 소유를 확인할 수 없는 파일이 있어 초기화하지 않았습니다.', 409)
@@ -329,8 +327,7 @@ class ResetJobs:
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('DELETE FROM batches WHERE id=?', (batch_id,))
                 db.execute("UPDATE reset_intents SET state='done',error=NULL WHERE batch_id=?", (batch_id,))
-            # 비어 있는 묶음 폴더만 지우고 남은 파일은 건드리지 않는다.
-            # 옛 평면 업로드에는 묶음 폴더가 없으므로 실패해도 무시한다.
+            # 비어 있는 묶음 폴더만 지우고 남은 파일은 건드리지 않는다(없거나 비어 있지 않으면 무시).
             try:
                 safe_directory(self.settings.uploads, batch_id).rmdir()
             except (OSError, DomainError):

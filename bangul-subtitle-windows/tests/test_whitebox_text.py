@@ -372,7 +372,6 @@ class SegmentationTests(unittest.TestCase):
         from backend.app.segmentation import validate_mode
         self.assertEqual(validate_mode(None), 'auto')
         self.assertEqual(validate_mode(5), 'time')
-        self.assertEqual(validate_mode(None, 'sentence'), 'sentence')
         for seconds, mode in ((None, 'bogus'), (None, 'time'), (5, 'auto')):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 validate_mode(seconds, mode)
@@ -381,7 +380,6 @@ class SegmentationTests(unittest.TestCase):
         from backend.app.segmentation import segment_subtitles
         self.assertEqual(segment_subtitles([{'start': 0, 'end': 1, 'text': '가'}], 5)[1:], ('estimated', None))
         for mode, target in (('adaptive', 'backend.app.adaptive_segmentation.adaptive_regroup'),
-                             ('sentence', 'backend.app.sentence_segmentation.sentence_regroup'),
                              ('auto', 'backend.app.subtitle_reflow.readable_regroup')):
             with self.subTest(mode=mode), patch(target, return_value='r'):
                 self.assertEqual(segment_subtitles([], None, mode), 'r')
@@ -594,128 +592,6 @@ class SentenceUnitTests(unittest.TestCase):
         for (a, b), expected in cases:
             with self.subTest(a=a, b=b):
                 self.assertEqual(is_protected_pair(a, b), expected)
-
-
-class SentenceBlockTests(unittest.TestCase):
-    def regroup(self, segments, kiwi):
-        from backend.app.sentence_segmentation import sentence_regroup
-        return sentence_regroup(segments, analyzer=kiwi)
-
-    def test_empty_input(self):
-        from backend.app.sentence_segmentation import sentence_regroup
-        self.assertEqual(sentence_regroup([]), ([], 'sentence-segment', None))
-
-    def test_terminal_sentences_split_in_word_mode(self):
-        seg = worded([('밥을', 0, 0.5), (' 먹었다.', 0.5, 1.0), (' 집에', 1.1, 1.6), (' 갔다.', 1.6, 2.0)])
-        kiwi = FakeKiwi({'먹었다': 'EF', '갔다': 'EF'})
-        cues, timing, note = self.regroup([seg], kiwi)
-        self.assertEqual([(c['text'], c['start'], c['end']) for c in cues],
-                         [('밥을 먹었다.', 0, 1.0), ('집에 갔다.', 1.1, 2.0)])
-        self.assertEqual((timing, note), ('sentence-word', None))
-
-    def test_sentence_condition_outcomes(self):
-        # connective (EC) blocks; terminal + pause without candidate; punctuation alone;
-        # protected count words; candidate + pause without terminal.
-        cases = [
-            ('connective', [('먹고', 0, 0.8), (' 잤다', 1.0, 1.8)], {'먹고': 'EC'}, None, 1),
-            ('terminal+pause', [('먹었습니다', 0, 0.8), (' 잤다', 1.2, 1.8)], {'먹었습니다': 'EF'}, [], 2),
-            ('terminal no pause', [('먹었습니다', 0, 0.8), (' 잤다', 0.9, 1.8)], {'먹었습니다': 'EF'}, [], 1),
-            ('punctuation only', [('사과나무!', 0, 0.8), (' 배', 0.8, 1.8)], {}, [], 2),
-            ('protected', [('하나.', 0, 0.8), (' 둘.', 0.8, 1.8)], {}, None, 1),
-            ('candidate+pause', [('사과나무', 0, 0.8), (' 배', 1.2, 1.8)], {}, [4], 2),
-            ('candidate no reason', [('사과나무', 0, 0.8), (' 배', 0.8, 1.8)], {}, [4], 1),
-            ('too short chars', [('a.', 0, 0.8), (' 배', 0.8, 1.8)], {}, None, 1),
-            ('too short time', [('사과다.', 0, 0.5), (' 배', 0.5, 1.8)], {}, None, 1),
-        ]
-        for name, words, tags, ends, count in cases:
-            with self.subTest(name=name):
-                cues, _, _ = self.regroup([worded(words)], FakeKiwi(tags, ends))
-                self.assertEqual(len(cues), count)
-                self.assertEqual(' '.join(c['text'] for c in cues), worded(words)['text'])
-
-    def test_tokenless_sentences_and_punctuation_only_unit(self):
-        seg = worded([('사과', 0, 0.8), (' ...', 0.8, 1.0), (' 배', 1.0, 1.8)])
-        cues, _, _ = self.regroup([seg], FakeKiwi(tokens=False))
-        self.assertEqual(''.join(c['text'] for c in cues).replace(' ', ''), '사과...배')
-        cues, _, _ = self.regroup([seg], FakeKiwi())     # '...' unit: tag from earlier unit ignored
-        self.assertEqual(''.join(c['text'] for c in cues).replace(' ', ''), '사과...배')
-
-    def test_score_alternatives(self):
-        from backend.app import sentence_segmentation as ss
-        text = '먹고 그리고, 사과 배 감'
-        units = [dict(lo=0, hi=2, start=0, end=1, source=0), dict(lo=2, hi=7, start=1, end=2, source=0),
-                 dict(lo=7, hi=10, start=2, end=3, source=1), dict(lo=10, hi=12, start=3.5, end=4, source=1),
-                 dict(lo=12, hi=14, start=4, end=5, source=1)]
-        captured = []
-        real = ss.is_protected_pair
-        with patch.object(ss, 'MAX_CHARS', 4), patch.object(ss, 'is_protected_pair', side_effect=lambda a, b: captured.append((a, b)) or real(a, b)):
-            cues = ss._split_block(text, units, FakeKiwi({'먹고': 'EC'}, ends=[]))
-        self.assertEqual(len(captured), 4)
-        self.assertEqual(''.join(c['text'] for c in cues).replace(' ', ''), text.replace(' ', ''))
-
-    def test_forced_split_choice_rank_and_no_choice(self):
-        long_words = [(('' if i == 0 else ' ') + f'단어{i:02}', round(i * 0.3, 2), round(i * 0.3 + 0.3, 2)) for i in range(30)]
-        cues, _, note = self.regroup([worded(long_words)], FakeKiwi())
-        self.assertGreater(len(cues), 1)
-        self.assertTrue(all(len(c['text']) <= 64 for c in cues))
-        self.assertIsNone(note)
-        # A 1-char unit followed by a 70-char unit: no safe choice, kept oversized.
-        big = '가' * 70
-        cues, _, note = self.regroup([worded([('가', 0, 0.1), (' ' + big, 0.1, 0.2)])], FakeKiwi())
-        self.assertEqual(len(cues), 1)
-        self.assertIsNotNone(note)
-        # Duration trigger with only protected boundaries: no choice either.
-        cues, _, note = self.regroup([worded([('하나', 0, 5), (' 둘', 5, 10)])], FakeKiwi())
-        self.assertEqual((len(cues), note is not None), (1, True))
-        # Duration trigger with a safe (>= 2 s) choice splits.
-        cues, _, _ = self.regroup([worded([('사과', 0, 5), (' 배', 5, 10)])], FakeKiwi())
-        self.assertEqual([c['text'] for c in cues], ['사과', '배'])
-
-    def test_blocks_long_pause_size_limit_and_mixed_timing(self):
-        from backend.app import sentence_segmentation as ss
-        kiwi = FakeKiwi()
-        segs = [dict(start=0, end=1, text='가나다'), worded([('라마', 3, 3.5), (' 바사', 3.5, 4)])]
-        cues, timing, _ = self.regroup(segs, kiwi)
-        self.assertEqual(timing, 'sentence-mixed')
-        self.assertEqual(len(kiwi.calls), 2)                     # split by long pause
-        with patch.object(ss, 'ANALYSIS_CHARS', 5):
-            kiwi = FakeKiwi()
-            self.regroup([dict(start=0, end=1, text='가나'), dict(start=1, end=2, text='다라마')], kiwi)
-            self.assertEqual(len(kiwi.calls), 2)                 # split by bounded size
-            with self.assertLogs(level='WARNING'):
-                cues, timing, note = self.regroup([dict(start=0, end=1, text='가나다라마바')], FakeKiwi())
-        self.assertEqual((timing, cues[0]['text']), ('original-fallback', '가나다라마바'))
-        self.assertIn('Whisper', note)
-        self.assertEqual(self.regroup([dict(start=0, end=1, text='가')], FakeKiwi())[1], 'sentence-segment')
-
-    def test_default_analyzer_and_fallback_on_analyzer_error(self):
-        from backend.app import sentence_segmentation as ss
-        with patch.object(ss, 'kiwi_analyzer', return_value=FakeKiwi()) as default:
-            self.assertEqual(ss.sentence_regroup([dict(start=0, end=1, text='가')])[1], 'sentence-segment')
-        default.assert_called_once()
-
-        class Broken:
-            def split_into_sents(self, *a, **k):
-                raise RuntimeError('kiwi')
-        segs = [dict(start=0, end=1, text='가', words=[])]
-        with self.assertLogs(level='WARNING'):
-            cues, timing, _ = self.regroup(segs, Broken())
-        self.assertEqual((cues, timing), (segs, 'original-fallback'))
-        self.assertIsNot(cues, segs)
-
-    def test_output_guards_via_stubbed_split_block(self):
-        from backend.app import sentence_segmentation as ss
-        segs = [dict(start=0, end=2, text='가 나')]
-        bad_outputs = {
-            'conservation': [dict(start=0, end=1, text='가')],
-            'empty text': [dict(start=0, end=1, text=''), dict(start=1, end=2, text='가나')],
-            'backwards': [dict(start=1, end=2, text='가'), dict(start=0, end=1, text='나')],
-            'zero length': [dict(start=1, end=1, text='가나')],
-            'nan end': [dict(start=0, end=math.nan, text='가나')],
-        }
-        for name, output in bad_outputs.items():
-            with self.subTest(name=name), patch.object(ss, '_split_block', return_value=output), self.assertLogs(level='WARNING'):
-                self.assertEqual(ss.sentence_regroup(segs, analyzer=FakeKiwi())[1], 'original-fallback')
 
 
 # --------------------------------------------------------------------------

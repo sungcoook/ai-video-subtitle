@@ -8,7 +8,6 @@ segmentation.py - 자막 분할 방식(자동·가독성·문장·시간)을 골
 분할 방식 (ENGINEERING 5.3):
   auto     → subtitle_reflow.readable_regroup(mode='auto')    과분할·긴 구간만 재구성
   adaptive → adaptive_segmentation.adaptive_regroup          짧고 빠른 구간까지 재구성
-  sentence → sentence_segmentation.sentence_regroup          문장 단위로 다시 묶음
   time     → regroup(seconds)                                N초 창 단위로 단어를 묶음
 
 주의:
@@ -49,7 +48,7 @@ def validate_mode(seconds, mode=None):
     validate_interval(seconds)
     if not mode:
         mode = 'auto' if seconds is None else 'time'
-    if mode not in ('adaptive', 'sentence', 'auto', 'time') or ((mode == 'time') != (seconds is not None)):
+    if mode not in ('adaptive', 'auto', 'time') or ((mode == 'time') != (seconds is not None)):
         raise ValueError('segmentation mode and interval do not match')
     return mode
 
@@ -64,9 +63,6 @@ def segment_subtitles(segments, seconds, mode=None, duration=None, report=None):
     if mode == 'adaptive':
         from .adaptive_segmentation import adaptive_regroup
         return adaptive_regroup(segments, duration, report)
-    if mode == 'sentence':
-        from .sentence_segmentation import sentence_regroup
-        return sentence_regroup(segments)
     if mode == 'auto':
         from .subtitle_reflow import readable_regroup
         return readable_regroup(segments, duration, report, mode='auto')

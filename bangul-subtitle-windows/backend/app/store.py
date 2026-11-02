@@ -77,7 +77,7 @@ ADAPTIVE_MODES = ('auto', 'adaptive')
 # 상대 경로 최대 길이(비정상 요청 방어선).
 MAX_RELATIVE_PATH_LENGTH = 500
 # 지원하는 분할 기록(outputs/segmentation_metadata/*.json) 형식 버전.
-SEGMENTATION_AUDIT_VERSIONS = (1, 2)
+SEGMENTATION_AUDIT_VERSIONS = (2,)
 
 RESTART_NOTICE = '확정된 디코딩 창은 재사용하며 마지막 미확정 창부터 재개합니다. 유효한 체크포인트가 없으면 처음부터 시작할지 확인합니다.'
 
@@ -217,8 +217,6 @@ class Store:
                     except DomainError:
                         continue
                     target = uploads.joinpath(*grouped)
-                elif old.stem == job['id']:
-                    target = uploads / old.name     # 옛 평면 업로드 uploads/<영상 ID>.<확장자>
                 else:
                     continue
                 if _moved_file(target):
@@ -338,6 +336,8 @@ class Store:
         """
         if item.get('interval_seconds') is not None:
             item['segmentation_mode'] = 'time'  # 옛 숫자 설정은 DB 를 고치지 않고 읽을 때 바꾼다.
+        if item.get('segmentation_mode') == 'sentence':
+            item['segmentation_mode'] = 'auto'  # shortcut: 2026-11-02 삭제한 문장 분할 모드의 옛 행. 옛 DB 가 사라지면 지운다.
         stored = item.get('model')
         if not stored:
             return item

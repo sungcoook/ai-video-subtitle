@@ -461,7 +461,7 @@ class RecoverTests(StoreBase):
         old = self.root / 'old-workspace'
         bid = self.batch('a', 'b', 'c', start=False)
         paths = dict(a=old / 'uploads' / bid / 'a' / 'a.mp4',   # 묶음 업로드
-                     b=old / 'uploads' / 'b.mp4',               # 옛 평면 업로드
+                     b=old / 'uploads' / 'b.mp4',               # 옛 평면 업로드 → 더 옮기지 않는다
                      c=old / 'uploads' / bid / 'c' / 'c.mp4')   # 새 위치에도 없음 → 그대로
         with self.store.connection() as db:
             for jid, path in paths.items():
@@ -476,9 +476,9 @@ class RecoverTests(StoreBase):
         (outputs / render['id'] / 'subtitled.mp4').write_bytes(b'mp4')
         with patch('backend.app.store.is_link', return_value=True):
             self.assertEqual(self.store.relocate_media(uploads, outputs), 0)   # 링크는 연결하지 않는다
-        self.assertEqual(self.store.relocate_media(uploads, outputs), 3)
+        self.assertEqual(self.store.relocate_media(uploads, outputs), 2)
         self.assertEqual(self.store.job('a')['path'], str((uploads / bid / 'a' / 'a.mp4').absolute()))
-        self.assertEqual(self.store.job('b')['path'], str((uploads / 'b.mp4').absolute()))
+        self.assertEqual(self.store.job('b')['path'], str(paths['b']))
         self.assertEqual(self.store.job('c')['path'], str(paths['c']))
         self.assertEqual(self.store.job('e')['path'], str(self.source))         # 있는 파일은 그대로
         self.assertEqual(self.store.render(render['id'])['path'],

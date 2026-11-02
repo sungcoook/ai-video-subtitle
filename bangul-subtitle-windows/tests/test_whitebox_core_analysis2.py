@@ -266,16 +266,8 @@ class AnalysisServiceTests(unittest.TestCase):
         self.submit.side_effect = None
         self.assertEqual(len(self.manager.recover()), 1)
 
-    def test_queued_run_without_request_is_closed_as_failed(self):
-        # 요청 기록(request_id)이 없는 옛 형식 대기 실행은 현재 방식으로 실행할 수 없어 실패로 닫는다.
-        with self.store.connection() as db:
-            db.execute("""INSERT INTO analysis_runs(id,job_id,analysis_revision,source_revision,input_hash,pipeline,
-                identity,state,created) VALUES ('legacy','a',9,0,'h','old','{}','queued',0)""")
-        self.assertIsNone(self.manager.execute('legacy'))
-        legacy = [r for r in self.runs() if r['id'] == 'legacy'][0]
-        self.assertEqual(legacy['state'], 'failed')
-        self.assertIn('분석 방식이 변경', legacy['error'])
-        self.manager.execute('missing')
+    def test_execute_unknown_run_does_nothing(self):
+        self.assertIsNone(self.manager.execute('missing'))
 
     def test_cancelled_request_cancels_run(self):
         rid = self.queued()

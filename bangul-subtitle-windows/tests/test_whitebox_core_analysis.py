@@ -203,10 +203,8 @@ class LlamaModelTests(unittest.TestCase):
         self.model = LlamaTextModel(SimpleNamespace(cpu_threads=2), spec=spec)
         self.model.model, self.model.binary = self.weights, self.binary
 
-    def test_configured_model_path_conflict(self):
-        with patch.dict(os.environ, {'A_MODEL': str(self.path / 'a'), 'B_MODEL': str(self.path / 'b')}):
-            with self.assertRaises(ValueError):
-                configured_model_path(DEFAULT_SPEC, ('A_MODEL', 'B_MODEL'))
+    def test_configured_model_path_reads_the_named_env(self):
+        with patch.dict(os.environ, {'A_MODEL': str(self.path / 'a')}):
             self.assertEqual(configured_model_path(DEFAULT_SPEC, 'A_MODEL'), self.path / 'a')
 
     def test_unavailable_model_is_rejected_before_hashing(self):

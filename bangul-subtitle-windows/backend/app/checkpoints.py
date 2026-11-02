@@ -188,8 +188,7 @@ class Checkpoints:
             payload = dict(version=PAYLOAD_VERSION, identity=identity, status='initialized', cursor=0,
                            raw=[], prompt=[], original_boundary=0, chunks=[], audio_sha256=None)
             self.write(job['id'], payload)
-        elif {key: value for key, value in payload['identity'].items() if key != 'source_path'} != identity:
-            # 예전 체크포인트에 남은 source_path 는 비교하지 않는다(위 identity 설명).
+        elif payload['identity'] != identity:
             raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
         if payload['status'] != 'initialized':
             path = safe_directory(self.root, job['id']) / AUDIO_FILE

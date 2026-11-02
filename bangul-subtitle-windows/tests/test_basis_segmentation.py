@@ -1,6 +1,6 @@
 """자막 나누기(segment_subtitles)의 분기별 위임 경로를 고정한다. 모델·영상은 쓰지 않는다.
 
-segment_subtitles 는 mode 에 따라 adaptive·sentence·auto(가독 재배치)·time(고정 길이) 구현 중
+segment_subtitles 는 mode 에 따라 adaptive·auto(가독 재배치)·time(고정 길이) 구현 중
 하나로 위임한다. 각 분기가 올바른 함수에 올바른 인자로 넘기는지, 잘못된 mode 는 어떤 구현도
 부르기 전에 거부되는지를 patch 로 확인한다(기초 경로 basis path 검사).
 """
@@ -17,8 +17,6 @@ class SegmentationBasisPathTests(unittest.TestCase):
         cases = (
             ('adaptive', None, 'backend.app.adaptive_segmentation.adaptive_regroup',
              (segments, 10, sentinel.report), {}, sentinel.value),
-            ('sentence', None, 'backend.app.sentence_segmentation.sentence_regroup',
-             (segments,), {}, sentinel.value),
             ('auto', None, 'backend.app.subtitle_reflow.readable_regroup',
              (segments, 10, sentinel.report), {'mode': 'auto'}, sentinel.value),
             # time 분기는 (행, 타이밍) 두 값에 세 번째 None 을 붙여 돌려준다.

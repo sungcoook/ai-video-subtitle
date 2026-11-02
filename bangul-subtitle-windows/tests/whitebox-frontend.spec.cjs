@@ -485,8 +485,8 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#start-reason')).toContainText('1~60초');
       await page.evaluate(() => start());
       await toast(page, '1~60초');
-      await page.evaluate(() => setIntervalChoice(null, 'sentence'));
-      await expect(page.locator('#interval-help')).toContainText('이전 문장 우선');
+      await page.evaluate(() => setIntervalChoice(7, 'time'));
+      await expect(page.locator('#interval-help')).toContainText('약 7초');
       expect(await page.locator('#interval-select option[data-legacy]').count()).toBe(1);
       await page.evaluate(() => setIntervalChoice(null, 'auto'));
       expect(await page.locator('#interval-select option[data-legacy]').count()).toBe(0);
@@ -1051,7 +1051,7 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => {
         const s = state.result.job;
         s.interval_seconds = null;
-        s.segmentation_mode = 'sentence';
+        s.segmentation_mode = 'adaptive';
         showCompare();
         const a = document.querySelector('#diff-basis').textContent;
         document.querySelector('#compare-dialog').close();
@@ -1061,7 +1061,7 @@ for (const theme of ['light', 'dark']) {
         const b = document.querySelector('#diff-basis').textContent;
         document.querySelector('#compare-dialog').close();
         return [a, b];
-      })).toEqual(['문장 우선 (이전)로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존', '자동로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존']);
+      })).toEqual(['가독성 최적화로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존', '자동로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존']);
       expect(await page.evaluate(() => moveDiff(1))).toBeUndefined();
       // inlineDiff 동일 입력과 부분 수정은 바뀌지 않은 앞뒤를 유지한다.
       expect(await page.evaluate(() => [inlineDiff('같음', '같음'), inlineDiff('앞abc뒤', '앞axc뒤'), inlineDiff('', '추가')])).toEqual([[[{

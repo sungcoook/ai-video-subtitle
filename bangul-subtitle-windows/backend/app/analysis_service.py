@@ -299,12 +299,6 @@ class Analyses:
                 self.notified.discard(run_id)
                 return
             run = dict(row)
-            if run['request_id'] is None:
-                # 요청 기록이 없는 아주 옛날 형식의 대기 실행. 현재 방식으로 실행할 수 없으므로 실패로 닫는다.
-                db.execute("UPDATE analysis_runs SET state='failed',error=? WHERE id=? AND state='queued'",
-                           ('분석 방식이 변경되었습니다. 현재 설정으로 다시 생성해주세요.', run_id))
-                self.notified.discard(run_id)
-                return
             claimed = db.execute("UPDATE analysis_runs SET state='running',phase='loading',error=NULL,error_code=NULL "
                                  "WHERE id=? AND state='queued'", (run_id,)).rowcount
             if claimed != 1:

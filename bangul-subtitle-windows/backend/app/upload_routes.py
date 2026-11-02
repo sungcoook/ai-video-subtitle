@@ -269,15 +269,5 @@ def register_upload_routes(app, *, settings, control, model_factory):
 
 
 def _segmentation_mode(body):
-    """시작 요청에서 자막 분할 방식을 정한다.
-
-    옛 화면은 interval_seconds 를 명시해서 보낸다(null 포함). 그 경우 null 이면 'auto',
-    숫자면 'time'(일정 간격)이다. 아무것도 지정하지 않은 요청은 'auto' 다.
-    """
-    if body.segmentation_mode:
-        return body.segmentation_mode
-    if 'interval_seconds' in body.model_fields_set:
-        if body.interval_seconds is None:
-            return 'auto'
-        return 'time'
-    return 'auto'
+    """시작 요청의 자막 분할 방식. 지정이 없으면 간격이 있을 때 'time', 없을 때 'auto'."""
+    return body.segmentation_mode or ('time' if body.interval_seconds is not None else 'auto')

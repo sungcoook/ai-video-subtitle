@@ -51,8 +51,6 @@ class WorkspaceMoveTests(unittest.TestCase):
         job = self.store.job(self.jid)
         manager = Checkpoints(self.store, self.settings)
         payload = manager.open(job, Worker.inference_options(job), create=True)
-        # 예전 형식처럼 옛 절대 경로를 남긴다.
-        payload['identity']['source_path'] = str(Path(job['path']).resolve())
         manager.write(self.jid, payload)
         self.store.request_stop(self.bid)
         self.store.acknowledge_stop(self.jid)

@@ -32,7 +32,7 @@
 - 준비: 앱 시작 시 `prepare_analysis.py --check` 뒤 필요하면 `prepare_analysis.bat /auto`가 GGUF·llama.cpp ZIP·Harrier를 내려받고 크기·SHA256을 확인한다. 추론 중에는 내려받지 않는다.
 - 패키지: Windows 버전은 `requirements-windows.txt`에 고정(torch 2.8.0, transformers 5.20.2 등). llama.cpp는 pip 패키지가 아니라 실행 파일이다.
 - Linux: 대상 OS용 `llama-server`를 직접 두고 `SUBTITLE_ANALYSIS_RUNTIME`으로 지정한다(Windows ZIP을 Linux에서 풀지 않는다). 실제 Rocky 설치·추론은 미검증이다.
-- 오프라인·경로 변경: `SUBTITLE_EMBEDDING_MODEL`(Harrier 폴더), `SUBTITLE_TEXT_MODEL`(GGUF 파일; 옛 이름 `SUBTITLE_ANALYSIS_MODEL`·`SUBTITLE_SUMMARY_MODEL`도 같은 파일을 가리켜야 한다), `SUBTITLE_ANALYSIS_RUNTIME`(llama-server)으로 **고정 모델의 로컬 경로**를 지정한다. 다른 모델로 바꾸는 설정이 아니며, 해시가 다르면 거절된다.
+- 오프라인·경로 변경: `SUBTITLE_EMBEDDING_MODEL`(Harrier 폴더), `SUBTITLE_TEXT_MODEL`(GGUF 파일; 옛 이름 `SUBTITLE_ANALYSIS_MODEL`·`SUBTITLE_SUMMARY_MODEL`은 2026-11-02 부터 읽지 않는다), `SUBTITLE_ANALYSIS_RUNTIME`(llama-server)으로 **고정 모델의 로컬 경로**를 지정한다. 다른 모델로 바꾸는 설정이 아니며, 해시가 다르면 거절된다.
 - 모델·설정 지문(`fingerprint`)이 바뀌면 저장된 목차·요약은 "갱신 필요(stale)"가 되고 자동으로 덮어쓰지 않는다. 0.6B·0.8B 비교 프로필은 2026-10-31에 삭제했다(과거 측정 기록은 Git 이력과 `docs/history/`).
 
 ## 과거 작업 호환성

@@ -127,7 +127,7 @@ class DownloadNameTests(unittest.TestCase):
             self.assertIn('_' + label + '_', self.name(interval_seconds=seconds))
         for bad in (True, False, math.nan, math.inf, 0.5, 61, '5', None):
             self.assertIn('_자동_', self.name(interval_seconds=bad), bad)
-        for mode, label in (('adaptive', '가독성최적화-실험'), ('sentence', '문장우선-이전'), ('time', '분할미상'),
+        for mode, label in (('adaptive', '가독성최적화-실험'), ('time', '분할미상'),
                             (None, '자동'), ('', '자동')):
             self.assertIn('_' + label + '_', self.name(segmentation_mode=mode), mode)
 
@@ -1347,11 +1347,7 @@ class ResetTests(AppCase):
 
     def test_upload_ownership_rules(self):
         bid, ids = self.stopped(legacy=True)
-        self.resetter.manifest(bid)  # legacy flat UUID uploads
-        self.assertEqual(self.reset(bid).status_code, 200)
-        bid, ids = self.stopped(legacy=True)
-        self.sql('UPDATE jobs SET path=? WHERE id=?', str(self.settings.uploads / 'renamed.mp4'), ids[0])
-        self.assert_refused(bid)  # flat, but not named after the job
+        self.assert_refused(bid)  # 옛 평면 업로드(uploads/<작업 ID>.mp4)는 2026-11-02 부터 소유로 보지 않는다
         bid, ids = self.stopped()
         # An already missing upload folder is still reset (nothing to move).
         missing = Path(self.store.job(ids[1])['path']).parent
@@ -1377,7 +1373,7 @@ class ResetTests(AppCase):
         self.sql("UPDATE jobs SET id='bad id', path=? WHERE id=?", str(bad), ids[1])
         self.assert_refused(bid)
         weird = 'bad.batch'
-        bid, ids = self.stopped(legacy=True)
+        bid, ids = self.stopped()
         self.sql('PRAGMA foreign_keys=OFF')
         with self.store.connection() as db:
             db.execute('PRAGMA foreign_keys=OFF')

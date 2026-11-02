@@ -24,7 +24,7 @@ import zipfile
 from pathlib import Path
 
 from backend.app.analysis_embedding import HARRIER_HASHES, HARRIER_REPO, HARRIER_REVISION
-from backend.app.analysis_model import TEXT_MODEL_ENVS
+from backend.app.analysis_model import TEXT_MODEL_ENV
 from backend.app.analysis_model_spec import (DEFAULT_SPEC, MODEL_SPECS, RUNTIME_BYTES, RUNTIME_FILE,
                                              RUNTIME_SHA, RUNTIME_TAG)
 from download_models import fetch_verified, sha256
@@ -118,12 +118,7 @@ def check(profile):
     """받지 않고 준비 상태만 본다. 종료 코드 0=준비됨, 1=받아야 함, 2=설정 오류."""
     from types import SimpleNamespace
     from backend.app.analysis_model import LlamaTextModel
-    try:
-        model = LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[profile],
-                               model_env=TEXT_MODEL_ENVS)
-    except ValueError as exc:
-        print(str(exc), flush=True)
-        return 2
+    model = LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[profile], model_env=TEXT_MODEL_ENV)
     ready = model.readiness()
     return 0 if ready['available'] and ready['embedding']['available'] else 1
 

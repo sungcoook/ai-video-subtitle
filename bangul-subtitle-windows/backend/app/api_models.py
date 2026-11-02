@@ -36,13 +36,13 @@ SHA256_HEX_LENGTH = 64
 
 # POST /api/batches/{id}/start
 #   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
-#   interval_seconds: '시간 간격' 분할의 간격(초). 옛 화면만 보낸다(upload_routes.start 참고).
-#   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 로 추정한다.
+#   interval_seconds: '시간 간격'(time) 분할의 간격(초).
+#   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다.
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
-    segmentation_mode: Literal['adaptive', 'sentence', 'auto', 'time'] | None = None
+    segmentation_mode: Literal['adaptive', 'auto', 'time'] | None = None
 
 
 # POST /api/batches/{id}/restart, /api/videos/{id}/retry

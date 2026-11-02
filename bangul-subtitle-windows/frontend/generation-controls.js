@@ -46,17 +46,17 @@ function updateModelControls(draft) {
 const INTERVAL_MIN_SECONDS = 1;   // 시간 단위 분할 목표의 허용 범위(서버 StartBody 검사와 같은 범위)
 const INTERVAL_MAX_SECONDS = 60;
 
-/** 분할 선택값의 목표 초. 자동·적응형·문장 우선이면 null, 범위를 벗어나면 NaN(시작 불가). */
+/** 분할 선택값의 목표 초. 자동·적응형이면 null, 범위를 벗어나면 NaN(시작 불가). */
 function intervalValue() {
-  if (['auto', 'adaptive', 'sentence'].includes($('interval-select').value)) return null;
+  if (['auto', 'adaptive'].includes($('interval-select').value)) return null;
   const value = Number($('interval-select').value);
   return Number.isFinite(value) && value >= INTERVAL_MIN_SECONDS && value <= INTERVAL_MAX_SECONDS ? value : NaN;
 }
 
-/** 서버에 보낼 segmentation_mode: 'sentence' | 'adaptive' | 'auto' | 'time'. */
+/** 서버에 보낼 segmentation_mode: 'adaptive' | 'auto' | 'time'. */
 function intervalMode() {
   const selected = $('interval-select').value;
-  if (['sentence', 'adaptive'].includes(selected)) return selected;
+  if (selected === 'adaptive') return selected;
   return intervalValue() === null ? 'auto' : 'time';
 }
 
@@ -67,14 +67,13 @@ function intervalMode() {
  */
 function intervalLabel(value, mode) {
   if (mode === 'adaptive') return '가독성 최적화';
-  if (mode === 'sentence') return '문장 우선 (이전)';
   if (value == null) return '자동';
   return `${value}초 목표`;
 }
 
 /**
  * 열린 작업의 분할 설정을 선택 상자에 반영한다.
- * 지금 목록에 없는 과거 설정(예: 문장 우선, 목록에 없는 초)은 '과거 작업 설정' 항목을 임시로 붙여 보인다.
+ * 지금 목록에 없는 과거 설정(목록에 없는 초)은 '과거 작업 설정' 항목을 임시로 붙여 보인다.
  * 그 임시 항목(data-legacy)은 다음 호출 때 지운다.
  */
 function setIntervalChoice(value, mode) {
@@ -82,11 +81,11 @@ function setIntervalChoice(value, mode) {
     if (option.dataset.legacy) option.remove();
   }
   let preset;
-  if (['sentence', 'adaptive'].includes(mode)) preset = mode;
+  if (mode === 'adaptive') preset = mode;
   else preset = value == null ? 'auto' : String(value);
   const exists = [...$('interval-select').options].some(item => item.value === preset);
   if (!exists) {
-    const option = new Option(mode === 'sentence' ? '문장 우선 · 과거 작업 설정' : `${value}초 · 과거 작업 설정`, preset);
+    const option = new Option(`${value}초 · 과거 작업 설정`, preset);
     option.dataset.legacy = 'true';
     $('interval-select').add(option);
   }
@@ -97,7 +96,6 @@ function setIntervalChoice(value, mode) {
 /** 선택한 분할 방식의 설명 문구. */
 function intervalHelpText(value, mode) {
   if (mode === 'adaptive') return '연속된 짧은 자막과 긴 자막을 문장·구절 단위로 정리합니다. 대화·긴 공백을 구분하며 확인이 필요한 구간은 표시합니다.';
-  if (mode === 'sentence') return '이전 문장 우선 작업의 설정입니다. 적응형 모드로 변환하지 않습니다.';
   if (Number.isNaN(value)) return '분할 방식을 선택해주세요.';
   if (value === null) return '모델의 인식 구간을 바탕으로 과도하게 짧거나 긴 자막을 원문과 시각을 유지하며 정리합니다.';
   return `약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;

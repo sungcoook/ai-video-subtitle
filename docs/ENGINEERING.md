@@ -96,7 +96,7 @@
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
 - 작업 폴더(`workspace/`)를 다른 위치로 옮겨도 된다. DB의 영상·MP4 경로는 절대 경로라, 서버 시작 때 `Store.relocate_media`가 옛 위치를 가리키는 경로를 새 위치로 고친다.
-  - 이어 하기 체크포인트는 원본 영상의 경로가 아니라 SHA-256·크기로 같은 파일인지 본다(2026-11-01). 예전 체크포인트에 남은 `source_path`는 비교하지 않는다.
+  - 이어 하기 체크포인트는 원본 영상의 경로가 아니라 SHA-256·크기로 같은 파일인지 본다(2026-11-01). 체크포인트 identity 에 `source_path`는 없다(2026-11-02 옛 형식 허용 삭제).
   - 끝나지 않은 작업 초기화 계획은 만들 때의 작업 폴더(`root`)를 함께 기록하고, 이어 갈 때 대상 경로를 지금 작업 폴더 기준으로 바꾼다. 바꾼 경로도 소유·링크 검사를 다시 거친다. `root`가 없는 예전 계획은 그대로 둔다.
   - 기록된 파일이 없고, 앱이 만든 폴더 구조(`uploads/<묶음>/<영상>/<이름>`, 옛 평면 `uploads/<영상>.<확장자>`, `outputs/<렌더>/subtitled.mp4`)대로 새 위치에 링크가 아닌 파일이 있을 때만 바꾼다.
   - 한계: 재개 체크포인트의 신원에는 원본 절대 경로가 들어 있어, 옮기기 전에 멈춘 영상은 재시작할 때 "처음부터" 확인을 받는다.
@@ -248,7 +248,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - **미측정:** 세 모델의 같은 영상 기준 속도·메모리·품질 비교는 하지 않았다.
 
 ### 5.3 자막 분할과 과분할 복구 (구현)
-- **분할 방식:** 자동, 가독성, 문장, 시간.
+- **분할 방식:** 자동, 가독성(실험), 시간. 문장 방식은 화면에서 뺀 뒤 2026-11-02 코드에서도 삭제했고, 옛 작업의 `sentence` 값은 읽을 때 `auto`로 본다.
 - **원본 분리:** 자동·가독성은 불변 인식 원본(`recognition_originals`)과 표시·편집용 자막을 따로 둔다.
 - **재구성 대상:** 반복되는 짧은 1~2어절 구간과 8초 또는 48자를 넘는 구간.
   - 원문 span과 실제 단어 시각, Kiwi를 써서 재구성한다.
@@ -382,6 +382,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, 코드 다이어트 4단계 뒤):** Python unittest 703개 통과, 3 SKIP(문장 분할·별칭·옛 호환 검사 10건 삭제). Playwright `whitebox-frontend` 52, 설계 스펙 6 통과. Node 단위 3 통과.
 - **관측 (2026-11-02, 코드 다이어트 2단계 뒤):** Playwright `playwright.config.cjs` 6 통과(0단계에서 실패한 3건은 다른 세션의 미커밋 화면 변경이 원인이었고 그 커밋 99451f7 뒤 통과), `whitebox-chapters` 2, `whitebox-frontend` 52 통과. Node 단위 `test_frontend_values` 3 통과(processingTimeLabel 검사 1건 삭제). 전체 unittest 는 Python 변경이 테스트 보조 파일뿐이라 `test_summary*` 39건만 돌렸다.
 - **관측 (2026-11-02, 코드 다이어트 0단계 기준선):** Python unittest 713개 통과, 3 SKIP(655초). Playwright `playwright.config.cjs` 6개 중 3 통과·3 실패(`editor-density`·`theme`·`web_design`, 8.5 참고). 코드는 바꾸지 않았다. 서버 헬퍼(`tests/support/server.cjs`)는 `BANGUL_TEST_PYTHON` 이 없으면 시스템 `python` 을 쓰므로 venv 경로를 넘겨야 한다.
 - **관측 (2026-11-01, reference 방식 실영상 실측):** 실제 Qwen3.5-4B 로 20분·33분 영상 각 1건, 목차 450·896초 + 전체 요약 55·59초. anchor 매칭 5/5·8/8, km101 구조 reference 와 동일. 33분 영상은 REFINE 병합으로 구간 2개(7.1 참고, 기준 미달). 제품 코드는 바꾸지 않았다.
@@ -524,6 +525,8 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 2단계 결과(2026-11-02): 참조 0건인 `frontend/images/bangwooli_header.png`(715KB), 격리 Chrome CDP 검사 스크립트(`run_reflow_browser`·`run_whitebox_dark_browser`·`whitebox_button_inventory`, `support/cdp.py`·`browser.py`)를 삭제하고, Playwright spec 이 합성 서버로 쓰는 `run_review_browser`·`run_analysis_browser`·`run_waveform_browser`는 `--serve` 부분만 남겼다(495→98, 435→78, 311→77줄). 처음 조사에서 "손으로만 돌린다"고 본 세 스크립트는 spec 이 서버로 쓰고 있었으므로 통째로 지우지 않았다. 화면에서는 늘 null 이던 `legacySummary`(analysis.js·whole-summary.js, 과거 저장 요약 문구 `#whole-summary-version` 포함)와 그리지 않는 `processingTimeLabel`(queue-view.js)을 그 검사와 함께 제거. 첫 정리에서 whole-summary.js 아래쪽의 `legacy` 참조 한 곳을 놓쳐 화면 초기화가 멈췄고(Playwright 전부 실패), 합성 서버를 브라우저로 열어 ReferenceError 를 찾아 고쳤다. `tools/llama-*.zip`은 Git 미추적이라 그대로 둔다. 검증: Node 단위 3 통과, unittest `test_summary*` 39 통과, Playwright 설계 스펙 6/6·whitebox-chapters 2/2·whitebox-frontend 52/52 통과(합성 서버 3종이 --serve 전용으로도 뜬다는 증거).
 
 3단계 결과(2026-11-02): 동작 변화 없는 정리. 테스트만 쓰던 `Store.analysis_source`를 `tests/test_analysis_compat.py` 헬퍼로 옮기고, `subtitle_reflow.fragmented_indices(mode)`의 안 쓰는 인자, `summary_generation.generate(diagnostic=)`의 안 쓰는 인자(docstring 의 "checkpoint·save 는 호환용"도 틀린 설명이라 고침), `summary_service._record_failure`의 아무도 세우지 않는 `summary_diagnostic_logged` 검사, `main.__all__`의 SaveBody·StartBody 재export(테스트는 api_models 에서 직접 import), `store.__all__`의 export_text·DomainError·JobStopped 재export(analysis_schema·batch_download 는 subtitle_exports 에서 직접 import)를 제거. **남긴 것과 이유:** 단일 파일 `json`·`vtt` 다운로드 형식은 UI 는 안 쓰지만 `test_analysis` 3곳이 검사하고 zip 에도 같은 함수가 쓰여 2줄 줄이려고 테스트를 고칠 가치가 없음. `jobs.processed` 쓰기는 읽는 화면이 없지만 `worker_pipeline_contract` 기준 fixture 와 `test_media_probe`가 값을 고정하고 있어 그대로 둠(컬럼은 add-only 규칙). 검증: 전체 unittest 713 통과, 3 SKIP(백엔드 −38 +21줄).
+
+4단계 결과(2026-11-02): 옛 데이터 호환 분기 제거(사용자 승인). (1) 문장 분할 모드 `sentence_regroup` 과 전용 상수·`segmentation.py` 분기·StartBody Literal·파일명 라벨·화면 분기를 삭제하고 옛 행은 `Store` 가 읽을 때 `auto` 로 매핑(한 줄, shortcut 주석). `sentence_segmentation.py` 는 공용 도구(Kiwi·timed_units·is_protected_pair·한도)만 남아 305→128줄. (2) 옛 화면의 interval 추정 `_segmentation_mode` 를 한 줄로. (3) 옛 평면 업로드(`uploads/<작업 ID>.<확장자>`)는 작업 폴더 이동 때 옮기지 않고 초기화 소유로도 보지 않는다. (4) 환경변수 별칭 `SUBTITLE_ANALYSIS_MODEL`·`SUBTITLE_SUMMARY_MODEL` 기본값 제거(`SUBTITLE_TEXT_MODEL` 만; 테스트가 명시적으로 넘기는 model_env 는 그대로). (5) 요청 기록 없는 옛 대기 실행 정리, 분할 기록 버전 1, 체크포인트 `source_path` 허용 삭제. 테스트·fixture 는 같은 커밋에서 맞췄다. 검증 수치는 8.2 관측.
 
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 

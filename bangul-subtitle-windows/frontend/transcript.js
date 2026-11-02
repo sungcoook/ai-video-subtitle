@@ -332,7 +332,7 @@ function showCompare() {
   state.diffIndex = -1;
   const job = state.result.job;
   // 자동 분할이고 재구성(reflow)도 안 했으면 원본이 곧 인식 결과다. 아니면 분할 방식으로 재구성한 원본과 비교한다.
-  const plainOriginal = job.interval_seconds == null && !['sentence', 'adaptive'].includes(job.segmentation_mode) && !job.segmentation_timing?.includes('reflow');
+  const plainOriginal = job.interval_seconds == null && job.segmentation_mode !== 'adaptive' && !job.segmentation_timing?.includes('reflow');
   $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${intervalLabel(job.interval_seconds,job.segmentation_mode)}로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
   for (const segment of state.result.segments) {
     const changed = segment.original_text !== segment.saved_text;

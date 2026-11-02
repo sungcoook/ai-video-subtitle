@@ -18,7 +18,6 @@ test_summary_roles.py - 요약 모델의 역할·소유권, 설정 변경(업그
   Worker 역할 시험은 SimpleNamespace·Mock 으로 목차·요약 서비스를 흉내 낸다.
 """
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -64,17 +63,6 @@ class SummaryRoleTests(unittest.TestCase):
                 self.assertIsNone(titles.process)
                 self.assertIsNone(summaries.process)
                 self.assertEqual((summaries.spec.top_k, summaries.spec.presence_penalty), (20, .2))
-
-    def test_shared_model_path_accepts_legacy_aliases_only_when_they_match(self):
-        """두 예전 환경 변수가 같은 파일이면 그 파일을 쓰고, 다르면 ValueError 다."""
-        same = {'SUBTITLE_ANALYSIS_MODEL': 'custom-shared.gguf', 'SUBTITLE_SUMMARY_MODEL': 'custom-shared.gguf'}
-        with patch.dict(os.environ, same, clear=True):
-            model = LlamaTextModel(SimpleNamespace(cpu_threads=2))
-            self.assertEqual(model.model.name, 'custom-shared.gguf')
-        different = {'SUBTITLE_ANALYSIS_MODEL': 'custom-title.gguf', 'SUBTITLE_SUMMARY_MODEL': 'custom-summary.gguf'}
-        with patch.dict(os.environ, different, clear=True):
-            with self.assertRaises(ValueError):
-                LlamaTextModel(SimpleNamespace(cpu_threads=2))
 
     def test_linux_runtime_and_korean_summary_paths(self):
         """os.name 이 posix 면 실행 파일은 llama-server, 모델 파일은 Qwen3.5-4B-Q4_K_M.gguf 다."""
