@@ -133,7 +133,7 @@
       if (view.wave) view.wave.setTime(value / 100 * view.duration);
       view.host.setAttribute('aria-valuemax', '100');
       view.host.removeAttribute('aria-valuetext');
-      text = job.state === 'processing' ? `자막 추출 ${Math.floor(value + 1e-6)}%`
+      text = job.state === 'processing' ? `자막 생성 ${Math.floor(value + 1e-6)}%`
         : job.state === 'queued' ? '대기'
         : ['stopped', 'stop_requested'].includes(job.state) ? '일시중지'
         : job.state === 'failed' ? '실패' : '';

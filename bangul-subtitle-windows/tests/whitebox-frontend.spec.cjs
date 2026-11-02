@@ -3934,7 +3934,7 @@ for (const theme of ['light', 'dark']) {
         })]
       });
       await expect(page.locator('#review-waveform')).toHaveAttribute('title', '이 파일의 파형을 표시할 수 없습니다.');
-      await expect(page.locator('#review-wave-status')).toHaveText('자막 추출 20% · 파형을 표시할 수 없습니다');
+      await expect(page.locator('#review-wave-status')).toHaveText('자막 생성 20% · 파형을 표시할 수 없습니다');
       await render({
         ...base,
         state: 'running',
@@ -4413,7 +4413,7 @@ for (const theme of ['light', 'dark']) {
         };
         FileWaveforms.sync(state.batch.jobs);
       }, base);
-      await expect(page.locator('#review-wave-status')).toHaveText('자막 추출 90%');
+      await expect(page.locator('#review-wave-status')).toHaveText('자막 생성 90%');
       await page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {
           configurable: true,
