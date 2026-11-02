@@ -53,7 +53,7 @@ Worker._finish_video → Analyses.recover(job, enqueue=False) → Analyses.execu
 
 ### 3.4 km101 투영 (`analysis_compat.km101` `:61-86`, `analysis_schema.py:304-363`)
 
-최상위 `{schema_version: 4, analysis_kind: 'chapters_only', error_message: '', local: [1]}`; `local[0]` 8필드 = `contents_text[{main_title, subtitle:[title]}]`, `timeline_text[{timeline_title, timeline_subtitle:[title], timeline_start/end 'HH:MM:SS,mmm'}]`, `input_key`(job_id), `input_name`(파일 stem), `timestamp_script`(원본 인식 SRT), `timestamp_script_correction`(저장본 SRT 또는 ""), `full_script`, `full_script_correction`. `extra='forbid'`라 다른 키는 들어갈 수 없다. 필드별 대조는 [RESULT_JSON_FORMAT](RESULT_JSON_FORMAT_20261101.md) 3절.
+최상위 `{schema_version: 4, analysis_kind: 'chapters_only', error_message: '', local: [1]}`; `local[0]` 8필드 = `contents_text[{main_title, subtitle:[title]}]`, `timeline_text[{timeline_title, timeline_subtitle:[title], timeline_start/end 'HH:MM:SS,mmm'}]`, `input_key`(job_id), `input_name`(파일 stem), `timestamp_script`(원본 인식 SRT), `timestamp_script_correction`(저장본 SRT 또는 ""), `full_script`, `full_script_correction`. `extra='forbid'`라 다른 키는 들어갈 수 없다. 필드별 대조는 [RESULT_JSON_FORMAT](../RESULT_JSON_FORMAT_20261101.md) 3절.
 
 ## 4. 전체 요약 (summary_*)
 

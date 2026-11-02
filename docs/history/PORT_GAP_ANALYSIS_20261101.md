@@ -1,6 +1,6 @@
 # 이식 격차 분석 — reference(water_STT) 방식으로 목차·요약·키워드 바꾸기
 
-상태: **2026-11-01 분석 완료 → 같은 날 1차 이식 구현 완료(실모델 검증은 8절·ENGINEERING 8.4).** 현재 사양은 [ENGINEERING](ENGINEERING.md) 7절이 정본이고, 이 문서는 이식 근거·결정 기록이다. 7절 지시 중 1~9번을 구현·실측했고(8번 실측 결과는 ENGINEERING 7.1·7.2: anchor 매칭 100%, km101 구조 동일, 33분 영상은 REFINE 병합으로 구간 2개라 구간 수 기준 미달), 그 뒤 REFINE 에 병합 한도를 추가했다(사용자 결정, ENGINEERING 7.1). D11(구간 수 입력 UI)·화면 표시는 남았다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
+상태: **2026-11-01 분석 완료 → 같은 날 1차 이식 구현 완료(실모델 검증은 8절·ENGINEERING 8.4).** 현재 사양은 [ENGINEERING](../ENGINEERING.md) 7절이 정본이고, 이 문서는 이식 근거·결정 기록이다. 7절 지시 중 1~9번을 구현·실측했고(8번 실측 결과는 ENGINEERING 7.1·7.2: anchor 매칭 100%, km101 구조 동일, 33분 영상은 REFINE 병합으로 구간 2개라 구간 수 기준 미달), 그 뒤 REFINE 에 병합 한도를 추가했다(사용자 결정, ENGINEERING 7.1). D11(구간 수 입력 UI)·화면 표시는 남았다. 근거 문서: [REFERENCE_PIPELINE_ANALYSIS_20261101](../REFERENCE_PIPELINE_ANALYSIS_20261101.md)(R), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(B), [RESULT_JSON_FORMAT_20261101](../RESULT_JSON_FORMAT_20261101.md)(J). 아래에서 "사용자 확정"은 사용자가 말한 요구, "제안"은 이 분석의 권고, "결정 필요"는 사용자가 정해야 할 항목이다.
 
 사용자 확정 요구사항(2026-11-01):
 1. 자막 생성 이후 단계(목차 나누기 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾼다.

@@ -1,6 +1,6 @@
 # 뉴트럴 블랙·블루 첫 구현의 검증 기록
 
-아래 수치·사이드바 표면/그림자는 최초 색상 개선 시점의 관측이다. 현재 패널/편집/헤더 사양과 검증은 [후속 개선](UI_REFINEMENTS_20261029.md) 및 [DESIGN](../DESIGN.md)을 따른다.
+아래 수치·사이드바 표면/그림자는 최초 색상 개선 시점의 관측이다. 현재 패널/편집/헤더 사양과 검증은 [후속 개선](UI_REFINEMENTS_20261029.md) 및 [DESIGN](../../DESIGN.md)을 따른다.
 
 기준일: 2026-10-29 Asia/Seoul. 사용자 확정은 라이트 보존, 중립 블랙 다크, 기존 라이트 청색의 매우 미세한 조정, 두 테마 사이드바의 접촉 그림자다. 점수는 관찰 범위의 주관적 설계 평가이며 자동 검사나 사용자 만족도를 대신하지 않는다.
 
@@ -71,7 +71,7 @@
 
 총369개 브라우저 확인과 Node5개가 최종 통과했다. 실패한 초기 실행을 더해 집계하지 않는다. 초기 원형 버튼이1024px 헤더를6px 키워 자막1개를 줄인 실패는 margin-block 여유로 수정했다. --shadow-sidebar가 뒤쪽 .panel에 덮인 실패는 .panel.setup 소유로 고치고 **계산 그림자가 다른지 확인한 뒤** baseline/weak/medium을 다시 비교했다. 첫 shadow 비교는 유효 선택 근거에서 제외한다. #1965D3 원형과 #222222 툴바의 경계2.91:1은 원형 전용#1B69D9로 보정했다. 흰 아이콘·원 경계·초점 모두3:1 이상, 주요 파랑의 흰 글자는5.46:1이다. mouse 클릭 뒤 프로그램 focus를 focus-visible로 간주한 검사 오류는 실제 Shift+Tab/Tab으로 수정했다. 운영 제품 결함과 검사 오류를 구별한다.
 
-최초 캡처의 일부 합성 실패 상태에 완료 workflow 메타데이터가 남아 있었으므로 해당 상태 주입을 일치시켰다. 이후 **보존한 시작 CSS와 최종 CSS**를 같은 코드·fixture·뷰포트·상태로 baseline/finished에 다시 캡처했다. 측정은 로컬 폰트와 비동기 파형의 준비/대체 표시까지 기다린 뒤 수행한다. 준비 전 파형52px→16px의 일시적 측정 차이를 디자인 회귀 또는 개선으로 보고하지 않는다. [검증 JSON](NEUTRAL_BLACK_BLUE_VALIDATION_20261029.json)과 캡처별 metadata가 재현 근거다.
+최초 캡처의 일부 합성 실패 상태에 완료 workflow 메타데이터가 남아 있었으므로 해당 상태 주입을 일치시켰다. 이후 **보존한 시작 CSS와 최종 CSS**를 같은 코드·fixture·뷰포트·상태로 baseline/finished에 다시 캡처했다. 측정은 로컬 폰트와 비동기 파형의 준비/대체 표시까지 기다린 뒤 수행한다. 준비 전 파형52px→16px의 일시적 측정 차이를 디자인 회귀 또는 개선으로 보고하지 않는다. [검증 JSON](../NEUTRAL_BLACK_BLUE_VALIDATION_20261029.json)과 캡처별 metadata가 재현 근거다.
 
 재현: `BANGUL_APP_ROOT`를 공식 앱으로, `BANGUL_TEST_PYTHON`을 준비된 Windows venv로, `NODE_PATH`를 Playwright1.62.1 패키지로 지정한다. `playwright test --config tests/playwright.config.cjs`, Python의 세 `tests/run_*_browser.py`, `node --test tests/test_frontend_values.cjs tests/test_waveform_timing.cjs`를 실행한다. 새 추론·운영 DB/영상은 사용하지 않는다. 캡처와 비교 실행기는 실행본 `.state/neutral-blue/`에 보관한다.
 

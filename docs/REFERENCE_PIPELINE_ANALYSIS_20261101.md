@@ -1,8 +1,8 @@
 # reference_project(water_STT) 자막 이후 처리 사양 — 코드 정독 결과
 
-상태: **2026-11-01 코드 정독·가짜 LLM 실행 확인 완료, 제품 코드 변경 없음.** 이 문서는 `reference_project/water_STT`(다른 사람이 만든 이전 프로젝트, 읽기 전용)가 음성 인식(STT) 뒤에 목차·구간 요약·전체 요약·태그·SRT 교정을 어떻게 만드는지를 **코드만 근거로** 적은 것이다. 기존 md(USER_GUIDE, EDO 가이드)는 근거로 쓰지 않았고 그 주장의 검증은 [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md) 5절에 있다. 줄 번호는 모두 `reference_project/water_STT/` 기준이다. 파일 수정 시각: 대부분 2026-10-22, `main.py`·`config/settings.py` 10-28, `output/formatter.py` 10-29.
+상태: **2026-11-01 코드 정독·가짜 LLM 실행 확인 완료, 제품 코드 변경 없음.** 이 문서는 `reference_project/water_STT`(다른 사람이 만든 이전 프로젝트, 읽기 전용)가 음성 인식(STT) 뒤에 목차·구간 요약·전체 요약·태그·SRT 교정을 어떻게 만드는지를 **코드만 근거로** 적은 것이다. 기존 md(USER_GUIDE, EDO 가이드)는 근거로 쓰지 않았고 그 주장의 검증은 [PORT_GAP_ANALYSIS_20261101](history/PORT_GAP_ANALYSIS_20261101.md) 5절에 있다. 줄 번호는 모두 `reference_project/water_STT/` 기준이다. 파일 수정 시각: 대부분 2026-10-22, `main.py`·`config/settings.py` 10-28, `output/formatter.py` 10-29.
 
-목표 결과 JSON 형식은 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md), 방울자막 현재 구현은 [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)에 있다.
+목표 결과 JSON 형식은 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md), 방울자막 현재 구현은 [BANGUL_PIPELINE_ANALYSIS_20261101](history/BANGUL_PIPELINE_ANALYSIS_20261101.md)에 있다.
 
 ## 1. 전체 흐름
 
@@ -184,7 +184,7 @@
 | 1,988초(words 2,795, SRT 14,429자, 전문 11,037자) | T3(압축 13,976자) | 6(954~3,712자) | 23 = PLAN 6 + LABEL 10 + REFINE 5 + SUMMARY 1 + CORRECTION 1 | PLAN 2,177~4,935 · LABEL 1,352~2,217 · REFINE ≈1,646 · SUMMARY 11,937 · CORRECTION 14,640 |
 
 - anchor 매칭은 세 실행 모두 전부 성공(가짜 anchor가 원문 인용이므로 당연). REBALANCE는 비율 .70~1.43으로 변경 없음, REFINE 5건 모두 merge=false(가짜 응답).
-- 토큰 환산(한국어 1.3~1.5자/토큰 **가정**, Qwen 토크나이저로 실측하지 않음): PLAN 최대 ≈3,300~3,800, LABEL ≈1,500~1,800, REFINE ≈1,100~1,300, SUMMARY direct ≈5,300~9,200, CORRECTION ≈6,800~11,300. 방울자막 Qwen(문맥 8,192, 요약 입력 예산 6,436, 제목 발췌 예산 2,800)과의 대조는 [PORT_GAP_ANALYSIS](PORT_GAP_ANALYSIS_20261101.md) 3절.
+- 토큰 환산(한국어 1.3~1.5자/토큰 **가정**, Qwen 토크나이저로 실측하지 않음): PLAN 최대 ≈3,300~3,800, LABEL ≈1,500~1,800, REFINE ≈1,100~1,300, SUMMARY direct ≈5,300~9,200, CORRECTION ≈6,800~11,300. 방울자막 Qwen(문맥 8,192, 요약 입력 예산 6,436, 제목 발췌 예산 2,800)과의 대조는 [PORT_GAP_ANALYSIS](history/PORT_GAP_ANALYSIS_20261101.md) 3절.
 - 출력 키 집합은 `results/js105.json`과 정확히 같다(`tag_all_text:str`, `learning_*`, `timeline_script`, `ko2en_timeline_*`). `요약 결과파일/km101.json` 변종(list 태그 등)은 현 코드로 만들어지지 않는다.
 
 ## 9. 커버리지 장부

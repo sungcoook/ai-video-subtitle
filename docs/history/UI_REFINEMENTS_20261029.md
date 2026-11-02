@@ -48,7 +48,7 @@ Playwright1.62.1·Chrome156.0.8078.48·DPR1·100%·reduced-motion. 서로 다른
 | run_review_browser.py | 69개 통과·종료코드0. 실제 저장·TXT/SRT/VTT/SMI UTF-8 및 SMI CP949·저장본 다운로드·구간 시각/문구 |
 | Node | 기존 프런트 값/모델 선택/파형 진행5개 통과; 변경 JS 구문 검사 통과 |
 
-최종306개 브라우저 확인과 Node5개 통과, JS/CSP console/실패 자산0이다. 기존 대비 검사 결함0이며 새 작은 제작 문구도 포함한다. 예상 합성 API503/무음 파형422와 제품 JS/자산 오류는 구별한다. 검사 횟수 재실행을 중복 합산하지 않는다. [원시 측정 요약](UI_REFINEMENTS_VALIDATION_20261029.json), 실행본 `.state/ui-refinements/{before,after,regression}`과 캡처 실행기가 재현 자료다.
+최종306개 브라우저 확인과 Node5개 통과, JS/CSP console/실패 자산0이다. 기존 대비 검사 결함0이며 새 작은 제작 문구도 포함한다. 예상 합성 API503/무음 파형422와 제품 JS/자산 오류는 구별한다. 검사 횟수 재실행을 중복 합산하지 않는다. [원시 측정 요약](../UI_REFINEMENTS_VALIDATION_20261029.json), 실행본 `.state/ui-refinements/{before,after,regression}`과 캡처 실행기가 재현 자료다.
 
 재현은 준비된 Python venv를 BANGUL_TEST_PYTHON, 공식 앱을 BANGUL_APP_ROOT, 고정 Playwright1.62.1을 NODE_PATH로 지정한 뒤 `playwright test --config tests/playwright.config.cjs`, `python -B tests/run_review_browser.py`, `node --test tests/test_frontend_values.cjs tests/test_waveform_timing.cjs`를 실행한다. 비교 캡처는 같은 합성 문구/사전 응답/뷰포트/배율을 사용한다.
 

@@ -32,7 +32,7 @@
 ## 생성·모델·메모리
 
 - 목차 작업의 생성은 `analysis_generation.title_chapters`다. 시작6cue·분산6지점·최대6개 도입 지점을 시간순으로 발췌해 제목별 최대700token을 사용한다. 말줄임 발화는 발췌에서 제외한다. Qwen은 짧은 한국어 제목을 chapter_id마다 반환하며 ID·숫자·언어를 확인한다. 제목 전체의 문자 그대로 첫 출현이 max(45초,길이18%)보다 늦으면 같은 모델로 상위 제목을 한 번 요청한다. 미해결/문자 대조 불가능한 보완은 검토 표시를 남기며 형식 보완 실패는 최초 유효 제목을 유지한다. 일반 의미 정확도를 검증한 것은 아니며 제목 모델이 경계를 바꾸지는 않는다.
-- 목차 v4 결과에는 전체/구간 요약·키워드를 넣지 않는다. 독립 `summary_generation`/`summary_service`는 같은 모델 프로세스로 각 목차의 원문 전체를 내부 요약하고 시간순 종합한다. 긴 원문/내부 요약은 제한된 계층 압축을 쓰며 내용 정규식 검증기로 요약을 거부하지 않는다. [독립 요약 설계](ENGINEERING.md), [현재 v7 구현·한계](CHAPTER_SUMMARY_20261026.md)를 따른다.
+- 목차 v4 결과에는 전체/구간 요약·키워드를 넣지 않는다. 독립 `summary_generation`/`summary_service`는 같은 모델 프로세스로 각 목차의 원문 전체를 내부 요약하고 시간순 종합한다. 긴 원문/내부 요약은 제한된 계층 압축을 쓰며 내용 정규식 검증기로 요약을 거부하지 않는다. [독립 요약 설계](../ENGINEERING.md), [현재 v7 구현·한계](CHAPTER_SUMMARY_20261026.md)를 따른다.
 - Harrier snapshot `31de22b673913c7d658c0f03f792d77c2dcf8ebd`, weight SHA256 `90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a`와 모델/토크나이저 고정 해시는 그대로다. CPU float32·공식 last-token pooling/L2를 사용한다. [공식 카드](https://huggingface.co/microsoft/harrier-oss-v1-270m)의 검색 점수를 목차 정확도로 해석하지 않는다.
 - 제목·요약 기본 모델은 Qwen3.5-4B Q4_K_M이다. 가중치 식별과 채택 한계는 [4B 통합](QWEN4B_SUMMARY_INTEGRATION_20261025.md) 및 `analysis_model_spec.py`를 따른다. llama.cpp CPU·공식 Jinja/non-thinking·context8192/source2800/output1500/seed42와 공용 sampling을 유지한다. 이번 경계 수정으로 가중치나 추론 엔진은 교체하지 않는다.
 - STT·Harrier·Qwen 순차 실행과 기존 전체 CPU 논리 수/명시 환경설정을 유지한다. 새 임베딩 전 Qwen을 해제하고 Harrier 계산 뒤 Harrier를 해제한다. 호환 경계 checkpoint는 임베딩을 재계산하지 않고, 완료된 제목까지 있으면 Qwen도 시작하지 않는다. 독립 TXT 실험의 영속 임베딩 캐시와 제품의 영상별 checkpoint는 다른 비용 범위다.
@@ -40,7 +40,7 @@
 ## 저장·UI·내보내기
 
 - pipeline `harrier270m-cue-refinement-qwen35-4b-chapter-titles-v6`, native schema_version=4, analysis_kind=chapters_only다. top-level summary/summary_evidence/keywords/fact_coverage와 목차별 summary를 생략한다. 빈 요약 값을 넣지 않는다. 목차 필드 `id,title,start_ms,end_ms,owned_segment_ids,source_segment_ids`는 유지한다.
-- AI 분석 탭을 자막 검수에 통합한다. 본문의 소유 자막 앞에 목차 제목을 넣고 상단 목차 버튼에서 이동 목록·기존 생성 상태/취소를 연다. 전체 요약은 같은 스크롤 영역에 기본 접힘으로 실제 생성 결과·대기/작성/실패·재시도/취소/갱신 상태를 표시한다. 사용자용 목차 결과에 구간 요약·키워드를 추가하지 않는다. 요약을 접으면 검수 위치로 돌아가며 초안·영상 전환·재생 상태·자막 네 형식/MP4 출력과 기존 JSON 계약을 유지한다. UI 판단 근거·실제 검증 범위는 [통합 검수](ENGINEERING.md)를 따른다.
+- AI 분석 탭을 자막 검수에 통합한다. 본문의 소유 자막 앞에 목차 제목을 넣고 상단 목차 버튼에서 이동 목록·기존 생성 상태/취소를 연다. 전체 요약은 같은 스크롤 영역에 기본 접힘으로 실제 생성 결과·대기/작성/실패·재시도/취소/갱신 상태를 표시한다. 사용자용 목차 결과에 구간 요약·키워드를 추가하지 않는다. 요약을 접으면 검수 위치로 돌아가며 초안·영상 전환·재생 상태·자막 네 형식/MP4 출력과 기존 JSON 계약을 유지한다. UI 판단 근거·실제 검증 범위는 [통합 검수](../ENGINEERING.md)를 따른다.
 - TXT는 `.목차.txt`, ZIP은 `.목차.zip`, native `.analysis.json`은 v4다. VTT/개별 ZIP/일괄 ZIP은 같은 결과를 사용한다. 기존 format=km101 경로의 v4 투영은 schema_version=4/analysis_kind=chapters_only/error_message/local로 구별하며, local은 기존 대본·목차·시간8필드다. summary_all_text/tag_all_text/local.summary/local.tag_text/timeline_summary는 없다. 구 v2/v3의 기존 요약/태그 투영 계약은 읽기 호환으로 유지한다.
 - 기존 v1/v2/v3 저장 행·모델·자막은 삭제하거나 재작성하지 않는다. 새 fingerprint가 구 요약 결과/체크포인트와 섞이지 않도록 이전 설정은 stale/CONFIG_CHANGED로 유지하고 명시 갱신한다. 신규 생성은 v4만 저장한다. 분석 실패가 완료된 자막을 실패로 바꾸지 않는다.
 

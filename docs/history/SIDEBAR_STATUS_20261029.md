@@ -1,6 +1,6 @@
 # 사이드바 위계·상태색·제작 표기 설계와 검증
 
-이 문서는7e47f46까지의 관측이다. 영상 행 테두리와 단계 표시의 현재 사양은 [후속 설계·검증](WORKFLOW_STATUS_20261029.md)을 우선한다.
+이 문서는7e47f46까지의 관측이다. 영상 행 테두리와 단계 표시의 현재 사양은 [후속 설계·검증](../WORKFLOW_STATUS_20261029.md)을 우선한다.
 
 2026-10-29, Asia/Seoul. 시작 HEAD `918aef0`의 후속 작업이다. 화이트 사이드바 계획을 구현하던 중 추가된 실행 계획(다크 녹색 UI·인라인 제작 표기·라이트 버튼 평면화)을 함께 반영했다. 이 문서와 ENGINEERING/DESIGN/토큰 JSON이 현재 사양이며 이전 보고서는 당시 관측이다.
 
@@ -58,7 +58,7 @@ Chrome156.0.8078.48, Playwright1.62.1, DPR1·100%, 1440×900/1024×768/390×844.
 
 [Figma 비교용 파일](https://www.figma.com/design/NbidKSehavqdhS5wBiqweO)은 생성됐으나 Starter 플랜 MCP 한도 때문에 글꼴/페이지 읽기와 라이브러리 조회부터 거부됐다. **빈 파일이며 비교 프레임은 미완료다.** 실제 브라우저 비교를 Figma 시안으로 대체 완료했다고 주장하지 않는다. 새 첨부 문서의 ‘Figma 파일을 새로 만들지 않았다’는 과거 계획 설명은 이 작업의 관측과 다르다.
 
-[현재 토큰](UI_THEME_TOKENS_20261029.json) · [측정 요약](SIDEBAR_STATUS_VALIDATION_20261029.json)
+[현재 토큰](../UI_THEME_TOKENS_20261029.json) · [측정 요약](../SIDEBAR_STATUS_VALIDATION_20261029.json)
 
 ## 일반 흰색 테두리 후속 보정
 

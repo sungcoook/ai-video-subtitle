@@ -49,7 +49,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 01. 사용 목적과 결과 모양
 
-읽기: 상위 README.md → [USER_GUIDE.md](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/USER_GUIDE.md) → [settings.example.json](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/settings.example.json) → [formatter.py:54](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/output/formatter.py:54).
+읽기: 상위 README.md → [USER_GUIDE.md](../reference_project/water_STT/USER_GUIDE.md) → [settings.example.json](../reference_project/water_STT/settings.example.json) → [formatter.py:54](../reference_project/water_STT/output/formatter.py:54).
 
 - README·사용 설명서는 기능 지도를 얻기 위해 읽는다. 실제 동작은 코드와 대조한다.
 - formatter의 to_output_json()에서 최종 키를 먼저 확인한다: summary_all_text, tag_all_text, error_message, local, timeline_text, contents_text.
@@ -60,7 +60,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 02. 실행 흐름의 지도
 
-읽기: [main.py:528](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:528)의 main() → [build_parser():221](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:221) → [run_pipeline():244](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:244).
+읽기: [main.py:528](../reference_project/water_STT/main.py:528)의 main() → [build_parser():221](../reference_project/water_STT/main.py:221) → [run_pipeline():244](../reference_project/water_STT/main.py:244).
 
 - 첫 회독에서는 run_pipeline의 세 단계와 저장 부분만 읽는다.
 - 입력 검사, STT 캐시 우선 확인, auto의 서버→로컬 선택, skip_llm, 300초 교정 분기를 표시한다.
@@ -71,7 +71,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 03. 설정값이 들어오는 경로
 
-읽기: [config/settings.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/config/settings.py) → settings.example.json → main.py의 argparse와 run_pipeline 앞부분 재확인.
+읽기: [config/settings.py](../reference_project/water_STT/config/settings.py) → settings.example.json → main.py의 argparse와 run_pipeline 앞부분 재확인.
 
 - settings.json 로드 → 기본값 적용 → Settings 객체 생성 → 상대 경로의 프로젝트 루트 기준 해석을 따라간다.
 - 모델 경로·장치·연산 정밀도·언어, 오디오 분할, STT 병렬 수, LLM 병렬 수·토큰 상한, 출력·캐시 경로를 묶어서 정리한다.
@@ -82,7 +82,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 04. 데이터 타입과 시간 좌표
 
-읽기: [stt/whisper_types.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/whisper_types.py) → [audio_utils.py:85](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/audio_utils.py:85)의 AudioChunk → [srt_merger.py:61](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/srt_merger.py:61)의 MergedResult.
+읽기: [stt/whisper_types.py](../reference_project/water_STT/stt/whisper_types.py) → [audio_utils.py:85](../reference_project/water_STT/stt/audio_utils.py:85)의 AudioChunk → [srt_merger.py:61](../reference_project/water_STT/stt/srt_merger.py:61)의 MergedResult.
 
 - AudioChunk → TranscribeResult → MergedResult의 연결을 그린다.
 - 초(float)와 밀리초(int), 청크 상대 시각과 원본 절대 시각을 구분한다.
@@ -92,7 +92,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 05. 오디오를 나누는 과정
 
-읽기: [vad_splitter.py:53](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/vad_splitter.py:53)의 split() → _get_cut_points() → _export_chunks() → [audio_utils.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/audio_utils.py)의 load_audio(), get_silence_ranges(), find_nearest_silence(), export_chunk() → manifest 저장·로드.
+읽기: [vad_splitter.py:53](../reference_project/water_STT/stt/vad_splitter.py:53)의 split() → _get_cut_points() → _export_chunks() → [audio_utils.py](../reference_project/water_STT/stt/audio_utils.py)의 load_audio(), get_silence_ranges(), find_nearest_silence(), export_chunk() → manifest 저장·로드.
 
 - 실제 호출하는 무음 탐지는 pydub의 detect_silence다. VadSplitter라는 이름만으로 신경망 VAD를 사용한다고 해석하지 않는다.
 - 목표 분할 시각 주변의 무음을 어떻게 고르는지, 무음이 없을 때 어디서 자르는지 확인한다.
@@ -103,7 +103,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 06. 로컬 음성 인식 하나를 끝까지
 
-읽기: [local_whisper.py:125](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/local_whisper.py:125)의 LocalWhisper → transcribe_chunks() → _transcribe_one() → _run_transcribe() → 상단 모델·장치 선택 함수.
+읽기: [local_whisper.py:125](../reference_project/water_STT/stt/local_whisper.py:125)의 LocalWhisper → transcribe_chunks() → _transcribe_one() → _run_transcribe() → 상단 모델·장치 선택 함수.
 
 - 모델 로드·재사용과 청크 병렬 처리를 구별한다.
 - faster-whisper에 전달하는 옵션, word timestamps를 공통 타입으로 바꾸는 과정, 원본 시각 오프셋을 찾는다.
@@ -114,9 +114,9 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 07. 서버·API 음성 인식의 차이
 
-읽기: [main.py:195](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:195)의 _resolve_whisper() → [server_whisper.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/server_whisper.py) → [srt_parser.py:71](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/srt_parser.py:71) → [api_whisper.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/api_whisper.py).
+읽기: [main.py:195](../reference_project/water_STT/main.py:195)의 _resolve_whisper() → [server_whisper.py](../reference_project/water_STT/stt/server_whisper.py) → [srt_parser.py:71](../reference_project/water_STT/stt/srt_parser.py:71) → [api_whisper.py](../reference_project/water_STT/stt/api_whisper.py).
 
-서버 내부는 [run_server.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt_server/run_server.py) → [model_loader.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt_server/model_loader.py) → [server.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt_server/server.py) → [transcriber.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt_server/transcriber.py) 순서로 읽는다.
+서버 내부는 [run_server.py](../reference_project/water_STT/stt_server/run_server.py) → [model_loader.py](../reference_project/water_STT/stt_server/model_loader.py) → [server.py](../reference_project/water_STT/stt_server/server.py) → [transcriber.py](../reference_project/water_STT/stt_server/transcriber.py) 순서로 읽는다.
 
 - 서버 경로는 WAV 바이트 POST → SRT 응답 → SRT 블록을 공통 타입으로 변환한다.
 - local/server/api가 같은 TranscribeResult를 돌려줘도 시각의 세밀함이 같다고 가정하지 않는다.
@@ -127,7 +127,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 08. 자막 병합과 SRT 생성
 
-읽기: [srt_merger.py:108](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/stt/srt_merger.py:108)의 merge_results() → _remove_overlaps() → _build_srt() → extract_text_range().
+읽기: [srt_merger.py:108](../reference_project/water_STT/stt/srt_merger.py:108)의 merge_results() → _remove_overlaps() → _build_srt() → extract_text_range().
 
 - 청크 순서, 실패 결과 취급, 중복 제거 기준, 한 자막을 끝내는 규칙을 확인한다.
 - words·full_text·srt_text가 같은 중간 결과에서 어떻게 만들어지는지 정리한다.
@@ -138,7 +138,7 @@ main() → 인자 해석·출력 폴더 준비 → run_pipeline()
 
 ### 09. 목차 생성의 전체 지도
 
-읽기: [segment_planner.py:131](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:131)의 SegmentPlan → [plan():211](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:211) → [strategy.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/strategy.py).
+읽기: [segment_planner.py:131](../reference_project/water_STT/segmentation/segment_planner.py:131)의 SegmentPlan → [plan():211](../reference_project/water_STT/segmentation/segment_planner.py:211) → [strategy.py](../reference_project/water_STT/segmentation/strategy.py).
 
 plan()은 다음 순서로 표를 만들어 놓고 읽는다.
 
@@ -158,7 +158,7 @@ plan()은 다음 순서로 표를 만들어 놓고 읽는다.
 
 ### 10. 임베딩과 경계 후보의 원리
 
-읽기: [embedder.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/embedder.py) → [boundary_detector.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/boundary_detector.py) → planner의 [_split_into_chunks():347](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:347), _find_best_boundary_within(), _top_candidates().
+읽기: [embedder.py](../reference_project/water_STT/segmentation/embedder.py) → [boundary_detector.py](../reference_project/water_STT/segmentation/boundary_detector.py) → planner의 [_split_into_chunks():347](../reference_project/water_STT/segmentation/segment_planner.py:347), _find_best_boundary_within(), _top_candidates().
 
 - 텍스트 창의 크기·간격 → 임베딩 벡터 → 이웃 창 유사도 → depth score 순서로 따라간다.
 - 모델 경로/이름, E5 계열 접두사 처리, 장치 선택, 벡터 정규화·유사도 계산을 본다.
@@ -169,7 +169,7 @@ plan()은 다음 순서로 표를 만들어 놓고 읽는다.
 
 ### 11. LLM 통신 계층과 프롬프트
 
-읽기: [vllm_client.py:53](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/llm/vllm_client.py:53)의 LLMMessage·LLMResponse → chat() → achat() → achat_many() → _build_payload() → [prompts.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/llm/prompts.py)의 ANCHOR_PLAN 관련 상수.
+읽기: [vllm_client.py:53](../reference_project/water_STT/llm/vllm_client.py:53)의 LLMMessage·LLMResponse → chat() → achat() → achat_many() → _build_payload() → [prompts.py](../reference_project/water_STT/llm/prompts.py)의 ANCHOR_PLAN 관련 상수.
 
 - 요청 payload·응답 파싱, 비동기 요청, 동시 실행 제한, 재시도·오류 반환을 구별한다.
 - 코드의 “GPT”라는 주석과 실제 서버 URL·model 설정을 구분한다.
@@ -179,7 +179,7 @@ plan()은 다음 순서로 표를 만들어 놓고 읽는다.
 
 ### 12. Anchor 문구를 시각으로 바꾸기 — 가장 중요한 부분
 
-읽기: [_run_anchor_plan_gpt():474](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:474) → _build_anchor_plan_messages() → _parse_anchor_plan() → [_resolve_anchors():572](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:572) → [utils/word_lookup.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/utils/word_lookup.py).
+읽기: [_run_anchor_plan_gpt():474](../reference_project/water_STT/segmentation/segment_planner.py:474) → _build_anchor_plan_messages() → _parse_anchor_plan() → [_resolve_anchors():572](../reference_project/water_STT/segmentation/segment_planner.py:572) → [utils/word_lookup.py](../reference_project/water_STT/utils/word_lookup.py).
 
 word_lookup 안에서는 normalize_text() → find_anchor_in_words() → apply_anchors_to_segments() → snap_to_word_boundary() → 실패 보완 함수 순서로 읽는다.
 
@@ -193,7 +193,7 @@ word_lookup 안에서는 normalize_text() → find_anchor_in_words() → apply_a
 
 ### 13. 제목·구간 요약과 경계 후조정
 
-읽기: [_run_label():622](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/segmentation/segment_planner.py:622) + ANCHOR_LABEL 프롬프트 → _run_refine():723 + ANCHOR_REFINE 프롬프트 → _rebalance_by_duration():837 → _rebalance_try_merge_short():922.
+읽기: [_run_label():622](../reference_project/water_STT/segmentation/segment_planner.py:622) + ANCHOR_LABEL 프롬프트 → _run_refine():723 + ANCHOR_REFINE 프롬프트 → _rebalance_by_duration():837 → _rebalance_try_merge_short():922.
 
 - 처음 정한 경계가 이후 병합·분할로 달라지는 조건을 확인한다.
 - 사용자 목표 구간 수는 상한 조정·청크 배분·후조정 제약을 받는다. 요청 숫자와 최종 숫자가 반드시 같지는 않다.
@@ -204,7 +204,7 @@ word_lookup 안에서는 normalize_text() → find_anchor_in_words() → apply_a
 
 ### 14. 영상 전체 요약과 자막 교정
 
-읽기: [summarizer.py:44](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/llm/summarizer.py:44) → SUMMARY 관련 프롬프트 → [main.py:416](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:416) 부근의 요약·교정 흐름 → CORRECTION 프롬프트.
+읽기: [summarizer.py:44](../reference_project/water_STT/llm/summarizer.py:44) → SUMMARY 관련 프롬프트 → [main.py:416](../reference_project/water_STT/main.py:416) 부근의 요약·교정 흐름 → CORRECTION 프롬프트.
 
 - full_text 70,000자 이하: 목차와 전체 텍스트를 전달한다.
 - 초과: 구간 제목·요약을 모은 cascade를 전달한다.
@@ -216,7 +216,7 @@ word_lookup 안에서는 normalize_text() → find_anchor_in_words() → apply_a
 
 ### 15. 결과 저장과 완료 판정 — main.py로 돌아오기
 
-읽기: [main.py:461](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:461) 부근 저장 흐름 → [_plans_to_sections():510](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/main.py:510) → [section_analyzer.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/llm/section_analyzer.py) → [formatter.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/output/formatter.py).
+읽기: [main.py:461](../reference_project/water_STT/main.py:461) 부근 저장 흐름 → [_plans_to_sections():510](../reference_project/water_STT/main.py:510) → [section_analyzer.py](../reference_project/water_STT/llm/section_analyzer.py) → [formatter.py](../reference_project/water_STT/output/formatter.py).
 
 - SegmentPlan → SectionResult → timeline_text/contents_text → 최종 JSON을 필드별로 매핑한다.
 - section_analyzer.py는 이 소스에서 SectionResult 변환용 데이터 클래스를 제공한다. 이름만 보고 별도 LLM 분석 단계라고 해석하지 않는다.
@@ -228,7 +228,7 @@ word_lookup 안에서는 normalize_text() → find_anchor_in_words() → apply_a
 
 ### 16. 웹 화면에서 실행되는 과정
 
-읽기: [server-run.bat](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/server-run.bat) 또는 server-run.sh → [manager.py](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/manager.py) → [app.js](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/app.js) → [index.html](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/index.html) → [style.css](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/water_STT/style.css).
+읽기: [server-run.bat](../reference_project/water_STT/server-run.bat) 또는 server-run.sh → [manager.py](../reference_project/water_STT/manager.py) → [app.js](../reference_project/water_STT/app.js) → [index.html](../reference_project/water_STT/index.html) → [style.css](../reference_project/water_STT/style.css).
 
 manager.py는 다음 순서로 나눠 본다.
 
@@ -247,7 +247,7 @@ app.js는 fetch('/api/run') 또는 해당 문자열을 검색해 제출→폴링
 
 이하 경로는 Java 프로젝트 루트 기준이다.
 
-읽기: [pom.xml](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/pom.xml)·start.sh → [VideoAnlsMain.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/VideoAnlsMain.java) → [LoadProperties.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/com/properties/LoadProperties.java)·config/config.example.properties → [AnlsRequestService.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/request/service/AnlsRequestService.java) → [AnlsRequestJob.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/request/service/AnlsRequestJob.java).
+읽기: [pom.xml](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/pom.xml>)·start.sh → [VideoAnlsMain.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/VideoAnlsMain.java>) → [LoadProperties.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/com/properties/LoadProperties.java>)·config/config.example.properties → [AnlsRequestService.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/request/service/AnlsRequestService.java>) → [AnlsRequestJob.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/request/service/AnlsRequestJob.java>).
 
 - main에서 요청 처리·결과 저장·프로세스 모니터 스레드를 시작한다.
 - Service의 주기 조회·동시 실행 수·긴 과정 처리 정책을 읽고 Job의 실제 작업으로 내려간다.
@@ -268,7 +268,7 @@ app.js는 fetch('/api/run') 또는 해당 문자열을 검색해 제출→폴링
 
 ### 18. Java 결과 해석·DB 저장·운영 보조
 
-읽기: [SaveResultService.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/service/SaveResultService.java) → [SaveResultJob.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/service/SaveResultJob.java) → result/domain의 CourseDto·VideoDto·VideoTimelineDto 및 관련 Vo → [SaveResultDao.java](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/dao/SaveResultDao.java) → [sqlMap-SaveResult.xml](C:/Users/user/Documents/윈도우방울자막/ai-video-subtitle/edo_stt_ai/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/config/mapper/sqlMap-SaveResult.xml).
+읽기: [SaveResultService.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/service/SaveResultService.java>) → [SaveResultJob.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/service/SaveResultJob.java>) → result/domain의 CourseDto·VideoDto·VideoTimelineDto 및 관련 Vo → [SaveResultDao.java](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/src/daemon/result/dao/SaveResultDao.java>) → [sqlMap-SaveResult.xml](<../reference_project/stt-kwater-video-analysis-java(파이썬실행인터페이스)/stt-kwater-video-analysis-master/config/mapper/sqlMap-SaveResult.xml>).
 
 - run()에서 파일 읽기·JSON 파싱·성공/실패/재분석 분기를 먼저 읽는다.
 - saveCourseInfo(), saveVideoInfo()에서 Python JSON 필드가 DB 어디에 들어가는지 표로 만든다.

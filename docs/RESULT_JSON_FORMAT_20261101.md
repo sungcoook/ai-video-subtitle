@@ -2,7 +2,7 @@
 
 상태: **2026-11-01 실측·정독 완료. 사용자 확정 요구사항: 방울자막의 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태여야 한다.** 이 문서는 그 형식을 필드 단위로 확정하고, 각 필드를 reference의 어느 코드가 만들었는지, Java 데몬이 어떻게 소비하는지, 방울자막에 지금 있는지/없는지를 적는다. 수치는 `scratchpad/json_probe.py`(utf-8-sig 로드)로 세 파일을 실측한 값이다.
 
-관련: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md).
+관련: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [BANGUL_PIPELINE_ANALYSIS_20261101](history/BANGUL_PIPELINE_ANALYSIS_20261101.md), [PORT_GAP_ANALYSIS_20261101](history/PORT_GAP_ANALYSIS_20261101.md).
 
 ## 1. 산출물 세 개의 정체
 

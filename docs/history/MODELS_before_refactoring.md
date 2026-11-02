@@ -62,4 +62,4 @@ $env:SUBTITLE_MODEL_TURBO = 'models/turbo'
 
 실행 증거는 Git 제외 `test_runs/model-organization-20261019/report.json`과 모델별 로그에 있다. 로딩 및 0.5초 합성 무음 transcribe 호출은 Small 5.109초, Medium 13.922초, Large-v3 25.328초, Turbo 13.828초에 완료됐다. 이는 한 번의 로딩/API 점검 시간이며 실제 음성의 처리 속도 비교가 아니다. 기본 VAD가 무음을 제외해 네 검사 모두 결과 0구간이었으므로 음성 디코딩 정확도·실제 발화 품질을 검증한 것으로 해석하지 않는다. 네 모델의 실제 가중치 로딩과 Worker에 전달한 로컬 경로는 별도로 검사했다.
 
-상위 실행 안내는 [README](../README.md), 잔여 검증은 [NEXTSTEP](../NEXTSTEP.md) 참조.
+상위 실행 안내는 [README](../../README.md), 잔여 검증은 [NEXTSTEP](NEXTSTEP.md) 참조.

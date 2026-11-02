@@ -55,7 +55,7 @@
 - Qwen3.5-0.8B GGUF Q8_0, llama.cpp b11789, 공식 Jinja/non-thinking. context8192 / source2800 / output1500 / safety256 token, temperature0.2 / top_p0.8 / top_k20 / presence_penalty0.2 / seed42. 제목 생성 설정은 변경하지 않았다. 모델 SHA256 `37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f`.
 - 최종 공식 소스 unittest **223개 중 222 PASS·FFmpeg1 SKIP**, 37.039초. 제목별 누락/잘못된 슬롯, 중복 선택, 12주제, 짧은 끝부분, 조건, 값·열·행, 제목 변경/checkpoint, 실패/취소/재시작, 기존 JSON/다운로드·영상별 순서 포함.
 - 격리 Chrome **67개 PASS·JS 예외0**, 기존 검수 초안/커서/composition·저장·목차 탐색·요약 갱신·자막 다운로드. Node 기존 계산 검사 **4개 PASS**. 실제 IME 연속 입력·다른 브라우저는 미검증이다.
-- 공개 합성 입력은 아래6개 생성과1개 안전 거부다. 생성된 본문의 목차 주제를 원문과 대조했으며 모든 세부 사실을 보존한다는 판정은 아니다.12개 독립 주제는 본문에 모두 남았다. [공개 원시 결과](../experiments/whole-summary-source-selection_20261025.json)에는 실제 모델 응답과 측정값이 있다.
+- 공개 합성 입력은 아래6개 생성과1개 안전 거부다. 생성된 본문의 목차 주제를 원문과 대조했으며 모든 세부 사실을 보존한다는 판정은 아니다.12개 독립 주제는 본문에 모두 남았다. [공개 원시 결과](../../experiments/whole-summary-source-selection_20261025.json)에는 실제 모델 응답과 측정값이 있다.
 
 | 조건 | 목차 / cue | 결과 | 문장 | 전체 초 | Qwen 호출 |
 |---|---|---|---|---|---|

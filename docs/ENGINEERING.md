@@ -164,7 +164,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 구성(양 테마 공통, 2026-10-31): TDS 앱 바(흰 상단 바·하단 경계), 처리 단계 progress-stepper(노드·연결선), 영상 상태 배지·개수 배지, 모서리 사다리(카드 20·조작 12·작은 조작 10·칩 999). 다크 파형 진행색은 `#3485FA`
   - 선택상자는 양 테마 공통의 안쪽 선 화살표를 쓴다. 라이트 색 변경은 다크 색과 기하를 바꾸지 않으며, 같은 페이지 테마 전환 시 약 1,800개 요소의 위치·크기·글꼴 차이 0건(1440·1024·375px)으로 확인했다.
   - 다크: 바탕 `#0F0F0F`, 헤더 `#141414`, 패널 `#202020`, 경계 `#363636`
-  - 세부 결정과 측정은 [SIDEBAR_STATUS](SIDEBAR_STATUS_20261029.md), [THEME_POLISH](THEME_POLISH_20261029.md), [CONTROL_POLISH](CONTROL_POLISH_20261029.md), [BUTTON_STATES](BUTTON_STATES_20261029.md), [ROW_LAYOUT](ROW_LAYOUT_20261029.md)에 있다.
+  - 세부 결정과 측정은 [SIDEBAR_STATUS](history/SIDEBAR_STATUS_20261029.md), [THEME_POLISH](history/THEME_POLISH_20261029.md), [CONTROL_POLISH](CONTROL_POLISH_20261029.md), [BUTTON_STATES](BUTTON_STATES_20261029.md), [ROW_LAYOUT](ROW_LAYOUT_20261029.md)에 있다.
 
 ### 4.3 코드 스타일과 주석 기준 (2026-10-31부터)
 새로 쓰거나 고치는 코드는 다음을 따른다. 본보기는 `backend/app/worker.py`, `analysis_service.py`, `frontend/transcript.js`다.
@@ -288,7 +288,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 저장하지 않은 구간·시간 변경이 있으면 목차 이동을 잠근다.
 - **원본 비교:**
   - 병합·분할한 저장본은 `source_ids`로 불변 원본에 연결해, 연결 묶음 단위로 비교한다.
-  - 인덱스나 시간 근접도로 대응을 추정하지 않는다. 상세는 [SUBTITLE_COMPARISON_FIX](SUBTITLE_COMPARISON_FIX_20261029.md)에 있다.
+  - 인덱스나 시간 근접도로 대응을 추정하지 않는다. 상세는 [SUBTITLE_COMPARISON_FIX](history/SUBTITLE_COMPARISON_FIX_20261029.md)에 있다.
 - **파형:**
   - 검토 영역의 선택 영상에 실제 오디오 파형을 표시한다(2026-11-01, 사이드바 처리 현황에서 옮김).
     - 위치: 영상 오른쪽 도구 칸의 파형 카드(`#review-waveform`, 높이 64px). 사이드바 처리 현황에는 진행 막대·%·파형을 두지 않고 단계 목록만 둔다(사용자 지시).
@@ -364,7 +364,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 이전(v7) 목차별 내부 요약 → 계층 축약 방식은 2026-11-01에 삭제했다(Git 이력, [docs/history](history/INDEX.md)).
 - **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다.
 - **실영상 실측(2026-11-01, 7.1 의 두 영상 목차를 입력):** 20분 영상 — 요청 1회 50.6초(모델 로드 4.6초 별도), prompt 945·completion 298 토큰, peak RSS 4.66GB, 요약 443자 4문장 + 태그 10개('자살 예방', '인식 개선', '정신 건강', '사고 대응', …). 33분 영상 — 1회 53.7초, prompt 550·completion 324 토큰, 요약 379자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '대각행렬', …). 두 요약 모두 목차 순서대로 내용을 서술했고 "정보 부족" 응답은 없었다. 병합 한도 적용 뒤(v8) 33분 영상 4구간 입력으로 다시 돌리자 1회 98.7초(다른 실행과 CPU 를 나눠 써 느렸다), 요약 497자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '트레이스', '여인수', …)였다. 사람 품질 평가는 하지 않았다. 첫 실행에서 요약이 0.2초 만에 실패한 것은 측정 스크립트가 `generate` 를 세 인자 함수로 바꿔 끼워 `generate_summary` 의 키워드 인자를 받지 못한 것이며 제품 코드 문제가 아니다(수정 뒤 재실행).
-- **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
+- **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](history/QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](history/QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
 
 ## 8. 검증 상태
 
@@ -518,6 +518,8 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 
 Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라이트에서 편집기 높이 계약 5건), `theme`(테마 토글이 `/analysis`·`/summary` GET 2건을 보냄), `web_design`(영상·요약·목차 보기 묶음 순서 1건). 측정 시점의 작업 트리에는 다른 세션이 작업 중인 미커밋 화면 변경(`index.html`·`transcript.js`·`workspace-shell.css`·`json-view.js`·`whitebox-chapters.spec.cjs`)이 있었으므로 실패 원인이 커밋된 코드인지 그 변경인지는 가리지 않았다. 다이어트 범위가 아니므로 고치지 않았고, 각 단계의 판정은 "3 통과 유지"로 둔다. 별도 수정 대상.
 
+1단계 결과(2026-11-02): 폐기 설계·완료 계획·대체된 UI 안 md 31개와 감사 증거 JSON 3개를 `docs/history/`(audit 포함)로 `git mv`. 현행 md 23개, history 52개. 링크 80곳을 새 경로로 고치고 이전부터 깨져 있던 링크 9곳(README 의 CHAPTER_SUMMARY, history 안 상대 경로, 정독 가이드의 개인 PC 절대 경로 → `../reference_project/`)도 함께 고쳐 추적 md 75개의 상대 링크 깨짐 0. 코드 변경은 `analysis_model_spec.py` 주석의 문서 경로 한 줄뿐이며 unittest `test_analysis_model` 14 통과.
+
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 
 ## 9. 예정 작업
@@ -530,7 +532,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 화면에 소제목·구간 요약 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
-  - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).
+  - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](history/BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](history/PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).
   - 핵심 제약: reference는 vLLM GPU `gpt-oss-120b`·동시 8요청·전문 전체 입력을 전제로 하고, 방울자막은 CPU Qwen3.5-4B(문맥 8,192, `--parallel 1`)다. 전체 요약 direct 모드와 SRT 전체 교정은 문맥을 넘으므로 그대로 옮길 수 없다(PORT_GAP 3절 수치).
   - 이식 전에 측정 항목과 판정 기준을 이 문서에 먼저 정의한다(PORT_GAP 7절 8번에 초안).
 
@@ -540,8 +542,6 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - **리팩터링 구조:** [REFACTORING](REFACTORING.md)
 - **코드 정독 순서:** [BANGUL_CODE_READING_GUIDE](BANGUL_CODE_READING_GUIDE.md). 처음 읽는 사람을 위한 파일·함수 순서와 확인 질문
 - **자막 이후 단계 정독·reference 대조:** [BANGUL_AFTER_SUBTITLE_READING_GUIDE](BANGUL_AFTER_SUBTITLE_READING_GUIDE.md). 목차·요약·km101 흐름을 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)(reference 정독 가이드)와 단계별로 맞춰 본다
-- **reference 이식 분석(2026-11-01):** [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [BANGUL_PIPELINE_ANALYSIS_20261101](BANGUL_PIPELINE_ANALYSIS_20261101.md), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md), [PORT_GAP_ANALYSIS_20261101](PORT_GAP_ANALYSIS_20261101.md)
+- **reference 사양·결과 형식:** [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md). 이식 전 구현 분석과 결정 목록(BANGUL_PIPELINE_ANALYSIS, PORT_GAP_ANALYSIS)은 history 에 있다
 - **보안·무결성:** [SECURITY_INTEGRITY](SECURITY_INTEGRITY.md)
-- **릴리스 감사:** [RELEASE_6_5](audit/RELEASE_6_5_20261020.md)
-- **두 영상 E2E:** [TWO_VIDEO_E2E](TWO_VIDEO_E2E_20261026.md)
-- **과거 문서:** [docs/history](history/INDEX.md). 당시 상태의 기록이며 현재 사양이 아니다.
+- **과거 문서:** [docs/history](history/INDEX.md)(릴리스 감사, 두 영상 E2E, 폐기 설계·UI 안 포함). 당시 상태의 기록이며 현재 사양이 아니다.

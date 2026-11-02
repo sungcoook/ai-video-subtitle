@@ -1,6 +1,6 @@
 # 2026-10-28 테마 전환 구현의 검증 기록
 
-이 보고서의 차콜 시안·팔레트·점수는 당시 관측이다. 현재 시각 사양은 [뉴트럴 블랙·블루](NEUTRAL_BLACK_BLUE_20261029.md)와 [DESIGN](../DESIGN.md)을 따른다. 이 기록의 옛 색상을 현재 토큰으로 사용하지 않는다.
+이 보고서의 차콜 시안·팔레트·점수는 당시 관측이다. 현재 시각 사양은 [뉴트럴 블랙·블루](NEUTRAL_BLACK_BLUE_20261029.md)와 [DESIGN](../../DESIGN.md)을 따른다. 이 기록의 옛 색상을 현재 토큰으로 사용하지 않는다.
 
 기준일:2026-10-28 Asia/Seoul. **사용자 확정:** 기존 라이트 보존, 헤더 우측 태양/달 수동 전환, 선택 저장, 보기 버튼 발견성 개선, 실제 파형/기능/작업 상태 보존. **구현:** 아래 Windows 브라우저 검증 범위. Linux 이식 완료 또는 사용자 품질 평가 완료를 뜻하지 않는다.
 
@@ -42,7 +42,7 @@ Small/Medium/Large·기본turbo, 영상별 결과/소유 관계, 순차 처리/�
 | Playwright MCP | 설치0.0.83 재사용.25개 tools handshake, 실제 navigate/테마·요약·목차 click/상태 snapshot/close | MCP 호출 오류0. no-audio fixture의 예상 HTTP422 console은 제품 JS 오류와 구별 |
 | Figma | 인증 Starter/Full·기존 파일 NNtuBotB3QqGwQzRYZytec, 이번 세션 생성 후 파일/폰트 읽기 시도 | Starter MCP 호출 한도 거부. 이번 라이트/다크 프레임·폰트 일치를 만들거나 확인했다고 보고하지 않음 |
 
-[Figma 기존 파일](https://www.figma.com/design/NNtuBotB3QqGwQzRYZytec)은 이번 디자인 산출물이 아니다. 이전 프레임의 Noto Sans KR 대체도 실제 웹 Pretendard와 일치한 것으로 취급하지 않는다. [현재 토큰](UI_THEME_TOKENS_20261028.json)과 실제 브라우저가 최종 기준이다.
+[Figma 기존 파일](https://www.figma.com/design/NNtuBotB3QqGwQzRYZytec)은 이번 디자인 산출물이 아니다. 이전 프레임의 Noto Sans KR 대체도 실제 웹 Pretendard와 일치한 것으로 취급하지 않는다. [현재 토큰](../UI_THEME_TOKENS_20261028.json)과 실제 브라우저가 최종 기준이다.
 
 [지정 토글 글](https://leego.tistory.com/entry/React-%EB%8B%A4%ED%81%AC%EB%AA%A8%EB%93%9C-%EC%A0%81%EC%9A%A9%ED%95%98%EA%B8%B0-with-Styled-component-Context-API)의 실제 이미지2개를 별도 브라우저에서 로드하고 직접 확인했다. 태양/달의 간결한 아이콘 형태와 상태 전환만 반영했고 React 등을 추가하지 않았다. 검색 도구의 오래된 이미지 링크 실패와 실제 브라우저 성공을 구분했다.
 
@@ -85,7 +85,7 @@ Small/Medium/Large·기본turbo, 영상별 결과/소유 관계, 순차 처리/�
 
 재현: 준비된 Python을 BANGUL_TEST_PYTHON, 고정 Playwright1.62.1을 NODE_PATH에 지정하고 `playwright test --config tests/playwright.config.cjs` 실행. 기존 Python runners는 tests/run_review_browser.py·run_analysis_browser.py·run_waveform_browser.py, Node는 `node --test tests/test_frontend_values.cjs tests/test_waveform_timing.cjs`다. 격리 임시 폴더·동적 포트·합성 입력을 사용하고 운영 영상·DB와 실모델은 사용하지 않는다.
 
-원본 로컬 산출물은 실행본 .state/light-dark/{baseline,concepts,pass1,pass2,theme-regression,detector-b,taste}, color-checks.json·mcp-results.json·prefix-and-zoom.json·toggle-reference.png다. Git에 올리는 재현 요약은 [검증 JSON](UI_THEME_VALIDATION_20261028.json)이다. 스크린샷은 합성 데이터이며 완성/처리/실패 시각 상태와 실제 백엔드 상태 전환 시험을 구분한다.
+원본 로컬 산출물은 실행본 .state/light-dark/{baseline,concepts,pass1,pass2,theme-regression,detector-b,taste}, color-checks.json·mcp-results.json·prefix-and-zoom.json·toggle-reference.png다. Git에 올리는 재현 요약은 [검증 JSON](../UI_THEME_VALIDATION_20261028.json)이다. 스크린샷은 합성 데이터이며 완성/처리/실패 시각 상태와 실제 백엔드 상태 전환 시험을 구분한다.
 
 ## 특성별 평가
 

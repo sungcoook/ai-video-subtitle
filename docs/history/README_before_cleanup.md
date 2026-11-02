@@ -1582,7 +1582,7 @@ python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 
 테스트는 별도 DB·CSV·합성 영상으로 수행했고 운영 DB·사용자 영상·자막·모델을 변경하지 않았습니다. 장시간 추론도 하지 않았습니다. 외부 DNS 차단은 시험 브라우저에 적용한 것이며 서버 전체의 완전한 네트워크 차단 증명은 아닙니다. CSS가 모든 브라우저에서 동일한 픽셀로 표시된다는 보장도 아닙니다.
 
-Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](../audit/INTEGRITY_AUDIT_before_canonical.md)에 미수정으로 구분했습니다.
+Rocky Linux/Podman 실실행은 **미검증**입니다. Linux에서 같은 파일의 정확한 대소문자·읽기 권한·정적 응답 MIME·컨테이너 복사/볼륨·SELinux·실제 프록시 설정을 추가 확인해야 합니다. Linux용 Python wheel·FFmpeg·렌더링 한글 폰트·모델은 별도 준비 대상이며 Windows 실행 파일을 그대로 사용할 수 없습니다. 이번 변경은 컨테이너 배포를 구현한 것이 아닙니다. 기본 CSV 부재와 IME 저장 경쟁 상태 등 정적 리소스 외 발견 사항은 [INTEGRITY_AUDIT.md](audit/INTEGRITY_AUDIT_before_canonical.md)에 미수정으로 구분했습니다.
 
 ### 15.12 체크포인트 이어하기·작업 초기화·좌우 버튼 — 2026-10-19
 
@@ -1678,7 +1678,7 @@ flowchart TD
 
 현재 adaptive는 별도 실험 옵션입니다. 자동·과거 숫자·sentence의 의미를 유지하고, 기존 데이터 조회만으로 재분할하지 않습니다. 적응형 추가에는 새 DB 열이 필요하지 않습니다. 새 백엔드 적용은 진행 중 작업을 마친 뒤 정상 서버 재실행으로 수행하며, 사용자 서버를 자동 종료하지 않습니다. 다음 검증은 짧은 실제 영상에서 단어 정렬 비용과 음성·화자·화면을 함께 보는 수동 비교입니다.
 
-최신 구간 편집은 15.8절, 사전 기능의 과거 기록은 [KOREAN_REVIEW.md](KOREAN_REVIEW.md), 다음 과제와 최신 인수인계는 [NEXTSTEP.md](../../NEXTSTEP.md)에 있습니다. 다른 개발 문서의 과거 날짜와 현재 코드를 구분해 읽습니다.
+최신 구간 편집은 15.8절, 사전 기능의 과거 기록은 [KOREAN_REVIEW.md](KOREAN_REVIEW.md), 다음 과제와 최신 인수인계는 [NEXTSTEP.md](NEXTSTEP.md)에 있습니다. 다른 개발 문서의 과거 날짜와 현재 코드를 구분해 읽습니다.
 
 ### 별도 검증·설계가 필요한 범위
 

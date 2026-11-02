@@ -1,6 +1,6 @@
 # 서양철학 강의 자막 과분할 — 원인 조사와 해결 계획
 
-이 문서는 `9c9547b` 기준의 원인 조사 결과와 당시 제안이다. 당시에는 제품 코드·운영 DB·기존 자막을 수정하지 않았다. **현재 제품 구현과 변경 후 검증은 [복구 구현·검증](SEGMENTATION_REPAIR_20261026.md)을 따른다.** 아래의 제품 반영 전·실행 전 표기는 조사 당시의 상태다.
+이 문서는 `9c9547b` 기준의 원인 조사 결과와 당시 제안이다. 당시에는 제품 코드·운영 DB·기존 자막을 수정하지 않았다. **현재 제품 구현과 변경 후 검증은 [복구 구현·검증](../SEGMENTATION_REPAIR_20261026.md)을 따른다.** 아래의 제품 반영 전·실행 전 표기는 조사 당시의 상태다.
 
 ## 조사 대상과 확인된 사실
 
@@ -37,7 +37,7 @@
 
 비교용 기존 Turbo 결과: 같은 44.1kHz·스테레오인 안양대학교 인공지능 영상은 1755.66초에 431개·중앙값3.72초·1초 미만10개다. 마케팅 영상은 48kHz 모노·1503.79초에 294개·중앙값4.04초다. 서로 다른 강의의 비교이므로 음질이 같다는 뜻은 아니지만 44.1kHz 자체가 과분할의 충분조건은 아니다.
 
-관련 코드: [`segmentation.py:75`](../bangul-subtitle-windows/backend/app/segmentation.py#L75)의 자동 모드는 원구간을 복사한다. [`store.py:428`](../bangul-subtitle-windows/backend/app/store.py#L428)에서 인식 원본과 분할 결과를 따로 저장한다. 자막 원본을 유지하는 기존 계약은 의도된 동작이나, 모델 구간이 불안정할 때 읽기 좋은 자동 자막을 보장하지 못한다.
+관련 코드: [`segmentation.py:75`](../../bangul-subtitle-windows/backend/app/segmentation.py#L75)의 자동 모드는 원구간을 복사한다. [`store.py:428`](../../bangul-subtitle-windows/backend/app/store.py#L428)에서 인식 원본과 분할 결과를 따로 저장한다. 자막 원본을 유지하는 기존 계약은 의도된 동작이나, 모델 구간이 불안정할 때 읽기 좋은 자동 자막을 보장하지 못한다.
 
 ## 2. 오디오와 VAD — 측정
 
@@ -58,7 +58,7 @@
 
 음원에는 작은 PTS 흔들림과 일부 포화가 있지만, 샘플레이트를 변경하거나 음원을 필터링하지 않은 대조 실험에서 과분할 정도가 크게 바뀌었다. 현재 확인된 자막 과분할 해결의 우선순위를 일괄 Hz 변경이나 음량 증폭에 두지 않는다.
 
-근거: [`checkpoints.py:135`](../bangul-subtitle-windows/backend/app/checkpoints.py#L135), 설치된 faster-whisper1.2.1의 `audio.py`·`vad.py`·`restore_speech_timestamps`. [Whisper 입력 구현](https://github.com/openai/whisper/blob/main/whisper/audio.py)은16kHz mono로 변환하며, [faster-whisper 공식 VAD 설명](https://github.com/SYSTRAN/faster-whisper#vad-filter)은 기본적으로2초를 넘는 무음을 제거한다고 설명한다.
+근거: [`checkpoints.py:135`](../../bangul-subtitle-windows/backend/app/checkpoints.py#L135), 설치된 faster-whisper1.2.1의 `audio.py`·`vad.py`·`restore_speech_timestamps`. [Whisper 입력 구현](https://github.com/openai/whisper/blob/main/whisper/audio.py)은16kHz mono로 변환하며, [faster-whisper 공식 VAD 설명](https://github.com/SYSTRAN/faster-whisper#vad-filter)은 기본적으로2초를 넘는 무음을 제거한다고 설명한다.
 
 ## 3. 동일 오디오 재인식·문맥 대조 — 관측과 해석
 
@@ -75,7 +75,7 @@
 
 마지막 두 조건은 직전30초의 저장 원본으로 구성한 모의 prompt다. timestamp 포함170토큰·텍스트만108토큰으로 둘 다223토큰 제한 안에 있으며 timestamp를 제거한 나머지 token ID 배열이 완전히 같다. 동일 오디오 SHA256·동일 모델 인스턴스·temperature0 조건이다. 처음 세 조건도 반환된 모든 segment의 temperature가0이었다.
 
-**재현한 메커니즘:** 짧은 자막의 timestamp 패턴을 이전 문맥으로 주면 동일 음원에서도 짧은 구간을 계속 생성하는 현상을 재현했다. 원래 앱 경로와 faster-whisper는 이전 출력 tokens를 다음 창의 prompt로 사용하며 timestamp tokens도 포함한다. 따라서 초반에 나타난 짧은 패턴이 후속 창으로 전파·고착되는 것이 이 영상의 후반 악화에 대한 강한 원인 후보다. [`checkpoints.py:194`](../bangul-subtitle-windows/backend/app/checkpoints.py#L194)도 재개용 prompt에 이전 tokens를 유지한다. 당시 실행의 실제 tokens/prompt/temperature 전문은 영구 저장하지 않아 원래31분 실행의 정확한 문맥을 복원한 것은 아니다. 이 조사로 최초 과분할을 촉발한 특정 소리·특정 디코딩 창까지 확정하지 않는다.
+**재현한 메커니즘:** 짧은 자막의 timestamp 패턴을 이전 문맥으로 주면 동일 음원에서도 짧은 구간을 계속 생성하는 현상을 재현했다. 원래 앱 경로와 faster-whisper는 이전 출력 tokens를 다음 창의 prompt로 사용하며 timestamp tokens도 포함한다. 따라서 초반에 나타난 짧은 패턴이 후속 창으로 전파·고착되는 것이 이 영상의 후반 악화에 대한 강한 원인 후보다. [`checkpoints.py:194`](../../bangul-subtitle-windows/backend/app/checkpoints.py#L194)도 재개용 prompt에 이전 tokens를 유지한다. 당시 실행의 실제 tokens/prompt/temperature 전문은 영구 저장하지 않아 원래31분 실행의 정확한 문맥을 복원한 것은 아니다. 이 조사로 최초 과분할을 촉발한 특정 소리·특정 디코딩 창까지 확정하지 않는다.
 
 **설정 하나로 해결하지 않는 이유:** 문맥을 끄거나 timestamp를 제거하면18.22~28.48초·최대169자의 긴 자막이 생겼다. 일부 인식 문구도 조건에 따라 달라져 정답 음성과 대조하기 전 정확도 개선을 주장할 수 없다. 단어 시각을 요청하는 것만으로 모델의 자막 구간을 읽기 좋게 묶어 주지도 않는다. [Whisper 공식 구현의 옵션 설명](https://github.com/openai/whisper/blob/main/whisper/transcribe.py)은 이전 출력 conditioning을 끄면 반복/시각 오류 루프를 줄일 수 있지만 창 사이 문구 일관성이 저하될 수 있다고 명시한다.
 
@@ -90,7 +90,7 @@
 | 읽기 부하에 대한 수동 검토 필요 | 5 |
 | 마지막 짧은 구간에 안전한 이웃 없음 | 1 |
 
-[`adaptive_segmentation.py:148`](../bangul-subtitle-windows/backend/app/adaptive_segmentation.py#L148)의 병합 조건은 두 자막에 같은 `speaker_id`가 반드시 있어야 한다. 그런데 [`Checkpoints.absolute`](../bangul-subtitle-windows/backend/app/checkpoints.py#L222)는 start/end/text와 선택적 words만 저장한다. 실제 두 작업의 원본 전체에서도 speaker_id가 있는 구간은0개다. 화자를 확인하지 못한 상태에서 서로 다른 발화를 섞지 않으려는 보수적인 조건이 현재 인식 출력과 맞지 않아 병합 경로를 사실상 봉쇄한다.
+[`adaptive_segmentation.py:148`](../../bangul-subtitle-windows/backend/app/adaptive_segmentation.py#L148)의 병합 조건은 두 자막에 같은 `speaker_id`가 반드시 있어야 한다. 그런데 [`Checkpoints.absolute`](../../bangul-subtitle-windows/backend/app/checkpoints.py#L222)는 start/end/text와 선택적 words만 저장한다. 실제 두 작업의 원본 전체에서도 speaker_id가 있는 구간은0개다. 화자를 확인하지 못한 상태에서 서로 다른 발화를 섞지 않으려는 보수적인 조건이 현재 인식 출력과 맞지 않아 병합 경로를 사실상 봉쇄한다.
 
 또한 현재 알고리즘은 길이5/6초 미만인 개별 자막만 짧은 구간 병합 대상으로 삼는다. 1~2초짜리 한 어절이176개 이어져도 그 연속 패턴 자체를 평가하지 않는다. 화자 조건만 제거해도 두 구간의 시작 시각 차이0.8초 이내·두 개만 병합·왼쪽 마지막 형태소EC라는 제한이 남아 많은 명사/조사 조각을 합치지 못한다. 따라서 화자 검사 한 줄만 삭제하는 수정을 최종 해결로 제안하지 않는다.
 
