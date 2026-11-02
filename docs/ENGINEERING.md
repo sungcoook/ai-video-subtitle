@@ -157,7 +157,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
   - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
-  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`
+  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기)
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
   - 라이트(2026-10-31, 토스 디자인 시스템 TDS 팔레트): 바탕 grey-100 `#F2F4F6`, 흰 카드(그림자 없음, 8% 헤어라인), 글자 grey-900·grey-700·fg-tertiary, 선택 면 blue-50 `#E8F3FF`, 주요 버튼 blue-600 `#1065CC`, 초점·선택 테두리·진행 blue-500 `#3182F6`. 자간은 TDS 타입 램프(양 테마 공통). 상세는 [DESIGN](../DESIGN.md) 2절
@@ -382,6 +382,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-02, 코드 다이어트 0단계 기준선):** Python unittest 713개 통과, 3 SKIP(655초). Playwright `playwright.config.cjs` 6개 중 3 통과·3 실패(`editor-density`·`theme`·`web_design`, 8.5 참고). 코드는 바꾸지 않았다. 서버 헬퍼(`tests/support/server.cjs`)는 `BANGUL_TEST_PYTHON` 이 없으면 시스템 `python` 을 쓰므로 venv 경로를 넘겨야 한다.
 - **관측 (2026-11-01, reference 방식 실영상 실측):** 실제 Qwen3.5-4B 로 20분·33분 영상 각 1건, 목차 450·896초 + 전체 요약 55·59초. anchor 매칭 5/5·8/8, km101 구조 reference 와 동일. 33분 영상은 REFINE 병합으로 구간 2개(7.1 참고, 기준 미달). 제품 코드는 바꾸지 않았다.
 - **관측 (2026-11-01, REFINE 병합 한도 추가 뒤):** Python unittest 713개 통과, 3 SKIP(새 `test_refine_merge_stops_at_the_long_chapter_limit` 포함). 콘솔을 UTF-8 로 강제한 환경에서 돌리면 `test_invalid_numeric_env_fails_fast_at_import` 1건이 자식 프로세스 stderr 디코딩(cp949) 오류로 실패하는데, 보통 환경에서 다시 돌려 통과했다(제품 코드와 무관). 실제 Qwen 33분 영상 재실측은 7.1·7.2 참고(구간 2 → 4).
 - **관측 (2026-11-01, reference 방식 목차·요약 교체 뒤):** Python unittest 712개 통과, 3 SKIP(삭제한 DP·계층 요약 테스트 제외, anchor 매칭·투영 테스트 추가). Node 단위 7 통과. Playwright와 실제 Qwen 실행은 돌리지 않았다.
@@ -497,6 +498,27 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - Rocky Linux 실기 실행(실행 경로는 구현, 정적 검토만 함), Chrome 94 실기 실행(화면 코드 정적 호환 검토는 완료, [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)), OS 전체 폐쇄망 환경, 실제 FFmpeg/libass로 MP4 출력
 - 실제 IME 연속 입력, 보조기기, 폰트 확대
 - 전체 화이트박스 버튼 검사(진행 중)
+
+### 8.5 코드 다이어트 (2026-11-02 시작)
+목적: 폐기 설계 문서와 중복·사장 코드를 **단계마다 커밋 1개**로 줄인다. 단계마다 "지우기 전 증거(참조 0건 grep 또는 테스트) → 지움 → 전체 테스트 → 커밋" 순서이며, 되돌리기는 해당 커밋 `git revert` 한 번이다. 사용자 결정: 옛 md는 삭제 대신 `docs/history/` 이동, 옛 데이터 호환 코드('sentence' 분할 모드·옛 평면 업로드 경로·옛 UI interval 처리)는 제거, 손으로 돌리는 CDP 브라우저 스크립트는 제거(모델 품질 측정용 `run_*_quality`·`run_summary_cpu`·`run_analysis_smoke` 는 유지).
+
+사전 조사 결과(2026-11-02, ast 도달성·grep): 백엔드 최상위 이름 519개 중 미사용 0, 테스트 전용 1(`Store.analysis_source`), 모듈·설정·라우트 미사용 0. 줄일 수 있는 곳은 문서(md 75개 중 약 50개가 폐기 설계 기록), 테스트 중복, 옛 데이터 호환 분기다.
+
+기준선(0단계, 주석·빈 줄 포함 줄 수):
+
+| 항목 | 기준선 |
+|---|---|
+| `backend/app/*.py` | 12,118줄 / 44파일 |
+| `frontend/*.js` + `index.html` | 5,846줄 / 20 JS |
+| `tests/test_*.py` 등 Python | 15,775줄 / 62파일 |
+| `tests/*.cjs` Playwright | 8,707줄 / 32파일(설정 12개 포함) |
+| Git 추적 md (reference_project 제외) | 75개 |
+| unittest | 713 통과, 3 SKIP |
+| Playwright `playwright.config.cjs` | 3 통과, 3 실패 |
+
+Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라이트에서 편집기 높이 계약 5건), `theme`(테마 토글이 `/analysis`·`/summary` GET 2건을 보냄), `web_design`(영상·요약·목차 보기 묶음 순서 1건). 측정 시점의 작업 트리에는 다른 세션이 작업 중인 미커밋 화면 변경(`index.html`·`transcript.js`·`workspace-shell.css`·`json-view.js`·`whitebox-chapters.spec.cjs`)이 있었으므로 실패 원인이 커밋된 코드인지 그 변경인지는 가리지 않았다. 다이어트 범위가 아니므로 고치지 않았고, 각 단계의 판정은 "3 통과 유지"로 둔다. 별도 수정 대상.
+
+단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 
 ## 9. 예정 작업
 
