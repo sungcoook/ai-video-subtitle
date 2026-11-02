@@ -303,7 +303,19 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         await page.emulateMedia({
           reducedMotion: 'reduce'
         });
-        check(width + ' ' + theme + ': reduced motion retains a static status dot', await page.locator('.workflow-stages [data-pulsing=true] small').evaluate(e => getComputedStyle(e, '::before').animationName === 'none'));
+        // 동작 줄이기(2026-11-02): 다른 PC에서 Windows '애니메이션 효과'가 꺼져 단계가 멈춰 보였다. 번지는 빛 없이 밝기만 오르내린다.
+        check(width + ' ' + theme + ': reduced motion keeps a brightness-only pulse on the active stage', await page.evaluate(async () => {
+          const active = document.querySelector('.workflow-stages [data-pulsing=true]');
+          const running = document.getAnimations().some(a => a.animationName === 'stage-fade' && a.playState === 'running' && a.effect?.target === active);
+          const seen = new Set(), glow = new Set();
+          for (let i = 0; i < 8; i++) {
+            const style = getComputedStyle(active, '::before');
+            seen.add((+style.opacity).toFixed(1));
+            glow.add(style.boxShadow);
+            await new Promise(r => setTimeout(r, 150));
+          }
+          return running && seen.size >= 3 && glow.size === 1;
+        }));
         await page.evaluate(() => {
           state.batch.state = 'stopped';
           renderQueue();

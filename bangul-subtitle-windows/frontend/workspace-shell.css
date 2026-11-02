@@ -267,7 +267,10 @@ dialog { border-radius: 20px; }
 }
 .setup .workflow-stages [data-pulsing=true]::before { animation: stage-glow 1.5s ease-in-out infinite; }
 .setup .workflow-stages [data-pulsing=true] small::before { content: none; }
-@media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true]::before { animation: none; } }
+/* 동작 줄이기(Windows '애니메이션 효과' 끔): 번지는 빛은 끄되, '지금 작업 중' 신호는 남긴다.
+   크기·위치는 그대로이고 밝기만 0.45↔1로 천천히 오르내린다(움직임이 아닌 밝기 변화). */
+@keyframes stage-fade { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true]::before { animation: stage-fade 2s ease-in-out infinite; } }
 
 /* 영상 상태: TDS badge(22px 높이 알약). 진행 중만 채운 파랑, 완료는 옅은 파랑, 대기는 회색. */
 .queue-row .status { padding: 3px 8px; border-radius: var(--radius-pill); line-height: 16px; font-weight: 600; }
