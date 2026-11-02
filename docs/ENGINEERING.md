@@ -549,7 +549,9 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | unittest | 713 | 687 | 삭제한 26건은 삭제 코드의 검사 10건 + 중복 15건 + 환경변수 별칭 1건 |
 | Playwright | 설계 3/6 | 79건 중 75 통과 확인(whitebox-batch 4 는 FFmpeg 필요로 미실행) | 기준선 실패 3건은 다른 세션 변경 탓 |
 
-하지 않은 것: 분할 spec 의 겹치는 단언 정리(6단계 사유), unittest 파일 병합·이동(5단계 사유), 단일 파일 json·vtt 형식과 `jobs.processed`(3단계 사유), Git 밖 `.state/`·점-폴더 정리(사용자 확인 뒤 별도).
+7단계(2026-11-02, Git 밖 디스크 정리, 커밋 없음): 저장소 루트의 옛 세션 작업 사본 `.harrier-*`·`.model-switch-*`·`.refactor-*`·`.work-*`·`.workflow-docs`·`.state`, 앱 `.state/` 안의 검사 산출물(whitebox-*·web-redesign·light-* 등 QA 폴더와 스모크 로그·스크립트), `__pycache__`, 압축 해제본 옆의 `tools/llama-*.zip` 을 지웠다(약 1GB). 남긴 것: 앱 실행 상태 `.state/chrome-profile`·`launcher.*`·`server.*`·`summary-errors.jsonl`, `mylab/`, `.vscode`·`.impeccable`·`.playwright-mcp`, 남의 미추적 파일. 검사 산출물 폴더는 다음 Playwright 실행 때 다시 생긴다.
+
+하지 않은 것: 분할 spec 의 겹치는 단언 정리(6단계 사유), unittest 파일 병합·이동(5단계 사유), 단일 파일 json·vtt 형식과 `jobs.processed`(3단계 사유).
 
 단계: 0 기준선(이 소절) → 1 문서 이동·링크 수정 → 2 미사용 파일 삭제(이미지 1, CDP 스크립트) → 3 백엔드 소량(미사용 인자·재export·단일 파일 json/vtt 형식) → 4 옛 호환 코드 제거 → 5 unittest 중복 병합 → 6 Playwright 설정 통합·중복 스펙 병합. 각 단계의 실제 수치는 끝날 때 이 표 아래에 더한다.
 
