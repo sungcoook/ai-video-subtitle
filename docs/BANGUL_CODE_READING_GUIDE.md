@@ -186,7 +186,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 13. 목차 ③ 제목·소제목·구간 요약: LABEL
 
-읽기: [analysis_anchor.py](../bangul-subtitle-windows/backend/app/analysis_anchor.py) `plan_chapters` 안의 `label` → `LABEL_PROMPT`·`LABEL_SCHEMA` → `fallback_title` → [analysis_model.py](../bangul-subtitle-windows/backend/app/analysis_model.py)(llama-server 수명, JSON 스키마 제약 생성) → [analysis_validation.py](../bangul-subtitle-windows/backend/app/analysis_validation.py) `check_evidence`·`korean`.
+읽기: [analysis_anchor.py](../bangul-subtitle-windows/backend/app/analysis_anchor.py) `plan_chapters` 안의 `label`(넘치면 `label_in_parts` → `LABEL_MERGE_PROMPT`) → `LABEL_PROMPT`·`LABEL_SCHEMA` → `fallback_title` → [analysis_model.py](../bangul-subtitle-windows/backend/app/analysis_model.py)(llama-server 수명, JSON 스키마 제약 생성) → [analysis_validation.py](../bangul-subtitle-windows/backend/app/analysis_validation.py) `check_evidence`·`korean`.
 
 - 구간마다 요청 하나로 제목·소제목 2~4개·구간 요약을 받는다. 제목이 원문에 없는 숫자·한자·번역이면 실패시키지 않고 원문 첫 문장 20자로 바꾼다.
 - 같은 (시작, 끝) 구간은 한 번만 요청한다(REFINE·REBALANCE 뒤 경계가 바뀐 구간만 다시).

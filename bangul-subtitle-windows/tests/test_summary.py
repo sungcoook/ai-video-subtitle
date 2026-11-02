@@ -92,6 +92,33 @@ class SummaryGenerationTests(unittest.TestCase):
         self.assertIn('1. [00:00:00 ~ 00:00:09] 목차 1\n   장비 점검 요약.', model.calls[0])
         self.assertNotIn('장비를 점검합니다', model.calls[0])   # 전문은 넣지 않는다
 
+    def test_too_many_chapters_are_summarized_in_two_stages_without_cutting(self):
+        """목차가 많아 한 번에 들어가지 않으면(4시간 이상 영상 등) 실패하거나 구간 요약을 자르지 않고,
+        시간 순서 묶음마다 부분 요약을 받은 뒤 합친다. 모든 구간 요약이 어느 묶음 프롬프트엔가 그대로 들어간다."""
+        import re
+        sample = source([f'{index}번째 주제를 설명합니다.' for index in range(4)])
+        summaries = [f'{index}번 구간의 긴 요약 문장입니다.' for index in range(4)]
+        model = PipelineModel()
+        # 목록 한 줄('n. [..')마다 3,000 토큰: 한도(약 6,400)에 두 줄까지만 들어간다.
+        model.summary_prompt_tokens = lambda prompt: 3000 * len(re.findall(r'^\d+\. \[', prompt, re.M))
+        partial = model.generate
+
+        def answer_merge(prompt, schema, check):   # 합치기 프롬프트는 대역이 모르는 형식이라 여기서 답한다
+            if '[부분 요약 (시간 순서)]' not in prompt:
+                return partial(prompt, schema, check)
+            model.calls.append(prompt)
+            return dict(summary='네 구간의 내용을 합친 요약입니다.', tags=['주제'])
+        model.generate = answer_merge
+        value = generate(sample, model, lambda: None, chapters=self.chapters(sample, summaries))
+        self.assertEqual(value['diagnostics']['mode'], 'reference_cascade_two_stage')
+        self.assertEqual((value['diagnostics']['group_count'], value['diagnostics']['generation_calls']), (2, 3))
+        self.assertEqual(len(model.calls), 3)
+        for text in summaries:
+            self.assertTrue(any(text in prompt for prompt in model.calls[:2]), text)
+        self.assertIn('[부분 요약 (시간 순서)]', model.calls[2])
+        self.assertIn('3. [', model.calls[1])   # 두 번째 묶음도 전체 번호를 잇는다
+        self.assertTrue(value['summary'] and value['tags'])
+
     def test_checkpoint_rejects_changed_input(self):
         """다른 입력에 옛 체크포인트를 쓰면 거부하고, 같은 입력이면 그대로 요청한다."""
         sample = source(['장비를 점검합니다.', '도구를 정리합니다.'])

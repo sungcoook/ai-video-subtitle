@@ -11,6 +11,9 @@ summary_generation.py - 목차별 제목·구간 요약 목록을 한 번에 넣
   Qwen 문맥 8,192 를 넘으므로 쓰지 않는다). 모델 요청은 1회이며 응답은 JSON 스키마로 제한한다.
   summary 는 200~500자 한 문단, tags 는 5~10개 명사·키워드 목록이다. 영어 요약·영어 태그는 만들지 않는다.
   응답은 전송 형식(키·비지 않은 문자열·목록)만 검사한다. 내용 정규식으로 요약을 거부하지 않는다.
+  목차가 많아(4시간 이상 영상 등) 한 번에 들어가지 않을 때만 2단계로 한다: 시간 순서 묶음마다 같은 INSTRUCTION 으로
+  부분 요약 → MERGE_INSTRUCTION 으로 합친다. 구간 요약을 잘라 넣지 않으려고(품질 유지) 호출을 나눈다(2026-11-02).
+  한 번에 들어가는 영상은 예전과 같은 1회 호출이라 결과·지문이 그대로다.
 
 주의:
   - fingerprint 는 PIPELINE·모델 지문·SAMPLING·프롬프트·스키마를 해시한다. 바꾸면 저장된 모든 요약이 "갱신 필요"가 된다.
@@ -45,6 +48,16 @@ INSTRUCTION = (
     '("영상은 ~한다" 같은 제3자 묘사 금지). 단순 나열이 아니라 전체 흐름의 핵심 맥락을 하나의 일관된 문단으로 씁니다. '
     '자료 밖의 사실을 더하지 않습니다. tags 는 영상 주제를 가장 잘 나타내는 명사·키워드 5~10개입니다.\n\n'
     '[구간별 분석 결과 (제목 + 요약)]\n{cascade}\n\n전체 영상 길이: {duration}')
+# 목차가 많아 INSTRUCTION 한 번에 들어가지 않을 때만 쓴다: 목차를 시간 순서 묶음으로 나눠 INSTRUCTION 으로
+# 부분 요약을 받고, 이 프롬프트로 합친다. 구간 요약을 잘라 넣지 않으려고(품질 유지) 호출을 나눈다.
+MERGE_INSTRUCTION = (
+    '당신은 강의·발표·회의 콘텐츠 요약 전문가입니다. 영상이 길어 목차를 시간 순서대로 몇 부분으로 나눠 요약했습니다. '
+    '부분 요약을 합쳐 영상 전체의 요약과 태그를 JSON 으로만 응답하세요.\n'
+    '규칙: summary 는 200~500자의 자연스러운 한 문단이며, 부분들의 흐름을 따라 내용을 직접 서술합니다'
+    '("영상은 ~한다" 같은 제3자 묘사 금지). 단순 나열이 아니라 전체 흐름의 핵심 맥락을 하나의 일관된 문단으로 씁니다. '
+    '자료 밖의 사실을 더하지 않습니다. tags 는 영상 주제를 가장 잘 나타내는 명사·키워드 5~10개이며, '
+    '부분 태그 후보 가운데 영상 전체를 대표하는 것을 고릅니다.\n\n'
+    '[부분 요약 (시간 순서)]\n{parts}\n\n[부분 태그 후보]\n{tags}\n\n전체 영상 길이: {duration}')
 SCHEMA = dict(type='object', properties=dict(
     summary=dict(type='string', minLength=1),
     tags=dict(type='array', minItems=1, maxItems=10, items=dict(type='string', minLength=1))),
@@ -70,10 +83,10 @@ def hhmmss(ms):
     return f'{t // 3600:02}:{(t % 3600) // 60:02}:{t % 60:02}'
 
 
-def cascade(chapters):
-    """'i. [시작 ~ 끝] 제목' + 다음 줄에 구간 요약(있으면) 목록."""
+def cascade(chapters, first=1):
+    """'i. [시작 ~ 끝] 제목' + 다음 줄에 구간 요약(있으면) 목록. first 는 첫 번호(묶음으로 나눌 때 전체 번호를 잇는다)."""
     lines = []
-    for index, chapter in enumerate(chapters, 1):
+    for index, chapter in enumerate(chapters, first):
         line = f"{index}. [{hhmmss(chapter['start_ms'])} ~ {hhmmss(chapter['end_ms'])}] {chapter['title']}"
         lines.append(line + ('\n   ' + chapter['summary'] if chapter.get('summary') else ''))
     return '\n'.join(lines)
@@ -121,20 +134,59 @@ def generate(source, model, check, *, checkpoint=None, save=None, phase=None,
 
     notify('loading')
     model.start(check)
-    prompt = INSTRUCTION.format(cascade=cascade(chapters), duration=hhmmss(source.media.duration_ms))
+    duration = hhmmss(source.media.duration_ms)
+    prompt = INSTRUCTION.format(cascade=cascade(chapters), duration=duration)
     spec = model.spec
     count = getattr(model, 'summary_prompt_tokens', None) or getattr(model, 'prompt_tokens', None)
-    tokens = count(prompt) if count else model.token_count(prompt) + 256
-    if tokens > spec.context_tokens - spec.max_output_tokens - spec.safety_tokens:
+    cap = spec.context_tokens - spec.max_output_tokens - spec.safety_tokens
+
+    def measure(text):
+        return count(text) if count else model.token_count(text) + 256
+
+    def too_long(tokens):
         fail('SUMMARY_INPUT_TOO_LONG', '전체 요약의 입력을 문맥 한도에 맞추지 못했습니다.',
              details=dict(chapter_count=len(chapters), prompt_tokens=tokens))
-    notify('summary')
-    summary, tags = validate_output(getattr(model, 'generate_summary', model.generate)(prompt, SCHEMA, check))
+
+    ask = getattr(model, 'generate_summary', model.generate)
+    tokens = measure(prompt)
+    groups = [chapters]
+    if tokens <= cap:
+        notify('summary')
+        summary, tags = validate_output(ask(prompt, SCHEMA, check))
+    else:
+        # ── 넘치면 2단계: 시간 순서 묶음마다 부분 요약 → 부분 요약들을 합친 최종 요약(구간 요약은 자르지 않는다) ──
+        groups, first = [], 0
+        while first < len(chapters):
+            last = first + 1
+            if measure(INSTRUCTION.format(cascade=cascade(chapters[first:last], first + 1), duration=duration)) > cap:
+                too_long(tokens)   # 목차 하나도 들어가지 않는다(대상 밖)
+            while last < len(chapters) and measure(INSTRUCTION.format(
+                    cascade=cascade(chapters[first:last + 1], first + 1), duration=duration)) <= cap:
+                last += 1
+            groups.append(chapters[first:last])
+            first = last
+        partials, offset = [], 1
+        for index, group in enumerate(groups, 1):
+            notify('summary', part=index, part_count=len(groups))
+            partials.append((group, *validate_output(ask(INSTRUCTION.format(cascade=cascade(group, offset),
+                                                                            duration=duration), SCHEMA, check))))
+            offset += len(group)
+        parts = '\n'.join(f"{i}. [{hhmmss(group[0]['start_ms'])} ~ {hhmmss(group[-1]['end_ms'])}] {text}"
+                          for i, (group, text, _) in enumerate(partials, 1))
+        candidates = ', '.join(dict.fromkeys(tag for _, _, part_tags in partials for tag in part_tags))
+        merge = MERGE_INSTRUCTION.format(parts=parts, tags=candidates or '(없음)', duration=duration)
+        if measure(merge) > cap:
+            too_long(tokens)
+        notify('summary', part=len(groups) + 1, part_count=len(groups))
+        summary, tags = validate_output(ask(merge, SCHEMA, check))
     check()
     if save:
         save(dict(fingerprint=fingerprint(model), snapshot_hash=snapshot_hash(source), chapter_hash=binding))
     return dict(summary=summary, tags=tags,
-                diagnostics=dict(mode='reference_cascade', chapter_hash=binding, chapter_count=len(chapters),
+                diagnostics=dict(mode='reference_cascade' if len(groups) == 1 else 'reference_cascade_two_stage',
+                                 chapter_hash=binding, chapter_count=len(chapters),
                                  sentence_count=sentence_count(summary), tag_count=len(tags),
-                                 source_cues=len(source.segments), generation_calls=1, prompt_tokens=tokens,
+                                 source_cues=len(source.segments),
+                                 generation_calls=1 if len(groups) == 1 else len(groups) + 1,
+                                 group_count=len(groups), prompt_tokens=tokens,
                                  content_validation='disabled', total_seconds=time.perf_counter() - began))

@@ -182,7 +182,7 @@ class WaveformTests(unittest.TestCase):
     def test_overlong_file_returns_fallback_error(self):
         with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('unbounded decode')):
             with self.assertRaises(DomainError) as error:
-                self.service.get({**self.job, 'duration': 10801})
+                self.service.get({**self.job, 'duration': 5 * 3600 + 1})
             self.assertEqual(error.exception.status, 422)
         self.assertFalse(self.service.lock.locked())
 

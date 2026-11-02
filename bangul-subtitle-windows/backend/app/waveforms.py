@@ -14,7 +14,7 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
      짧은 딸깍 소리 하나는 칸의 평균 음량을 거의 올리지 않으므로 최대값으로 맞춰도 전체가 납작해지지 않는다.
   2. 동시 추출은 1개, 결과는 LRU 캐시 16개. 다른 영상 요청은 429(화면이 1.5초 뒤 다시 묻는다),
      같은 영상 요청은 돌고 있는 추출을 기다려 그 결과를 받는다(새로고침·두 번째 탭).
-  3. 영상 길이 3시간 이하만 지원한다. 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
+  3. 영상 길이 5시간 이하만 지원한다(2026-11-02 사용자 지시, 4시간 강의 대비). 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 response() 가 알아채고 추출(자식 프로세스)을 멈춘다(499).
      2026-11-01 전까지는 main.py 의 보안 검사가 @app.middleware('http')(Starlette BaseHTTPMiddleware)라
      request.is_disconnected() 가 끊김을 보지 못해 버려진 추출이 끝까지 돌았다. 지금은 순수 ASGI(main.SecurityGuard)다.
@@ -49,7 +49,7 @@ from .media_probe import NO_AUDIO_MESSAGE
 RATE = 8000                   # 파형용 디코딩 샘플레이트(Hz). 모양만 그리면 되므로 낮게 둔다
 BINS = 8192                   # 영상 전체를 나누는 버킷 수
 CACHE_SIZE = 16               # LRU 캐시 항목 수
-MAX_DURATION = 3 * 3600       # 지원하는 최대 영상 길이(초)
+MAX_DURATION = 5 * 3600       # 지원하는 최대 영상 길이(초)
 DECODE_SLACK_SECONDS = 60     # 디코딩 샘플이 영상 길이보다 이만큼 길어지면 중단(초)
 DISCONNECT_POLL_SECONDS = .15 # 브라우저 연결 끊김 확인 간격(초)
 PEAK_DECIMALS = 5             # 응답 JSON 크기를 줄이려고 반올림하는 자릿수

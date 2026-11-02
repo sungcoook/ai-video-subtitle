@@ -88,6 +88,9 @@ class Embedding:
 TEST_SETTINGS = AnchorSettings(min_boundary_gap_sec=1, min_chunk_gap_sec=1, rebalance_min_ratio=0,
                                rebalance_max_ratio=1e9, rebalance_min_abs_sec=1e9)
 LINE = re.compile(r'^\[\d\d:\d\d:\d\d\] (.+)$', re.M)
+LINE_WORDS = re.compile(r'\S+')
+LABEL_MARK = '[구간 텍스트]\n'   # LABEL 프롬프트에서 구간 원문이 시작하는 표지
+LABEL_TEMPLATE = LABEL_MARK + '{text}'   # _Caller 직접 검사용 최소 프롬프트
 
 
 class Model:
@@ -291,6 +294,64 @@ class AnchorMatchingTests(unittest.TestCase):
         # t4+t5(600초)와 t1+t2(600초)는 합치고, t3 까지 더하면 900초라 한도를 넘어 경계를 둔다
         self.assertEqual([(p['start'], p['end']) for p in out],
                          [(0., 300.), (300., 900.), (900., 1200.), (1200., 1800.)])
+
+    def test_overflowing_chunks_are_split_beyond_max_chunks_without_losing_text(self):
+        """청크 상한(max_chunks)에 닿아도 PLAN 프롬프트가 문맥에 안 드는 청크는 더 나눈다. 뒤를 잘라 넣지 않는다.
+        문맥에 드는 입력은 예전과 같은 청크다(fits 없이 나눈 것과 같다)."""
+        from backend.app.analysis_anchor import compress_text, split_chunks
+        words = [Word(f'{i}번째단어입니다', i * 2.5, i * 2.5 + 2) for i in range(240)]   # 600초, 10초 줄 60개
+        duration = 600.0
+        settings = replace(TEST_SETTINGS, chunk_chars=100, max_chunks=2)
+        compressed = compress_text(words, 0.0, duration, settings.compress_step_sec)
+        before = split_chunks(words, duration, compressed, None, settings)
+        self.assertEqual(len(before), 2)
+        self.assertEqual(split_chunks(words, duration, compressed, None, settings, fits=lambda chunk: True), before)
+        chunks = split_chunks(words, duration, compressed, None, settings,
+                              fits=lambda chunk: len(chunk['text']) <= 400)
+        self.assertGreater(len(chunks), 2)
+        self.assertTrue(all(len(chunk['text']) <= 400 for chunk in chunks))
+        self.assertEqual([chunk['start'] for chunk in chunks[1:]], [chunk['end'] for chunk in chunks[:-1]])
+        seen = set(LINE_WORDS.findall(' '.join(LINE.sub(r'\1', chunk['text']) for chunk in chunks)))
+        self.assertEqual(seen, {w.word for w in words})   # 모든 단어가 어느 청크엔가 그대로 들어간다(잘림 없음)
+
+    def test_long_section_is_labelled_in_parts_and_merged_without_cutting(self):
+        """구간 원문이 문맥보다 길면 원문을 빠짐없이 조각으로 나눠 LABEL 을 받고 합치기 호출로 구간 하나의 결과를 만든다."""
+        from backend.app.analysis_anchor import join_words, plan_chapters
+        words = [Word(f'{i}번째단어', i * 1.0, i * 1.0 + .8) for i in range(60)]
+        parts = []
+
+        class LongModel(Model):
+            def token_count(self, text):
+                if LABEL_MARK in text and len(text.split(LABEL_MARK, 1)[1]) > 200:
+                    return 10 ** 6   # 구간 원문이 200자를 넘으면 문맥 초과
+                return super().token_count(text)
+
+            def generate(self, prompt, schema, check):
+                if '[조각별 분석 결과]' in prompt:
+                    self.calls.append(prompt)
+                    return dict(title='합친 제목', subtitle=['앞부분', '뒷부분'], summary='조각을 합친 요약')
+                if LABEL_MARK in prompt:
+                    parts.append(prompt.split(LABEL_MARK, 1)[1])
+                return super().generate(prompt, schema, check)
+
+        report = {}
+        plans = plan_chapters(words, 60.0, LongModel(), lambda: None, signal=None, settings=TEST_SETTINGS,
+                              report=report)
+        self.assertEqual([(p['title'], p['subtitle']) for p in plans], [('합친 제목', ['앞부분', '뒷부분'])])
+        self.assertGreaterEqual(len(parts), 2)
+        self.assertTrue(all(len(part) <= 200 for part in parts))
+        self.assertEqual(' '.join(parts), join_words(words))   # 조각을 이으면 구간 원문 전체
+        self.assertEqual(report['truncated_calls'], 0)
+
+    def test_truncation_is_only_a_counted_last_resort(self):
+        from backend.app.analysis_anchor import _Caller
+        model = Model()
+        model.token_count = lambda text: len(text) * 10   # 프롬프트 640자 정도까지만 문맥에 든다
+        caller = _Caller(model, lambda: None)
+        caller.ask(LABEL_TEMPLATE, dict(text='짧은 원문'), 'text', dict(properties=dict(title={})))
+        self.assertEqual(caller.truncated, 0)
+        caller.ask(LABEL_TEMPLATE, dict(text='긴 원문 ' * 500), 'text', dict(properties=dict(title={})))
+        self.assertEqual(caller.truncated, 1)
 
     def test_snap_to_cues_merges_boundaries_landing_on_the_same_cue(self):
         rows = [SimpleNamespace(id=f's{i}', start_ms=i * 10000, end_ms=i * 10000 + 9000, text=f'문장 {i}입니다.')

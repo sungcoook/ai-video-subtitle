@@ -203,8 +203,13 @@ def _best_boundary_within(signal, start, end, existing, min_gap):
     return mid if all(abs(mid - b) >= min_gap for b in existing) else None
 
 
-def split_chunks(words, duration, compressed, signal, settings):
-    """압축 텍스트가 상한을 넘는 청크를 신호가 센 곳에서 둘로 나누기를 반복한다(reference _split_into_chunks)."""
+def split_chunks(words, duration, compressed, signal, settings, fits=None):
+    """압축 텍스트가 상한을 넘는 청크를 신호가 센 곳에서 둘로 나누기를 반복한다(reference _split_into_chunks).
+
+    fits(chunk) - 그 청크의 PLAN 프롬프트가 문맥에 드는가. 주면 max_chunks 에 닿은 뒤에도 안 드는 청크를 더 나눈다.
+    왜: 4시간 영상은 청크 12개면 하나가 약 9,400자라 프롬프트가 넘쳐 뒤가 잘렸고, 그 부분은 목차를 나눌 때 보이지 않았다.
+        문맥에 드는 영상은 이 단계가 아무것도 하지 않아 결과가 같다.
+    """
     bounds = []
     while len(compressed) > settings.chunk_chars and len(bounds) + 1 < settings.max_chunks:
         points = [0.0] + sorted(bounds) + [duration]
@@ -218,10 +223,23 @@ def split_chunks(words, duration, compressed, signal, settings):
         if new is None:
             break
         bounds.append(new)
+
+    def chunk(s, e):
+        return dict(start=s, end=e, text=compress_text(words, s, e, settings.compress_step_sec),
+                    candidates=_candidates(signal, s, e, settings.candidates_per_chunk))
+
+    while fits:
+        points = [0.0] + sorted(bounds) + [duration]
+        over = [(s, e) for s, e in zip(points, points[1:]) if not fits(chunk(s, e))]
+        if not over:
+            break
+        s, e = max(over, key=lambda row: row[1] - row[0])
+        new = _best_boundary_within(signal, s, e, bounds, settings.min_chunk_gap_sec)
+        if new is None:
+            break   # 180초보다 짧아 더 못 나누면 _Caller.ask 의 안전장치(자르기)에 맡긴다
+        bounds.append(new)
     points = [0.0] + sorted(bounds) + [duration]
-    return [dict(start=s, end=e, text=compress_text(words, s, e, settings.compress_step_sec),
-                 candidates=_candidates(signal, s, e, settings.candidates_per_chunk))
-            for s, e in zip(points, points[1:])]
+    return [chunk(s, e) for s, e in zip(points, points[1:])]
 
 
 # ---------------------------------------------------------------------------
@@ -328,6 +346,15 @@ LABEL_PROMPT = (
     '원문의 용어를 그대로 쓰고 번역·번호·원문에 없는 숫자를 쓰지 않습니다.\n\n'
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
     '[구간 텍스트]\n{text}')
+# 구간 원문이 문맥보다 길 때만 쓴다: 조각마다 LABEL 을 받은 뒤 이 프롬프트로 구간 하나의 결과로 합친다(원문을 자르지 않으려고).
+LABEL_MERGE_PROMPT = (
+    '당신은 강의·발표·회의 콘텐츠 분석 전문가입니다. 하나의 구간이 길어 시간 순서대로 조각을 나눠 분석했습니다. '
+    '조각별 결과를 합쳐 이 구간 전체의 한국어 제목·소제목·요약을 작성합니다.\n'
+    '규칙: title 은 20자 이내로 구간 전체의 핵심 주제만, subtitle 은 구간 전체를 대표하는 세부 토픽 2~4개(각 15자 이내), '
+    'summary 는 150자 이내로 구간 전체 흐름을 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
+    '조각 결과의 용어를 그대로 쓰고 번역·번호·조각 결과에 없는 숫자나 내용을 쓰지 않습니다.\n\n'
+    '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
+    '[조각별 분석 결과]\n{text}')
 REFINE_PROMPT = (
     '당신은 영상 구간 경계 검증 전문가입니다. 두 청크 사이 이음매(앞 청크 마지막 구간 + 뒤 청크 첫 구간)를 판단합니다.\n'
     'merge=true: 두 제목이 거의 같거나 하나가 다른 것의 확장이다, 두 요약이 같은 내용이다, 뒤 구간이 앞 구간의 세부 설명이다, '
@@ -366,6 +393,7 @@ class _Caller:
         spec = model.spec
         self.cap = spec.context_tokens - spec.max_output_tokens - spec.safety_tokens
         self.calls = 0
+        self.truncated = 0   # 안전장치로 텍스트를 잘라 보낸 호출 수(정상이면 0. 0이 아니면 그만큼 품질이 떨어졌다)
 
     def fits(self, prompt):
         count = getattr(self.model, 'prompt_tokens', None)
@@ -373,14 +401,20 @@ class _Caller:
         return tokens <= self.cap
 
     def ask(self, template, fields, variable, schema):
-        """template.format(**fields, **{variable: text}) 가 예산에 들 때까지 fields[variable] 을 줄여 요청한다."""
+        """template.format(**fields, **{variable: text}) 로 요청한다.
+
+        PLAN 은 청크를 더 나누고(split_chunks fits), LABEL 은 조각으로 나눠 읽어(plan_chapters label) 넘치지 않게 한다.
+        그래도 넘치면(더 나눌 수 없는 180초 미만 청크 등) 마지막 안전장치로 뒤를 3/4 씩 잘라 보내고 truncated 를 센다.
+        """
         text = fields[variable]
         while True:
             self.check()
             prompt = template.format(**dict(fields, **{variable: text}))
             if self.fits(prompt) or len(text) < 50:
                 break
-            text = text[:len(text) * 3 // 4]   # shortcut: 뒤쪽을 잘라 맞춘다, 잘린 양이 커지면 청크를 더 나누는 쪽으로 바꾼다
+            text = text[:len(text) * 3 // 4]
+        if text != fields[variable]:
+            self.truncated += 1
         self.calls += 1
         return self.model.generate(prompt, schema, self.check)
 
@@ -412,7 +446,16 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
     caller = _Caller(model, check)
     compressed = compress_text(words, 0.0, duration, settings.compress_step_sec)
     tier = select_tier(duration, len(compressed), settings)
-    chunks = split_chunks(words, duration, compressed, signal, settings)
+
+    def plan_fields(chunk, low, high):
+        return dict(start=hhmmss(chunk['start']), end=hhmmss(chunk['end']), duration=hhmmss(duration),
+                    target_min=low, target_max=high,
+                    candidates='\n'.join(hhmmss(p) for p in chunk['candidates']) or '(없음)', text=chunk['text'])
+
+    def plan_fits(chunk):
+        return caller.fits(PLAN_PROMPT.format(**plan_fields(chunk, *target_range(tier, chunk['end'] - chunk['start']))))
+
+    chunks = split_chunks(words, duration, compressed, signal, settings, fits=plan_fits)
     targets = [target_range(tier, c['end'] - c['start']) for c in chunks]
     if target_count:
         targets = _distribute(chunks, max(1, min(target_count, int(duration / 60) or 1)))
@@ -420,10 +463,7 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
     # ── 1. PLAN: 청크마다 anchor 인용 ──
     anchor_lists = []
     for chunk, (low, high) in zip(chunks, targets):
-        fields = dict(start=hhmmss(chunk['start']), end=hhmmss(chunk['end']), duration=hhmmss(duration),
-                      target_min=low, target_max=high,
-                      candidates='\n'.join(hhmmss(p) for p in chunk['candidates']) or '(없음)', text=chunk['text'])
-        answer = caller.ask(PLAN_PROMPT, fields, 'text', plan_schema(high))
+        answer = caller.ask(PLAN_PROMPT, plan_fields(chunk, low, high), 'text', plan_schema(high))
         anchor_lists.append([str(s.get('anchor_text', '')).strip() for s in answer.get('segments', [])
                              if str(s.get('anchor_text', '')).strip()])
     bounds = resolve_boundaries(anchor_lists, chunks, words, duration, settings)
@@ -438,7 +478,10 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
         text = text_range(words, start, end)
         fields = dict(index=index, count=total, start=hhmmss(start), end=hhmmss(end), seconds=int(end - start),
                       text=text or '(텍스트 없음)')
-        answer = caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
+        if caller.fits(LABEL_PROMPT.format(**fields)):
+            answer = caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
+        else:
+            answer = label_in_parts(start, end, fields)
         title = str(answer.get('title', '')).strip()[:settings.title_chars]
         try:
             if not title or _PLACEHOLDER.match(title):
@@ -452,6 +495,27 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
                      summary=str(answer.get('summary', '')).strip()[:settings.summary_chars])
         labels[key] = value
         return value
+
+    def label_in_parts(start, end, fields):
+        """구간 원문이 문맥보다 길 때: 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받고 하나로 합친다.
+        조각 수는 모든 조각의 LABEL 프롬프트가 문맥에 들 때까지 2, 3, … 로 늘린다(조각을 이으면 구간 원문 전체다)."""
+        span = [w for w in words if w.start < end and w.end > start]   # text_range 와 같은 단어들
+        if len(span) < 2:
+            return caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
+        for count in range(2, len(span) + 1):
+            size = -(-len(span) // count)
+            pieces = [span[i:i + size] for i in range(0, len(span), size)]
+            asks = [dict(fields, start=hhmmss(max(start, piece[0].start)), end=hhmmss(min(end, piece[-1].end)),
+                         seconds=int(min(end, piece[-1].end) - max(start, piece[0].start)), text=join_words(piece))
+                    for piece in pieces]
+            if all(caller.fits(LABEL_PROMPT.format(**ask)) for ask in asks):
+                break
+        results = [caller.ask(LABEL_PROMPT, ask, 'text', LABEL_SCHEMA) for ask in asks]
+        lines = [f"{i}. [{ask['start']} ~ {ask['end']}] {str(result.get('title', '')).strip()}\n"
+                 f"   소제목: {', '.join(str(s).strip() for s in result.get('subtitle', []))}\n"
+                 f"   요약: {str(result.get('summary', '')).strip()}"
+                 for i, (ask, result) in enumerate(zip(asks, results), 1)]
+        return caller.ask(LABEL_MERGE_PROMPT, dict(fields, text='\n'.join(lines)), 'text', LABEL_SCHEMA)
 
     def labelled(bounds):
         pairs = list(zip(bounds, bounds[1:]))
@@ -470,7 +534,8 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
     if report is not None:
         matched = sum(1 for lst in anchor_lists for _ in lst)
         report.update(tier=f'T{tier}', chunks=len(chunks), llm_calls=caller.calls, anchors=matched,
-                      boundaries=len(bounds) - 1, window_points=len(signal['positions']) if signal else 0)
+                      boundaries=len(bounds) - 1, window_points=len(signal['positions']) if signal else 0,
+                      truncated_calls=caller.truncated)
     return plans
 
 
