@@ -39,7 +39,7 @@ import threading
 import time
 import uuid
 
-from .analysis_schema import capture_source, snapshot_hash, validate_source, SourceContractError
+from .analysis_schema import capture_source, layout_matches, snapshot_hash, validate_source, SourceContractError
 from .history import ensure_job_visible
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
@@ -162,14 +162,16 @@ class Summaries:
             status = latest['state'] if latest else 'unavailable'
             if saved and not ready and status not in ('pending', 'queued', 'running', 'failed', 'cancelled'):
                 status = 'stale'
-            # 옛 저장본을 기다리는 요청은 절대 현재 요약이 될 수 없다.
+            # 자막 구성(줄 ID·시각)이 다른 옛 저장본을 기다리는 요청은 현재 요약이 될 수 없다.
             # 그 phase·보류 사유는 옛 요청 이야기라 화면에 보여 주지 않는다.
-            outdated = status in ('pending', 'queued') and latest['source_revision'] != job['revision']
+            old_layout = bool(latest) and not layout_matches(db, job_id, latest['source_revision'],
+                                                             latest['source_snapshot'])
+            outdated = status in ('pending', 'queued') and old_layout
             if outdated:
                 status = 'stale'
             if ready:
                 freshness = 'current'
-            elif saved or (latest and latest['source_revision'] != job['revision']):
+            elif saved or old_layout:
                 freshness = 'stale'
             else:
                 freshness = 'none'
@@ -192,18 +194,15 @@ class Summaries:
 
     @staticmethod
     def _saved_is_current(db, job_id, job, saved, token):
-        """저장된 완료 요약이 지금 자막 revision·고정 입력 해시·설정 지문·목차 해시와 모두 같은가."""
-        if not (saved and saved['source_revision'] == job['revision']):
+        """저장된 완료 요약이 지금 자막 구성·설정 지문·목차 해시와 모두 같은가.
+
+        문구만 고친 저장은 요약을 낡게 하지 않는다(layout_matches). 고친 문구는 사용자가 요약을 직접 고쳐 반영한다.
+        """
+        if not (saved and saved['config_fingerprint'] == token
+                and layout_matches(db, job_id, saved['source_revision'], saved['source_snapshot'])):
             return False
         try:
-            source = capture_source(db, job_id)
-            digest = snapshot_hash(source)
-        except SourceContractError:
-            return False
-        if saved['snapshot_hash'] != digest or saved['config_fingerprint'] != token:
-            return False
-        try:
-            chapters = capture_chapters(db, source)
+            chapters = capture_chapters(db, capture_source(db, job_id))
             return json.loads(saved['result'])['diagnostics'].get('chapter_hash') == chapter_digest(chapters)
         except (DomainError, SourceContractError, ValueError, KeyError, TypeError):
             return False

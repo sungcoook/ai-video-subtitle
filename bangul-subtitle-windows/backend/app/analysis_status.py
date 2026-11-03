@@ -8,13 +8,13 @@ analysis_status.py - 영상 하나의 목차 상태를 읽어 "지금 화면에 
 판정 원칙 ("현재 결과"의 조건, R-07):
   저장된 completed 실행이 있고, 아래가 모두 지금 자막과 일치해야 화면에 보여 준다.
     1. 결과 형식이 schema v5(anchor 목차: 제목·소제목·구간 요약)
-    2. 자막 저장 revision, 자막 내용 해시(input_hash), 고정 입력 해시(snapshot_hash)
+    2. 자막 구성(영상·줄 ID·시각·빈 줄, layout_matches). 문구만 고친 저장은 결과를 낡게 하지 않는다
     3. 파이프라인 이름(PIPELINE_V2)과 모델 신원·설정 지문
   하나라도 다르면 결과는 숨기고 status='stale'(갱신 필요)로 알린다.
   이전 형식(v1~v4)의 옛 결과도 여기서 stale 이 되어, 사용자가 다시 생성하면 된다.
 
 의존:
-    analysis_schema - capture_source, source_hash, snapshot_hash
+    analysis_schema - layout_matches
     analysis_topics - PIPELINE_V2
 """
 import json
@@ -42,7 +42,7 @@ def current(db, job_id, required=False, identity=None, config_fingerprint=None):
     출력: {'status', 'available', 'result', 'freshness', 'phase', 'latest_run', ...}
           frontend/analysis.js 가 status·freshness 로 "생성 중 / 완료 / 갱신 필요" 를 표시한다.
     """
-    from .analysis_schema import SourceContractError, capture_source, snapshot_hash, source_hash
+    from .analysis_schema import layout_matches
     from .analysis_topics import PIPELINE_V2
 
     job = db.execute('SELECT revision FROM jobs WHERE id=?', (job_id,)).fetchone()
@@ -57,16 +57,13 @@ def current(db, job_id, required=False, identity=None, config_fingerprint=None):
     # ── 1. 저장된 결과가 지금 자막·모델과 맞는지 ──
     ready = False
     if result and result.get('schema_version') == CURRENT_SCHEMA:
-        try:
-            source = capture_source(db, job_id)
-            ready = (saved['source_revision'] == job['revision']
-                     and saved['input_hash'] == source_hash(source.segments)
-                     and result['snapshot_hash'] == snapshot_hash(source)
-                     and saved['pipeline'] == PIPELINE_V2
-                     and (identity is None or saved['identity'] == stored_json(identity))
-                     and (config_fingerprint is None or saved['config_fingerprint'] == config_fingerprint))
-        except SourceContractError:
-            ready = False
+        request = db.execute('SELECT source_snapshot FROM analysis_requests WHERE id=?',
+                             (saved['request_id'],)).fetchone()
+        ready = (request is not None
+                 and layout_matches(db, job_id, saved['source_revision'], request['source_snapshot'])
+                 and saved['pipeline'] == PIPELINE_V2
+                 and (identity is None or saved['identity'] == stored_json(identity))
+                 and (config_fingerprint is None or saved['config_fingerprint'] == config_fingerprint))
 
     # ── 2. 화면 표시 상태 ──
     status = latest['state'] if latest else 'unavailable'

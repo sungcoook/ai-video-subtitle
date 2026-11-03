@@ -50,7 +50,7 @@
 | R-04 | 영상별 원문을 시간순 주제 구간으로 나눠 목차를 만든다. | 구현 |
 | R-05 | 각 목차에 구체적이고 간단한 제목을 붙인다. | 구현 |
 | R-06 | 결과 단위는 영상 한 개다. 폴더는 여러 영상을 등록·실행하는 묶음일 뿐이며, 폴더 단위의 통합 요약·목차·제목은 만들지 않는다. | 설계에 적용 |
-| R-07 | 사용자가 저장한 자막 수정본과, 그 수정본을 기준으로 만든 파생 결과의 버전을 구별한다. | 구현. source revision과 해시로 검증하고 갱신 필요를 표시한다 |
+| R-07 | 사용자가 저장한 자막 수정본과, 그 수정본을 기준으로 만든 파생 결과의 버전을 구별한다. | 구현. 목차·요약은 만들 때의 자막 구성(줄 ID·시각·빈 줄)과 지금 자막을 비교해, 구성이 다를 때만 갱신 필요를 표시한다. 문구만 고친 저장은 결과를 그대로 두고, 사용자가 목차·요약을 직접 고친다(2026-11-03, 사용자 결정, 7.1 '수정과 신선도') |
 | R-08 | 변경할 때마다 이 문서의 현재 설명·판단·검증 상태를 함께 고친다. | 작업 규칙(AGENTS.md) |
 | R-09 | 검토 화면 상단의 `목차/요약` 버튼으로 전체 요약과 목차(목차별 요약 포함)를 함께 열고, 목차를 누르면 그 시작 시점으로 이동한다. | 구현 |
 | R-10 | 요약과 목차를 개별 다운로드와 일괄 다운로드로 받을 수 있게 한다. | 목차 TXT·JSON·VTT·ZIP은 구현. 전체 요약 파일 출력은 후속 작업 |
@@ -187,7 +187,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 묶음 | `GET /api/batches`, `/{id}`, `/{id}/events`(SSE)<br>`POST .../start`, `/stop`, `/restart`, `.../reset-plan`, `/reset` |
 | 일괄 다운로드 | `/api/batches/{id}/download-plan`, `/downloads`, `/api/batch-downloads/{id}`(`/cancel`, `/file`) |
 | 영상 | `/api/videos/{id}/` 아래: `retry`, `waveform`, `subtitles`(GET·PUT), `clip-retry`, `reflow`, `review`, `download`, `preview`, `render`, `dictionary-candidates`, `dictionary-register` |
-| 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download`), `/api/videos/{id}/summary`(GET·POST, `/cancel`) |
+| 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download`), `/api/videos/{id}/summary`(GET·POST, `/cancel`), `PUT /api/videos/{id}/overview`(수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그 저장) |
 | 기타 | `/api/clip-retries/{id}`, `/api/renders/{id}`, `/api/history` |
 
 ## 5. 처리 순서와 음성 인식
@@ -293,9 +293,13 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 줄 앞 공백은 화면에서만 숨기고, 원문·편집·출력에는 그대로 둔다.
 - **목차/요약 패널(2026-11-02, 사용자 지시로 전체 요약·목차 버튼을 하나로 합침):**
   - 검토 머리의 `목차/요약` 버튼(`#overview-toggle`)으로 자막 오른쪽 곁 패널의 `#overview`를 연다. 처음에는 숨겨져 있고, 결과 JSON 보기와 번갈아 하나만 보인다.
-  - 위 칸은 전체 요약(`#whole-summary`, `whole-summary.js`), 아래 칸은 목차(`#chapter-navigation`, `analysis.js`)다. 목차마다 시각·제목 이동 버튼 아래에 목차별 요약(목차 결과의 `summary`, 서버가 이미 내려 주는 값)을 글로 붙인다. 요약이 빈 목차는 글이 없다. 소제목(`subtitle`)은 보이지 않는다. 서버·저장 형식은 바뀌지 않았다.
+  - 위 칸은 전체 요약(`#whole-summary`, `whole-summary.js`), 아래 칸은 목차(`#chapter-navigation`, `analysis.js`)다. 목차마다 시각·제목 이동 버튼 아래에 목차별 요약(목차 결과의 `summary`, 서버가 이미 내려 주는 값)을 글로 붙인다. 요약이 빈 목차는 글이 없다. 보기 모드에서는 소제목(`subtitle`)과 태그가 보이지 않는다.
   - 각 칸의 생성·갱신·취소 버튼과 상태 문구는 그 칸 안에 있고, 준비가 끝나면 숨는다.
-  - 닫는 방법은 닫기 버튼, 버튼 다시 누르기, Escape다. 닫으면 편집 중이던 자막 입력칸, 없으면 버튼으로 초점이 돌아간다. 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다.
+  - 닫는 방법은 닫기 버튼, 버튼 다시 누르기, Escape다. 닫으면 편집 중이던 자막 입력칸, 없으면 버튼으로 초점이 돌아간다. 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다. 다른 영상을 고르면 닫히고, 같은 영상의 저장(revision 변경)으로는 닫히지 않는다.
+  - **수정 모드(2026-11-03, 사용자 지시):** 따로 버튼을 두지 않는다. 기존 `수정` 버튼을 누르면 패널이 함께 열려 `목차/요약` 버튼이 눌린 상태(`aria-expanded=true`)가 되고, 목차마다 제목(80자)·소제목(한 줄에 하나)·구간 요약 입력칸, 위 칸에 전체 요약·태그(쉼표 구분) 입력칸이 생긴다(`analysis.js beginEdit`, `whole-summary.js`). 초안은 `state.overviewDraft`이며 `변경 저장`의 대상에 들어간다(`dirty()`).
+  - 목차가 준비되지 않았거나 갱신 필요면 입력칸 없이 상태만 보인다. 전체 요약이 준비되지 않았으면 요약 입력칸만 없다. 구간 나누기·합치기·시간 수정을 하면 목차가 낡으므로 입력칸을 숨기고 목차·요약 초안은 보내지 않는다.
+  - `변경 저장`은 ① 자막이 바뀌었으면 `PUT …/subtitles` ② 목차·요약이 바뀌었으면 `PUT …/overview` 순서로 보낸다. ②가 실패하면 ①은 저장된 채로 수정 모드와 목차·요약 초안을 남기고 오류를 알린다. `취소`는 두 초안을 모두 버린다.
+  - 문구만 고친 자막 초안이 있어도 목차·요약 칸에 '미저장 수정은 반영되지 않습니다' 안내나 '저장본 기준' 배지를 띄우지 않는다(저장해도 결과가 낡지 않기 때문).
 - **목차 제목 배치:**
   - 목차의 `owned_segment_ids` 첫 ID에 해당하는 자막 앞에 제목을 넣는다.
   - 저장하지 않은 구간·시간 변경이 있으면 목차 이동을 잠근다.
@@ -358,11 +362,17 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 목차 결과 필드: `id, owned_segment_ids, source_segment_ids, start_ms, end_ms, title, subtitle[], summary`. 전체 요약·키워드는 요약 작업(7.2)의 몫이라 여기 없다.
 - v4(Harrier DP) 이하 결과의 읽기 호환은 없다. 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v5로 저장된다. 옛 행은 DB에 그대로 남는다.
 - 설정이 달라진 결과는 갱신 필요로 표시한다.
+- **수정과 신선도(2026-11-03, 사용자 결정: 문구 수정마다 목차 재생성은 20분 영상 약 7.5분·33분 영상 약 16분이라 비효율):**
+  - 신선도는 결과를 만든 고정 입력(`analysis_requests.source_snapshot`, 요약은 `summary_runs.source_snapshot`)과 지금 저장본의 **구성 해시**(`analysis_schema.layout_hash`: 줄 ID·시작·끝 ms·빈 줄 여부)와 영상 정보가 같은지로 판정한다(`layout_matches`). 목차 상태(`analysis_status.current`)·요약 상태(`Summaries._saved_is_current`)·처리 현황(`workflow_status.fresh`)이 같은 함수를 쓴다. 같은 revision이면 읽지 않고 맞다고 본다.
+  - 근거: 문구만 고친 저장(`Store.save`의 텍스트 경로)은 줄 ID·시각·순서를 바꾸지 않고, 목차 경계는 `owned_segment_ids`라 그대로 유효하다. 구조 편집(나누기·합치기·시간 수정)은 지금처럼 갱신 필요다.
+  - 한계: 문구를 크게 바꿔도 목차 제목·구간 요약·전체 요약은 자동으로 바뀌지 않는다. 사용자가 수정 모드에서 직접 고친다(6장). 필요하면 사용자가 목차·요약 생성을 다시 요청할 수 있지만, 지금은 결과가 '준비됨'이라 생성 버튼이 꺼져 있다.
+  - 수동 수정(`PUT /api/videos/{id}/overview`, `analysis_overview.save`): `analysis_runs.result`의 제목·소제목·구간 요약만 그 자리에서 고치고 `review_status='user_edited'`·`edited_at`을 남긴다. 시각·소유 범위는 고치지 않는다. 고친 목차는 형식 검사만 받는다(제목 1~80자, 제목 근거·한국어 검사는 건너뜀: 사람이 쓴 숫자·한자 허용). 현재 전체 요약이 있으면 `summary`·`tags`를 고치고 `diagnostics.chapter_hash`를 고친 목차의 해시로 다시 묶는다(사용자가 수정 화면에서 보고 저장한 요약이므로). 목차·요약 생성이 진행·대기 중이거나, 화면이 불러온 뒤 목차가 다시 생성됐거나(`analysis_run_id`), 목차 ID·순서가 다르면 409다. 편집 이력·되돌리기는 없다.
 - 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, ZIP. 파일 이름은 `<영상 이름>.목차.txt`·`.analysis.json`·`.chapters.vtt`·`.json`(km101)·`.목차.zip`이다.
   - km101 JSON(화면의 'AI 분석 JSON')은 reference 결과 파일(`rs101.json`)처럼 `<영상 이름>.json`이다(2026-11-03, 사용자 지시). 예전 이름 `<영상 이름>.km101.json`은 형식 이름 km101이 영상 이름처럼 보여 다른 영상(km101)의 결과로 오해됐다.
   - 단일 다운로드는 형식별 이름 끝을 붙인 이름 전체로 파일을 찾는다. 끝부분만 비교하면 `.json`이 `.analysis.json`에도 맞기 때문이다.
 - `format=km101`은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식이다: 최상위 `tag_all_text[]`·`summary_all_text`·`error_message`·`local[1]`, `local[0]` 13필드(목차·시간표·`tag_text[]`·대본 4종·`summary`·ko2en 3종은 항상 ""), 시각은 초 단위 `HH:MM:SS`, 파일은 UTF-8 BOM·들여쓰기 4. 전체 요약·태그는 현재 목차 해시와 같은 완료 요약이 있을 때 채우고 없으면 ""·[]다. 필드 근거는 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md).
-- 화면은 아직 소제목·구간 요약을 그리지 않는다(후속). 검토 안내(diagnostics `title_scope`·`semantic_boundaries`)는 이 파이프라인이 만들지 않으므로 보이지 않는다.
+  - 목차·시간표·전체 요약·태그는 사용자가 고친 값이 그대로 나간다. 수정 대본(`timestamp_script_correction`·`full_script_correction`)은 목차를 만든 뒤 문구만 고친 저장도 반영되도록 **지금 저장본**으로 만든다(`saved_km101` → `capture_source`). 원본 대본 2종은 바뀌지 않는 인식 원본이다.
+- 화면은 구간 요약을 그리고, 소제목은 수정 모드에서만 보인다. 검토 안내(diagnostics `title_scope`·`semantic_boundaries`)는 이 파이프라인이 만들지 않으므로 보이지 않는다.
 
 검증(2026-11-01): 모델 대역 단위·계약 테스트(`test_analysis_topics`·`test_analysis_projection`·`test_analysis_chapters_only`·`test_analysis` 등) 통과. 실제 Qwen3.5-4B 스모크(`tests/run_analysis_smoke.py`, 합성 안전교육 자막 5줄·170초, 이 PC 16스레드): 완료 106초, 호출 4회(PLAN 1 + LABEL 3, 28·21·23·21초), prompt 1,698·completion 415 토큰, peak RSS 5.25GB. PLAN이 인용한 anchor 3개("작업 전에는 안전모와…", "이제 사고 발생 시 대응 절차를", "마지막으로 작업 후 정리입니다.")가 모두 실제 주제 전환 줄과 일치해 목차 3개(0~50초·70~125초·130~170초)가 자막 시작에 놓였고, 제목·소제목 3개·구간 요약이 모두 한국어로 채워졌다(결과는 `.state/analysis-smoke.json`, 호출 기록 `.state/analysis-smoke-qwen35-4b-q4-calls.jsonl`). 실영상 판정 기준(실행 전 정의): anchor 매칭률(로그) 80% 이상, 구간 수가 권장 범위 안, km101 구조가 reference 파일과 동일, 호출 수·소요 시간 기록.
 
@@ -382,7 +392,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **생성 방식:** 목차별 "제목 + 구간 요약" 목록과 영상 길이를 한 번에 넣어 전체 요약(200~500자 한 문단)과 태그 5~10개를 JSON 스키마로 받는다(reference `Summarizer` cascade 모드, 사용자 확정 2026-11-01). 요청은 1회다. 전문 전체를 넣는 direct 모드는 20분 넘는 영상에서 문맥을 넘어 쓰지 않는다.
 - **목차가 많아 한 번에 안 들어갈 때(2026-11-02):** 실패하거나 구간 요약을 자르지 않고 2단계로 한다. 목차를 시간 순서 묶음(한도에 드는 만큼)으로 나눠 같은 지시문으로 부분 요약·태그를 받고, `MERGE_INSTRUCTION` 으로 부분 요약(시각 범위 포함)과 부분 태그 후보를 넣어 최종 요약·태그를 받는다. 진단 `mode='reference_cascade_two_stage'`, `group_count`, `generation_calls`(묶음 수 + 1). 목차 하나도 안 들어갈 때만 `SUMMARY_INPUT_TOO_LONG`. 한 번에 들어가는 영상은 예전과 같은 1회 호출이라 요약 지문이 바뀌지 않는다.
 - **결과:** `summary`(문단), `tags`(키워드 목록, 중복·공백 제거), `diagnostics`(chapter_hash·문장 수·토큰 수 등). km101의 `summary_all_text`/`summary`와 `tag_all_text`/`tag_text`가 된다.
-- **한계:** 요약은 구간 요약에서만 만들어지므로 자막을 고쳐 저장한 뒤에는 목차를 갱신해야 고친 문구가 반영된다. 내용 검증기는 없다(형식만 검사). 영어 요약·영어 태그는 만들지 않는다.
+- **한계:** 요약은 구간 요약에서만 만들어진다. 문구만 고친 자막 저장은 요약을 낡게 하지 않으므로(7.1 '수정과 신선도'), 고친 내용을 요약에 넣으려면 수정 모드에서 요약을 직접 고친다. 내용 검증기는 없다(형식만 검사). 영어 요약·영어 태그는 만들지 않는다.
 - **체크포인트:** 요청이 하나뿐이라 캐시가 없다. 지문·자막·목차 해시가 다른 체크포인트는 거부한다.
 - 이전(v7) 목차별 내부 요약 → 계층 축약 방식은 2026-11-01에 삭제했다(Git 이력, [docs/history](history/INDEX.md)).
 - **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다.
@@ -407,6 +417,11 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 
 ### 8.2 최근 결과
 - **관측 (2026-11-03, 전체 감사 15~18번 수정 뒤):** 이 변경만 HEAD 에 얹은 깨끗한 사본에서 Python unittest 701개 통과(skipped 3), ruff 0.17.3 통과. 같은 폴더에 다른 세션의 목차·요약 수정이 진행 중이라 임시 worktree 에서 돌렸다. 실제 4시간 영상으로 인식 시작 시간이 줄었는지는 재지 않았고, GitHub CI 결과는 푸시 뒤 확인해야 한다.
+- **관측 (2026-11-03, 문구 수정 후 목차·요약 유지 + 수정 모드의 목차·요약 수동 편집 뒤):**
+  - 판정 기준(실행 전 정의): ① 문구만 고친 저장 뒤 목차·요약이 current이고 다운로드가 200 ② 시각을 바꾼 구조 저장은 stale·409 ③ 수정 저장 뒤 km101에 고친 제목·전체 요약·태그와 지금 저장본 대본이 들어감 ④ 결과 ID 불일치·목차 ID 불일치·생성 중 저장은 409, 빈 제목은 400 ⑤ 화면에서 `수정`을 누르면 패널이 열리고 `aria-expanded=true`, 저장 뒤 '갱신 필요'가 없음.
+  - Python unittest 703개 중 702개 통과(skipped 3). ①~④는 `test_analysis.py`의 `test_text_only_save_keeps_result_and_exports_saved_text`·`test_timing_edit_marks_stale_and_blocks_export`, `test_summary.py`의 `test_text_only_save_keeps_summary_current`·`test_overview_edit_*`, `test_video_workflow.py`의 `test_text_only_save_keeps_completion`이 고정한다. 실패 1건 `test_whitebox_core_config.test_invalid_numeric_env_fails_fast_at_import`는 PowerShell에서 띄운 하위 프로세스의 한글 stderr를 cp949로 못 읽는 문제로, Git Bash에서는 통과했다(이번 변경과 무관). Node 단위 6개, ruff 통과.
+  - Playwright `whitebox`·`whitebox-frontend` 66개 중 63개 통과. ⑤는 `whitebox-chapters.spec.cjs`(실제 서버: 자막 한 줄·목차 제목·전체 요약·태그를 고쳐 저장 → '준비 완료' 유지)와 `whitebox-frontend.spec.cjs` 목차 패널 검사가 고정한다. 실패한 `theme switch mid-action`(라이트·다크)은 이번 화면 변경을 빼고 돌려도 같은 자리(파형 그림 로딩 시점)에서 실패했고, `review rendering`·`whitebox-editor` 1건은 다시 돌리면 통과하는 시간 의존 실패다.
+  - 실제 앱·실제 모델로 만든 목차에서의 수동 확인은 하지 않았다.
 - **관측 (2026-11-03, 전체 감사 7~14번 수정 뒤):** 이 변경만 올린 깨끗한 사본에서 Python unittest 699개 통과(skipped 3), ruff 통과. 같은 폴더의 다른 작업(목차·요약 갱신 필요 판정 수정 중)이 섞인 상태에서는 그쪽 테스트 10개가 실패해, HEAD 에 이 변경만 얹은 임시 worktree 에서 다시 돌렸다. 이 PC에서 서버가 없을 때 기존 서버 찾기는 0.0초(전에는 포트당 약 0.8초 × 21). PowerShell 5.1 에서 ruff 없는 경우 건너뜀을 재현·확인했다. Rocky 실제 실행(프로세스 그룹 정리)과 실제 모델·영상의 목차 비교는 하지 않았다.
 - **관측 (2026-11-03, 전체 감사 1~6번 수정 뒤):** Python unittest 694개 통과(skipped 3, `discover -s tests -p "test_*.py"`). 고친 6건마다 회귀 테스트를 더했다(8.3). snap 뒤 제목 재검사와 Harrier 재다운로드 테스트는 고치기 전 코드에서 실패함을 확인했다. 실제 모델·실제 영상으로는 다시 돌려 보지 않았다.
 - **관측 (2026-11-03, AI 분석 JSON 파일 이름을 `<영상 이름>.json`으로 바꾼 뒤):** Python 목차·요약 관련 unittest 131개 통과(`discover -p "test_*analysis*.py"`). 단일 다운로드가 `.analysis.json`이 아니라 km101 파일(BOM 포함)을 내주고 이름에 `km101`이 없는지 단언을 더했다(`test_km101_download_uses_immutable_source_in_reference_format`). Playwright whitebox-batch 의 목차 묶음 ZIP 검사(영상마다 '<이름>.json' 2개 확인)는 라이트·다크 통과. 같은 프로젝트의 review 묶음 검사 2건은 MP4 버튼이 꺼져 실패했다. 이 PC에 libass FFmpeg(SUBTITLE_FFMPEG)가 없어서이며 JSON 이름 변경과 상관없다. 이미 내려받은 옛 이름 파일은 그대로다.
@@ -625,7 +640,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
   - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
   - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
   - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
-- **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 화면에 소제목·구간 요약 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
+- **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 보기 모드의 소제목·태그 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
   - 코드 정독 결과와 결정 목록: [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md)(reference 사양), [BANGUL_PIPELINE_ANALYSIS_20261101](history/BANGUL_PIPELINE_ANALYSIS_20261101.md)(현재 구현·테스트 기준선), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md)(목표 JSON 필드 표), [PORT_GAP_ANALYSIS_20261101](history/PORT_GAP_ANALYSIS_20261101.md)(단계 매핑·제약 차이·결정 목록·이식 지시 초안).

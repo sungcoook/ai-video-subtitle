@@ -13,6 +13,8 @@
  * 다른 파일과의 연결 (window.WholeSummaryUI, app.js·analysis.js 뒤에 로드):
  *   sync() - analysis.js paint가 끝에 부른다(선택 영상·revision이 바뀌면 상태를 비우고 다시 불러옴).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
+ *   current() - 지금 보여 주는 요약 결과({summary, tags}) 또는 null. analysis.js beginEdit이 수정 초안을 만들 때 쓴다.
+ * 수정 모드(state.overviewDraft.summary가 있을 때)에는 요약 글 대신 전체 요약·태그(쉼표 구분) 입력칸을 그린다.
  */
 'use strict';
 window.WholeSummaryUI = (() => {
@@ -26,19 +28,26 @@ window.WholeSummaryUI = (() => {
   let loading = false; // 생성·취소 요청 중
   let error = ''; // 요청 실패 문구(서버 상태의 error와 별개)
   const busy = () => ['queued', 'running'].includes(data?.status);
+  /** 요약이 있고, 지금 선택·표시 중인 영상의 현재 저장 revision으로 확인한 것일 때만 참. */
+  const ready = () => Boolean(data?.available && selected === state.selected && state.result?.job.id === selected && data.source_revision === revision && state.batch?.jobs.find(item => item.id === selected)?.revision === revision);
+  let editor = null; // 수정 모드의 요약 입력칸 묶음(.summary-edit). 수정이 끝나면 지운다.
 
   // ─── 화면 그리기 ───
 
-  /**
-   * 요약 패널 전체를 지금 상태로 다시 그린다.
-   * ready: 요약이 있고, 지금 선택·표시 중인 영상의 현재 저장 revision으로 만든 것일 때만 참.
-   */
+  /** 수정 모드의 전체 요약·태그 입력칸. 입력은 state.overviewDraft.summary에 바로 쓴다. */
+  function summaryEditor(draft) {
+    const box = node('div', 'summary-edit');
+    box.append(overviewField('전체 요약', 'textarea', draft.summary, value => { draft.summary = value; }),
+      overviewField('태그 (쉼표로 구분)', 'input', draft.tags, value => { draft.tags = value; }));
+    return box;
+  }
+
+  /** 요약 패널 전체를 지금 상태로 다시 그린다. */
   function paint() {
     const job = state.batch?.jobs.find(item => item.id === selected);
-    const ready = Boolean(data?.available && selected === state.selected && state.result?.job.id === selected && data.source_revision === revision && job?.revision === revision);
-    const summary = ready ? data.result.summary : null;
-    const stale = data?.freshness === 'stale' || Boolean(data?.available && !ready);
-    $('whole-summary').dataset.ready = String(ready && !stale && !dirty() && !error && !data?.error && data?.status === 'completed' && !data?.blocked_reason);
+    const summary = ready() ? data.result.summary : null;
+    const stale = data?.freshness === 'stale' || Boolean(data?.available && !ready());
+    $('whole-summary').dataset.ready = String(ready() && !stale && !dirty() && !error && !data?.error && data?.status === 'completed' && !data?.blocked_reason);
     const labels = {
       unavailable: '아직 작성된 전체 요약이 없습니다.',
       queued: '전체 요약을 작성할 차례를 기다리고 있습니다.',
@@ -63,13 +72,12 @@ window.WholeSummaryUI = (() => {
       summary: '모든 목차의 내용을 종합해 전체 요약을 작성하고 있습니다.',
       saving: '전체 요약을 저장하고 있습니다.'
     };
-    $('whole-summary-state').textContent = data?.status === 'queued' ? '대기 중' : busy() ? '작성 중' : stale ? '갱신 필요' : summary ? (dirty() ? '저장본 기준 · 미저장 수정 있음' : '준비 완료') : data?.status === 'failed' ? '작성 실패' : data?.status === 'cancelled' ? '취소됨' : '준비 전';
+    $('whole-summary-state').textContent = data?.status === 'queued' ? '대기 중' : busy() ? '작성 중' : stale ? '갱신 필요' : summary ? '준비 완료' : data?.status === 'failed' ? '작성 실패' : data?.status === 'cancelled' ? '취소됨' : '준비 전';
     let status = error || data?.error || (busy() ? phases[data?.phase] : null) || labels[data?.status] || '전체 요약 상태를 확인하고 있습니다.';
     // 일시중지된 작업의 차례 대기는 '기다림'이 아니라 '쉬는 중'으로 알린다(재시작하면 이어서 작성).
     if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) status = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 전체 요약을 이어서 작성합니다.';
     if (data?.status === 'failed' && data?.request_config_current === false && !error) status = '이전 요약 방식에서 실패했습니다. 새 전체 요약 방식으로 다시 생성해주세요.';
     if (stale) status += ' · 현재 저장본으로 갱신이 필요합니다.';
-    if (dirty()) status += ' · 저장되지 않은 자막 수정은 반영되지 않습니다.';
     if (data?.blocked_reason === 'CONFIG_CHANGED') status = '요약 설정이 바뀌었습니다. 진행 중인 요약을 취소한 뒤 다시 요청해주세요.';
     if (data?.blocked_reason === 'CHAPTERS_REQUIRED') status = '목차와 제목이 준비되면 전체 요약을 작성합니다.';
     // F10: 요청 오류일 때는 이전 응답의 자원 사유를 덧붙이지 않는다
@@ -79,9 +87,19 @@ window.WholeSummaryUI = (() => {
     const content = summary || '전체 자막을 바탕으로 요약하며, 작성 중에도 목차와 자막을 확인할 수 있습니다.';
     // 같은 글이면 다시 넣지 않는다(읽던 위치·선택 영역 유지).
     if ($('whole-summary-content').textContent !== content) $('whole-summary-content').textContent = content;
+    // 수정 모드: 요약 글을 숨기고 입력칸을 둔다(한 번만 만들어 입력 중 다시 그리지 않는다).
+    const draft = state.editing && summary !== null && !window.SegmentEditor?.structureChanged() ? state.overviewDraft?.summary : null;
+    if (draft && !editor) {
+      editor = summaryEditor(draft);
+      $('whole-summary-content').after(editor);
+    } else if (!draft && editor) {
+      editor.remove();
+      editor = null;
+    }
+    $('whole-summary-content').hidden = Boolean(editor);
     const generate = $('summary-generate');
-    generate.disabled = loading || busy() || job?.state !== 'completed' || state.result?.job.id !== selected || state.busy || Boolean(data?.resource && !data.resource.available) || (ready && data?.status === 'completed');
-    generate.textContent = stale ? '전체 요약 갱신' : data?.status === 'failed' || data?.status === 'cancelled' ? '전체 요약 다시 시도' : ready ? '전체 요약 준비됨' : '전체 요약 생성';
+    generate.disabled = loading || busy() || job?.state !== 'completed' || state.result?.job.id !== selected || state.busy || Boolean(data?.resource && !data.resource.available) || (ready() && data?.status === 'completed');
+    generate.textContent = stale ? '전체 요약 갱신' : data?.status === 'failed' || data?.status === 'cancelled' ? '전체 요약 다시 시도' : ready() ? '전체 요약 준비됨' : '전체 요약 생성';
     $('summary-cancel').hidden = !busy();
     $('summary-cancel').disabled = loading;
   }
@@ -178,5 +196,5 @@ window.WholeSummaryUI = (() => {
     version++;
   });
 
-  return { sync, refresh };
+  return { sync, refresh, current: () => ready() ? data.result : null };
 })();

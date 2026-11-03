@@ -1095,8 +1095,12 @@ class AnalysisDownloadTests(AppCase):
         bid, ids = self.batch(('a.mp4', 'b.mp4', 'c.mp4'), complete=(0, 1, 2))
         self.generate(ids[0])
         self.generate(ids[1])
-        row = self.store.result(ids[1])['segments'][0]
-        self.store.save(ids[1], 0, [{'id': row['id'], 'text': '바뀐 자막'}])
+        # 문구만 고친 저장은 목차를 낡게 하지 않으므로, 줄 시각을 바꿔(구조 편집) 갱신 필요를 만든다.
+        rows = self.store.result(ids[1])['segments']
+        edits = [dict(id=row['id'], start=row['start'], end=row['end'], text=row['saved_text'], source_ids=[row['id']])
+                 for row in rows]
+        edits[0]['end'] = round(rows[0]['start'] + (rows[0]['end'] - rows[0]['start']) / 2, 3)
+        self.store.save(ids[1], 0, [], edits)
         plan = self.plan(bid, 'analysis').json()
         self.assertEqual(plan['available'], 1)
         self.assertEqual(sorted(e['reason'] for e in plan['excluded']), ['목차 갱신 필요', '목차 준비 안 됨'])

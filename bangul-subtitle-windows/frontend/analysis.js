@@ -21,6 +21,8 @@
  *   sync() - generation-controls.js updateControls가 끝에 부른다(선택 영상·결과가 바뀌었는지 확인).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
  *   rendered() - transcript.js renderResult가 자막 목록을 다시 그린 뒤 부른다(목차 제목을 다시 끼워 넣음).
+ *   beginEdit() - 수정 버튼(transcript.js)이 부른다. 목차·전체 요약 초안(state.overviewDraft)을 채우고 패널을 연다.
+ *     수정 중에는 목차마다 제목·소제목·구간 요약 입력칸을 그린다(저장은 transcript.js save가 PUT …/overview로).
  *   paint 끝에서 window.WholeSummaryUI.sync()를 부른다.
  *   쓰는 전역: state, api, node, timecode, dirty, toast, triggerDownload, setDownloadMenu,
  *     ReviewPlayer.seek(video-review.js), window.SegmentEditor.structureChanged(), window.ServerControl.
@@ -72,6 +74,21 @@ window.AnalysisUI = (() => {
     overviewState();
   }
 
+  /**
+   * 수정 모드 시작: 지금 목차(와 준비된 전체 요약)로 초안을 만들고 패널을 연다.
+   * 목차가 준비되지 않았으면 초안 없이 패널만 연다(상태 문구만 보이고 고칠 칸은 없다).
+   */
+  function beginEdit() {
+    const summary = window.WholeSummaryUI?.current();
+    state.overviewDraft = ready() ? {
+      analysisId: data.result.analysis_id,
+      chapters: data.result.chapters.map(chapter => ({id: chapter.id, title: chapter.title, subtitle: [...(chapter.subtitle || [])], summary: chapter.summary || ''})),
+      summary: summary ? {summary: summary.summary, tags: (summary.tags || []).join(', ')} : null
+    } : null;
+    if (state.overviewDraft) state.overviewDraft.original = JSON.stringify(overviewPayload());
+    if (overview.hidden && !toggle.disabled) toggleOverview();
+  }
+
   // ─── 준비 상태 판단 ───
 
   const busy = () => ['queued', 'running'].includes(data?.status);
@@ -93,6 +110,17 @@ window.AnalysisUI = (() => {
   }
 
   // ─── 목차 그리기 ───
+
+  /** 수정 모드에서 목차 하나의 제목·소제목(한 줄에 하나)·구간 요약 입력칸. 입력은 초안(draft)에 바로 쓴다. */
+  function chapterEditor(draft) {
+    const box = node('div', 'chapter-edit');
+    const title = overviewField('제목', 'input', draft.title, value => { draft.title = value; });
+    title.querySelector('input').maxLength = 80;
+    box.append(title,
+      overviewField('소제목 (한 줄에 하나)', 'textarea', draft.subtitle.join('\n'), value => { draft.subtitle = value.split('\n'); }),
+      overviewField('구간 요약', 'textarea', draft.summary, value => { draft.summary = value; }));
+    return box;
+  }
 
   /** 목차 이동 버튼(시각 + 제목). 검토 안내가 있으면 title·aria-label에 붙인다. 구간 구조를 바꾼 중에는 막는다. */
   function chapterButton(chapter) {
@@ -172,7 +200,7 @@ window.AnalysisUI = (() => {
       chapters: '각 목차의 제목을 작성하고 있습니다.',
       validating: '분석 결과를 검증하고 있습니다.'
     };
-    $('analysis-status').textContent = (error || data?.error || phases[data?.phase] || labels[data?.status] || '목차 상태를 확인하고 있습니다.') + (data?.freshness === 'stale' ? ' · 저장 자막이 바뀌어 갱신이 필요합니다.' : '') + (structureChanged ? ' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.' : dirty() ? ' · 저장되지 않은 자막 수정은 반영되지 않습니다.' : '');
+    $('analysis-status').textContent = (error || data?.error || phases[data?.phase] || labels[data?.status] || '목차 상태를 확인하고 있습니다.') + (data?.freshness === 'stale' ? ' · 저장 자막이 바뀌어 갱신이 필요합니다.' : '') + (structureChanged ? ' · 구간이나 시간을 수정했습니다. 저장 후 목차를 갱신해주세요.' : '');
     // 일시중지된 작업의 차례 대기는 '쉬는 중'으로 알린다(재시작하면 이어서 생성).
     if (data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state)) $('analysis-status').textContent = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 목차를 이어서 만듭니다.';
     $('analysis-status').classList.toggle('error', Boolean(error || data?.error));
@@ -201,16 +229,19 @@ window.AnalysisUI = (() => {
     $('analysis-resource').textContent = data?.resource && !data.resource.available ? data.resource.reason : '';
 
     // ── 4. 목차 목록: 시각·제목 이동 버튼 아래에 목차별 요약 (내용이 같으면 다시 만들지 않음) ──
+    //   수정 모드에서는 요약 글 대신 입력칸을 그린다. 입력 중 다시 그리지 않도록 초안 내용은 signature에 넣지 않는다.
     const list = $('chapter-list');
-    const signature = available ? JSON.stringify([data.result.analysis_id, data.result.chapters, structureChanged]) : '';
+    const draft = state.editing && available && !structureChanged && state.overviewDraft?.analysisId === data.result.analysis_id ? state.overviewDraft : null;
+    const signature = available ? JSON.stringify([data.result.analysis_id, data.result.chapters, structureChanged, Boolean(draft)]) : '';
     if (list.dataset.analysis !== signature) {
       list.dataset.analysis = signature;
       list.replaceChildren();
-      for (const chapter of available ? data.result.chapters : []) {
+      for (const [index, chapter] of (available ? data.result.chapters : []).entries()) {
         const row = node('li', 'chapter-item');
         row.append(chapterButton(chapter));
         // 요약은 이동 버튼 밖의 글로 둔다(버튼 이름이 길어지지 않고, 글을 골라 복사할 수 있게).
-        if (chapter.summary) row.append(node('p', 'chapter-summary', chapter.summary));
+        if (draft) row.append(chapterEditor(draft.chapters[index]));
+        else if (chapter.summary) row.append(node('p', 'chapter-summary', chapter.summary));
         list.append(row);
       }
     }
@@ -274,13 +305,18 @@ window.AnalysisUI = (() => {
   }
 
   /**
-   * 선택 영상이나 revision이 바뀌었으면 상태·미뤄 둔 이동·패널을 모두 비우고 다시 불러온다. 그다음 다시 그린다.
-   * 다른 영상으로 바꾸면 열려 있던 목차/요약 패널을 닫는다.
+   * 선택 영상이나 revision이 바뀌었으면 상태·미뤄 둔 이동을 모두 비우고 다시 불러온다. 그다음 다시 그린다.
+   * 다른 영상으로 바꾸면 열려 있던 목차/요약 패널을 닫는다. 같은 영상의 저장(revision 변경)은 패널을 열어 둔다
+   *   (자막과 목차를 함께 고쳐 저장하는 중에 패널이 닫히지 않게).
    */
   function sync() {
     const id = state.selected || null;
     const currentRevision = state.result?.job.id === id ? state.result.job.revision : null;
     if (id !== selected || currentRevision !== revision) {
+      if (id !== selected) {
+        overview.hidden = true;
+        overviewState();
+      }
       selected = id;
       revision = currentRevision;
       data = null;
@@ -288,8 +324,6 @@ window.AnalysisUI = (() => {
       pending = null;
       requestVersion++;
       clearTimeout(timer);
-      overview.hidden = true;
-      overviewState();
       $('chapter-list').replaceChildren();
       $('chapter-list').dataset.analysis = '';
       if (id) refresh();
@@ -422,6 +456,7 @@ window.AnalysisUI = (() => {
   return {
     sync,
     refresh,
-    rendered
+    rendered,
+    beginEdit
   };
 })();

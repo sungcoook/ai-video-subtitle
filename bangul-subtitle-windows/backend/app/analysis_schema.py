@@ -169,6 +169,31 @@ def source_hash(segments):
     return hashlib.sha256(canonical_json(content).encode('utf-8')).hexdigest()
 
 
+def layout_hash(segments):
+    """자막 구성(ID·정수 ms 시각·빈 줄 여부)만의 SHA256. 문구만 고친 저장은 이 값을 바꾸지 않는다."""
+    content = [{'id': segment.id, 'start_ms': segment.start_ms, 'end_ms': segment.end_ms,
+                'blank': not segment.text.strip()} for segment in segments]
+    return hashlib.sha256(canonical_json(content).encode('utf-8')).hexdigest()
+
+
+def layout_matches(db, job_id, revision, snapshot):
+    """revision 의 고정 입력(snapshot)으로 만든 목차·요약이 지금 자막에도 맞는가.
+
+    문구만 고친 저장은 맞다(목차 경계는 자막 ID 로 묶여 있다). 영상·줄 ID·시각·빈 줄이 다르면 아니다.
+    같은 revision 이면 읽지 않고 참이다. db 는 트랜잭션 안이어야 한다(capture_source).
+    """
+    job = db.execute('SELECT revision FROM jobs WHERE id=?', (job_id,)).fetchone()
+    if job is None:
+        return False
+    if job['revision'] == revision:
+        return True
+    try:
+        frozen, now = validate_source(snapshot), capture_source(db, job_id)
+    except SourceContractError:
+        return False
+    return frozen.media == now.media and layout_hash(frozen.segments) == layout_hash(now.segments)
+
+
 def snapshot_hash(snapshot):
     """고정 입력 전체(영상 정보·자막·원본 인식)의 SHA256. 요청·실행·결과의 snapshot_hash 다."""
     snapshot = validate_source(snapshot)

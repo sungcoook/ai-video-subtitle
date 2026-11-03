@@ -90,6 +90,32 @@ class SaveBody(BaseModel):
     segments: list[SegmentEdit] | None = Field(default=None, min_length=1, max_length=100000)
 
 
+# PUT /api/videos/{id}/overview 의 목차 한 개. id 는 결과의 chapter-001… 이고 시각·소유 범위는 고칠 수 없다.
+class ChapterEdit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str
+    title: str = Field(max_length=80)
+    subtitle: list[str] = Field(max_length=20)
+    summary: str = Field(max_length=10000)
+
+
+# PUT /api/videos/{id}/overview 의 전체 요약. tags 는 키워드 목록이다.
+class SummaryEdit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    summary: str = Field(max_length=10000)
+    tags: list[str] = Field(max_length=30)
+
+
+# PUT /api/videos/{id}/overview (목차·전체 요약 수동 수정)
+#   analysis_run_id: 화면이 불러온 목차 결과의 analysis_id. 지금 결과와 다르면 409(그사이 다시 생성됨).
+#   chapters: 결과의 모든 목차를 같은 순서로. summary: 현재 전체 요약이 있을 때만 보낸다.
+class OverviewBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    analysis_run_id: str
+    chapters: list[ChapterEdit] = Field(min_length=1, max_length=1000)
+    summary: SummaryEdit | None = None
+
+
 # POST /api/videos/{id}/render (자막 입힌 MP4)
 class RenderBody(BaseModel):
     model_config = ConfigDict(extra='forbid')

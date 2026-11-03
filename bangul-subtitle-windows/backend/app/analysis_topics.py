@@ -73,12 +73,13 @@ def settle_title(chapter, by_id, number):
     return '구간'
 
 
-def validate_new_chapters(chapters, source):
+def validate_new_chapters(chapters, source, edited=False):
     """새로 만든(또는 체크포인트에서 읽은) 목차의 형식·소유권·제목 근거를 검사한다.
 
-    호출: analyze, analysis_compat.assemble
+    호출: analyze, analysis_compat.assemble·validate_result
     규칙: id 는 chapter-001 부터 연속, 필드는 정확히 CHAPTER_FIELDS, 제목 1~80자 한국어, 소제목은 문자열 목록,
           요약은 문자열, 제목의 숫자·한자가 소유 자막에 있을 것, 전체 소유권이 원문과 일치할 것.
+          edited=True(사용자가 고친 목차)면 제목 근거·한국어 검사는 하지 않는다. 사람이 쓴 숫자·한자는 허용한다.
     실패: PARTITION_INVALID 등 409 DomainError.
     """
     if not isinstance(chapters, list) or not chapters:
@@ -95,9 +96,10 @@ def validate_new_chapters(chapters, source):
             fail('PARTITION_INVALID', '목차 제목·소유 범위 형식이 올바르지 않습니다.')
         if any(segment_id not in source_rows for segment_id in chapter['owned_segment_ids']):
             fail('PARTITION_INVALID', '목차가 원본에 없는 ID를 참조합니다.')
-        rows = {segment_id: source_rows[segment_id] for segment_id in chapter['owned_segment_ids']}
-        check_evidence(chapter['title'], list(rows), rows)
-        korean(chapter['title'], list(rows.values()))
+        if not edited:
+            rows = {segment_id: source_rows[segment_id] for segment_id in chapter['owned_segment_ids']}
+            check_evidence(chapter['title'], list(rows), rows)
+            korean(chapter['title'], list(rows.values()))
     validate_coverage(chapters, source.segments)
 
 

@@ -12,11 +12,12 @@ import json
 import time
 from pathlib import PurePath
 
-from .analysis_schema import (Km101Projection, render_original_scripts, render_saved_scripts, snapshot_hash,
-                              source_hash, validate_source)
+from .analysis_schema import (Km101Projection, capture_source, render_original_scripts, render_saved_scripts,
+                              snapshot_hash, source_hash, validate_source)
 from .analysis_validation import closed, fail
 
 SCHEMA_VERSION = 5  # anchor 목차(제목·소제목·구간 요약) 결과 형식. analysis_status.CURRENT_SCHEMA 와 같아야 한다.
+USER_EDITED = 'user_edited'  # 사용자가 제목·소제목·구간 요약을 고친 결과의 review_status(생성 직후는 automatic_draft)
 
 
 def validate_result(result, source):
@@ -33,7 +34,7 @@ def validate_result(result, source):
             or result.get('source_revision') != source.source_revision
             or result.get('media') != source.media.model_dump(mode='json', exclude={'job_id'})):
         fail('RESULT_SOURCE_MISMATCH', '분석 결과와 고정 입력이 일치하지 않습니다.')
-    validate_new_chapters(result.get('chapters'), source)
+    validate_new_chapters(result.get('chapters'), source, edited=result.get('review_status') == USER_EDITED)
     if (result.get('analysis_kind') != ANALYSIS_KIND
             or any(key in result for key in ('summary', 'summary_evidence', 'keywords', 'tags'))):
         fail('RESULT_INVALID', '목차 결과에 전체 요약 또는 키워드를 포함할 수 없습니다.')
@@ -60,10 +61,12 @@ def km101_clock(ms):
     return f'{hours:02}:{minutes:02}:{seconds:02}'
 
 
-def km101(result, source, summary=None):
+def km101(result, source, summary=None, saved=None):
     """결과와 고정 입력으로 km101 JSON 을 만든다.
 
     입력: summary - summary_runs 의 현재 결과 dict({'summary', 'tags', ...}) 또는 None
+          saved   - 수정 대본(*_correction)을 만들 지금 저장본. None 이면 고정 입력(source)으로 만든다.
+                    목차를 만든 뒤 문구만 고친 저장도 최종 JSON 에 들어가야 하기 때문이다.
     출력 local[0] 의 내용(순서는 km101.json 과 같다):
       contents_text / timeline_text : 목차 제목·소제목·구간 요약과 시작·끝 시각(초)
       input_key / input_name / tag_text / 대본 4종 / summary / ko2en 3종("")
@@ -72,7 +75,7 @@ def km101(result, source, summary=None):
         fail('SCHEMA_UPGRADE_REQUIRED', 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
     source = validate_result(result, source)
     original_srt, original_full = render_original_scripts(source)
-    saved_srt, saved_full = render_saved_scripts(source)
+    saved_srt, saved_full = render_saved_scripts(saved or source)
     whole = str((summary or {}).get('summary', '') or '')
     tags = [str(tag) for tag in (summary or {}).get('tags', []) if str(tag).strip()]
     contents, timeline = [], []
@@ -107,10 +110,14 @@ def current_summary(db, result):
 
 
 def saved_km101(db, result):
-    """DB에 저장된 결과의 고정 입력과 현재 요약을 찾아 km101 JSON 을 만든다(다운로드용)."""
+    """DB에 저장된 결과의 고정 입력과 현재 요약을 찾아 km101 JSON 을 만든다(다운로드용).
+
+    수정 대본은 지금 저장본으로 만든다(analysis_status.current 가 구성이 같음을 이미 확인했다).
+    """
     if result.get('schema_version') != SCHEMA_VERSION:
         fail('SCHEMA_UPGRADE_REQUIRED', 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
     row = db.execute('SELECT source_snapshot FROM analysis_requests WHERE id=?', (result['request_id'],)).fetchone()
     if row is None:
         fail('SNAPSHOT_INVALID', '분석 기준 입력을 찾을 수 없습니다. 다시 생성해주세요.')
-    return km101(result, validate_source(row['source_snapshot']), current_summary(db, result))
+    source = validate_source(row['source_snapshot'])
+    return km101(result, source, current_summary(db, result), capture_source(db, source.media.job_id))

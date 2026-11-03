@@ -1809,8 +1809,15 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#overview-toggle').click();
       await page.locator('#overview-toggle').click();
       await expect(page.locator('#overview')).toBeHidden();
-      await page.locator('#edit').click(); // 코드로 토글하면 textarea 초점이 남고, 포인터 클릭은 토글 버튼에 초점을 준다.
+      // 수정을 누르면 목차/요약 패널이 함께 열리고 '목차/요약' 버튼이 눌린 상태다. 목차마다 입력칸이 생긴다.
+      await page.locator('#edit').click();
+      await expect(page.locator('#overview')).toBeVisible();
+      await expect(page.locator('#overview-toggle')).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('#chapter-list .chapter-edit')).toHaveCount(3);
+      // 코드로 토글하면 textarea 초점이 남고, 포인터 클릭은 토글 버튼에 초점을 준다.
       await page.locator('.segment textarea').nth(3).focus();
+      await page.evaluate(() => document.querySelector('#overview-toggle').click());
+      await expect(page.locator('#overview')).toBeHidden();
       await page.evaluate(() => document.querySelector('#overview-toggle').click());
       await page.locator('#overview .overview-close').click();
       expect(await page.evaluate(() => document.activeElement.matches('.segment textarea'))).toBe(true);
@@ -2139,8 +2146,9 @@ for (const theme of ['light', 'dark']) {
       await expect(button).toBeDisabled();
       await page.locator('#edit').click();
       await page.locator('.segment textarea').first().fill('요약 화면의 미저장 수정');
-      await expect(badge).toHaveText('저장본 기준 · 미저장 수정 있음');
-      await expect(status).toContainText('저장되지 않은 자막 수정은 반영되지 않습니다');
+      // 문구만 고친 자막 초안은 요약을 낡게 하지 않으므로 '준비 완료' 그대로다.
+      await expect(badge).toHaveText('준비 완료');
+      await expect(status).not.toContainText('저장되지 않은 자막 수정은 반영되지 않습니다');
       page.__dialog = d => d.accept();
       await page.locator('#cancel').click();
       await set({

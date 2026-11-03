@@ -148,11 +148,26 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(first['result']['analysis_id'], second['result']['analysis_id'])
         self.assertEqual(calls, self.manager.model.calls)
 
-    def test_saved_edit_marks_stale_and_blocks_export(self):
-        """자막 저장 후 결과는 stale·다운로드 409, 다시 만들면 revision 1 결과가 하나 더 생긴다."""
+    def test_text_only_save_keeps_result_and_exports_saved_text(self):
+        """문구만 고친 저장은 목차를 그대로 두고, km101 수정 대본은 지금 저장본이다."""
         old = self.generate()['result']
         row = self.store.result('a')['segments'][0]
         self.store.save('a', 0, [{'id': row['id'], 'text': '작업 전 보호구를 확인합니다.'}])
+        state = self.client.get('/api/videos/a/analysis').json()
+        self.assertEqual((state['status'], state['freshness']), ('completed', 'current'))
+        self.assertEqual(state['result']['analysis_id'], old['analysis_id'])
+        km101 = self.client.get('/api/videos/a/analysis/download?format=km101')
+        self.assertEqual(km101.status_code, 200)
+        self.assertIn('작업 전 보호구를 확인합니다.', km101.json()['local'][0]['full_script_correction'])
+
+    def test_timing_edit_marks_stale_and_blocks_export(self):
+        """줄 시각을 바꾸면(구조 편집) stale·다운로드 409, 다시 만들면 revision 1 결과가 하나 더 생긴다."""
+        old = self.generate()['result']
+        rows = self.store.result('a')['segments']
+        edits = [dict(id=row['id'], start=row['start'], end=row['end'], text=row['saved_text'], source_ids=[row['id']])
+                 for row in rows]
+        edits[0]['end'] = round(rows[0]['start'] + (rows[0]['end'] - rows[0]['start']) / 2, 3)
+        self.store.save('a', 0, [], edits)
         state = self.client.get('/api/videos/a/analysis').json()
         self.assertEqual(state['status'], 'stale')
         self.assertIsNone(state['result'])
@@ -173,8 +188,8 @@ class AnalysisTests(unittest.TestCase):
         new = self.generate()['result']
         self.assertNotEqual(old['analysis_id'], new['analysis_id'])
 
-    def test_revision_change_during_generation_preserves_completed_stale_snapshot(self):
-        """생성 도중 사용자가 저장하면 결과는 revision 0 으로 완료되고 stale, 저장한 자막은 그대로다."""
+    def test_text_save_during_generation_keeps_completed_result_current(self):
+        """생성 도중 문구만 저장하면 결과는 revision 0 으로 완료되고 그대로 현재 결과다. 저장한 자막도 그대로다."""
         original = self.manager.model.generate
 
         def changed(*args):
@@ -187,8 +202,8 @@ class AnalysisTests(unittest.TestCase):
         self.manager.model.generate = changed
         self.request_and_wait()
         status = self.manager.status('a')
-        self.assertFalse(status['available'])
-        self.assertEqual(status['freshness'], 'stale')
+        self.assertTrue(status['available'])
+        self.assertEqual(status['freshness'], 'current')
         with self.store.connection() as db:
             run = db.execute("SELECT * FROM analysis_runs WHERE job_id='a'").fetchone()
         self.assertEqual(run['state'], 'completed')

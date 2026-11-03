@@ -11,7 +11,7 @@ workflow_status.py - 영상마다 "자막 → 목차 → 요약" 전체 처리�
   2. 영상의 '완료'는 현재 저장 버전의 목차와 요약이 모두 성공했을 때만 센다
      (docs/WORKFLOW_STATUS_20261029.md).
   3. 목차·요약 결과는 다음이 다르면 stale(갱신 필요)이다.
-       - 결과를 만든 자막 revision 이 지금 revision 과 다르다
+       - 결과를 만든 자막과 지금 자막의 구성(줄 ID·시각·빈 줄)이 다르다. 문구만 고친 저장은 그대로 둔다
        - 모델·설정 지문(fingerprint)이 지금 모델과 다르다
        - 요약이 기준으로 삼은 목차(chapter_hash)가 지금 목차와 다르다
 
@@ -27,6 +27,7 @@ phase 이름 (화면이 단계 문구를 고르는 값):
 """
 import json
 
+from .analysis_schema import layout_matches
 from .analysis_topics import fingerprint as chapter_fingerprint
 from .summary_context import chapter_digest
 from .summary_generation import fingerprint as summary_fingerprint
@@ -65,20 +66,21 @@ def snapshot(store, batch, analyses, summaries):
             stages = []
             chapters = None
             if analyses:
-                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,progress,result
-                    FROM analysis_runs WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1''',
+                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,progress,result,
+                    (SELECT source_snapshot FROM analysis_requests WHERE id=r.request_id) AS source_snapshot
+                    FROM analysis_runs r WHERE job_id=? ORDER BY analysis_revision DESC LIMIT 1''',
                                  (job['id'],)).fetchone()
                 pending = db.execute("SELECT blocked_reason FROM analysis_requests WHERE job_id=? "
                                      "AND state='pending' ORDER BY created DESC LIMIT 1",
                                      (job['id'],)).fetchone()
-                stages.append(stage(run, pending, job, chapter_token, 'chapter'))
+                stages.append(stage(run, pending, fresh(db, job, run), chapter_token, 'chapter'))
                 if run and run['state'] == 'completed':
                     chapters = json.loads(run['result']).get('chapters')
             if summaries:
-                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished,result
-                    FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''',
+                run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished,
+                    result,source_snapshot FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''',
                                  (job['id'],)).fetchone()
-                stages.append(stage(run, None, job, summary_token, 'summary'))
+                stages.append(stage(run, None, fresh(db, job, run), summary_token, 'summary'))
                 if run and stages[-1]['state'] == 'completed':
                     # 요약은 만들 때 본 목차의 해시를 저장한다. 목차가 바뀌었으면 요약도 갱신 필요다.
                     binding = json.loads(run['result']).get('diagnostics', {}).get('chapter_hash')
@@ -107,11 +109,16 @@ def snapshot(store, batch, analyses, summaries):
             'workflow_failed': sum(job['workflow_state'] == 'failed' for job in jobs)}
 
 
-def stage(run, pending, job, token, kind):
+def fresh(db, job, run):
+    """run 을 만든 자막이 지금 자막과 구성이 같은가(문구만 고친 저장은 참). run 이 없으면 False."""
+    return bool(run) and layout_matches(db, job['id'], run['source_revision'], run['source_snapshot'])
+
+
+def stage(run, pending, fresh, token, kind):
     """목차 또는 요약 한 단계의 화면 상태를 계산한다.
 
     입력: run - 최신 실행 행(없으면 None), pending - 대기 중 목차 요청 행(요약은 None),
-          job - 영상, token - 지금 모델의 설정 지문, kind - 'chapter' 또는 'summary'
+          fresh - run 이 지금 자막 구성에 맞는가(fresh()), token - 지금 모델의 설정 지문, kind - 'chapter' 또는 'summary'
     출력: {'state', 'phase', 'error', 'finished'}
     """
     state, phase, error, finished = 'unavailable', kind + '_waiting', None, None
@@ -119,8 +126,7 @@ def stage(run, pending, job, token, kind):
     if run:
         state, phase, error = run['state'], run['phase'], run['error']
         finished = run['finished'] if kind == 'summary' else None
-        if state == 'completed' and (run['source_revision'] != job['revision']
-                                     or run['config_fingerprint'] != token):
+        if state == 'completed' and (not fresh or run['config_fingerprint'] != token):
             state = 'stale'
         if 'blocked_reason' in run.keys() and run['blocked_reason']:
             state = 'blocked'

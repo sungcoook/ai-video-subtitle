@@ -221,11 +221,19 @@ class VideoWorkflowTests(unittest.TestCase):
         self.assertTrue(self.analyses.status('a')['available'])
         self.assertEqual(self.events[-1], ('b', 'summary'))
 
-    def test_saved_edit_removes_completion_until_results_are_refreshed(self):
-        """저장하면 a 는 chapter_stale 로 바뀌어 완료 집계에서 빠진다."""
+    def test_text_only_save_keeps_completion(self):
+        """문구만 고친 저장은 a 의 완료를 유지하고, 시각을 바꾸면 chapter_stale 로 바뀌어 완료 집계에서 빠진다."""
         self.worker.batch(self.bid)
         row = self.store.result('a')['segments'][0]
         self.store.save('a', 0, [dict(id=row['id'], text='작업 전에 안전 점검 결과를 기록합니다.')])
+        value = self.snapshot()
+        self.assertEqual(value['workflow_completed'], 2)
+        self.assertEqual(value['jobs'][0]['workflow_phase'], 'completed')
+        rows = self.store.result('a')['segments']
+        edits = [dict(id=item['id'], start=item['start'], end=item['end'], text=item['saved_text'],
+                      source_ids=[item['id']]) for item in rows]
+        edits[0]['end'] = round(rows[0]['start'] + (rows[0]['end'] - rows[0]['start']) / 2, 3)
+        self.store.save('a', 1, [], edits)
         value = self.snapshot()
         self.assertEqual(value['workflow_completed'], 1)
         self.assertEqual(value['jobs'][0]['workflow_phase'], 'chapter_stale')

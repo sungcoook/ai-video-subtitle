@@ -5,6 +5,7 @@ analysis_routes.py - 영상 한 개의 목차·전체 요약 API.
   검토 화면의 목차 카드(frontend/analysis.js)·요약 카드(whole-summary.js)가 부른다.
     GET/POST /api/videos/{id}/analysis (+ /cancel, /download) → Analyses (analysis_service)
     GET/POST /api/videos/{id}/summary  (+ /cancel)            → Summaries (summary_service)
+    PUT      /api/videos/{id}/overview                         → analysis_overview.save (수동 수정)
   결과 단위는 영상 한 개다. 폴더(묶음) 전체를 합친 목차·요약은 만들지 않는다(AGENTS.md).
   토큰·Origin 검사는 main.SecurityGuard 가 모든 요청에 똑같이 건다.
 
@@ -22,6 +23,8 @@ from fastapi.responses import Response
 
 from .analysis_compat import saved_km101
 from .analysis_exports import export_files, safe_stem, single_zip
+from .analysis_overview import save as save_overview
+from .api_models import OverviewBody
 from .analysis_status import current
 from .analysis_topics import fingerprint
 from .errors import DomainError
@@ -88,3 +91,8 @@ def register_analysis_routes(app):
         return Response(content, media_type=mime,
                         headers={'Content-Disposition': "attachment; filename*=UTF-8''"
                                  + quote(filename, safe='')})
+
+    @app.put('/api/videos/{job_id}/overview')
+    def overview_save(job_id: str, body: OverviewBody):
+        """수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그를 저장한다(analysis_overview.save)."""
+        return save_overview(app.state.store, app.state.analyses, app.state.summaries, job_id, body)

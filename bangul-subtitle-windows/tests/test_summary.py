@@ -9,7 +9,8 @@ test_summary.py - 영상 한 개의 전체 요약(summary_generation·summary_se
   4. 취소 검사는 첫 단계에서도 동작한다.
 무엇을 고정하나(서비스, SummaryServiceTests):
   5. STT 완료 트랜잭션에서 요약 요청이 함께 등록되고, 요약 모델은 목차 모델과 다른 객체다.
-  6. 저장·제목 변경·소유 구간 변경은 요약을 stale 로 만들고 묶음의 workflow_completed 도 0 이 된다.
+  6. 제목 변경·소유 구간 변경은 요약을 stale 로 만들고 묶음의 workflow_completed 도 0 이 된다.
+     문구만 고친 자막 저장은 요약을 그대로 둔다. 수정 모드의 목차·요약 저장(PUT overview)은 요약을 새 목차에 다시 묶는다.
   7. 요약 실패·취소는 목차·자막·JSON 내보내기를 건드리지 않는다. 종료로 끊기면 queued 로 돌아가 이어 한다.
   8. 취소·게시 실패 뒤 재시도는 요청 한 번으로 다시 완료된다(요약 요청이 하나뿐이라 캐시가 없다).
   9. 요청 시점의 목차 제목을 고정(freeze)하며, 상태 조회·화면 이동은 절대 생성을 시작하지 않는다.
@@ -282,19 +283,15 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(response.json()['result']['summary_id'], first['summary_id'])
         self.assertEqual(self.summaries.model.calls, calls)
 
-    def test_save_invalidates_summary_and_refresh_uses_saved_revision(self):
-        """저장하면 stale, 다시 요청하면 revision 1 요약이 새로 생긴다(내용은 목차 제목·구간 요약에서 오므로 목차를 갱신해야 고친 문구가 반영된다)."""
+    def test_text_only_save_keeps_summary_current(self):
+        """문구만 고친 저장은 요약을 낡게 하지 않는다(고친 문구는 사용자가 요약을 직접 고쳐 반영한다)."""
         old = self.finish()['result']
         row = self.store.result('summary-a')['segments'][-1]
         self.store.save('summary-a', 0, [dict(id=row['id'], text='마지막에는 보호구 2개를 정리합니다.')])
         value = self.summaries.status('summary-a')
-        self.assertEqual(value['status'], 'stale')
-        self.assertIsNone(value['result'])
-        self.summaries.request('summary-a')
-        value = self.finish()['result']
-        self.assertEqual(value['source_revision'], 1)
-        self.assertGreater(value['summary_revision'], old['summary_revision'])
-        self.assertTrue(value['summary'])
+        self.assertEqual((value['status'], value['freshness']), ('completed', 'current'))
+        self.assertEqual(value['result']['summary_id'], old['summary_id'])
+        self.assertEqual(self.client.get('/api/batches/' + self.bid).json()['workflow_completed'], 1)
 
     def test_failure_does_not_invalidate_chapters_subtitles_or_json(self):
         """요약이 실패해도 목차 JSON·영상 상태·자막 TXT 다운로드는 그대로이고, 다시 요청하면 끝난다."""
@@ -323,8 +320,8 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertFalse(self.summaries.status('summary-a')['available'])
         self.assertEqual(self.store.job('summary-a')['state'], 'completed')
 
-    def test_changed_revision_during_generation_stays_stale(self):
-        """생성 도중 저장되면 결과는 stale 로 남고 저장한 자막은 그대로다."""
+    def test_text_save_during_generation_keeps_summary_current(self):
+        """생성 도중 문구만 저장되면 결과는 그대로 현재 요약이고 저장한 자막도 그대로다."""
         original = self.summaries.model.generate
 
         def changed(*args):
@@ -335,8 +332,8 @@ class SummaryServiceTests(unittest.TestCase):
         with patch.object(self.summaries.model, 'generate', side_effect=changed):
             self.run_and_wait()
         value = self.summaries.status('summary-a')
-        self.assertFalse(value['available'])
-        self.assertEqual(value['freshness'], 'stale')
+        self.assertTrue(value['available'])
+        self.assertEqual(value['freshness'], 'current')
         self.assertEqual(self.store.result('summary-a')['segments'][0]['saved_text'], '저장된 새로운 원문입니다.')
 
     def test_cancelled_request_is_regenerated_with_one_call_on_retry(self):
@@ -364,17 +361,16 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(self.store.job('summary-a')['state'], 'completed')
         self.finish()
 
-    def test_pending_request_for_old_revision_reports_stale_and_is_superseded(self):
-        """옛 revision 의 pending 요청은 stale 로 보이고, 새 요청이 오면 cancelled 로 대체된다."""
+    def test_pending_request_for_old_revision_waits_and_is_superseded(self):
+        """문구만 고친 뒤에도 옛 revision 의 pending 요청은 그대로 대기로 보이고, 새 요청이 오면 cancelled 로 대체된다."""
         unavailable = dict(available=False, reason='모델 없음')
         with patch.object(self.summaries.model, 'readiness', return_value=unavailable):
             self.summaries.recover()
             self.save_first_row('저장된 새로운 원문입니다.')
             value = self.summaries.status('summary-a')
-            self.assertEqual(value['status'], 'stale')
+            self.assertEqual(value['status'], 'queued')
             self.assertEqual(value['requested_source_revision'], 0)
-            self.assertIsNone(value['blocked_reason'])
-            self.assertIsNone(value['phase'])
+            self.assertEqual(value['blocked_reason'], 'MODEL_MISSING')
             self.summaries.request('summary-a')
         with self.store.connection() as db:
             states = [(row['state'], row['source_revision']) for row in db.execute(
@@ -626,6 +622,66 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed')
         self.assertIsNone(result['blocked_reason'])
 
+
+    # ---------------------------------------------------------------------------
+    # 목차·전체 요약 수동 수정 (PUT /api/videos/{id}/overview)
+    # ---------------------------------------------------------------------------
+
+    def overview_body(self, **summary):
+        """현재 목차 결과를 그대로 담은 수정 본문. summary 를 주면 전체 요약도 함께 보낸다."""
+        result = self.client.get('/api/videos/summary-a/analysis').json()['result']
+        body = dict(analysis_run_id=result['analysis_id'],
+                    chapters=[dict(id=c['id'], title=c['title'], subtitle=c['subtitle'], summary=c['summary'])
+                              for c in result['chapters']])
+        if summary:
+            body['summary'] = summary
+        return body
+
+    def put_overview(self, body):
+        return self.client.put('/api/videos/summary-a/overview', json=body, headers=self.headers)
+
+    def test_overview_edit_after_text_save_is_current_and_exported(self):
+        """문구 저장 뒤 목차·요약을 고치면 둘 다 현재 결과이고, km101 에 고친 값과 지금 저장본 대본이 들어간다."""
+        self.finish()
+        self.save_first_row('저장된 새로운 원문입니다.')
+        body = self.overview_body(summary='사람이 고친 전체 요약입니다.', tags=[' 안전 ', '안전', '보호구', ''])
+        # 사람이 쓴 숫자·한자는 자막에 없어도 허용한다(생성 제목의 근거 검사는 하지 않는다).
+        body['chapters'][0].update(title='2026년 安全 점검', subtitle=['첫 소제목', ' '], summary='고친 구간 요약')
+        response = self.put_overview(body)
+        self.assertEqual(response.status_code, 200, response.text)
+        analysis = self.client.get('/api/videos/summary-a/analysis').json()
+        self.assertEqual(analysis['freshness'], 'current')
+        chapter = analysis['result']['chapters'][0]
+        self.assertEqual((chapter['title'], chapter['subtitle'], chapter['summary']),
+                         ('2026년 安全 점검', ['첫 소제목'], '고친 구간 요약'))
+        self.assertEqual(analysis['result']['review_status'], 'user_edited')
+        summary = self.summaries.status('summary-a')
+        self.assertTrue(summary['available'])
+        self.assertEqual((summary['result']['summary'], summary['result']['tags']),
+                         ('사람이 고친 전체 요약입니다.', ['안전', '보호구']))
+        self.assertEqual(self.client.get('/api/batches/' + self.bid).json()['workflow_completed'], 1)
+        km101 = self.client.get('/api/videos/summary-a/analysis/download?format=km101').json()
+        self.assertEqual(km101['summary_all_text'], '사람이 고친 전체 요약입니다.')
+        self.assertEqual(km101['local'][0]['timeline_text'][0]['timeline_title'], '2026년 安全 점검')
+        self.assertIn('저장된 새로운 원문입니다.', km101['local'][0]['full_script_correction'])
+
+    def test_overview_edit_rejects_mismatch_blank_and_busy(self):
+        """다른 결과 ID·목차 순서·빈 제목·생성 중 요청은 거절하고 저장된 값은 그대로다."""
+        self.finish()
+        body = self.overview_body()
+        self.assertEqual(self.put_overview(dict(body, analysis_run_id='other')).status_code, 409)
+        self.assertEqual(self.put_overview(dict(body, chapters=body['chapters'][:-1] + [
+            dict(body['chapters'][-1], id='chapter-999')])).status_code, 409)
+        blank = deepcopy(body)
+        blank['chapters'][0]['title'] = '  '
+        self.assertEqual(self.put_overview(blank).status_code, 400)
+        self.summaries.request('summary-a')   # 이미 완료 → 새 요청이 생기지 않는다
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET state='running' WHERE job_id='summary-a'")
+        self.assertEqual(self.put_overview(body).status_code, 409)
+        with self.store.connection() as db:
+            titles = json.loads(db.execute("SELECT result FROM analysis_runs WHERE job_id='summary-a'").fetchone()[0])
+        self.assertEqual(titles['review_status'], 'automatic_draft')
 
 if __name__ == '__main__':
     unittest.main()

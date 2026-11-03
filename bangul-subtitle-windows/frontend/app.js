@@ -36,6 +36,7 @@ const state = {
   reviewedJob: null,     // 검토 화면을 마지막으로 그릴 때의 영상 {id, state}. SSE가 상태 변화를 알아채는 기준
   draft: new Map(),      // 편집 초안: 구간 id → 입력 중인 문구(저장 전)
   editing: false,        // 편집 모드인지
+  overviewDraft: null,   // 수정 모드의 목차·전체 요약 초안(analysis.js beginEdit이 채움). 고칠 목차가 없으면 null
   source: null,          // 열린 EventSource(SSE). 작업을 바꾸면 닫고 새로 연다
   busy: false,           // 서버 요청(업로드·시작·저장 등) 진행 중. 겹치는 요청을 막고 버튼을 끈다
   loading: false,        // 자막 결과를 불러오는 중
@@ -168,11 +169,45 @@ function timecode(seconds) {
 // ─── 편집 초안 ───
 
 /**
- * 저장하지 않은 편집이 있는지.
+ * 저장하지 않은 자막 편집이 있는지.
  * 구간 나누기·합치기 편집기(SegmentEditor)가 켜져 있으면 그쪽 판단을, 아니면 문구 초안을 마지막 저장본과 비교한다.
  */
-function dirty() {
+function subtitleDirty() {
   return window.SegmentEditor?.active() ? SegmentEditor.dirty() : state.result && state.result.segments.some(segment => state.draft.get(segment.id) !== segment.saved_text);
+}
+
+/** 저장하지 않은 편집(자막 또는 목차·전체 요약)이 있는지. */
+function dirty() {
+  return Boolean(subtitleDirty() || overviewDirty());
+}
+
+/**
+ * PUT /api/videos/{id}/overview 본문. 소제목은 빈 줄을 빼고, 태그는 쉼표로 나눈다.
+ * 전체 요약 초안이 없으면(요약이 준비되지 않았으면) summary를 보내지 않는다.
+ */
+function overviewPayload() {
+  const draft = state.overviewDraft;
+  const body = {analysis_run_id: draft.analysisId, chapters: draft.chapters.map(chapter => ({id: chapter.id, title: chapter.title.trim(), subtitle: chapter.subtitle.map(line => line.trim()).filter(Boolean), summary: chapter.summary.trim()}))};
+  if (draft.summary) body.summary = {summary: draft.summary.summary.trim(), tags: draft.summary.tags.split(',').map(tag => tag.trim()).filter(Boolean)};
+  return body;
+}
+
+/** 목차·전체 요약 초안이 처음 불러온 값과 다른지. 구간 구조를 바꾼 중에는 목차가 낡으므로 보내지 않는다(거짓). */
+function overviewDirty() {
+  return Boolean(state.overviewDraft) && !window.SegmentEditor?.structureChanged() && JSON.stringify(overviewPayload()) !== state.overviewDraft.original;
+}
+
+/** 수정 모드의 목차·요약 입력칸 하나(label 안에 input·textarea). 입력하면 write(값)로 초안에 쓰고 버튼 상태를 갱신한다. */
+function overviewField(label, tag, value, write) {
+  const wrapper = node('label', 'overview-field', label);
+  const control = document.createElement(tag);
+  control.value = value;
+  control.oninput = () => {
+    write(control.value);
+    updateControls();
+  };
+  wrapper.append(control);
+  return wrapper;
 }
 
 /** 문구만 바뀐 구간 목록 [{id, text}]. segment-editor.js·video-review.js도 부른다. */
@@ -193,6 +228,7 @@ function discard() {
   if (dirty() && !confirm('저장되지 않은 변경사항을 취소하고 이동할까요?')) return false;
   window.SegmentEditor?.cancel();
   state.editing = false;
+  state.overviewDraft = null;
   state.draft.clear();
   return true;
 }
@@ -373,6 +409,7 @@ async function loadResult(id) {
     state.remoteRevision = null;
     state.draft = new Map(result.segments.map(segment => [segment.id, segment.saved_text]));
     state.editing = false;
+    state.overviewDraft = null;
     renderResult();
   } catch (error) {
     if (version === state.version) toast(error.message, true);

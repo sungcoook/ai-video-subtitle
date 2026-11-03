@@ -80,6 +80,9 @@ class CompatTests(unittest.TestCase):
             saved_km101(db, self.v4)
         self.assertEqual(caught.exception.code, 'SNAPSHOT_INVALID')
         db.execute('INSERT INTO analysis_requests VALUES (?,?,?)', (self.v4['request_id'], self.source.model_dump_json(), 'j'))
+        # 수정 대본은 지금 저장본(capture_source)으로 만든다. 이 메모리 DB 에는 jobs 표가 없어 대역으로 바꾼다.
+        patch('backend.app.analysis_compat.capture_source', return_value=self.source).start()
+        self.addCleanup(patch.stopall)
         self.assertEqual(saved_km101(db, self.v4)['summary_all_text'], '')
         from backend.app.summary_context import chapter_digest
         current = json.dumps(dict(summary='요약 문단', tags=['태그'],

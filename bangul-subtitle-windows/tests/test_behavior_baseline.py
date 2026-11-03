@@ -68,6 +68,8 @@ class OutputBaselineTests(unittest.TestCase):
                      dict(path='/api/clip-retries/{retry_id}', methods=['GET']),
                      dict(path='/api/clip-retries/{retry_id}/cancel', methods=['POST']),
                      dict(path='/api/videos/{job_id}/reflow', methods=['POST'])]
+        # 목차·요약 수동 수정은 목차 라우트 맨 끝에 등록된다(요약 3개 뒤, clip-retry 앞).
+        additions.insert(3, dict(path='/api/videos/{job_id}/overview', methods=['PUT']))
         added_paths = {addition['path'] for addition in additions}
         self.assertEqual([route for route in routes if route['path'] in added_paths], additions)
         history = [dict(path='/api/history', methods=['GET']), dict(path='/api/history', methods=['POST'])]

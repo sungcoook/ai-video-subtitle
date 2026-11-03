@@ -143,6 +143,7 @@
     state.source?.close();
     window.SegmentEditor?.cancel();
     state.editing = false;
+    state.overviewDraft = null;
     state.draft.clear();
     state.result = null;
     state.selected = null;

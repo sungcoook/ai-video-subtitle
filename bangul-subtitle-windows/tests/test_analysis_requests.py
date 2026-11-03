@@ -149,13 +149,13 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(self.worker.ids, [])
         self.assertEqual(self.rows('analysis_runs')[0]['state'], 'cancelled')
 
-    def test_pending_r0_survives_save_and_finishes_stale_without_text_loss(self):
-        """revision 0 요청은 저장 뒤에도 완료되며, 결과는 stale 이고 저장한 자막은 그대로다."""
+    def test_pending_r0_survives_text_save_and_stays_current(self):
+        """revision 0 요청은 문구 저장 뒤에도 완료되며, 결과는 현재 결과이고 저장한 자막은 그대로다."""
         self.save_first_row()
         self.execute()
         status = self.manager.status('a')
         self.assertEqual(status['execution_status'], 'completed')
-        self.assertEqual(status['freshness'], 'stale')
+        self.assertEqual(status['freshness'], 'current')
         run = self.rows('analysis_runs')[0]
         self.assertEqual(json.loads(run['result'])['source_revision'], 0)
         self.assertEqual(self.store.result('a')['segments'][0]['saved_text'], '사용자 수정이다.')

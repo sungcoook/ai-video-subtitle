@@ -113,7 +113,8 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.locator('#save').click();
     await page.waitForFunction(() => !state.busy && !state.editing && state.result.job.revision === 1);
     await expect(page.locator('#chapter-count')).toContainText('갱신 필요');
-    await page.locator('#overview-toggle').click();
+    // 같은 영상의 저장은 목차/요약 패널을 닫지 않는다.
+    await expect(page.locator('#overview')).toBeVisible();
     const failedAnalysis = r => r.request().method() === 'POST' ? r.fulfill({
       status: 503,
       json: {
@@ -146,6 +147,23 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
       timeout: 30000
     });
     await expect(page.locator('.transcript-chapter').first()).toBeVisible();
+    // 수정 버튼 하나로 자막·목차·전체 요약을 함께 고친다. 패널은 열린 채('목차/요약' 버튼 눌림)이고,
+    // 문구만 고친 저장은 목차·요약을 '갱신 필요'로 만들지 않는다.
+    await page.locator('#edit').click();
+    await expect(page.locator('#overview')).toBeVisible();
+    await expect(page.locator('#overview-toggle')).toHaveAttribute('aria-expanded', 'true');
+    const cue = page.locator('#subtitle-rows .segment textarea').first();
+    await cue.fill((await cue.inputValue()) + ' 보충');
+    await page.getByRole('textbox', {name: '제목', exact: true}).first().fill('사람이 고친 목차 제목');
+    await page.getByRole('textbox', {name: '전체 요약', exact: true}).fill('사람이 고친 전체 요약');
+    await page.getByRole('textbox', {name: '태그 (쉼표로 구분)', exact: true}).fill('안전, 점검');
+    await page.locator('#save').click();
+    await page.waitForFunction(() => !state.busy && !state.editing && state.overviewDraft === null);
+    await expect(page.locator('#toast')).toContainText('변경사항을 저장했습니다');
+    await expect(page.locator('#chapter-count')).toContainText('준비 완료');
+    await expect(page.locator('#chapter-list .chapter-jump').first()).toContainText('사람이 고친 목차 제목');
+    await expect(page.locator('#whole-summary-state')).toHaveText('준비 완료');
+    await expect(page.locator('#whole-summary-content')).toHaveText('사람이 고친 전체 요약');
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();

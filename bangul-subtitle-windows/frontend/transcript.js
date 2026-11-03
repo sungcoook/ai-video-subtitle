@@ -199,7 +199,10 @@ function composingInput() {
 }
 
 /**
- * 편집 초안을 저장한다(PUT /api/videos/{id}/subtitles, 들고 있는 revision과 함께).
+ * 편집 초안을 저장한다. 자막이 바뀌었으면 PUT /api/videos/{id}/subtitles(들고 있는 revision과 함께),
+ * 그다음 목차·전체 요약이 바뀌었으면 PUT /api/videos/{id}/overview 순서다.
+ * 문구만 고친 자막 저장은 목차를 낡게 하지 않으므로, 자막 저장으로 revision이 올라도 목차 저장이 받아들여진다.
+ * 목차 저장이 실패하면 자막은 이미 저장된 채로 편집 모드와 목차 초안을 남기고 오류를 알린다.
  * 호출: #save 버튼
  * 주의:
  *   - 한글 조합 중이면 저장하지 않는다. 조합 중 요청을 보내거나 응답으로 입력창을 바꾸면 조합이 깨진다.
@@ -216,17 +219,29 @@ async function save() {
     toast('한글 입력을 완료한 후 변경 저장을 눌러주세요.');
     return;
   }
-  const body = editPayload();
+  // 자막을 바꾸지 않았으면 자막 저장을 보내지 않는다(빈 변경도 revision을 올린다).
+  const body = subtitleDirty() ? editPayload() : null;
   // 사전 학습에 넘길 문구 변경. 구조 편집 본문은 changes 가 비어 있어 초안 비교로 가린다.
-  const changes = body.changes.length ? body.changes : draftChanges();
+  const changes = !body ? [] : body.changes.length ? body.changes : draftChanges();
+  const overview = overviewDirty() ? overviewPayload() : null;
   const excluded = window.KoreanReview?.learningExclusions() || [];
   const jobId = state.selected;
   state.busy = true;
   updateControls();
   try {
-    const result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...body})});
-    if (window.SegmentEditor?.active()) SegmentEditor.accepted(result);
-    else state.result = result;
+    let result = state.result;
+    if (body) {
+      result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...body})});
+      if (window.SegmentEditor?.active()) SegmentEditor.accepted(result);
+      else state.result = result;
+    }
+    if (overview) {
+      await api(`/api/videos/${encodeURIComponent(jobId)}/overview`, {method: 'PUT', body: JSON.stringify(overview)});
+      // 보낸 값이 새 기준이다. 요청 중에 더 고친 내용은 초안으로 남는다.
+      state.overviewDraft.original = JSON.stringify(overview);
+      window.AnalysisUI?.refresh();
+      window.WholeSummaryUI?.refresh();
+    }
     const composing = Boolean(composingInput());
     if (dirty() || composing) {
       state.editing = true;
@@ -236,6 +251,7 @@ async function save() {
     } else {
       state.draft = new Map(result.segments.map(segment => [segment.id, segment.saved_text]));
       state.editing = false;
+      state.overviewDraft = null;
       renderResult();
       toast('변경사항을 저장했습니다.');
     }
@@ -388,6 +404,8 @@ $('close-recognition').onclick = () => $('recognition-dialog').close();
 $('edit').onclick = () => {
   state.editing = true;
   window.SegmentEditor?.begin();
+  // 목차/요약 패널도 열어 함께 고친다(패널이 열리면 '목차/요약' 버튼이 눌린 모양이 된다).
+  window.AnalysisUI?.beginEdit();
   renderResult();
   $('subtitle-body').querySelector('textarea')?.focus();
 };
@@ -397,6 +415,7 @@ $('cancel').onclick = () => {
   window.SegmentEditor?.cancel();
   state.draft = new Map(state.result.segments.map(segment => [segment.id, segment.saved_text]));
   state.editing = false;
+  state.overviewDraft = null;
   renderResult();
 };
 $('compare').onclick = showCompare;
