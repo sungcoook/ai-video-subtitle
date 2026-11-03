@@ -58,7 +58,7 @@ Chrome156.0.8078.48, Playwright1.62.1, DPR1·100%, 1440×900/1024×768/390×844.
 
 [Figma 비교용 파일](https://www.figma.com/design/NbidKSehavqdhS5wBiqweO)은 생성됐으나 Starter 플랜 MCP 한도 때문에 글꼴/페이지 읽기와 라이브러리 조회부터 거부됐다. **빈 파일이며 비교 프레임은 미완료다.** 실제 브라우저 비교를 Figma 시안으로 대체 완료했다고 주장하지 않는다. 새 첨부 문서의 ‘Figma 파일을 새로 만들지 않았다’는 과거 계획 설명은 이 작업의 관측과 다르다.
 
-[현재 토큰](../UI_THEME_TOKENS_20261029.json) · [측정 요약](../SIDEBAR_STATUS_VALIDATION_20261029.json)
+[현재 토큰](../UI_THEME_TOKENS_20261029.json) · [측정 요약](validation/SIDEBAR_STATUS_VALIDATION_20261029.json)
 
 ## 일반 흰색 테두리 후속 보정
 

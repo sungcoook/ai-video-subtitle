@@ -21,7 +21,7 @@
 - 원인별 최대 1회 수정과 개인정보 없는 구조적 진단을 추가했다. 목차별 요약을 UI/API/다운로드에 추가하지 않았다.
 - Qwen/llama.cpp의 모델·공식 Jinja·non-thinking 설정은 유지했다. 별도 가중치·추론 엔진·라이브러리를 추가하지 않았다.
 
-이 내용은 [미적용 후보 패치](../../experiments/whole-summary-quality-candidate_20261024.patch)에만 남아 있다. **검증 완료된 설치 패치가 아니며 그대로 배포하면 안 된다.** 후보의 11개 소스/테스트 파일과 SHA256 manifest는 로컬 실행 작업공간의 `.workflow-docs/summary_quality_candidate_20261024/`에도 보관했다.
+이 내용은 [미적용 후보 패치](../experiments/whole-summary-quality-candidate_20261024.patch)에만 남아 있다. **검증 완료된 설치 패치가 아니며 그대로 배포하면 안 된다.** 후보의 11개 소스/테스트 파일과 SHA256 manifest는 로컬 실행 작업공간의 `.workflow-docs/summary_quality_candidate_20261024/`에도 보관했다.
 
 ## 판단별 근거와 검토한 대안
 
@@ -76,4 +76,4 @@ Qwen3.5-0.8B Q8_0, llama.cpp b11789, Windows CPU 16스레드, context 8192·sour
 | 목차별 임시 압축 실험 | `.state/chapter-notes-probe.json` | 별도 실험 결과이며 제품에 통합하지 않았다. |
 | 후보 소스·테스트와 기준 파일 해시 | `.workflow-docs/summary_quality_candidate_20261024/manifest.json` (실행본의 상위 작업공간 기준) | 후보 11개 경로, 기준 커밋 및 원본/후보 SHA256을 기록했다. 백업 내용 일치와 실행본 복구를 확인했다. |
 
-근거 파일의 이름·크기·SHA256과 보존 패치의 SHA256은 [검증 자료 목록](../../experiments/whole-summary-quality-evidence_20261025.json)에 기록했다. 이는 자료의 식별 정보이며 자동 품질 인증이 아니다. 소스·테스트를 실행본에서 원복한 뒤 후보 테스트를 다시 통과했다고 기록하지 않는다. 실제 자막 내용이 필요한 품질 재현은 해당 로컬 자료와 같은 저장 원문·목차를 읽기 전용으로 확보해야 한다.
+근거 파일의 이름·크기·SHA256과 보존 패치의 SHA256은 [검증 자료 목록](../experiments/whole-summary-quality-evidence_20261025.json)에 기록했다. 이는 자료의 식별 정보이며 자동 품질 인증이 아니다. 소스·테스트를 실행본에서 원복한 뒤 후보 테스트를 다시 통과했다고 기록하지 않는다. 실제 자막 내용이 필요한 품질 재현은 해당 로컬 자료와 같은 저장 원문·목차를 읽기 전용으로 확보해야 한다.

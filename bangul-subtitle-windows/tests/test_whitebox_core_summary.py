@@ -42,13 +42,16 @@ class SummaryGenerationBasisTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
 
     def test_input_cannot_fit(self):
-        model = PipelineModel(); counting(model, limit=0)
+        model = PipelineModel()
+        counting(model, limit=0)
         self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))
 
     def test_model_error_is_propagated_with_its_code(self):
         model = PipelineModel()
         def broken(*_args):
-            error = DomainError('모델 오류', 503); error.code = 'MODEL_DOWN'; raise error
+            error = DomainError('모델 오류', 503)
+            error.code = 'MODEL_DOWN'
+            raise error
         model.generate = broken
         self.assertCode('MODEL_DOWN', lambda: generate(self.source, model, lambda: None))
 
@@ -71,21 +74,26 @@ class CoverageRegressionTests(unittest.TestCase):
 
 class SummaryServiceBasisTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.settings = Settings(root=Path(temp.name))
         self.client = TestClient(create_app(self.settings, model_factory=lambda _: None, analysis_factory=Model,
                                             summary_factory=Model, summary_auto_enabled=True))
-        self.client.__enter__(); self.addCleanup(lambda: self.client.__exit__(None, None, None))
+        self.client.__enter__()
+        self.addCleanup(lambda: self.client.__exit__(None, None, None))
         self.store, self.worker = self.client.app.state.store, self.client.app.state.worker
         self.summaries = self.client.app.state.summaries
-        submit = patch.object(self.worker, 'submit_summary'); self.submit = submit.start(); self.addCleanup(submit.stop)
+        submit = patch.object(self.worker, 'submit_summary')
+        self.submit = submit.start()
+        self.addCleanup(submit.stop)
         self.make('a')
         analyses = self.client.app.state.analyses
         for rid in analyses.recover('a', enqueue=False):
             analyses.execute(rid)
 
     def make(self, jid, complete=True):
-        media = self.settings.root / f'{jid}.mp4'; media.write_bytes(b'x')
+        media = self.settings.root / f'{jid}.mp4'
+        media.write_bytes(b'x')
         bid = self.store.register([dict(id=jid, name=f'{jid}.mp4', relative_path=f'{jid}.mp4', path=media,
                                         digest=jid * 64, duration=60)])
         if complete:

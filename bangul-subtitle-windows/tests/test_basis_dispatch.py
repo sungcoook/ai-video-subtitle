@@ -11,7 +11,6 @@ from unittest.mock import MagicMock, patch, sentinel
 
 from backend.app.checkpoints import checkpoint_manager
 from backend.app.clip_retry import ClipRetries
-from backend.app.worker import Worker
 
 
 class BasisDispatchTests(unittest.TestCase):

@@ -37,14 +37,17 @@ def whisper_folder(path, vocabulary='vocabulary.json', empty=()):
 
 class ConfigBase(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.tmp = Path(temp.name)
-        self.fake_root = self.tmp / 'app'; self.fake_root.mkdir()
+        self.fake_root = self.tmp / 'app'
+        self.fake_root.mkdir()
         self.cache = self.tmp / 'hub'
         env = {k: v for k, v in os.environ.items() if not k.startswith('SUBTITLE_')}
         env['HF_HUB_CACHE'] = str(self.cache)
         for p in (patch.dict(os.environ, env, clear=True), patch.object(config_module, 'ROOT', self.fake_root)):
-            p.start(); self.addCleanup(p.stop)
+            p.start()
+            self.addCleanup(p.stop)
         self.settings = Settings(root=self.tmp / 'workspace')
 
 
@@ -124,7 +127,8 @@ class IdentityTests(ConfigBase):
 
 class FfmpegAndStateTests(ConfigBase):
     def test_configured_ffmpeg(self):
-        exe = self.tmp / 'ffmpeg.exe'; exe.write_bytes(b'x')
+        exe = self.tmp / 'ffmpeg.exe'
+        exe.write_bytes(b'x')
         with patch.dict(os.environ, {'SUBTITLE_FFMPEG': str(exe)}):
             self.assertEqual(self.settings.ffmpeg(), str(exe.resolve()))
         with patch.dict(os.environ, {'SUBTITLE_FFMPEG': str(self.tmp / 'missing.exe')}):
@@ -132,14 +136,16 @@ class FfmpegAndStateTests(ConfigBase):
 
     def test_bundled_ffmpeg_matches_platform_executable(self):
         bundled = self.fake_root / 'tools/ffmpeg/bin/ffmpeg.exe'
-        bundled.parent.mkdir(parents=True); bundled.write_bytes(b'x')
+        bundled.parent.mkdir(parents=True)
+        bundled.write_bytes(b'x')
         with patch.object(config_module.sys, 'platform', 'win32'):
             self.assertEqual(self.settings.ffmpeg(), str(bundled))
         # A Windows .exe is never used on Linux; PATH is the fallback there.
         with patch.object(config_module.sys, 'platform', 'linux'), \
              patch.object(config_module.shutil, 'which', return_value='/usr/bin/ffmpeg'):
             self.assertEqual(self.settings.ffmpeg(), '/usr/bin/ffmpeg')
-        linux = bundled.with_name('ffmpeg'); linux.write_bytes(b'x')
+        linux = bundled.with_name('ffmpeg')
+        linux.write_bytes(b'x')
         with patch.object(config_module.sys, 'platform', 'linux'):
             self.assertEqual(self.settings.ffmpeg(), str(linux))
         bundled.unlink()
@@ -213,10 +219,12 @@ class ErrorsTests(unittest.TestCase):
 
 class HistoryBasisTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.store = Store(self.root / 'data/workspace.sqlite3')
-        source = self.root / 'a.mp4'; source.write_bytes(b'x')
+        source = self.root / 'a.mp4'
+        source.write_bytes(b'x')
         self.bid = self.store.register([dict(id='j1', name='a.mp4', relative_path='a.mp4', path=source,
                                              digest='a' * 64, duration=1)])
 

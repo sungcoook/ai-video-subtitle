@@ -20,9 +20,11 @@ TURBO = MODEL_REPOS['turbo']
 
 class StoreBase(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.source = self.root / 'source.mp4'; self.source.write_bytes(b'synthetic')
+        self.source = self.root / 'source.mp4'
+        self.source.write_bytes(b'synthetic')
         self.store = Store(self.root / 'data/workspace.sqlite3')
         self.metadata = self.root / 'outputs/model_metadata'
 
@@ -170,7 +172,8 @@ class StartRetryStopTests(StoreBase):
         self.store.claim_job('a')
         self.store.fail_job('a', 'boom')
         self.assertDomain(409, self.store.retry, 'a')                # batch still running
-        self.store.claim_job('b'); self.store.complete('b', [dict(start=0, end=1, text='자막')])
+        self.store.claim_job('b')
+        self.store.complete('b', [dict(start=0, end=1, text='자막')])
         self.store.finish_batch(bid)
         self.assertEqual(self.store.batch(bid)['state'], 'partial')
         self.assertDomain(409, self.store.retry, 'b')                # not failed
@@ -180,7 +183,9 @@ class StartRetryStopTests(StoreBase):
         with self.store.connection() as db:
             self.assertIsNone(db.execute('SELECT 1 FROM inference_checkpoints').fetchone())
         self.assertEqual((self.store.job('a')['state'], self.store.batch(bid)['state']), ('queued', 'running'))
-        self.store.claim_job('a'); self.store.fail_job('a', 'boom'); self.store.finish_batch(bid)
+        self.store.claim_job('a')
+        self.store.fail_job('a', 'boom')
+        self.store.finish_batch(bid)
         with self.store.connection() as db:
             db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
         self.assertDomain(409, self.store.retry, 'a')                # preserved original
@@ -270,7 +275,8 @@ class CompleteTests(StoreBase):
         bid = self.batch('b', start=False)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='completed' WHERE state='stop_requested'")
-        self.store.start(bid, 'turbo'); self.store.claim_job('b')
+        self.store.start(bid, 'turbo')
+        self.store.claim_job('b')
         from backend.app import subtitle_results
         real = subtitle_results.prepare_generated_segments
         def racing(*args, **kwargs):
@@ -313,14 +319,16 @@ class CompleteTests(StoreBase):
         self.assertNotEqual(self.store.result('a')['segmentation_report'].get('status'), 'unavailable')
 
     def test_audit_rename_failure_cleans_partial_even_if_unlink_fails(self):
-        self.batch('a'); self.store.claim_job('a')
+        self.batch('a')
+        self.store.claim_job('a')
         with patch.object(Path, 'replace', side_effect=OSError('locked')), \
              patch.object(Path, 'unlink', side_effect=OSError('locked')):
             self.store.complete('a', [dict(start=0, end=1, text='하나')])
         self.assertEqual(self.store.job('a')['segmentation_timing'], 'auto-original')
 
     def test_auto_audit_report_validation(self):
-        self.batch('a'); self.store.claim_job('a')
+        self.batch('a')
+        self.store.claim_job('a')
         self.store.complete('a', [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
         result = self.store.result('a')
         self.assertEqual(result['segmentation_report']['scope'], 'initial_generation')
@@ -408,7 +416,8 @@ class RenderStoreTests(StoreBase):
         render, srt = self.store.create_render('job', 0)
         self.assertIsNotNone(srt)
         self.assertEqual(self.store.create_render('job', 0), (render, None))  # queued: reuse
-        output = self.root / 'out.mp4'; output.write_bytes(b'mp4')
+        output = self.root / 'out.mp4'
+        output.write_bytes(b'mp4')
         self.store.update_render(render['id'], 'completed', path=output)
         reused, srt = self.store.create_render('job', 0)
         self.assertEqual((reused['id'], srt), (render['id'], None))

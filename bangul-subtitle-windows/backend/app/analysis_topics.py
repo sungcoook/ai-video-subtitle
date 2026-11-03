@@ -148,7 +148,6 @@ def analyze(source, model, check, *, words=None, checkpoint=None, save=None, pha
         enter('loading')
         model.start(check)
         enter('chapters')
-        by_id = {segment.id: segment for segment in rows}
 
         def validate_title(title, start, end):
             owned = {row.id: row for row in rows if row.start_ms < end * 1000 and row.end_ms > start * 1000}

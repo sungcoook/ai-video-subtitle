@@ -29,7 +29,6 @@ from backend.app.errors import DomainError, JobStopped
 from backend.app.file_safety import sha256_file as digest_file
 from backend.app.main import create_app
 from backend.app.recognition_model import create_whisper_model
-from backend.app.segmentation import segment_subtitles
 from backend.app.store import Store
 from backend.app.subtitle_exports import export_text
 from backend.app.subtitle_reflow import readable_regroup

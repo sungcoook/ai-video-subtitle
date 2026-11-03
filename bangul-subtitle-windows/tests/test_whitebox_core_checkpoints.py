@@ -28,11 +28,13 @@ from backend.app.worker import Worker
 
 class StoreFixture(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.settings = Settings(root=self.root)
         self.store = Store(self.settings.data / 'workspace.sqlite3')
-        self.source = self.root / 'source.mp4'; self.source.write_bytes(b'synthetic source')
+        self.source = self.root / 'source.mp4'
+        self.source.write_bytes(b'synthetic source')
 
     def claimed(self, model='turbo', duration=10):
         bid = self.store.register([dict(id='job', name='source.mp4', relative_path='source.mp4',
@@ -57,7 +59,8 @@ def valid_payload(**changes):
 
 class SafeDirectoryTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
     def test_identifier_and_link_guards(self):
@@ -159,7 +162,8 @@ class CheckpointReadWriteTests(StoreFixture):
                 self.manager.identity(job, {})
 
     def test_identity_records_model_file_signatures(self):
-        model = self.root / 'model'; model.mkdir()
+        model = self.root / 'model'
+        model.mkdir()
         for name in ('model.bin', 'config.json', 'vocabulary.txt'):
             (model / name).write_bytes(b'xx')
         with patch.object(self.settings, 'model_path', return_value=model):
@@ -172,7 +176,8 @@ class CheckpointCleanupTests(StoreFixture):
     def test_cleanup_paths(self):
         manager = Checkpoints(self.store, self.settings)
         manager.cleanup_completed('job')  # no folder: nothing to do
-        folder = manager.root / 'job'; folder.mkdir(parents=True)
+        folder = manager.root / 'job'
+        folder.mkdir(parents=True)
         (folder / 'audio.npy').write_bytes(b'a')
         (folder / ('a' * 32 + '.tmp')).write_bytes(b't')
         manager.cleanup_completed('job')
@@ -180,7 +185,8 @@ class CheckpointCleanupTests(StoreFixture):
         folder.mkdir()
         (folder / 'keep.txt').write_bytes(b'k')                 # unrelated name kept
         (folder / 'audio.npy').mkdir()                          # not a regular file
-        shared = self.root / 'shared.bin'; shared.write_bytes(b's')
+        shared = self.root / 'shared.bin'
+        shared.write_bytes(b's')
         os.link(shared, folder / ('b' * 32 + '.tmp'))          # hard link kept
         manager.cleanup_completed('job')
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ['audio.npy', 'b' * 32 + '.tmp', 'keep.txt'])
@@ -252,7 +258,8 @@ class CheckpointTranscribeTests(StoreFixture):
         calls = []
         def stop_on_third():
             calls.append(1)
-            if len(calls) == 4: raise JobStopped()
+            if len(calls) == 4:
+                raise JobStopped()
         with self.assertRaises(JobStopped):
             self.run_transcribe(first, chunks, stop_on_third)
         saved = self.manager.read('job')
@@ -360,22 +367,27 @@ class ClipWorker:
         self.stop_event, self.requests, self.model, self.fail_submit = threading.Event(), [], None, None
     def ensure_available(self): pass
     def submit_clip_retry(self, rid):
-        if self.fail_submit: raise self.fail_submit
+        if self.fail_submit:
+            raise self.fail_submit
         self.requests.append(rid)
     def load_model(self, *args): return self.model
 
 
 class ClipRetryBasisTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        self.path = Path(temp.name) / 'a.mp4'; self.path.write_bytes(b'x')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / 'a.mp4'
+        self.path.write_bytes(b'x')
         self.log = Path(temp.name) / 'clip.jsonl'
         self.store, self.worker = ClipStore(self.path), ClipWorker()
         self.service = ClipRetries(self.store, self.worker, self.log)
         decoder = patch('backend.app.clip_retry.decode_clip', return_value=np.zeros(10, dtype=np.float32))
-        decoder.start(); self.addCleanup(decoder.stop)
+        decoder.start()
+        self.addCleanup(decoder.stop)
         safety = patch('backend.app.file_safety.regular_media_file', side_effect=lambda p: Path(p))
-        safety.start(); self.addCleanup(safety.stop)
+        safety.start()
+        self.addCleanup(safety.stop)
 
     def model(self, segments):
         self.worker.model = SimpleNamespace(transcribe=lambda *a, **k: (segments, None))
@@ -412,7 +424,8 @@ class ClipRetryBasisTests(unittest.TestCase):
         for rid in list(self.service.items)[:2]:
             self.service.items[rid]['created'] = 0
         self.service.items[list(self.service.items)[-1]]['status'] = 'completed'
-        for rid, item in self.service.items.items(): item['status'] = 'completed'
+        for rid, item in self.service.items.items():
+            item['status'] = 'completed'
         before = set(self.service.items)
         self.queued()
         self.assertEqual(len(self.service.items), 9)

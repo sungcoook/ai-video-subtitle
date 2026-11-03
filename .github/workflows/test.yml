@@ -1,0 +1,22 @@
+# 가벼운 검사만 CI 에서 돈다: ruff(정적 검사)와 JS node:test.
+# Python unittest 는 torch·faster-whisper 등 수 GB 의존성이 필요해 로컬 scripts/test.* 로 돌린다.
+name: test
+on: [push, pull_request]
+jobs:
+  lint-and-js:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bangul-subtitle-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ruff
+      - run: ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs
+        working-directory: bangul-subtitle-windows/tests

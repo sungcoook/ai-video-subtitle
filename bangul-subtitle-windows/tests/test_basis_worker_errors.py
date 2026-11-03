@@ -13,7 +13,6 @@ import unittest
 from unittest.mock import patch
 
 from backend.app.config import Settings
-from backend.app.errors import DomainError
 from backend.app.store import Store
 from backend.app.worker import Worker
 

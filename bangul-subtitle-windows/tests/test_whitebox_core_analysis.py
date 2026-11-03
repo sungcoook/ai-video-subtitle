@@ -45,7 +45,9 @@ class CompatTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
 
     def mutate(self, base, change):
-        value = copy.deepcopy(base); change(value); return value
+        value = copy.deepcopy(base)
+        change(value)
+        return value
 
     def test_v5_chapter_result_rejects_whole_summary(self):
         validate_result(self.v4, self.source)
@@ -70,7 +72,8 @@ class CompatTests(unittest.TestCase):
 
     def test_saved_km101_requires_snapshot(self):
         import sqlite3
-        db = sqlite3.connect(':memory:'); db.row_factory = sqlite3.Row
+        db = sqlite3.connect(':memory:')
+        db.row_factory = sqlite3.Row
         db.execute('CREATE TABLE analysis_requests (id TEXT, source_snapshot TEXT, job_id TEXT)')
         db.execute('CREATE TABLE summary_runs (job_id TEXT, state TEXT, summary_revision INTEGER, result TEXT)')
         with self.assertRaises(DomainError) as caught:
@@ -101,7 +104,8 @@ class FakeTokenizer:
 
 class EmbeddingTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
         self.embedding = HarrierEmbedding(SimpleNamespace(cpu_threads=1))
         self.embedding.path = self.path
@@ -113,7 +117,8 @@ class EmbeddingTests(unittest.TestCase):
         (self.path / 'resource.json').write_text(json.dumps(self.manifest), encoding='utf-8')
         for p in (patch.object(ae, 'HARRIER_HASHES', hashes), patch.object(ae, 'HARRIER_SHA', hashes['model.safetensors']),
                   patch.object(ae, 'HARRIER_BYTES', len(b'model.safetensors'))):
-            p.start(); self.addCleanup(p.stop)
+            p.start()
+            self.addCleanup(p.stop)
 
     def transformers(self, model=None):
         module = ModuleType('transformers')
@@ -153,14 +158,16 @@ class EmbeddingTests(unittest.TestCase):
         calls = []
         def check():
             calls.append(1)
-            if len(calls) == 2: raise InterruptedError()
+            if len(calls) == 2:
+                raise InterruptedError()
         with self.transformers(), self.assertRaises(InterruptedError):
             self.embedding.start(check)
         self.assertIsNone(self.embedding.model)
 
     def test_encode_failure_paths(self):
         import torch
-        self.embedding.tokenizer = FakeTokenizer(); self.embedding.max_tokens = 1
+        self.embedding.tokenizer = FakeTokenizer()
+        self.embedding.max_tokens = 1
         self.embedding.model = object()
         with self.assertRaisesRegex(DomainError, '문맥 한도'):
             self.embedding.encode(['가나'], lambda: None)
@@ -181,10 +188,13 @@ class EmbeddingTests(unittest.TestCase):
 
 class LlamaModelTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
-        self.weights = self.path / 'model.gguf'; self.weights.write_bytes(b'valid')
-        self.binary = self.path / 'server.exe'; self.binary.write_bytes(b'x')
+        self.weights = self.path / 'model.gguf'
+        self.weights.write_bytes(b'valid')
+        self.binary = self.path / 'server.exe'
+        self.binary.write_bytes(b'x')
         spec = replace(DEFAULT_SPEC, expected_bytes=5, sha256=hashlib.sha256(b'valid').hexdigest())
         self.model = LlamaTextModel(SimpleNamespace(cpu_threads=2), spec=spec)
         self.model.model, self.model.binary = self.weights, self.binary
@@ -218,13 +228,15 @@ class LlamaModelTests(unittest.TestCase):
         import time
         self.model.deadline = time.monotonic() + 100
         self.model.port = 1
-        response = MagicMock(); response.__enter__.return_value = io_json({'ok': True})
+        response = MagicMock()
+        response.__enter__.return_value = io_json({'ok': True})
         with patch.object(self.model.opener, 'open', return_value=response) as opener:
             self.assertEqual(self.model.request('/health', {'a': 1}, timeout=30), {'ok': True})
         self.assertLessEqual(opener.call_args.kwargs['timeout'], 30)
 
     def test_start_reuses_running_and_verified_process(self):
-        process = MagicMock(); process.poll.return_value = None
+        process = MagicMock()
+        process.poll.return_value = None
         with patch.object(am.subprocess, 'Popen', return_value=process) as spawn, \
              patch.object(self.model, 'request', return_value={}), \
              patch.object(self.model, '_record_memory'):
@@ -239,7 +251,8 @@ class LlamaModelTests(unittest.TestCase):
         self.model.process = None
         with self.assertRaises(DomainError):
             self.model._await_server(lambda: None)
-        process = MagicMock(); process.poll.return_value = None
+        process = MagicMock()
+        process.poll.return_value = None
         self.model.process = process
         with patch.object(self.model, 'request', side_effect=[urllib.error.URLError('x'), {}]), \
              patch.object(am.time, 'sleep'):

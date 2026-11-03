@@ -9,7 +9,6 @@ test_analysis_projection.py - km101 투영(analysis_compat.km101)의 필드·시
   5. 시간·소유 구간·전체 요약 섞임·해시를 위조한 결과는 validate_result 가 거부한다.
 """
 import copy
-import json
 import unittest
 
 from backend.app.analysis_compat import assemble, km101, validate_result

@@ -48,11 +48,11 @@ IMPORT_CHECK = ('import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, 
 def environment_issues(requirements: Path | None = None) -> list[str]:
     """맞지 않는 항목 목록(한글 문구). 빈 목록이면 이 Python 으로 바로 실행할 수 있다.
 
-    확인: Python 3.10 이상 64비트, requirements 의 `이름==버전` 이 설치 버전과 정확히 같은지.
+    확인: Python 3.12 이상 64비트, requirements 의 `이름==버전` 이 설치 버전과 정확히 같은지.
     """
     issues = []
-    if sys.version_info < (3, 10) or sys.maxsize <= 2**32:
-        issues.append('Python 3.10 이상 64비트 환경이 필요합니다.')
+    if sys.version_info < (3, 12) or sys.maxsize <= 2**32:
+        issues.append('Python 3.12 이상 64비트 환경이 필요합니다.')
     for line in (requirements or ROOT / 'requirements-windows.txt').read_text(encoding='utf-8-sig').splitlines():
         line = line.strip()
         if not line or line.startswith('#'):

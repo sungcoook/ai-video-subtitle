@@ -54,6 +54,6 @@ Impeccable 기계5건(tiny-text1, 모달/메뉴 그림자4)은 기존 고정된 
 
 [기존 비교 파일](https://www.figma.com/design/NNtuBotB3QqGwQzRYZytec?node-id=12-4)은 이전 구조 작업의 편집 가능한 프레임이다. 현재 인증/Starter Full seat는 확인됐으나 새 색상 갱신 호출은 MCP한도로 거부됐다. 새 팔레트 시안/최종 색상을 Figma에 반영했다고 보고하지 않는다. 이전 파일의 Pretendard 부재/Noto Sans KR·88% 보정과 시각 미검증도 남아 있다.
 
-실제 웹 캡처와 [코드에서 추출한 최신 색상 JSON](../BLUE_WHITE_TOKENS_20261028.json)이 최종 시각·색상 기준이다. 모든 비교/검증 원본은 실행본 .state/blue-white/{concepts,first-pass,final,verified,final-playwright,waveform,taste}와 color-checks.json에 남긴다. 합성 데이터만 사용했고 실제 사용자 영상명·자막·DB는 Figma나 Git에 보내지 않았다.
+실제 웹 캡처와 [코드에서 추출한 최신 색상 JSON](validation/BLUE_WHITE_TOKENS_20261028.json)이 최종 시각·색상 기준이다. 모든 비교/검증 원본은 실행본 .state/blue-white/{concepts,first-pass,final,verified,final-playwright,waveform,taste}와 color-checks.json에 남긴다. 합성 데이터만 사용했고 실제 사용자 영상명·자막·DB는 Figma나 Git에 보내지 않았다.
 
 정적 자산 버전과 SHA256SUMS를 갱신하고 공식/실행본을 동일하게 적용한다. 운영 서버를 재시작하지 않고 새로고침으로 적용하며 HTTP 자산 본문 일치·no-cache와 최종 Git SHA 일치를 확인한다. 실제 적용 확인: 공식/실행본177개 SHA256이 모두 일치하며 변경된 앱/검사 파일10개만 복사했다. 변경 프런트엔드 자산7개의 HTTP200·응답 바이트/해시 일치·no-cache와 새 HTML의 색상 버전/보기 그룹을 확인했다. 운영 프로세스를 종료하거나 재시작하지 않았다.

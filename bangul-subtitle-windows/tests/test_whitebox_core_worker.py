@@ -23,9 +23,11 @@ from backend.app.worker import Worker
 
 class WorkerFixture(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.source = self.root / 'source.mp4'; self.source.write_bytes(b'synthetic')
+        self.source = self.root / 'source.mp4'
+        self.source.write_bytes(b'synthetic')
         self.settings = Settings(root=self.root)
         self.store = Store(self.settings.data / 'workspace.sqlite3')
         self.worker = Worker(self.store, self.settings)
@@ -88,7 +90,8 @@ class HealthAndRecoveryTests(WorkerFixture):
         calls = []
         def flaky(item, **kwargs):
             calls.append(kwargs['recovery_attempt'])
-            if len(calls) == 1: raise OSError('disk')
+            if len(calls) == 1:
+                raise OSError('disk')
         with patch.object(self.worker, '_recover_operation', side_effect=flaky):
             self.worker._recover_safely(('render', 'r'), RuntimeError())
         self.assertEqual((calls, self.worker.fault, self.worker.recovering), ([1, 2], None, False))
@@ -118,18 +121,21 @@ class HealthAndRecoveryTests(WorkerFixture):
 
     def test_close_releases_services_and_process(self):
         self.worker.summaries, self.worker.analyses = MagicMock(), MagicMock()
-        self.worker.process = MagicMock(); self.worker.process.poll.return_value = None
+        self.worker.process = MagicMock()
+        self.worker.process.poll.return_value = None
         self.worker.close()
         self.worker.summaries.close.assert_called_once()
         self.worker.analyses.close.assert_called_once()
         self.worker.process.terminate.assert_called_once()
         finished = Worker(self.store, self.settings)
-        finished.process = MagicMock(); finished.process.poll.return_value = 0
+        finished.process = MagicMock()
+        finished.process.poll.return_value = 0
         finished.close()
         finished.process.terminate.assert_not_called()
 
     def test_release_text_models_failure_blocks_worker(self):
-        model = MagicMock(); model.close.side_effect = OSError('busy')
+        model = MagicMock()
+        model.close.side_effect = OSError('busy')
         self.worker.analyses = SimpleNamespace(model=model)
         self.worker.summaries = SimpleNamespace(model=model)  # shared instance closed once
         with self.assertRaises(DomainError) as caught:
@@ -150,7 +156,9 @@ class LoadModelTests(WorkerFixture):
                 self.worker.load_model('small')
 
     def test_real_loader_is_cached_by_signature(self):
-        folder = self.root / 'model'; folder.mkdir(); (folder / 'model.bin').write_bytes(b'w')
+        folder = self.root / 'model'
+        folder.mkdir()
+        (folder / 'model.bin').write_bytes(b'w')
         with patch.object(self.settings, 'model_path', return_value=folder), \
              patch('backend.app.recognition_model.create_whisper_model', side_effect=lambda *a, **k: object()) as create:
             first = self.worker.load_model('small')
@@ -168,7 +176,8 @@ class ScriptedQueue:
         self.items, self.done = list(items), 0
     def get(self, timeout=None):
         item = self.items.pop(0)
-        if item is queue.Empty: raise queue.Empty
+        if item is queue.Empty:
+            raise queue.Empty
         return item
     def empty(self): return not self.items
     def task_done(self): self.done += 1
@@ -228,7 +237,8 @@ class RunLoopTests(WorkerFixture):
         self.worker.analyses.execute.assert_called_once_with('a')
         self.worker.summaries.execute.assert_called_once_with('s')
         self.worker.clip_retries.execute.assert_called_once_with('c')
-        batch.assert_called_once_with('b'); render.assert_called_once_with('r', b'srt', None, None, 0)
+        batch.assert_called_once_with('b')
+        render.assert_called_once_with('r', b'srt', None, None, 0)
         self.assertEqual(q.done, 6)
         self.worker.fault = {'message': 'x'}
         with patch.object(self.worker, 'batch') as batch:
@@ -398,15 +408,20 @@ class FakeProcess:
         self.terminated = self.killed = False
         self.on_poll = on_poll
     def poll(self):
-        if self.on_poll: self.on_poll(); self.on_poll = None
-        if self.terminated and not self.hang: return -1
+        if self.on_poll:
+            self.on_poll()
+            self.on_poll = None
+        if self.terminated and not self.hang:
+            return -1
         value = self.polls.pop(0) if self.polls else self.returncode
         if value is not None and self.output:
             self.output.write_bytes(b'x' * self.size)
         return value
     def wait(self, timeout=None):
-        if self.hang and not self.killed: raise subprocess.TimeoutExpired('ffmpeg', timeout)
-        if not self.terminated and timeout and timeout < 1: raise subprocess.TimeoutExpired('ffmpeg', timeout)
+        if self.hang and not self.killed:
+            raise subprocess.TimeoutExpired('ffmpeg', timeout)
+        if not self.terminated and timeout and timeout < 1:
+            raise subprocess.TimeoutExpired('ffmpeg', timeout)
     def terminate(self): self.terminated = True
     def kill(self): self.killed = True
 
@@ -430,7 +445,8 @@ class RenderTests(WorkerFixture):
     def test_missing_ffmpeg_and_pre_cancel(self):
         state, _ = self.render(ffmpeg=None)
         self.assertEqual(state['error'], 'FFmpeg 실행 파일이 없습니다.')
-        cancel = threading.Event(); cancel.set()
+        cancel = threading.Event()
+        cancel.set()
         state, popen = self.render(cancel_event=cancel)
         self.assertIn('취소', state['error'])
         popen.assert_not_called()

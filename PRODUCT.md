@@ -1,7 +1,5 @@
 # 방울자막 제품 기준
 
-<!-- impeccable:product-schema 1 -->
-
 ## Platform
 
 web — 로컬 Python 서버를 브라우저에서 조작한다.

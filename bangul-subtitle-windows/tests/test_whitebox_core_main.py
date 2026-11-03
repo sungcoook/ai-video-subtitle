@@ -28,19 +28,24 @@ class ApiBase(unittest.TestCase):
     model_factory = staticmethod(lambda _: None)
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         env = patch.dict(os.environ, {'SUBTITLE_TERM_DICTIONARY': str(self.root / 'terms.csv')})
-        env.start(); self.addCleanup(env.stop)
+        env.start()
+        self.addCleanup(env.stop)
         self.settings = self.make_settings()
         self.callbacks = []
         self.app = create_app(self.settings, model_factory=self.model_factory,
                               shutdown_callback=self.shutdown_callback(), **self.app_options())
         self.client = TestClient(self.app, raise_server_exceptions=False, client=self.client_address())
-        self.client.__enter__(); self.addCleanup(lambda: self.client.__exit__(None, None, None))
+        self.client.__enter__()
+        self.addCleanup(lambda: self.client.__exit__(None, None, None))
         self.store = self.app.state.store
         self.headers = {'X-Workspace-Token': self.client.get('/api/config').json()['token']}
-        submit = patch.object(self.app.state.worker, 'submit_batch'); submit.start(); self.addCleanup(submit.stop)
+        submit = patch.object(self.app.state.worker, 'submit_batch')
+        submit.start()
+        self.addCleanup(submit.stop)
 
     def make_settings(self):
         return Settings(root=self.root)
@@ -58,7 +63,8 @@ class ApiBase(unittest.TestCase):
         return self.client.post(url, headers=self.headers, **kwargs)
 
     def job(self, jid='job', start=True):
-        source = self.root / f'{jid}.mp4'; source.write_bytes(b'synthetic')
+        source = self.root / f'{jid}.mp4'
+        source.write_bytes(b'synthetic')
         bid = self.store.register([dict(id=jid, name=source.name, relative_path=source.name, path=source,
                                         digest='a' * 64, duration=10)])
         if start:
@@ -81,7 +87,8 @@ class FfmpegStatusTests(unittest.TestCase):
 
     def test_each_outcome(self):
         self.assertFalse(self.status(exe=None)['available'])
-        ok = lambda *a, **k: SimpleNamespace(returncode=0, stdout=' ... subtitles  V->V ')
+        def ok(*a, **k):
+            return SimpleNamespace(returncode=0, stdout=' ... subtitles  V->V ')
         self.assertEqual(self.status(ok), {'available': True, 'reason': None})
         self.assertIn('libass', self.status(lambda *a, **k: SimpleNamespace(returncode=1, stdout=' subtitles '))['reason'])
         self.assertIn('libass', self.status(lambda *a, **k: SimpleNamespace(returncode=0, stdout='none'))['reason'])
@@ -126,7 +133,8 @@ class CreateAppGuardTests(unittest.TestCase):
 
     def test_posix_lock_paths(self):
         calls = []
-        fcntl = ModuleType('fcntl'); fcntl.LOCK_EX, fcntl.LOCK_NB, fcntl.LOCK_UN = 1, 2, 8
+        fcntl = ModuleType('fcntl')
+        fcntl.LOCK_EX, fcntl.LOCK_NB, fcntl.LOCK_UN = 1, 2, 8
         fcntl.flock = lambda file, flags: calls.append(flags)
         posix_os = SimpleNamespace(name='posix', getenv=os.getenv)
         with tempfile.TemporaryDirectory() as temp, \
@@ -299,12 +307,15 @@ class MissingModelTests(ApiBase):
     def setUp(self):
         super().setUp()
         missing = patch.object(self.settings, 'model_path', return_value=None)
-        missing.start(); self.addCleanup(missing.stop)
+        missing.start()
+        self.addCleanup(missing.stop)
 
     def test_restart_checks_only_stopped_jobs_with_available_model(self):
         bid = self.job('a')
-        self.store.claim_job('a'); self.store.complete('a', [dict(start=0, end=1, text='자막')])
-        source = self.root / 'b.mp4'; source.write_bytes(b'x')
+        self.store.claim_job('a')
+        self.store.complete('a', [dict(start=0, end=1, text='자막')])
+        source = self.root / 'b.mp4'
+        source.write_bytes(b'x')
         self.store.request_stop(bid)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='stopped'")
@@ -337,7 +348,8 @@ class VideoRouteTests(ApiBase):
         response = self.client.get('/api/videos/job/source')
         self.assertEqual((response.status_code, response.headers['content-type']), (200, 'video/mp4'))
         with self.store.connection() as db:
-            other = self.root / 'clip.bin'; other.write_bytes(b'x')
+            other = self.root / 'clip.bin'
+            other.write_bytes(b'x')
             db.execute('UPDATE jobs SET path=?', (str(other),))
         self.assertEqual(self.client.get('/api/videos/job/source').headers['content-type'], 'application/octet-stream')
         with patch('backend.app.file_safety.regular_media_file', return_value=self.root / 'gone.mp4'):
@@ -346,8 +358,9 @@ class VideoRouteTests(ApiBase):
     def test_review_guards(self):
         self.completed()
         ids = [row['id'] for row in self.store.segments('job')]
-        review = lambda segments, revision=0, jid='job': self.post(
-            f'/api/videos/{jid}/review', json={'revision': revision, 'segments': segments})
+        def review(segments, revision=0, jid='job'):
+            return self.post(
+                    f'/api/videos/{jid}/review', json={'revision': revision, 'segments': segments})
         self.assertEqual(review([dict(id=ids[0], text='a')], revision=1).status_code, 409)
         for segments in ([dict(id=ids[0], text='a'), dict(id=ids[0], text='b')],
                          [dict(id='unknown', text='a')],
@@ -396,7 +409,8 @@ class VideoRouteTests(ApiBase):
         self.assertNotIn('path', first)
         self.assertEqual(self.client.get(f"/api/renders/{first['id']}").json()['state'], 'queued')
         self.assertEqual(self.client.get(f"/api/renders/{first['id']}/download").status_code, 409)
-        output = self.root / 'out.mp4'; output.write_bytes(b'mp4')
+        output = self.root / 'out.mp4'
+        output.write_bytes(b'mp4')
         self.store.update_render(first['id'], 'completed', path=output)
         response = self.client.get(f"/api/renders/{first['id']}/download")
         self.assertEqual((response.status_code, response.content), (200, b'mp4'))

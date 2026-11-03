@@ -158,10 +158,12 @@ def build_services(app, settings, worker, *, model_factory, analysis_factory, su
     active_analysis_factory = analysis_factory
     if analysis_factory is None and summary_factory is None:
         shared_text_model = LlamaTextModel(settings)
-        active_analysis_factory = lambda _settings: shared_text_model
+        def active_analysis_factory(_settings):
+            return shared_text_model
     elif analysis_factory is None:
-        active_analysis_factory = lambda _settings: LlamaTextModel(
-            settings, model_env='SUBTITLE_ANALYSIS_MODEL')
+        def active_analysis_factory(_settings):
+            return LlamaTextModel(
+                    settings, model_env='SUBTITLE_ANALYSIS_MODEL')
     analyses = Analyses(store, settings, worker, active_analysis_factory,
                         auto_enabled=model_factory is None or analysis_factory is not None)
     app.state.analyses = worker.analyses = analyses

@@ -120,7 +120,7 @@ class DiagnosticsTests(unittest.TestCase):
         log.write({'code': '요약', 'n': 1})       # path missing -> _rotate returns
         log.write({'code': 'B'})                 # exists but small -> returns
         lines = self.path.read_text(encoding='utf-8').splitlines()
-        self.assertEqual([json.loads(l)['code'] for l in lines], ['요약', 'B'])
+        self.assertEqual([json.loads(line)['code'] for line in lines], ['요약', 'B'])
         self.assertIn('timestamp', json.loads(lines[0]))
 
     def test_rotation_shifts_backups_and_drops_oldest(self):
@@ -710,7 +710,8 @@ class ReflowHelperTests(unittest.TestCase):
                 item = src(t, t + 0.5, text)
                 if speakers:
                     item['speaker_id'] = speakers[k]
-                out.append(item); t += 0.5
+                out.append(item)
+                t += 0.5
             return _countdown_indices(out)
         self.assertEqual(run(['하나', '둘', '셋 시작']), {0, 1, 2})               # run ends at list end
         self.assertEqual(run(['3', '2', '1!', '좋아요']), {0, 1, 2})              # run closed by non-match
@@ -727,7 +728,9 @@ class ReflowHelperTests(unittest.TestCase):
         self.assertEqual(fragmented_indices(frag[:3]), set())                     # fewer than four
         count = [src(i * 0.5, i * 0.5 + 0.5, w) for i, w in enumerate(['하나', '둘', '셋', '넷'])]
         self.assertEqual(fragmented_indices(count), set())                        # countdown protected
-        gap = [dict(s) for s in frag]; gap[2] = src(1.8, 2.3, '내용을'); gap[3] = src(2.3, 2.8, '배웁니다')
+        gap = [dict(s) for s in frag]
+        gap[2] = src(1.8, 2.3, '내용을')
+        gap[3] = src(2.3, 2.8, '배웁니다')
         self.assertEqual(fragmented_indices(gap), set())                          # 0.7 s gap
         slow = [src(i * 2, i * 2 + 2, w) for i, w in enumerate(['오늘은', '새로운', '내용을', '배웁니다'])]
         self.assertEqual(fragmented_indices(slow), set())                         # median >= 1.8 s
@@ -818,7 +821,8 @@ class ReflowPartitionTests(unittest.TestCase):
         text = words
         ws, t = [], 0.0
         for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2))); t += 0.6
+            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
+            t += 0.6
         source = src(0, round(t, 2), text, words=ws)
         cues = self.partition(self.atoms_for(source), [source], FakeKiwi({'보겠습니다': 'EF', '설명하고': 'EC'}))
         self.assertGreater(len(cues), 1)
@@ -887,7 +891,8 @@ class ReadableRegroupTests(unittest.TestCase):
         text = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
         ws, t = [], 0.0
         for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2))); t += 0.6
+            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
+            t += 0.6
         timed = src(0, round(t, 2), text, words=ws)
         report = {}
         out, timing, note = self.regroup([timed], 20, report)
@@ -917,7 +922,8 @@ class ReadableRegroupTests(unittest.TestCase):
     def test_quality_regression_guards(self):
         from backend.app import subtitle_reflow as rf
         base = [src(0, 9, '가나다라마바 사아자차')]
-        spans = lambda a, b: [dict(source_index=0, char_start=a, char_end=b)]
+        def spans(a, b):
+            return [dict(source_index=0, char_start=a, char_end=b)]
         candidate = [dict(start=0, end=0.1, text='가나다라마바', source_spans=spans(0, 6)),
                      dict(start=0.1, end=9, text='사아자차', source_spans=spans(7, 11))]
         report = {}
@@ -928,7 +934,8 @@ class ReadableRegroupTests(unittest.TestCase):
     def test_limit_regression_each_condition(self):
         from backend.app import subtitle_reflow as rf
         real = rf.quality
-        whole = lambda n: [dict(source_index=0, char_start=0, char_end=n)]
+        def whole(n):
+            return [dict(source_index=0, char_start=0, char_end=n)]
         cases = {
             # name: (original, candidate, quality overrides for the candidate)
             'more long-8s': ([src(0, 9, '가나다라')], [dict(start=0, end=9, text='가나다라', source_spans=whole(4))],
@@ -1089,7 +1096,8 @@ class ReflowPreviewTests(TempDB):
         text = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
         ws, t = [], 0.0
         for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2))); t += 0.6
+            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
+            t += 0.6
         end = round(t, 2)
         rows = [dict(id='a', start=0, end=end, saved_text=text, original_text=text, source_ids=['a'])]
         from backend.app import sentence_segmentation as ss

@@ -161,7 +161,8 @@ class TermDictionaryInspectTests(TempDir):
     def test_boundaries_particles_and_offsets(self):
         terms = self.terms([('타자마', '파자마'), ('HR 디본관', 'HRD 본관')])
         terms.load()
-        spans = lambda text: [(i['start'], i['end'], i['suggestion']) for i in terms.inspect(text)[0]]
+        def spans(text):
+            return [(i['start'], i['end'], i['suggestion']) for i in terms.inspect(text)[0]]
         self.assertEqual(spans('타자마'), [(0, 3, '파자마')])
         self.assertEqual(spans('타자마를 입고'), [(0, 3, '파자마')])  # particle is lookahead only
         self.assertEqual(spans('새 타자마.'), [(2, 5, '파자마')])
@@ -561,8 +562,10 @@ class SavedEditsTests(AppTestCase):
         self.save(jid, ['타자마를 입었다', '바뀐 시각 가방', '분할 대상 사과', '새 초안'], 0)  # rev 1 plain
         def edit(rows):
             rows[0]['text'] = '파자마를 입었다'           # unchanged structure: learned
-            rows[1]['text'] = '바뀐 시각 지갑'; rows[1]['end'] = 15   # end moved: skipped
-            rows[2]['text'] = '분할 대상 배를'; rows[2]['start'] = 21  # start moved: skipped
+            rows[1]['text'] = '바뀐 시각 지갑'
+            rows[1]['end'] = 15   # end moved: skipped
+            rows[2]['text'] = '분할 대상 배를'
+            rows[2]['start'] = 21  # start moved: skipped
             draft = dict(id='draft:' + 'a' * 32, text='새 초안 원숭이', start=35, end=36, source_ids=[])
             rows[3]['text'] = '새 초안 고양이'
             rows[3]['source_ids'] = [rows[3]['id'], rows[2]['id']]  # sources changed: skipped

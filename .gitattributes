@@ -1,8 +1,8 @@
 # Keep source checksums reproducible across Windows checkouts.
 * text=auto eol=lf
 *.bat text eol=crlf
-models/** -text
-frontend/vendor/** -text
+bangul-subtitle-windows/models/** -text
+bangul-subtitle-windows/frontend/vendor/** -text
 *.png binary
 *.jpg binary
 *.woff binary

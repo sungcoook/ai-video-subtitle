@@ -18,4 +18,4 @@
 
 렌더된 글자 대비는 기존 테마/화면 검사에서 결함0이다. 테스트 fixture의 예상 review503·무음 파형422는 정적 자산/JS/CSP 실패와 구별한다. 실제 장시간 추론·물리 IME·보조기기·Linux/Chrome94 실기는 미검증이다. 운영 서버 재시작 없이 정적 새로고침으로 반영한다.
 
-[현재 시각 기준](../DESIGN.md) · [토큰](UI_THEME_TOKENS_20261029.json) · [측정 요약](WORKFLOW_STATUS_VALIDATION_20261029.json)
+[현재 시각 기준](../DESIGN.md) · [토큰](UI_THEME_TOKENS_20261029.json) · [측정 요약](history/validation/WORKFLOW_STATUS_VALIDATION_20261029.json)

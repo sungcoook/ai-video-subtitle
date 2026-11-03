@@ -7,9 +7,10 @@
 | [HARRIER_QWEN35_DESIGN.md](HARRIER_QWEN35_DESIGN.md) | 2026-10-27~31 목차 방식(Harrier 전역 DP 경계 + Qwen 제목만)과 계층 요약 설계. 2026-11-01 reference anchor 방식으로 교체되어 현재 사양이 아님 |
 | [CHAPTER_BOUNDARY_ALIGNMENT_20261027.md](CHAPTER_BOUNDARY_ALIGNMENT_20261027.md) | DP 경계의 v6 자막 시작점 보정 원인·구현·검증. 보정 모듈은 2026-11-01에 삭제됨 |
 | [CHAPTER_SUMMARY_20261026.md](CHAPTER_SUMMARY_20261026.md) | 목차별 내부 요약 → 계층 축약 요약 v7 설계와 실측. 2026-11-01 reference cascade 요약으로 교체됨 |
-| [README_before_cleanup.md](README_before_cleanup.md) | 정리 전 상세 기술 설명 전체. Netflix 공식 근거, 알고리즘 상수·실험·안정성·Chrome 조사 유지. 앞부분과 후속 절이 다른 시기의 상태일 수 있음 |
-| [NEXTSTEP_before_cleanup.md](NEXTSTEP_before_cleanup.md) | 구현 프롬프트·퇴근/재개 기록 전체. 이미 구현한 구간 편집·CC·체크포인트를 미구현으로 적은 과거 계획은 현재 지시가 아님 |
 | [SPEC.md](SPEC.md) | 초기 요구사항/안전 원칙. React/Vite는 초기 제안이며 도입하지 않았음 |
+| 과거 `README_before_cleanup.md`·`NEXTSTEP_before_cleanup.md` | 정리 전 README·NEXTSTEP 전문(각 200KB·88KB). 2026-11-03 삭제, Git 이력(커밋 ee20df6 이전)에 있음 |
+| [validation/](validation/) | 2026-10-28~29 화면 재설계 때의 토큰·검증 JSON 덤프와 화이트박스 버튼 후보 목록(생성 스크립트는 삭제됨) |
+| [experiments/](experiments/) | 2026-10-24~25 전체 요약 품질 실험의 패치·근거 JSON |
 | 과거 `MANUAL.md` | 구 저장소의 backend/frontend/tests 목록과 개발 PC 환경 인벤토리를 담아 공식 트리에서 제외. 기존 로컬 파일과 이전 Git 이력에 보존 |
 | [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) | 누적 개발 이력, 당시 결과와 중단 지점. 현재 진행표는 NEXTSTEP |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | 기존 모델 준비/반입 정보. Kiwi 검수와 한국어 Turbo 안내는 과거 이력이며 현재 운영 절차 아님. 최신 오프라인/Linux/Podman 조건은 README |

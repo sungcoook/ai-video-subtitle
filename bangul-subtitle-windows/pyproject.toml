@@ -1,0 +1,19 @@
+[project]
+name = "bangul-subtitle"
+version = "0.1.0"
+description = "로컬 음성 인식·목차·요약 자막 앱 (FastAPI + SQLite + llama.cpp)"
+requires-python = ">=3.12"
+# 실행 의존성은 requirements-windows.txt 의 고정 버전을 쓴다(windows_environment.py 가 검사).
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv", "tools", "models", "workspace", ".state", "tests/node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]   # 줄 길이는 포맷 단계(2026-11-03 이후)에서 따로 맞춘다
+
+[tool.ruff.lint.per-file-ignores]
+# 수동 실행 도구는 앱 폴더를 sys.path 에 넣은 뒤 import 한다
+"tests/run_*.py" = ["E402"]

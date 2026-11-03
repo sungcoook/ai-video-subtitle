@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from backend.app.analysis_exports import export_files
@@ -20,6 +22,10 @@ from backend.app.analysis_schema import (ChapterVideoEntry, SourceContractError,
 from backend.app.analysis_topics import analyze, fingerprint, validate_new_chapters
 from backend.app.errors import DomainError
 from backend.app.store import Store
+from backend.app.analysis_requests import register_source
+from backend.app.config import Settings
+from backend.app.main import create_app
+from test_analysis import Model as ServiceModel
 from test_analysis_topics import Model as TopicModel, source
 
 
@@ -71,12 +77,16 @@ class SchemaTests(unittest.TestCase):
 
 class CaptureSourceTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        root = Path(temp.name); media = root / 'a.mp4'; media.write_bytes(b'x')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        media = root / 'a.mp4'
+        media.write_bytes(b'x')
         self.store = Store(root / 'data/w.sqlite3')
         bid = self.store.register([dict(id='j', name='a.mp4', relative_path='a.mp4', path=media,
                                         digest='0' * 64, duration=60)])
-        self.store.start(bid, 'turbo', 1); self.store.claim_job('j')
+        self.store.start(bid, 'turbo', 1)
+        self.store.claim_job('j')
         self.store.complete('j', [dict(start=0, end=1, text='가'), dict(start=1, end=2, text='나')])
 
     def capture(self, revision=None):
@@ -167,26 +177,23 @@ class TopicTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'PARTITION_INCOMPLETE')
 
 
-from fastapi.testclient import TestClient
-from backend.app.analysis_requests import register_source
-from backend.app.config import Settings
-from backend.app.main import create_app
-from test_analysis import Model as ServiceModel
-
-
 class AnalysisServiceTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
         self.settings = Settings(root=Path(temp.name))
         self.client = TestClient(create_app(self.settings, model_factory=lambda _: None, analysis_factory=ServiceModel))
-        self.client.__enter__(); self.addCleanup(lambda: self.client.__exit__(None, None, None))
+        self.client.__enter__()
+        self.addCleanup(lambda: self.client.__exit__(None, None, None))
         self.store, self.manager = self.client.app.state.store, self.client.app.state.analyses
-        submit = patch.object(self.client.app.state.worker, 'submit_analysis'); self.submit = submit.start()
+        submit = patch.object(self.client.app.state.worker, 'submit_analysis')
+        self.submit = submit.start()
         self.addCleanup(submit.stop)
         self.make('a')
 
     def make(self, jid, complete=True):
-        media = self.settings.root / f'{jid}.mp4'; media.write_bytes(b'x')
+        media = self.settings.root / f'{jid}.mp4'
+        media.write_bytes(b'x')
         bid = self.store.register([dict(id=jid, name=f'{jid}.mp4', relative_path=f'{jid}.mp4', path=media,
                                         digest=jid * 64, duration=60)])
         if complete:
@@ -279,7 +286,8 @@ class AnalysisServiceTests(unittest.TestCase):
         with self.assertRaises(InterruptedError):
             self.manager._publish_result(rid, run, request, {})
         with self.store.connection() as db:
-            db.execute('DELETE FROM analysis_runs'); db.execute('DELETE FROM analysis_requests')
+            db.execute('DELETE FROM analysis_runs')
+            db.execute('DELETE FROM analysis_requests')
         with self.assertRaises(InterruptedError):
             self.manager._publish_result(rid, run, request, {})
 
