@@ -131,11 +131,11 @@ class ExportTests(unittest.TestCase):
         result = dict(schema_version=4, media=dict(filename='con.mp4'), source_revision=1, analysis_revision=2,
                       chapters=[dict(id='chapter-001', start_ms=0, end_ms=1000, title='<a&b>-->')])
         files = export_files(result, compat={'k': 1})
-        self.assertEqual(sorted(files), ['영상.analysis.json', '영상.chapters.vtt', '영상.km101.json', '영상.목차.txt'])
+        self.assertEqual(sorted(files), ['영상.analysis.json', '영상.chapters.vtt', '영상.json', '영상.목차.txt'])
         text = files['영상.목차.txt'].decode('utf-8-sig')
         self.assertIn('1. 00:00:00.000  <a&b>-->', text)
         self.assertIn('&lt;a&amp;b&gt;→', files['영상.chapters.vtt'].decode())
-        self.assertNotIn('영상.km101.json', export_files(result))
+        self.assertNotIn('영상.json', export_files(result))
 
 
 class TopicTests(unittest.TestCase):

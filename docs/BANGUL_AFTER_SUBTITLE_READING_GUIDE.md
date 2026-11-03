@@ -191,7 +191,7 @@ reference 가이드와 같다. 단계마다 다섯 가지를 직접 써 본다.
 읽기: [analysis_routes.py:66](../bangul-subtitle-windows/backend/app/analysis_routes.py:66) `download` → [analysis_compat.py:109](../bangul-subtitle-windows/backend/app/analysis_compat.py:109) `saved_km101` → [analysis_compat.py:94](../bangul-subtitle-windows/backend/app/analysis_compat.py:94) `current_summary` → [analysis_exports.py:32](../bangul-subtitle-windows/backend/app/analysis_exports.py:32) `export_files` → 일괄 ZIP [batch_download.py](../bangul-subtitle-windows/backend/app/batch_download.py).
 
 - `current_summary` 는 같은 영상의 최신 완료 요약 중 `chapter_hash` 가 이 목차와 같은 것만 쓴다. 없으면 `summary_all_text=""`·`tag_all_text=[]`.
-- 파일 4개: `{이름}.목차.txt`(소제목·구간 요약 포함), `.analysis.json`(내부 결과 그대로), `.chapters.vtt`, `.km101.json`.
+- 파일 4개: `{이름}.목차.txt`(소제목·구간 요약 포함), `.analysis.json`(내부 결과 그대로), `.chapters.vtt`, `.json`(km101 형식, reference 결과 파일 `rs101.json`과 같은 이름 방식).
 - reference 의 `{stem}.srt`·`{stem}_eng.srt` 는 없다(자막 다운로드는 별도 라우트, 영문 자막은 만들지 않는다).
 
 **확인 질문:** "요약이 끝나기 전에 km101 을 받으면 어떤 값이 들어가고, 요약이 끝난 뒤 다시 받으면 무엇이 달라지는가?"

@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark']) for (const fixture of ['review', 'analysi
       });
       await page.locator('#batch-confirm-submit').click();
       const file = await pending;
-      const verify = "import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); f=sys.argv[2]; names=z.namelist(); files=[n for n in names if n.endswith('.'+f)]; assert (len(json.loads(z.read('manifest.json'))['videos'])==2 and len([n for n in names if n.endswith('.km101.json')])==2) if f=='analysis' else len(files)==2; assert f=='analysis' or all((b'ftyp' in z.read(n)[:64] if f=='mp4' else (b'-->' in z.read(n) if f in ('srt','vtt') else len(z.read(n))>0)) for n in files)";
+      const verify = "import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); f=sys.argv[2]; names=z.namelist(); files=[n for n in names if n.endswith('.'+f)]; assert (len(json.loads(z.read('manifest.json'))['videos'])==2 and len([n for n in names if '/' in n and n.endswith('.json') and not n.endswith('.analysis.json')])==2) if f=='analysis' else len(files)==2; assert f=='analysis' or all((b'ftyp' in z.read(n)[:64] if f=='mp4' else (b'-->' in z.read(n) if f in ('srt','vtt') else len(z.read(n))>0)) for n in files)";
       cp.execFileSync(process.env.BANGUL_TEST_PYTHON || 'python', ['-c', verify, await file.path(), fmt]);
       console.log(`${theme} ${fixture} ${fmt}: verified`);
     }

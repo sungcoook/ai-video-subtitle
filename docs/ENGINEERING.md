@@ -351,7 +351,9 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 목차 결과 필드: `id, owned_segment_ids, source_segment_ids, start_ms, end_ms, title, subtitle[], summary`. 전체 요약·키워드는 요약 작업(7.2)의 몫이라 여기 없다.
 - v4(Harrier DP) 이하 결과의 읽기 호환은 없다. 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v5로 저장된다. 옛 행은 DB에 그대로 남는다.
 - 설정이 달라진 결과는 갱신 필요로 표시한다.
-- 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, ZIP.
+- 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, ZIP. 파일 이름은 `<영상 이름>.목차.txt`·`.analysis.json`·`.chapters.vtt`·`.json`(km101)·`.목차.zip`이다.
+  - km101 JSON(화면의 'AI 분석 JSON')은 reference 결과 파일(`rs101.json`)처럼 `<영상 이름>.json`이다(2026-11-03, 사용자 지시). 예전 이름 `<영상 이름>.km101.json`은 형식 이름 km101이 영상 이름처럼 보여 다른 영상(km101)의 결과로 오해됐다.
+  - 단일 다운로드는 형식별 이름 끝을 붙인 이름 전체로 파일을 찾는다. 끝부분만 비교하면 `.json`이 `.analysis.json`에도 맞기 때문이다.
 - `format=km101`은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식이다: 최상위 `tag_all_text[]`·`summary_all_text`·`error_message`·`local[1]`, `local[0]` 13필드(목차·시간표·`tag_text[]`·대본 4종·`summary`·ko2en 3종은 항상 ""), 시각은 초 단위 `HH:MM:SS`, 파일은 UTF-8 BOM·들여쓰기 4. 전체 요약·태그는 현재 목차 해시와 같은 완료 요약이 있을 때 채우고 없으면 ""·[]다. 필드 근거는 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md).
 - 화면은 아직 소제목·구간 요약을 그리지 않는다(후속). 검토 안내(diagnostics `title_scope`·`semantic_boundaries`)는 이 파이프라인이 만들지 않으므로 보이지 않는다.
 
@@ -396,6 +398,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-03, AI 분석 JSON 파일 이름을 `<영상 이름>.json`으로 바꾼 뒤):** Python 목차·요약 관련 unittest 131개 통과(`discover -p "test_*analysis*.py"`). 단일 다운로드가 `.analysis.json`이 아니라 km101 파일(BOM 포함)을 내주고 이름에 `km101`이 없는지 단언을 더했다(`test_km101_download_uses_immutable_source_in_reference_format`). Playwright whitebox-batch 의 목차 묶음 ZIP 검사(영상마다 '<이름>.json' 2개 확인)는 라이트·다크 통과. 같은 프로젝트의 review 묶음 검사 2건은 MP4 버튼이 꺼져 실패했다. 이 PC에 libass FFmpeg(SUBTITLE_FFMPEG)가 없어서이며 JSON 이름 변경과 상관없다. 이미 내려받은 옛 이름 파일은 그대로다.
 - **관측 (2026-11-02, 처리 현황을 고른 영상 기준으로 바꾼 뒤):** 프런트엔드만 바뀌었다(서버·저장 형식 불변). Playwright design·ui·whitebox-frontend 61건 중 59 통과, whitebox-frontend progress 검사 2건(라이트·다크)이 실패해 고친 뒤 2 통과. 실패는 reset_failed 묶음의 멈춘 영상(progress 1) 단언이었다. 예전에는 started 가 없어 자동 선택이 영상을 못 골라 단계가 모두 대기였고, 이제 고른 영상 기준이라 음성 추출 완료·나머지 대기(진행 중 없음)로 바뀌어 단언을 고쳤다. 고른 영상 전환 단언(다른 영상 처리 중이면 고른 완료 영상은 4단계 완료·'다른 영상 처리 중'·빛 없음, 처리 중 영상을 고르면 자막 생성 진행 중·경과)을 더했다. whitebox 14(실제 서버의 경과 표시 포함) 통과, Node 단위 3파일 6건 통과. Python 변경이 없어 unittest 는 돌리지 않았다. 실제 영상 여러 개로 처리 중인 앱 화면은 보지 않았다.
 - **관측 (2026-11-02, rs101 후반 쉼표 남발 원인과 text-context-v2):**
   - 증상: 다른 PC에서 rs101(4시간)을 Turbo·자동 분할로 만든 SRT(3,684구간)에서 100자당 쉼표가 0~3시간 10분은 0.1~0.9였는데, 두 번째 강사가 시작한 3시간 10분부터 3.3 → 6.8 → 10.7 → 12.4(10분 단위)로 늘고 끝까지 줄지 않았다. 같은 위치의 reference 결과(water_STT)는 0.3~0.6이다. 후처리(`subtitle_reflow`·readable cue)는 글자를 만들지 않으므로 쉼표는 Whisper 출력이다.

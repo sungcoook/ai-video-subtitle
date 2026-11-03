@@ -34,6 +34,7 @@ import unittest
 import wave
 import zipfile
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 from fastapi.testclient import TestClient
 from backend.app.config import Settings
@@ -223,7 +224,8 @@ class AnalysisTests(unittest.TestCase):
             data = json.loads(member('.analysis.json'))
             self.assertEqual(data['schema_version'], 5)
             self.assertEqual(data, downloaded)
-            compat = json.loads(member('.km101.json').decode('utf-8-sig'))
+            compat = json.loads(archive.read(next(name for name in names if name.endswith('.json')
+                                                  and not name.endswith('.analysis.json'))).decode('utf-8-sig'))
             self.assertEqual(len(compat['local']), 1)
             vtt = member('.vtt').decode()
             self.assertEqual(data['analysis_id'], result['analysis_id'])
@@ -289,13 +291,17 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(len(names), 9)
             self.assertTrue(any(name.startswith('001_') for name in names))
             self.assertTrue(any(name.startswith('002_') for name in names))
-            self.assertEqual(len([name for name in names if name.endswith('.km101.json')]), 2)
+            self.assertEqual(len([name for name in names if '/' in name and name.endswith('.json')
+                                  and not name.endswith('.analysis.json')]), 2)   # 영상마다 '<이름>.json'(km101)
 
     def test_km101_download_uses_immutable_source_in_reference_format(self):
         """km101 다운로드는 BOM 과 들여쓰기 4(reference 파일 형식), 요약 전이면 빈 요약·태그, 교정 대본 비어 있음, 제목은 결과와 같다."""
         result = self.generate()['result']
         response = self.client.get('/api/videos/a/analysis/download?format=km101')
         self.assertEqual(response.status_code, 200)
+        filename = unquote(response.headers['content-disposition'].split("''", 1)[1])
+        self.assertTrue(filename.endswith('.json') and not filename.endswith('.analysis.json'), filename)
+        self.assertNotIn('km101', filename)
         self.assertTrue(response.content.startswith(b'\xef\xbb\xbf'))
         self.assertIn(b'\n    "local"', response.content)
         value = json.loads(response.content.decode('utf-8-sig'))

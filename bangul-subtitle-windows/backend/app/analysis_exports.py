@@ -37,7 +37,7 @@ def export_files(result, compat=None):
       <이름>.목차.txt      : 사람이 읽는 목차 (UTF-8 BOM, CRLF — 메모장에서 바로 열리도록)
       <이름>.analysis.json : 결과 원본 JSON
       <이름>.chapters.vtt  : 플레이어에서 쓰는 목차 트랙(WebVTT)
-      <이름>.km101.json    : compat 이 있을 때만 (UTF-8 BOM, 들여쓰기 4 — reference 결과 파일 형식)
+      <이름>.json          : km101 JSON. compat 이 있을 때만 (UTF-8 BOM, 들여쓰기 4 — reference 결과 파일 rs101.json 과 같은 이름·형식)
     """
     stem = safe_stem(result['media']['filename'])
     lines = [result['media']['filename'],
@@ -61,7 +61,7 @@ def export_files(result, compat=None):
     }
     if compat is not None:
         # reference 결과 파일(km101.json)과 같은 저장 형식: UTF-8 BOM, 들여쓰기 4
-        files[stem + '.km101.json'] = json.dumps(compat, ensure_ascii=False, indent=4).encode('utf-8-sig')
+        files[stem + '.json'] = json.dumps(compat, ensure_ascii=False, indent=4).encode('utf-8-sig')
     return files
 
 

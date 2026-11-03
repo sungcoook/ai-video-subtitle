@@ -26,12 +26,13 @@ from .analysis_status import current
 from .analysis_topics import fingerprint
 from .errors import DomainError
 
-# 목차 다운로드 형식 → (내보내기 파일 이름의 끝, Content-Type). zip 은 따로 만든다.
+# 목차 다운로드 형식 → (영상 이름 뒤에 붙는 export_files 파일 이름의 끝, Content-Type). zip 은 따로 만든다.
+# km101 은 reference 결과 파일(rs101.json)처럼 '<영상 이름>.json' 이다.
 DOWNLOAD_FORMATS = {
-    'txt':   ('.txt',           'text/plain; charset=utf-8'),
+    'txt':   ('.목차.txt',       'text/plain; charset=utf-8'),
     'json':  ('.analysis.json', 'application/json'),
-    'km101': ('.km101.json',    'application/json'),
-    'vtt':   ('.vtt',           'text/vtt; charset=utf-8'),
+    'km101': ('.json',          'application/json'),
+    'vtt':   ('.chapters.vtt',  'text/vtt; charset=utf-8'),
 }
 
 
@@ -75,14 +76,15 @@ def register_analysis_routes(app):
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
                              config_fingerprint=fingerprint(app.state.analyses.model))['result']
             compat = saved_km101(db, result) if format in ('km101', 'zip') else None
-        files = export_files(result, compat)
+        stem = safe_stem(result['media']['filename'])
         if format == 'zip':
-            filename = safe_stem(result['media']['filename']) + '.목차.zip'
+            filename = stem + '.목차.zip'
             content, mime = single_zip(result, compat), 'application/zip'
         else:
+            # 끝부분 비교로 찾으면 '.json' 이 '.analysis.json' 에도 맞으므로 이름 전체로 찾는다.
             suffix, mime = DOWNLOAD_FORMATS[format]
-            filename, content = next((name, value) for name, value in files.items()
-                                     if name.endswith(suffix))
+            filename = stem + suffix
+            content = export_files(result, compat)[filename]
         return Response(content, media_type=mime,
                         headers={'Content-Disposition': "attachment; filename*=UTF-8''"
                                  + quote(filename, safe='')})

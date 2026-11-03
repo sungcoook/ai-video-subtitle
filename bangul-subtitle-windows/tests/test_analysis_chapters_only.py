@@ -81,7 +81,7 @@ class ChaptersOnlyTests(unittest.TestCase):
         native = next(data for name, data in files.items() if name.endswith('.analysis.json')).decode('utf-8')
         self.assertNotIn('"tags"', native)
         self.assertNotIn('"summary_all_text"', native)
-        compat = next(data for name, data in files.items() if name.endswith('.km101.json'))
+        compat = next(data for name, data in files.items() if name.endswith('.json') and not name.endswith('.analysis.json'))
         self.assertTrue(compat.startswith(b'\xef\xbb\xbf'))
         self.assertIn(b'\n    "tag_all_text"', compat)
 
