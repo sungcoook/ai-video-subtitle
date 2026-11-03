@@ -148,7 +148,7 @@ def build_services(app, settings, worker, *, model_factory, analysis_factory, su
     app.state.clip_retries = worker.clip_retries = ClipRetries(
         store, worker, settings.state_dir / 'clip-retry-errors.jsonl')
     from .waveforms import Waveforms
-    app.state.waveforms = Waveforms()
+    app.state.waveforms = Waveforms(settings.data / 'checkpoints')   # 체크포인트 폴더에 파형을 저장해 재사용한다
 
     # ── 목차 ──
     from .analysis_service import Analyses

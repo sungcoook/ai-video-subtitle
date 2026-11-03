@@ -6,13 +6,15 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   → 화면 file-waveforms.js 가 WaveSurfer 로 peaks 를 그린다. 실패(422·429)하면 화면은 일반 진행 막대를 쓴다.
   음성 인식·체크포인트와는 독립이다(같은 파일을 읽기만 한다).
   디코딩은 자식 프로세스(python -m backend.app.waveforms <경로> <길이>)가 하고, 칸별 음량을 stdout 으로 돌려준다.
+  만든 칸별 음량은 data/checkpoints/<작업 ID>/waveform-<원본 해시>.npy 로 저장해, 서버를 다시 켜도 다시 디코딩하지 않는다.
+  음성 인식(checkpoints.prepare)도 이미 디코딩한 16kHz 오디오로 같은 파일을 만들어 둔다(levels_from_audio).
 
 제한 (ENGINEERING 6):
   1. 8kHz mono 로 스트리밍 디코딩해 영상 전체를 8,192개 버킷으로 나누고 버킷마다 RMS(평균 음량)를 남긴다.
      가장 큰 버킷 RMS 를 1로 맞춰 [-v, v] 쌍으로 보낸다. 최소·최대 봉우리를 쓰면 크게 녹음돼 잘린(클리핑)
      영상은 말소리 칸마다 봉우리가 최대치에 닿아 파형이 사각형으로 보였다(ENGINEERING 6).
      짧은 딸깍 소리 하나는 칸의 평균 음량을 거의 올리지 않으므로 최대값으로 맞춰도 전체가 납작해지지 않는다.
-  2. 동시 추출은 1개, 결과는 LRU 캐시 16개. 다른 영상 요청은 429(화면이 1.5초 뒤 다시 묻는다),
+  2. 동시 추출은 1개, 메모리 결과는 LRU 캐시 16개(디스크 파일은 작업 폴더와 함께 옮겨지고 지워진다). 다른 영상 요청은 429(화면이 1.5초 뒤 다시 묻는다),
      같은 영상 요청은 돌고 있는 추출을 기다려 그 결과를 받는다(새로고침·두 번째 탭).
   3. 영상 길이 5시간 이하만 지원한다(2026-11-02 사용자 지시, 4시간 강의 대비). 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 response() 가 알아채고 추출(자식 프로세스)을 멈춘다(499).
@@ -28,7 +30,7 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
     av(PyAV)    - 디코딩(자식 프로세스 안). 테스트는 subprocess.Popen·child_command 를 patch 한다.
     subprocess  - 자식 프로세스 실행·종료
     numpy       - 버킷 음량 계산
-    file_safety - regular_media_file, media_probe - NO_AUDIO_MESSAGE
+    file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, media_probe - NO_AUDIO_MESSAGE
 """
 import asyncio
 import math
@@ -43,7 +45,7 @@ import av
 import numpy as np
 
 from .errors import DomainError
-from .file_safety import regular_media_file
+from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link, regular_media_file, safe_directory
 from .media_probe import NO_AUDIO_MESSAGE
 
 RATE = 8000                   # 파형용 디코딩 샘플레이트(Hz). 모양만 그리면 되므로 낮게 둔다
@@ -58,11 +60,75 @@ RELEASE_POLL_SECONDS = .05    # release 가 추출 종료를 확인하는 간격
 CHILD_POLL_SECONDS = .1       # 자식 프로세스 추출 중 취소·release·종료를 확인하는 간격(초)
 CHILD_DOMAIN_ERROR = 3        # 자식이 화면에 보일 문구(stderr)와 함께 끝날 때의 종료 코드
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]   # python -m backend.app.waveforms 가 패키지를 찾는 위치
+SAVED_FILE = 'waveform-{}.npy'   # 작업 체크포인트 폴더 안 저장 이름. 원본 해시를 넣어 다른 파일의 파형을 쓰지 않는다
+LEVEL_GROUP = 64                 # levels_from_audio 가 한 번에 계산하는 칸 수. 4시간 오디오도 한 번에 약 14MB 만 더 쓴다
 
 
 def child_command(path, duration):
     """파형 자식 프로세스 명령. 테스트가 파일을 연 채 기다리는 명령으로 바꿔 끼운다."""
     return [sys.executable, '-B', '-m', 'backend.app.waveforms', str(path), repr(duration)]
+
+
+def add_samples(energy, counts, values, position, rate, duration):
+    """position 초에서 시작하는 rate Hz 샘플을 시각으로 버킷 번호에 대응시켜 제곱합·샘플 수를 더한다."""
+    times = position + np.arange(len(values)) / rate
+    indices = np.floor(times * BINS / duration).astype(np.int64)
+    valid = (indices >= 0) & (indices < BINS)
+    values = np.clip(np.nan_to_num(values[valid], nan=0, posinf=0, neginf=0), -1, 1)
+    energy += np.bincount(indices[valid], weights=values.astype(np.float64) ** 2, minlength=BINS)
+    counts += np.bincount(indices[valid], minlength=BINS)
+
+
+def normalized(energy, counts):
+    """버킷 RMS 를 가장 큰 칸 = 1 로 맞춘다. 완전한 무음이면 0 으로 나누지 않고 평평한 0 을 돌려준다."""
+    rms = np.sqrt(energy / np.maximum(counts, 1))
+    loudest = rms.max()
+    return rms / loudest if loudest > 0 else rms
+
+
+def levels_from_audio(audio, rate, duration):
+    """이미 디코딩한 mono 오디오(음성 인식의 16kHz 배열)로 decode_levels 와 같은 칸별 음량을 만든다.
+
+    호출: checkpoints.prepare. 파형 때문에 원본을 한 번 더 디코딩하지 않으려고 쓴다.
+    """
+    # 샘플 간격이 일정하므로 칸 k 는 [ceil(k·R), ceil((k+1)·R)) 샘플이다(R = 칸 하나의 샘플 수).
+    # 샘플마다 칸 번호를 계산하던 add_samples 방식은 4시간 오디오에 20초 넘게 걸렸다.
+    edges = np.minimum(np.ceil(np.arange(BINS + 1) * (rate * duration / BINS)), len(audio)).astype(np.int64)
+    counts = np.diff(edges)
+    energy = np.zeros(BINS)
+    for first in range(0, BINS, LEVEL_GROUP):
+        last = first + LEVEL_GROUP
+        low, high = edges[first], edges[min(last, BINS)]
+        if high <= low:
+            continue
+        part = np.clip(np.nan_to_num(np.asarray(audio[low:high], dtype=np.float64),
+                                     nan=0, posinf=0, neginf=0), -1, 1) ** 2
+        filled = counts[first:last] > 0   # 빈 칸을 빼야 reduceat 이 옆 칸 샘플을 넣지 않는다
+        energy[first:last][filled] = np.add.reduceat(part, edges[first:last][filled] - low)
+    return normalized(energy, counts)
+
+
+def saved_levels(folder, digest):
+    """save_levels 가 저장한 칸별 음량. 없거나 형식이 어긋나면 None(다시 만든다)."""
+    path = folder / SAVED_FILE.format(digest)
+    if not SAFE_IDENTIFIER.fullmatch(digest) or is_link(path) or not path.is_file():
+        return None
+    try:
+        levels = np.load(path, allow_pickle=False).astype(np.float64)
+    except (OSError, ValueError):
+        return None
+    if levels.shape != (BINS,) or not np.isfinite(levels).all() or levels.min() < 0 or levels.max() > 1:
+        return None
+    return levels
+
+
+def save_levels(folder, digest, levels):
+    """칸별 음량을 작업 체크포인트 폴더에 원자적으로 저장한다(float32, 약 32KB). 작업 초기화가 폴더째 옮긴다."""
+    if not SAFE_IDENTIFIER.fullmatch(digest):
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(folder / SAVED_FILE.format(digest),
+                       lambda file: np.save(file, levels.astype('<f4'), allow_pickle=False))
 
 
 def decode_levels(path, duration):
@@ -81,19 +147,13 @@ def decode_levels(path, duration):
         origin = (container.start_time or 0) / av.time_base
 
         def collect(frame):
-            """프레임 샘플을 시각으로 버킷 번호에 대응시켜 제곱합·샘플 수를 더한다."""
-            nonlocal decoded, energy, counts
+            """프레임 샘플을 그 시각의 버킷에 더한다."""
+            nonlocal decoded
             values = frame.to_ndarray().reshape(-1)
-            count = len(values)
             # 프레임 시각이 없으면 지금까지 디코딩한 샘플 수로 위치를 잇는다.
             position = float(frame.time) - origin if frame.time is not None else decoded / RATE
-            times = position + np.arange(len(values)) / RATE
-            indices = np.floor(times * BINS / duration).astype(np.int64)
-            valid = (indices >= 0) & (indices < BINS)
-            values = np.clip(np.nan_to_num(values[valid], nan=0, posinf=0, neginf=0), -1, 1)
-            energy += np.bincount(indices[valid], weights=values.astype(np.float64) ** 2, minlength=BINS)
-            counts += np.bincount(indices[valid], minlength=BINS)
-            decoded += count
+            add_samples(energy, counts, values, position, RATE, duration)
+            decoded += len(values)
             if decoded > (min(duration, MAX_DURATION) + DECODE_SLACK_SECONDS) * RATE:
                 raise DomainError('오디오 길이 제한으로 기본 진행률을 표시합니다.', 422)
 
@@ -106,10 +166,7 @@ def decode_levels(path, duration):
         raise DomainError('파형을 만들 오디오 샘플이 없습니다.', 422)
 
     # ── 2. 가장 큰 음량을 1로 맞추기 ──
-    rms = np.sqrt(energy / np.maximum(counts, 1))
-    loudest = rms.max()
-    # 완전한 무음이면 0 으로 나누지 않고 평평한 0 을 보낸다.
-    return rms / loudest if loudest > 0 else rms
+    return normalized(energy, counts)
 
 
 class Waveforms:
@@ -117,9 +174,11 @@ class Waveforms:
 
     lock - 동시 추출 1개 제한(기다리지 않고 바로 429), cache_lock - 캐시 보호, closing - 서버 종료 신호
     released - 작업 초기화가 옮길 경로(폴더·파일) 묶음, active - 지금 추출 중인 영상 경로
+    root - 칸별 음량을 저장·재사용할 체크포인트 폴더(data/checkpoints). None 이면 저장하지 않는다(단위 테스트)
     """
 
-    def __init__(self):
+    def __init__(self, root=None):
+        self.root = root
         self.lock = threading.Lock()
         self.cache_lock = threading.Lock()
         self.cache = OrderedDict()
@@ -174,6 +233,7 @@ class Waveforms:
         """영상 하나의 파형 {'version': 2, 'duration': 초, 'sample_rate', 'peaks': [-음량, 음량, ...]}.
 
         캐시 키: 작업 ID·파일 해시·경로·크기·수정 시각(파일이 바뀌면 다시 만든다).
+        메모리에 없으면 저장된 파일(saved_levels)을 먼저 쓰고, 그것도 없을 때만 디코딩한 뒤 저장한다.
         실패: 길이 초과·오디오 없음·디코딩 오류 → 422, 다른 추출 중 → 429, 취소·종료 → 499.
         """
         path = regular_media_file(job['path'])
@@ -188,6 +248,10 @@ class Waveforms:
             if key in self.cache:
                 self.cache.move_to_end(key)
                 return self.cache[key]
+        folder = safe_directory(self.root, job['id']) if self.root else None
+        levels = saved_levels(folder, job['digest']) if folder else None
+        if levels is not None:
+            return self.remember(key, levels, duration)
         if not self.lock.acquire(blocking=False):
             if self.active != path:
                 raise DomainError('다른 파형을 준비 중입니다. 잠시 후 다시 요청해주세요.', 429)
@@ -212,14 +276,12 @@ class Waveforms:
             check()
             levels = self._extract(path, duration, check)
             check()
-            peaks = np.column_stack((-levels, levels)).reshape(-1)
-            result = {'version': 2, 'duration': duration, 'sample_rate': RATE,
-                      'peaks': np.round(peaks, PEAK_DECIMALS).tolist()}
-            with self.cache_lock:
-                self.cache[key] = result
-                while len(self.cache) > CACHE_SIZE:
-                    self.cache.popitem(last=False)
-            return result
+            if folder:
+                try:
+                    save_levels(folder, job['digest'], levels)
+                except OSError:
+                    pass   # 저장하지 못해도 이번 파형은 보낸다. 다음 서버 실행에서 한 번 더 디코딩할 뿐이다
+            return self.remember(key, levels, duration)
         except DomainError:
             raise
         except Exception:
@@ -227,6 +289,17 @@ class Waveforms:
         finally:
             self.active = None   # _extract 가 자식 프로세스를 끝낸(파일을 닫은) 뒤다
             self.lock.release()
+
+    def remember(self, key, levels, duration):
+        """칸별 음량을 화면 응답 모양([-v, v] 쌍)으로 바꿔 메모리 캐시에 넣고 돌려준다."""
+        peaks = np.column_stack((-levels, levels)).reshape(-1)
+        result = {'version': 2, 'duration': duration, 'sample_rate': RATE,
+                  'peaks': np.round(peaks, PEAK_DECIMALS).tolist()}
+        with self.cache_lock:
+            self.cache[key] = result
+            while len(self.cache) > CACHE_SIZE:
+                self.cache.popitem(last=False)
+        return result
 
     @staticmethod
     def _extract(path, duration, check):
