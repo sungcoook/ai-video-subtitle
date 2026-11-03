@@ -223,11 +223,14 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - **목차·제목·요약:** 바로 멈춘다. `Analyses.pause`·`Summaries.pause`가 llama-server를 닫아 생성 중인 요청을 끊고, 실행을 `cancelled`가 아니라 `queued`로 되돌린다. 재시작하면 체크포인트(창 신호·완료한 목차)부터 이어 한다.
   - **음성 인식:** 지금 디코딩 중인 30초 창이 끝나면 멈춘다(보통 수 초). 처음 오디오 디코딩·모델 로딩 중이면 그 단계가 끝날 때까지 기다린다.
   - 실행이 실제로 멈출 때까지 묶음은 `stop_requested`(일시중지 처리 중)다. Worker가 멈춘 뒤 `finish_batch`로 `stopped`를 확정한다(묶음 처리 중이든, 큐로 들어온 단독 목차·요약 실행이든).
-  - 일시중지·초기화 중인 묶음의 대기 실행은 Worker가 시작하지 않는다. claim할 때 묶음 상태를 확인한다.
+  - 일시중지·초기화 중인 묶음과 휴지통에 있는 묶음의 대기 실행은 Worker가 시작하지 않는다. claim할 때 묶음 상태를 확인한다.
+- 초기화 중이거나 초기화가 실패한(`resetting`·`reset_failed`) 묶음의 영상은 재시도할 수 없다(409, 2026-11-03). 예전에는 재시도가 묶음을 `running`으로 돌려 옮기던 파일이 다시 생기고, 그 묶음은 다시 초기화할 수 없었다.
 - 일시중지된 작업은 처리 단계(음성 추출·자막 생성·목차 구성·내용 요약)와 관계없이 재시작하거나 작업 초기화할 수 있다.
   - 초기화는 시작 전 대기 중인 목차·요약 요청(pending·queued)을 같은 트랜잭션에서 취소하고 진행한다(`reset_jobs._cancel_waiting_runs`).
   - 실제 실행 중인 목차·요약·MP4 렌더·ZIP이 있을 때만 끝난 뒤 초기화하라고 409로 안내한다.
   - 기록 관리에서 휴지통으로 옮길 수도 있다. 일시중지 작업의 대기 목차·요약은 삭제를 막지 않고 그대로 두며, 복원 후 재시작하면 이어서 처리된다(`history.History.busy`).
+  - 모델 없음·설정 바뀜으로 보류된(`blocked_reason`이 있는) 대기 목차·요약도 휴지통 이동을 막지 않는다(2026-11-03). 예전에는 완료된 묶음이 이 요청 때문에 영원히 휴지통으로 가지 못했다. 휴지통의 묶음은 Worker가 가져가지 않고, 복원하면 요청이 그대로 남아 있다.
+  - 영구 삭제·초기화는 모델 이력 JSON(`model_metadata/<ID>.json`)이 손상돼도 막히지 않는다(2026-11-03). 그 파일도 지울 대상이라 DB 행만 보고 진행한다(`ResetJobs.manifest`).
   - 휴지통에서 '선택 영구 삭제'를 하면 앱이 보관한 업로드 사본·자막·목차·요약·MP4·체크포인트를 디스크와 DB에서 지운다(2026-11-01, `POST /api/history {action: 'purge'}` → `ResetJobs.purge`). 작업 초기화와 같은 소유 확인·격리·삭제 단계를 쓰고, 상태 대신 '휴지통에 있음'과 진행 중 아님을 확인한다. 되돌릴 수 없어 확인 창에 그렇게 알린다. PC의 원본 영상 파일은 지우지 않는다. 묶음 하나가 지우다 실패하면 그 묶음은 휴지통에 남고, 다시 영구 삭제하면 기록된 단계부터 이어 간다.
 - 목차·요약의 일반 실패는 원문을 보존하고 다음 영상으로 넘어간다.
 - 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인).
@@ -342,6 +345,7 @@ reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이
 6. **LABEL:** 구간마다 원문 전체를 주고 제목(20자)·소제목 2~4개·구간 요약(150자)을 JSON 스키마로 받는다. 제목이 비었거나 원문에 없는 숫자·한자·번역이면 실패 대신 원문 첫 문장 20자로 대체한다(reference와 같은 대체 규칙).
 7. **REFINE(T3만)·REBALANCE:** 청크 경계 ±60초의 이음매는 병합/경계 이동을 Qwen에 묻는다. **병합 한도(2026-11-01 추가, 사용자 결정):** 합친 길이가 REBALANCE 의 긴 구간 기준(REFINE 시작 시점 평균 × 1.8 과 900초 중 큰 값)을 넘으면 merge 답을 무시하고 경계를 둔다(reference 에는 없는 규칙. 실측에서 4B 모델이 이음매를 전부 합친 것을 막는다, 아래 실측). 평균 × .5 미만 구간은 인접 구간과 합치고, 평균 × 1.8 초과이면서 15분 넘는 구간은 신호가 센 곳에서 나눈다(최대 3회). 경계가 바뀐 구간만 다시 LABEL 한다(reference는 전부 다시 요청).
 8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
+   - snap 뒤 제목을 소유 자막만으로 다시 검사한다(`analysis_topics.settle_title`, 2026-11-03). 제목 근거(숫자·한자)가 경계 이동으로 이웃 구간에 넘어가면 LABEL 때와 같은 대체 규칙으로 소유 자막 첫 문장 20자를 쓰고, 그것도 통과하지 못하면 '구간'을 쓴다. 예전에는 이 경우 저장 검증이 실패해 같은 입력으로 다시 해도 계속 실패했다.
 
 LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 잰다. 입력은 자르지 않는다(2026-11-02, 사용자 확정: 시간이 늘어도 품질 유지): PLAN 은 청크를 더 나누고, LABEL 은 구간 원문이 넘치면 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받은 뒤 `LABEL_MERGE_PROMPT` 로 구간 하나의 제목·소제목·요약으로 합친다. 그래도 넘칠 때(180초 미만이라 더 못 나누는 청크 등)만 마지막 안전장치로 뒤를 3/4씩 잘라 보내고 진단 `truncated_calls` 에 센다(정상이면 0). 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
 
@@ -398,6 +402,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-03, 전체 감사 1~6번 수정 뒤):** Python unittest 694개 통과(skipped 3, `discover -s tests -p "test_*.py"`). 고친 6건마다 회귀 테스트를 더했다(8.3). snap 뒤 제목 재검사와 Harrier 재다운로드 테스트는 고치기 전 코드에서 실패함을 확인했다. 실제 모델·실제 영상으로는 다시 돌려 보지 않았다.
 - **관측 (2026-11-03, AI 분석 JSON 파일 이름을 `<영상 이름>.json`으로 바꾼 뒤):** Python 목차·요약 관련 unittest 131개 통과(`discover -p "test_*analysis*.py"`). 단일 다운로드가 `.analysis.json`이 아니라 km101 파일(BOM 포함)을 내주고 이름에 `km101`이 없는지 단언을 더했다(`test_km101_download_uses_immutable_source_in_reference_format`). Playwright whitebox-batch 의 목차 묶음 ZIP 검사(영상마다 '<이름>.json' 2개 확인)는 라이트·다크 통과. 같은 프로젝트의 review 묶음 검사 2건은 MP4 버튼이 꺼져 실패했다. 이 PC에 libass FFmpeg(SUBTITLE_FFMPEG)가 없어서이며 JSON 이름 변경과 상관없다. 이미 내려받은 옛 이름 파일은 그대로다.
 - **관측 (2026-11-02, 처리 현황을 고른 영상 기준으로 바꾼 뒤):** 프런트엔드만 바뀌었다(서버·저장 형식 불변). Playwright design·ui·whitebox-frontend 61건 중 59 통과, whitebox-frontend progress 검사 2건(라이트·다크)이 실패해 고친 뒤 2 통과. 실패는 reset_failed 묶음의 멈춘 영상(progress 1) 단언이었다. 예전에는 started 가 없어 자동 선택이 영상을 못 골라 단계가 모두 대기였고, 이제 고른 영상 기준이라 음성 추출 완료·나머지 대기(진행 중 없음)로 바뀌어 단언을 고쳤다. 고른 영상 전환 단언(다른 영상 처리 중이면 고른 완료 영상은 4단계 완료·'다른 영상 처리 중'·빛 없음, 처리 중 영상을 고르면 자막 생성 진행 중·경과)을 더했다. whitebox 14(실제 서버의 경과 표시 포함) 통과, Node 단위 3파일 6건 통과. Python 변경이 없어 unittest 는 돌리지 않았다. 실제 영상 여러 개로 처리 중인 앱 화면은 보지 않았다.
 - **관측 (2026-11-02, rs101 후반 쉼표 남발 원인과 text-context-v2):**
@@ -459,6 +464,13 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
+- 2026-11-03 수정(전체 감사 1~6번):
+  - 자막 경계로 snap 한 뒤 제목 근거가 이웃 구간으로 넘어가면 목차 저장 검증이 실패하고 다시 해도 계속 실패하던 문제(7절 8단계). 회귀 테스트: `test_analysis_topics.py`의 `test_title_whose_evidence_moves_to_the_previous_chapter_falls_back`.
+  - 초기화 중·초기화 실패 묶음의 영상을 재시도하면 묶음이 `running`이 되어 다시 초기화할 수 없던 문제(5.1). 회귀 테스트: `test_whitebox_core_store.py`의 `test_retry_guards`(reset_failed 묶음 재시도 409, 상태 유지).
+  - 이름에 '①'·'²' 같은 숫자 문자가 있으면 업로드 등록이 500으로 끝나던 문제(`store.natural_key`가 `isdigit` 대신 `isdecimal`). 회귀 테스트: `test_whitebox_core_store.py`의 `test_natural_key`.
+  - 모델 이력 JSON이 손상되면 영구 삭제·초기화가 409로 막히던 문제(5.1). 회귀 테스트: `test_history.py`의 `test_purge_from_trash_frees_disk_and_keeps_other_batches`(손상 파일을 두고 영구 삭제, 파일도 지워짐).
+  - 모델 없음·설정 바뀜으로 보류된 목차·요약 요청이 있는 완료 묶음을 휴지통으로 옮기지 못하던 문제(5.1). 함께 휴지통 묶음의 대기 요청을 Worker가 가져가지 않게 했다. 회귀 테스트: `test_history.py`의 `test_active_derived_requests_and_renders_block_cleanup`(보류 요청은 200, 보류 사유를 지운 대기 요청은 409).
+  - 해시가 틀린 Harrier 파일을 다시 받지 않고 같은 파일로 계속 실패하던 문제(`prepare_analysis.prepare_embedding`이 `force_download=True`). 회귀 테스트: `test_analysis_default.py`의 `test_corrupted_harrier_file_is_downloaded_again`.
 - 2026-11-02 수정: 긴 영상 후반에 쉼표가 어절마다 붙던 문제(5.2 `text-context-v2`). 회귀 테스트: `test_whitebox_core_config.py` 의 `test_comma_tokens_are_found_in_the_byte_bpe_vocabulary`·`test_text_context_drops_timestamp_tokens`, `test_readable_cues.py` 의 `PromptPolicyTests`·재개 prompt 검사(저장·디코딩 prompt 양쪽에서 쉼표 토큰이 빠지는지).
 - 2026-11-02 수정: 4시간 영상에서 목차 입력 뒤가 잘리던 문제(PLAN·LABEL)와 목차가 많으면 전체 요약이 `SUMMARY_INPUT_TOO_LONG` 으로 실패하던 문제(7.1·7.2). 회귀 테스트: `test_analysis_topics.py` 의 `test_overflowing_chunks_are_split_beyond_max_chunks_without_losing_text`·`test_long_section_is_labelled_in_parts_and_merged_without_cutting`·`test_truncation_is_only_a_counted_last_resort`, `test_summary.py` 의 `test_too_many_chapters_are_summarized_in_two_stages_without_cutting`(세 목차 테스트는 고치기 전 코드에서 실패함을 확인).
 - 현재 미해결 결함은 없다(2026-11-01 전체 감사 20개 항목과 그 뒤 남은 연결 끊김 문제까지 처리). 감사에서 목록에 넣지 않은 작은 항목 16개(고장 난 `.venv` 재생성, 패키지 전체 고정, Python 3.10·3.11 허용 등)는 고치지 않았다.

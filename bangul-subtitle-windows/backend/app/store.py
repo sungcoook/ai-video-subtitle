@@ -88,7 +88,8 @@ RESTART_NOTICE = '확정된 디코딩 창은 재사용하며 마지막 미확정
 
 def natural_key(value):
     """'영상2' 가 '영상10' 보다 앞에 오도록 숫자 부분을 수로 비교하는 정렬 키."""
-    return tuple((1, int(part)) if part.isdigit() else (0, part.casefold())
+    # isdigit 는 '①'·'²' 도 참이지만 int() 가 못 바꿔 등록 전체가 500 으로 끝났다. 정규식 \d 와 같은 isdecimal 을 쓴다.
+    return tuple((1, int(part)) if part.isdecimal() else (0, part.casefold())
                  for part in re.split(r'(\d+)', value))
 
 
@@ -503,7 +504,7 @@ class Store:
     def retry(self, job_id, discard_checkpoint=False):
         """실패한 영상 하나를 queued 로 되돌리고 그 묶음을 running 으로 바꾼다.
 
-        실패: 다른 묶음 처리 중·실패 상태가 아님·인식 원본이 이미 있음이면 409.
+        실패: 다른 묶음 처리 중·실패 상태가 아님·인식 원본이 이미 있음·묶음이 작업 초기화 중이면 409.
         """
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -513,6 +514,9 @@ class Store:
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'failed':
                 raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
+            # 초기화가 실패(reset_failed)한 묶음을 running 으로 돌리면 옮기던 파일이 다시 생겨 초기화를 끝낼 수 없다.
+            if _is_resetting(db, job['batch_id']):
+                raise DomainError('작업 초기화 중에는 재시도할 수 없습니다.', 409)
             if db.execute('SELECT 1 FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone():
                 raise DomainError('보존된 인식 원본이 있어 재시도를 차단했습니다.', 409)
             if discard_checkpoint:

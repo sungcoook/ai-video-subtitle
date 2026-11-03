@@ -12,9 +12,12 @@ test_analysis_default.py - 기본 텍스트 모델 선택·자동 설치 일치�
 
 가짜 객체:
   prepare_analysis.fetch·ZipFile·prepare_embedding 을 patch 로 막아 네트워크·압축 해제 없이 설치 흐름만 본다.
+  Harrier 재다운로드 검사는 sys.modules 의 huggingface_hub 를 hf_hub_download 대역으로 바꾼다.
   test_analysis_model.FakeModel(HTTP 응답 대역), test_analysis_requests.TextModel·Worker 를 쓴다.
 """
+import hashlib
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -57,6 +60,21 @@ class AnalysisDefaultTests(unittest.TestCase):
         model = LlamaTextModel(SimpleNamespace(cpu_threads=2))
         self.assertEqual(model.identity, DEFAULT_SPEC.identity)
         self.assertEqual(model.model.name, resource['model_file'])
+
+    def test_corrupted_harrier_file_is_downloaded_again(self):
+        """해시가 틀린 Harrier 파일은 force_download 로 다시 받는다(캐시 파일을 그대로 돌려받으면 영원히 실패)."""
+        def download(repo, name, *, revision, local_dir, force_download=False):
+            target = Path(local_dir) / name
+            if force_download or not target.exists():
+                target.write_bytes(b'good')
+            return str(target)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'models/harrier').mkdir(parents=True)
+            (root / 'models/harrier/model.bin').write_bytes(b'broken')
+            with patch.object(prepare_analysis, 'ROOT', root),                     patch.object(prepare_analysis, 'HARRIER_HASHES', {'model.bin': hashlib.sha256(b'good').hexdigest()}),                     patch.dict(sys.modules, huggingface_hub=SimpleNamespace(hf_hub_download=download)):
+                prepare_analysis.prepare_embedding()
+            self.assertEqual((root / 'models/harrier/model.bin').read_bytes(), b'good')
 
     def test_generation_uses_the_selected_profile_sampling(self):
         """추론 요청 본문의 temperature·top_p·top_k·presence_penalty 가 사양 값과 같다."""

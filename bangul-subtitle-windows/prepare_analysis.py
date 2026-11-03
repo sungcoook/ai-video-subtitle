@@ -62,7 +62,9 @@ def prepare_embedding():
     for name, expected_sha in HARRIER_HASHES.items():
         target = folder / name
         if not target.is_file() or sha256(target) != expected_sha:
-            downloaded = Path(hf_hub_download(HARRIER_REPO, name, revision=HARRIER_REVISION, local_dir=folder))
+            # force_download: 없으면 local_dir 에 이미 있는(손상된) 파일을 그대로 돌려줘 해시 불일치가 영원히 반복된다.
+            downloaded = Path(hf_hub_download(HARRIER_REPO, name, revision=HARRIER_REVISION, local_dir=folder,
+                                              force_download=True))
             if sha256(downloaded) != expected_sha:
                 raise RuntimeError('Harrier resource SHA256 mismatch.')
     (folder / 'resource.json').write_text(json.dumps(dict(revision=HARRIER_REVISION, sha256=HARRIER_HASHES),

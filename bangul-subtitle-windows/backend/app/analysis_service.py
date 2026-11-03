@@ -48,7 +48,7 @@ METRIC_KEYS = ('calls', 'prompt_tokens', 'completion_tokens', 'generation_second
 #     (한 영상씩 STT→목차→요약을 끝까지 하는 순서를 지키기 위해서다).
 #   매개변수 순서: (job_id, job_id, job_id)
 _RUNNABLE_JOB = """
-    b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')
+    b.state NOT IN ('resetting','reset_failed','stopped','stop_requested') AND b.history_deleted_at IS NULL
     AND (? IS NULL OR j.id=?)
     AND (? IS NOT NULL OR NOT EXISTS (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
                                       AND other.state IN ('queued','processing','stop_requested')))"""

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from .errors import DomainError
 from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
+from .history import ensure_batch_visible
 from .json_text import canonical_json
 from .upload_storage import validate_upload_name
 
@@ -128,21 +129,20 @@ class ResetJobs:
         실패: 묶음이 stopped 가 아님, 추론·렌더·목차·요약·ZIP 이 실행 중, 소유를 확인할 수 없는 경로(409).
               시작 전 대기 중인 목차·요약 요청은 실패 사유가 아니다(reset 이 취소한다).
         """
-        if trashed:
-            with self.store.connection() as db:
-                row = db.execute('SELECT history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
+        with self.store.connection() as db:
+            row = db.execute('SELECT state,history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if trashed:
                 if not row:
                     raise DomainError('작업 기록을 찾을 수 없습니다.', 404)
                 if row['history_deleted_at'] is None:
                     raise DomainError('휴지통에 있는 작업만 영구 삭제할 수 있습니다.', 409)
-                ids = [r['id'] for r in db.execute('SELECT id FROM jobs WHERE batch_id=? ORDER BY position',
-                                                  (batch_id,))]
-            jobs = [self.store.job(job_id) for job_id in ids]
-        else:
-            batch = self.store.batch(batch_id)
-            if batch['state'] != 'stopped':
-                raise DomainError('실제 일시중지 완료 상태에서만 작업을 초기화할 수 있습니다.', 409)
-            jobs = [self.store.job(job['id']) for job in batch['jobs']]
+            else:
+                ensure_batch_visible(db, batch_id)
+                if row['state'] != 'stopped':
+                    raise DomainError('실제 일시중지 완료 상태에서만 작업을 초기화할 수 있습니다.', 409)
+            # DB 행을 그대로 쓴다. Store.job 은 모델 이력 JSON 이 손상되면 409 인데, 그 파일도 이 작업이 지울 대상이다.
+            jobs = [dict(job) for job in db.execute('SELECT * FROM jobs WHERE batch_id=? ORDER BY position',
+                                                     (batch_id,))]
         if any(job['state'] in BUSY_JOB_STATES for job in jobs):
             raise DomainError('추론 정리가 끝난 뒤 초기화해주세요.', 409)
         paths = []

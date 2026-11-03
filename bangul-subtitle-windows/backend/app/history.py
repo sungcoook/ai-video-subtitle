@@ -106,11 +106,15 @@ class History:
         tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table in DERIVED_TABLES:
             if table in tables:
+                # 모델 없음·설정 바뀜으로 보류된 대기 요청(blocked_reason)은 실행되지 않으므로 정리를 막지 않는다.
+                # 휴지통의 묶음은 Worker 가 가져가지 않고, 복원하면 요청이 그대로 이어진다.
+                columns = {column['name'] for column in db.execute(f'PRAGMA table_info({table})')}
+                waiting = 'AND r.blocked_reason IS NULL' if 'blocked_reason' in columns else ''
                 busy.update(row['batch_id'] for row in db.execute(
                     f'SELECT DISTINCT j.batch_id FROM {table} r JOIN jobs j ON j.id=r.job_id '
                     'JOIN batches b ON b.id=j.batch_id '
                     # 일시중지 묶음은 실행 중(running)만 busy. 대기 요청은 Worker 가 가져가지 않는다.
-                    f"WHERE r.state='running' OR (r.state IN {BUSY_DERIVED_STATES} AND b.state<>'stopped')"))
+                    f"WHERE r.state='running' OR (r.state IN {BUSY_DERIVED_STATES} AND b.state<>'stopped' {waiting})"))
         for job_id in jobs:
             row = db.execute('SELECT batch_id FROM jobs WHERE id=?', (job_id,)).fetchone()
             if row:

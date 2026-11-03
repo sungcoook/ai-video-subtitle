@@ -106,7 +106,7 @@ Worker 스레드 (worker.py run → batch)
 
 ### 05. 저장소: 테이블과 상태 전이
 
-읽기: [store_schema.py](../bangul-subtitle-windows/backend/app/store_schema.py) → [store.py](../bangul-subtitle-windows/backend/app/store.py) `Store` 클래스 docstring(상태 전이표) → `register:244` → `start:454` → `claim_job:612` → `complete:634` → `request_stop:535` → `finish_batch:709` → `recover:172`.
+읽기: [store_schema.py](../bangul-subtitle-windows/backend/app/store_schema.py) → [store.py](../bangul-subtitle-windows/backend/app/store.py) `Store` 클래스 docstring(상태 전이표) → `register:243` → `start:455` → `claim_job:615` → `complete:637` → `request_stop:538` → `finish_batch:711` → `recover:173`.
 
 - 원본 보존 장치가 두 겹이다. `segments.original_text`와 `recognition_originals`는 트리거로 수정·삭제가 막혀 있다. 예외는 초기화 의도(`reset_intents`)가 기록된 묶음뿐이다.
 - 상태를 바꾸는 쓰기는 대부분 `BEGIN IMMEDIATE`로 시작한다. API 스레드와 Worker 스레드가 같은 행을 엇갈려 바꾸지 않게 하려는 것이다.

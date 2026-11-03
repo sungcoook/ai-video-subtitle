@@ -24,11 +24,12 @@ import hashlib
 import json
 import time
 
-from .analysis_anchor import (AnchorSettings, plan_chapters, settings_fingerprint, snap_to_cues, window_signal,
-                              words_from_cues)
+from .analysis_anchor import (AnchorSettings, fallback_title, plan_chapters, settings_fingerprint, snap_to_cues,
+                              window_signal, words_from_cues)
 from .analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_SHA
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import check_evidence, fail, korean, validate_coverage
+from .errors import DomainError
 from .json_text import compact_json
 
 # 결과·체크포인트·화면 상태가 "현재 파이프라인으로 만든 목차인가"를 가르는 이름.
@@ -52,6 +53,24 @@ def fingerprint(model):
     identity = getattr(getattr(model, 'embedding', None), 'fingerprint', HARRIER_REVISION)
     return hashlib.sha256((PIPELINE_V2 + ':' + model.fingerprint + ':' + identity
                            + ':' + settings_fingerprint(settings)).encode()).hexdigest()
+
+
+def settle_title(chapter, by_id, number):
+    """자막 경계로 옮긴 목차의 제목을 소유 자막으로 다시 검사해, 통과하는 제목을 돌려준다.
+
+    왜: 계획 단계는 시간대에 걸친 자막 전부로 제목을 검사하지만, snap_to_cues 뒤에는 그 근거 자막이 앞 목차로 넘어갈 수 있다.
+        그대로 두면 validate_new_chapters 가 분석 전체를 실패시키고, 같은 계획이라 재시도도 같은 자리에서 실패한다.
+    순서: 원래 제목 → 소유 자막 첫 문장(fallback_title) → '구간'(숫자·한자 없는 한국어라 항상 통과).
+    """
+    owned = {segment_id: by_id[segment_id] for segment_id in chapter['owned_segment_ids']}
+    for title in (chapter['title'], fallback_title(' '.join(row.text for row in owned.values()), number)):
+        try:
+            check_evidence(title, list(owned), owned)
+            korean(title, list(owned.values()))
+            return title
+        except DomainError:
+            pass
+    return '구간'
 
 
 def validate_new_chapters(chapters, source):
@@ -158,6 +177,9 @@ def analyze(source, model, check, *, words=None, checkpoint=None, save=None, pha
         plans = plan_chapters(word_list, duration, model, check, signal=signal, settings=settings,
                               validate_title=validate_title, report=report)
         chapters = snap_to_cues(plans, rows)
+        by_id = {row.id: row for row in rows}
+        for number, chapter in enumerate(chapters, 1):
+            chapter['title'] = settle_title(chapter, by_id, number)
         validate_new_chapters(chapters, source)
         state['chapters'] = chapters
         state['plan_diagnostics'] = report

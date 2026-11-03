@@ -22,15 +22,15 @@ reference 는 "main.py 한 번 실행 = 영상 하나 끝까지" 였다. 방울�
 
 ```text
 Worker.batch()                                   worker.py:485
-  → _process_job(): 음성 인식 → Store.complete()  worker.py:557, store.py:645
+  → _process_job(): 음성 인식 → Store.complete()  worker.py:557, store.py:637
       같은 트랜잭션에서 "목차 요청"(analysis_requests pending)과 "요약 요청"(summary_runs pending)을 남긴다
   → _finish_video():                               worker.py:523
       Analyses.recover → Analyses.execute          analysis_service.py:180, 287
-        → analyze()                                analysis_topics.py:85
+        → analyze()                                analysis_topics.py:104
             1 창 신호(Harrier)   window_signal      analysis_anchor.py:164
             2 목차 계획(Qwen)    plan_chapters      analysis_anchor.py:403
             3 자막 경계로 snap   snap_to_cues       analysis_anchor.py:548
-            4 검증·저장         validate_new_chapters, assemble   analysis_topics.py:57, analysis_compat.py:43
+            4 검증·저장         validate_new_chapters, assemble   analysis_topics.py:76, analysis_compat.py:43
       Summaries.recover → Summaries.execute        summary_service.py:259, 396
         → generate(): 제목+구간 요약 → 요약·태그    summary_generation.py:95
   → 다음 영상
@@ -69,7 +69,7 @@ reference 가이드와 같다. 단계마다 다섯 가지를 직접 써 본다.
 
 한 줄 설명: "누가 언제 목차와 요약을 시작시키는가"를 본다. 사람이 버튼을 누르지 않아도 자막이 저장되면 자동으로 요청이 생긴다.
 
-읽기: [worker.py:485](../bangul-subtitle-windows/backend/app/worker.py:485) `batch` → [worker.py:523](../bangul-subtitle-windows/backend/app/worker.py:523) `_finish_video` → [store.py:645](../bangul-subtitle-windows/backend/app/store.py:645) `complete`(끝부분의 `analysis_registration`·`summary_registration`) → [analysis_service.py](../bangul-subtitle-windows/backend/app/analysis_service.py) 머리 설명(상태 전이) → [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명.
+읽기: [worker.py:485](../bangul-subtitle-windows/backend/app/worker.py:485) `batch` → [worker.py:523](../bangul-subtitle-windows/backend/app/worker.py:523) `_finish_video` → [store.py:637](../bangul-subtitle-windows/backend/app/store.py:637) `complete`(끝부분의 `analysis_registration`·`summary_registration`) → [analysis_service.py](../bangul-subtitle-windows/backend/app/analysis_service.py) 머리 설명(상태 전이) → [summary_service.py](../bangul-subtitle-windows/backend/app/summary_service.py) 머리 설명.
 
 - 영상 하나의 네 단계(음성 인식 → 창 신호 → 목차 계획·제목 → 전체 요약)가 끝나야 다음 영상 음성 인식을 시작한다(`_finish_video` 가 `False` 를 돌려주면 그 영상에서 기다린다).
 - `_finish_video` 는 큐에 넣지 않고 그 자리에서 `execute` 한다(자기 큐를 기다리면 멈추기 때문).
@@ -149,7 +149,7 @@ reference 가이드와 같다. 단계마다 다섯 가지를 직접 써 본다.
 
 한 줄 설명: 초 단위 경계를 "가장 가까운 자막 줄 시작"으로 옮겨, 모든 자막이 정확히 한 목차에만 속하게 만든다. 그다음 형식·근거를 검사해 DB 에 저장한다.
 
-읽기: [analysis_anchor.py:548](../bangul-subtitle-windows/backend/app/analysis_anchor.py:548) `snap_to_cues` → [analysis_topics.py:57](../bangul-subtitle-windows/backend/app/analysis_topics.py:57) `validate_new_chapters` → [analysis_validation.py:68](../bangul-subtitle-windows/backend/app/analysis_validation.py:68) `validate_coverage` → [analysis_compat.py:43](../bangul-subtitle-windows/backend/app/analysis_compat.py:43) `assemble` → [analysis_service.py:387](../bangul-subtitle-windows/backend/app/analysis_service.py:387) `_publish_result`.
+읽기: [analysis_anchor.py:548](../bangul-subtitle-windows/backend/app/analysis_anchor.py:548) `snap_to_cues` → [analysis_topics.py:58](../bangul-subtitle-windows/backend/app/analysis_topics.py:58) `settle_title`(snap 뒤 제목 재검사) → [analysis_topics.py:76](../bangul-subtitle-windows/backend/app/analysis_topics.py:76) `validate_new_chapters` → [analysis_validation.py:68](../bangul-subtitle-windows/backend/app/analysis_validation.py:68) `validate_coverage` → [analysis_compat.py:43](../bangul-subtitle-windows/backend/app/analysis_compat.py:43) `assemble` → [analysis_service.py:387](../bangul-subtitle-windows/backend/app/analysis_service.py:387) `_publish_result`.
 
 - 목차 결과 필드는 정확히 `id, owned_segment_ids, source_segment_ids, start_ms, end_ms, title, subtitle, summary`(`CHAPTER_FIELDS`). 전체 요약·태그가 섞이면 `RESULT_INVALID` 로 거부한다.
 - `assemble` 이 `schema_version 5`, 입력 해시, 모델 신원, 측정치를 붙인다. `_publish_result` 는 그사이 요청이 바뀌었으면 저장하지 않는다.

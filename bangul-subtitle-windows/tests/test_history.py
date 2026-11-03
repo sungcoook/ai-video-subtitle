@@ -94,12 +94,17 @@ class HistoryTests(unittest.TestCase):
         checkpoint = self.settings.data / 'checkpoints' / trashed_job
         checkpoint.mkdir(parents=True)
         (checkpoint / 'audio.npy').write_bytes(b'npy')
+        # 모델 이력 JSON 이 손상돼도 영구 삭제는 된다(예전에는 Store.job 이 409 를 내 영상이 디스크에 남았다).
+        metadata = self.store.model_metadata_dir / (trashed_job + '.json')
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text('{broken', encoding='utf-8')
         self.assertEqual(self.change([kept], 'purge').status_code, 409)   # 휴지통에 없는 묶음
         self.assertEqual(self.change([trashed]).status_code, 200)
         response = self.change([trashed], 'purge')
         self.assertEqual((response.status_code, response.json()['changed']), (200, 1), response.text)
         self.assertFalse(video.parent.exists())
         self.assertFalse(checkpoint.exists())
+        self.assertFalse(metadata.exists())
         self.assertEqual(self.client.get('/api/history?trash=true').json()['trash_count'], 0)
         with self.store.connection() as db:
             self.assertIsNone(db.execute('SELECT 1 FROM jobs WHERE id=?', (trashed_job,)).fetchone())
@@ -122,9 +127,16 @@ class HistoryTests(unittest.TestCase):
         batch_id, job_id, _ = self.completed()
         unavailable = {'available': False, 'reason': 'synthetic model disabled'}
         with patch.object(self.client.app.state.analyses.model, 'readiness', return_value=unavailable):
-            # 로컬 분석 모델을 쓸 수 없어도 실제 서비스는 대기 상태 요청을 DB 에 남긴다.
+            # 로컬 분석 모델을 쓸 수 없어도 실제 서비스는 대기 상태 요청을 DB 에 남긴다(보류 사유 MODEL_MISSING).
             self.client.app.state.analyses.request(job_id)
-            self.assertEqual(self.change([batch_id]).status_code, 409)
+            # 보류된 요청은 실행되지 않으므로 정리를 막지 않는다(2026-11-03). 복원하면 요청이 그대로 남아 이어진다.
+            self.assertEqual(self.change([batch_id]).status_code, 200)
+            self.assertEqual(self.change([batch_id], 'restore').status_code, 200)
+        with self.store.connection() as db:
+            self.assertEqual(tuple(db.execute('SELECT state,blocked_reason FROM analysis_requests WHERE job_id=?',
+                                              (job_id,)).fetchone()), ('pending', 'MODEL_MISSING'))
+            db.execute('UPDATE analysis_requests SET blocked_reason=NULL WHERE job_id=?', (job_id,))
+        self.assertEqual(self.change([batch_id]).status_code, 409)   # Worker 를 기다리는 대기 요청은 막는다
         with self.store.connection() as db:
             db.execute("UPDATE analysis_requests SET state='cancelled' WHERE job_id=?", (job_id,))
             db.execute("INSERT INTO renders(id,job_id,revision,state,created) "

@@ -72,6 +72,8 @@ class ValidationTests(unittest.TestCase):
     def test_natural_key(self):
         self.assertLess(natural_key('a2'), natural_key('a10'))
         self.assertLess(natural_key('B'), natural_key('c'))
+        self.assertLess(natural_key('①1강'), natural_key('①2강'))   # ①·² 는 글자로 비교(예전에는 ValueError)
+        self.assertEqual(natural_key('10²3'), ((0, ''), (1, 10), (0, '²'), (1, 3), (0, '')))
 
 
 class RegisterAndMetadataTests(StoreBase):
@@ -189,6 +191,14 @@ class StartRetryStopTests(StoreBase):
         with self.store.connection() as db:
             db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
         self.assertDomain(409, self.store.retry, 'a')                # preserved original
+        reset = self.batch('c')
+        self.store.claim_job('c')
+        self.store.fail_job('c', 'boom')
+        self.store.finish_batch(reset)
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='reset_failed' WHERE id=?", (reset,))
+        self.assertDomain(409, self.store.retry, 'c')                # reset in progress/failed
+        self.assertEqual(self.store.batch(reset)['state'], 'reset_failed')
 
     def test_request_stop_paths(self):
         self.assertDomain(404, self.store.request_stop, 'missing')

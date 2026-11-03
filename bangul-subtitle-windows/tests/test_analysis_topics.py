@@ -188,6 +188,28 @@ class TopicTests(unittest.TestCase):
         self.assertEqual(result['chapters'][0]['title'], '전원 차단 확인 전에는 손을 넣으면...')
         self.assertEqual(result['chapters'][1]['title'], '작업 뒤 도구를 정리합니다')
 
+    def test_title_whose_evidence_moves_to_the_previous_chapter_falls_back(self):
+        """경계를 자막 시작으로 옮기면 제목 근거('3단계')가 앞 목차로 넘어간다. 분석은 실패하지 않고 제목만 대체된다."""
+        sample = source(['안녕하세요 오늘 강의를 시작합니다', '먼저 개요를 말씀 드리고 이제 3단계로 넘어갑니다',
+                         '다음은 장비 정리 방법 순서 안내 입니다', '마지막 정리 방법 확인 하고 끝냅니다'])
+
+        class Moved(Model):
+            def generate(self, prompt, schema, check):
+                props = schema['properties']
+                if 'segments' in props:   # 두 번째 anchor 는 s1 뒤쪽(3단계)에서 맞아 경계가 s2 로 옮겨진다
+                    return dict(segments=[dict(anchor_text='안녕하세요 오늘 강의를 시작합니다 먼저 3단계'),
+                                          dict(anchor_text='3단계로 넘어갑니다 다음은 장비 정리 방법')])
+                if 'title' in props:
+                    text = prompt.split(LABEL_MARK, 1)[1]
+                    return dict(title='3단계 장비 정리' if text.startswith('3단계') else '강의 시작',
+                                subtitle=['가', '나'], summary='요약')
+                return dict(merge=False, new_anchor_text='')
+
+        chapters = analyze(sample, Moved(), lambda: None)['chapters']
+        self.assertEqual(len(chapters), 2)
+        self.assertEqual(chapters[1]['title'], '다음은 장비 정리 방법 순서 안내 입...')   # 소유 자막 첫 문장 20자
+        self.assertNotIn('3', chapters[1]['title'])
+
     def test_checkpoint_revalidates_ownership_and_skips_embedding_and_model(self):
         """완료 체크포인트에서는 임베딩·모델 호출 없이 결과를 내고, 손상된 체크포인트는 거부한다."""
         sample = source(['작업 전 점검한다.', '작업 후 정리한다.'])

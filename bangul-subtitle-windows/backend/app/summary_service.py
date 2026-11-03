@@ -274,7 +274,7 @@ class Summaries:
             db.execute('BEGIN IMMEDIATE')
             rows = db.execute("""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.state IN ('pending','queued')
-                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')
+                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested') AND b.history_deleted_at IS NULL
                 AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
                 (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
                     AND other.state IN ('queued','processing','stop_requested'))) ORDER BY s.created""",
