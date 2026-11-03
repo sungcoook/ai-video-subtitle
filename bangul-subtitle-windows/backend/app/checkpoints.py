@@ -246,17 +246,19 @@ class Checkpoints:
     # 이어 인식
     # -----------------------------------------------------------------------
 
-    def transcribe(self, model, job, options, check, phase):
+    def transcribe(self, model, job, options, check, phase, payload=None):
         """cursor 부터 압축 음성을 인식하고, 확정된 창마다 체크포인트를 저장한 뒤 전체 원본 결과를 돌려준다.
 
         입력: check - 정지·종료 확인(JobStopped·InterruptedError 를 던질 수 있음)
               phase - Worker.set_phase(job_id, ...) 를 감싼 함수(화면 진행 표시)
+              payload - 방금 open 한 체크포인트. 없으면 여기서 연다(원본 영상 전체 해시를 다시 계산).
         출력: [{'start': 초, 'end': 초, 'text', 'words'?}] (원본 영상 시각, 완료된 결과만)
         주의: 진행률(processed·progress)은 원본 영상 시각 기준이며 완료 전에는 0.99 를 넘지 않는다.
         """
         from faster_whisper.transcribe import restore_speech_timestamps
         from faster_whisper.vad import SpeechTimestampsMap
-        payload = self.open(job, options, create=True)
+        if payload is None:
+            payload = self.open(job, options, create=True)
         audio = self.prepare(model, job, payload)
         generator = None
         try:

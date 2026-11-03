@@ -254,6 +254,14 @@ class RunLoopTests(WorkerFixture):
         recover.assert_called_once()
         self.assertTrue(any('cleanup failed' in line for line in logs.output))
 
+    def test_speech_model_is_dropped_when_queue_empties(self):
+        """큐가 비면 텍스트 모델과 함께 STT 모델도 내린다(목차 단계를 거치지 않고 끝난 묶음 뒤에도)."""
+        self.worker.model, self.worker.model_name = object(), 'turbo'
+        with patch.object(self.worker, 'batch'):
+            self.run_items(('batch', 'b'))
+        self.assertIsNone(self.worker.model)
+        self.assertIsNone(self.worker.model_name)
+
     def test_stop_event_ends_loop(self):
         self.worker.stop_event.set()
         self.worker.queue = ScriptedQueue()
@@ -284,7 +292,7 @@ class BatchTests(WorkerFixture):
         예전에는 failed·interrupted 가 되어 재시작·작업 초기화가 막히고 영상마다 재시도해야 했다."""
         bid = self.batch('v1', 'v2', 'v3')
 
-        def transcribe(model, job, options, check, phase):
+        def transcribe(model, job, options, check, phase, payload=None):
             self.worker.stop()   # 사용자가 인식 도중 '서버 종료'를 누른 순간
             check()              # 다음 인식 창 경계의 확인
             return []

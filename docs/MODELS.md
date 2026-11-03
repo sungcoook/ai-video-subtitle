@@ -15,7 +15,7 @@
 - 원래 Large-v3는 새 추론에 쓰지 않는다. 지원을 끝낸 모델(qwen3-asr·komix·large-v3)의 코드는 2026-10-31에 삭제했고, 그 모델로 저장된 옛 작업은 읽기만 되며 재시작하면 409로 거절된다.
 - Windows CPU·CTranslate2 int8·`local_files_only=True`로 연다(`worker.py` `load_model`). 로컬 파일이 없으면 다른 모델로 대체하지 않고 실패시킨다.
 - 최초 준비는 `방울자막 실행.bat`(= `start_windows.bat`)이 `download_models.py --check`로 확인하고 없는 모델을 받는다. 수동 준비는 `download_models.bat`. 모델 폴더에는 `model.bin`·`config.json`·`tokenizer.json`과 `vocabulary.json` 또는 `vocabulary.txt`가 있어야 한다(`config.py` `REQUIRED_MODEL_FILES`).
-- 모델 폴더 위치는 환경변수 `SUBTITLE_MODEL_<ID 대문자>`(예 `SUBTITLE_MODEL_TURBO`)로 바꿀 수 있다(`config.py` `model_path`). 기본은 `models/<id>/`.
+- 모델 폴더 위치는 환경변수 `SUBTITLE_MODEL_<ID 대문자>`(예 `SUBTITLE_MODEL_TURBO`)로 바꿀 수 있다(`config.py` `model_path`). 기본은 `models/<id>/`. 실행기(`run_windows.py`)는 사용자가 정한 값을 덮어쓰지 않는다(2026-11-03). 다만 실행 bat의 모델 확인·받기(`download_models.py`)는 이 변수를 보지 않고 늘 `models/<id>/`를 확인한다.
 - `models/MODEL_MANIFEST.json`은 Git에 포함된 준비 명세(파일별 크기·SHA256)다. 가중치·다운로드 캐시는 Git에 넣지 않는다.
 
 ## 텍스트 분석

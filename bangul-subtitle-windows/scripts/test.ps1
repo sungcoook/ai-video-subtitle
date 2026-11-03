@@ -23,6 +23,6 @@ if ($hasRuff) {
     & $python -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
     if ($LASTEXITCODE -ne 0) { throw 'ruff 실패' }
 } else {
-    Write-Host 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff).'
+    Write-Host 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff==0.17.3).'
 }
 Write-Host '모든 검사 통과'

@@ -126,7 +126,7 @@ def configure_environment() -> None:
 
     - 작업 폴더·용어 사전 경로, 허용 Host(이 PC 주소만)
     - HF_HUB_OFFLINE 등: 실행 중에는 인터넷에서 모델을 받지 않는다(설치 단계에서만 받는다).
-    - SUBTITLE_MODEL_SMALL/MEDIUM/TURBO: models/<이름> 폴더
+    - SUBTITLE_MODEL_SMALL/MEDIUM/TURBO: 사용자가 정하지 않았으면 models/<이름> 폴더
     - SUBTITLE_CPU_THREADS: 사용자가 정하지 않았으면 CPU 논리 코어 수
     """
     STATE.mkdir(parents=True, exist_ok=True)
@@ -139,7 +139,8 @@ def configure_environment() -> None:
     os.environ["SUBTITLE_ALLOWED_HOSTS"] = "localhost,127.0.0.1,[::1]"
     for model in ("small", "medium", "turbo"):
         env_name = "SUBTITLE_MODEL_" + model.upper().replace("-", "_")
-        os.environ[env_name] = str(ROOT / "models" / model)
+        # 모델 없음 오류가 이 변수를 확인하라고 안내하므로 사용자 값을 덮어쓰지 않는다
+        os.environ.setdefault(env_name, str(ROOT / "models" / model))
     os.environ.setdefault(
         "SUBTITLE_CPU_THREADS", str(os.cpu_count() or 1)
     )

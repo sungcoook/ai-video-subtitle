@@ -370,6 +370,8 @@ class Worker:
                         # release_text_models 가 이미 fault 로 다음 추론을 막았다.
                         # 닫기에 실패해도 복구·큐 정리는 계속 돌아야 한다.
                         logging.error('Text model cleanup failed (%s)', type(cleanup).__name__)
+                    # 마지막 영상이 음성 인식에서 실패하는 등 목차 단계로 가지 않으면 STT 모델이 다음 작업까지 남았다.
+                    self._drop_speech_model()
                 if item and item[0] == JOB_BATCH:
                     # 끝난 영상의 진행 표시는 Store 스냅숏에서 다시 만든다. 지난 작업 기록을 쌓아 두지 않는다.
                     with self.activity_lock:
@@ -598,7 +600,7 @@ class Worker:
             require_audio_track(job['path'])
             from .checkpoints import checkpoint_manager   # 테스트가 checkpoints.checkpoint_manager 를 patch 한다
             checkpoints = checkpoint_manager(self.store, self.settings, job)
-            checkpoints.open(job, options, create=True)
+            payload = checkpoints.open(job, options, create=True)
 
             # ── 2. 모델 로딩 ──
             self.set_phase(job['id'], 'model_loading')
@@ -609,7 +611,8 @@ class Worker:
             # ── 3. 인식 ──
             if hasattr(model, 'feature_extractor'):
                 # 실제 faster-whisper 모델: 확정 디코딩 창 단위로 체크포인트를 남기며 인식한다.
-                segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase)
+                # 연 payload 를 넘긴다. 다시 열면 원본 영상(수 GB) 전체 SHA-256 을 한 번 더 계산한다.
+                segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase, payload)
             else:
                 # 테스트가 주입한 가짜 모델용 경로. 디코더 seek 가 없어 재개 위치를 남기지 않는다.
                 generator, info = model.transcribe(job['path'], **options)

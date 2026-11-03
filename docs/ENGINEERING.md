@@ -98,6 +98,7 @@
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
 - 작업 폴더(`workspace/`)를 다른 위치로 옮겨도 된다. DB의 영상·MP4 경로는 절대 경로라, 서버 시작 때 `Store.relocate_media`가 옛 위치를 가리키는 경로를 새 위치로 고친다.
   - 이어 하기 체크포인트는 원본 영상의 경로가 아니라 SHA-256·크기로 같은 파일인지 본다(2026-11-01). 체크포인트 identity 에 `source_path`는 없다(2026-11-02 옛 형식 허용 삭제).
+  - 원본 SHA-256은 영상마다 인식 전에 한 번만 계산한다(2026-11-03). Worker가 연 체크포인트를 `Checkpoints.transcribe`에 넘긴다. 예전에는 transcribe가 다시 열어 수 GB 영상을 처음부터 두 번 읽었다.
   - 끝나지 않은 작업 초기화 계획은 만들 때의 작업 폴더(`root`)를 함께 기록하고, 이어 갈 때 대상 경로를 지금 작업 폴더 기준으로 바꾼다. 바꾼 경로도 소유·링크 검사를 다시 거친다. `root`가 없는 예전 계획은 그대로 둔다.
   - 기록된 파일이 없고, 앱이 만든 폴더 구조(`uploads/<묶음>/<영상>/<이름>`, 옛 평면 `uploads/<영상>.<확장자>`, `outputs/<렌더>/subtitled.mp4`)대로 새 위치에 링크가 아닌 파일이 있을 때만 바꾼다.
   - 한계: 재개 체크포인트의 신원에는 원본 절대 경로가 들어 있어, 옮기기 전에 멈춘 영상은 재시작할 때 "처음부터" 확인을 받는다.
@@ -200,7 +201,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 4. 전체 요약·키워드(Qwen)
 
 모델 자원 관리:
-- STT 모델은 목차 단계 전에 해제한다.
+- STT 모델은 목차 단계 전에 해제한다. 큐가 비어 쉴 때도 텍스트 모델과 함께 해제한다(2026-11-03). 예전에는 마지막 영상이 음성 인식에서 실패하는 등 목차 단계를 거치지 않으면 다음 작업까지 메모리에 남았다.
 - Qwen은 한 영상의 제목과 요약에서 같은 프로세스를 함께 쓰고, 다음 STT 전에 종료한다.
 - MP4 렌더와 구간 다시 인식도 같은 큐를 쓴다.
 
@@ -396,6 +397,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
+| 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
 | 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 
 브라우저 검사 실행 조건:
@@ -404,6 +406,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-03, 전체 감사 15~18번 수정 뒤):** 이 변경만 HEAD 에 얹은 깨끗한 사본에서 Python unittest 701개 통과(skipped 3), ruff 0.17.3 통과. 같은 폴더에 다른 세션의 목차·요약 수정이 진행 중이라 임시 worktree 에서 돌렸다. 실제 4시간 영상으로 인식 시작 시간이 줄었는지는 재지 않았고, GitHub CI 결과는 푸시 뒤 확인해야 한다.
 - **관측 (2026-11-03, 전체 감사 7~14번 수정 뒤):** 이 변경만 올린 깨끗한 사본에서 Python unittest 699개 통과(skipped 3), ruff 통과. 같은 폴더의 다른 작업(목차·요약 갱신 필요 판정 수정 중)이 섞인 상태에서는 그쪽 테스트 10개가 실패해, HEAD 에 이 변경만 얹은 임시 worktree 에서 다시 돌렸다. 이 PC에서 서버가 없을 때 기존 서버 찾기는 0.0초(전에는 포트당 약 0.8초 × 21). PowerShell 5.1 에서 ruff 없는 경우 건너뜀을 재현·확인했다. Rocky 실제 실행(프로세스 그룹 정리)과 실제 모델·영상의 목차 비교는 하지 않았다.
 - **관측 (2026-11-03, 전체 감사 1~6번 수정 뒤):** Python unittest 694개 통과(skipped 3, `discover -s tests -p "test_*.py"`). 고친 6건마다 회귀 테스트를 더했다(8.3). snap 뒤 제목 재검사와 Harrier 재다운로드 테스트는 고치기 전 코드에서 실패함을 확인했다. 실제 모델·실제 영상으로는 다시 돌려 보지 않았다.
 - **관측 (2026-11-03, AI 분석 JSON 파일 이름을 `<영상 이름>.json`으로 바꾼 뒤):** Python 목차·요약 관련 unittest 131개 통과(`discover -p "test_*analysis*.py"`). 단일 다운로드가 `.analysis.json`이 아니라 km101 파일(BOM 포함)을 내주고 이름에 `km101`이 없는지 단언을 더했다(`test_km101_download_uses_immutable_source_in_reference_format`). Playwright whitebox-batch 의 목차 묶음 ZIP 검사(영상마다 '<이름>.json' 2개 확인)는 라이트·다크 통과. 같은 프로젝트의 review 묶음 검사 2건은 MP4 버튼이 꺼져 실패했다. 이 PC에 libass FFmpeg(SUBTITLE_FFMPEG)가 없어서이며 JSON 이름 변경과 상관없다. 이미 내려받은 옛 이름 파일은 그대로다.
@@ -467,6 +470,11 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
+- 2026-11-03 수정(전체 감사 15~18번):
+  - 인식 전에 원본 영상 전체를 두 번 해시하던 문제(3.2 체크포인트). 회귀 테스트: `test_worker_pipeline_contract.py`(연 체크포인트를 transcribe 가 그대로 받는지. 고치기 전 코드에서 실패 확인).
+  - 목차 단계를 거치지 않고 끝나면 쉬는 동안에도 STT 모델이 메모리에 남던 문제(4절 모델 자원 관리). 회귀 테스트: `test_whitebox_core_worker.py`의 `test_speech_model_is_dropped_when_queue_empties`.
+  - 실행기가 사용자가 정한 `SUBTITLE_MODEL_*`를 덮어쓰던 문제(모델 없음 오류는 그 변수를 확인하라고 안내함). 회귀 테스트: `test_cpu_configuration.py`의 `test_explicit_model_path_survives_launcher`.
+  - CI가 늘 최신 ruff를 받아 코드가 그대로여도 실패할 수 있던 문제. `ruff==0.17.3`(이 PC의 `.venv`와 같은 버전)으로 고정했다. CI 실행 결과는 푸시 뒤 GitHub에서 확인해야 한다.
 - 2026-11-03 수정(전체 감사 7~14번):
   - 실행할 때마다 서버를 찾느라 약 17초를 기다리던 문제(3.2). 회귀 테스트: `test_launcher_ports.py`의 `test_free_ports_are_not_probed`.
   - Rocky에서 서버가 강제 종료되면 llama-server·FFmpeg가 남던 문제(3.2). 회귀 테스트: `test_launcher_ports.py`의 `test_posix_stop_kills_the_server_group_even_after_a_crash`(os.killpg 대역. 실제 Linux에서는 돌려 보지 않음).

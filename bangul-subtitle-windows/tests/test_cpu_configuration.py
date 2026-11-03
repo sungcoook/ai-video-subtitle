@@ -36,6 +36,15 @@ class CpuConfigurationTests(unittest.TestCase):
                 self.configure(Path(directory))
                 self.assertEqual(Settings().cpu_threads, 16)
 
+    def test_explicit_model_path_survives_launcher(self):
+        """모델 없음 오류가 안내하는 SUBTITLE_MODEL_* 를 사용자가 정하면 실행기가 덮어쓰지 않는다."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.dict(os.environ, {'SUBTITLE_MODEL_TURBO': str(root / 'mine')}, clear=True):
+                self.configure(root)
+                self.assertEqual(os.environ['SUBTITLE_MODEL_TURBO'], str(root / 'mine'))
+                self.assertEqual(os.environ['SUBTITLE_MODEL_SMALL'], str(root / 'models' / 'small'))
+
     def test_explicit_operator_override_survives_launcher(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.dict(os.environ, {'SUBTITLE_CPU_THREADS': '6'}, clear=True):

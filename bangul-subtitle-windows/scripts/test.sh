@@ -11,6 +11,6 @@ python="$app/.venv/bin/python"
 if "$python" -m ruff --version >/dev/null 2>&1; then
     "$python" -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
 else
-    echo 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff).'
+    echo 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff==0.17.3).'
 fi
 echo '모든 검사 통과'

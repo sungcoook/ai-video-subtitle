@@ -53,9 +53,12 @@ def trace_case(policy):
                 trace.append(['open', job['id'], options, create])
                 if policy == 'invalid':
                     raise DomainError('합성 체크포인트 오류', 409)
+                return dict(opened=job['id'])
 
-            def transcribe(self, model, job, options, check, phase):
+            def transcribe(self, model, job, options, check, phase, payload=None):
                 trace.append(['transcribe', job['id']])
+                # 연 payload 를 그대로 받는다(다시 열면 원본 영상 전체를 또 해시한다). 어긋나면 실패 trace 가 된다.
+                assert payload == dict(opened=job['id'])
                 phase('transcription')
                 if policy == 'stop':
                     store.request_stop(batch_id)
