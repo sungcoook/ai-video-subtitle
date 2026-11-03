@@ -252,18 +252,6 @@ class CheckpointTranscribeTests(StoreFixture):
         self.assertEqual(self.run_transcribe(again), raw)
         self.assertEqual(again.calls, [])
 
-    def test_prepare_saves_waveform_that_survives_cleanup(self):
-        """음성 인식이 디코딩한 오디오로 파형을 저장해 두고, 완료 정리(cleanup_completed)는 그 파일을 남긴다."""
-        self.audio = np.repeat(np.float32([.1, .8]), 32000)
-        self.run_transcribe(FakeWhisper([]))
-        saved = self.settings.data / 'checkpoints' / 'job' / f'waveform-{"a" * 64}.npy'
-        levels = np.load(saved)
-        self.assertEqual(levels.shape, (8192,))
-        self.assertAlmostEqual(float(levels[-1]), 1, places=5)
-        self.assertAlmostEqual(float(levels[0]), .125, places=5)
-        self.manager.cleanup_completed('job')
-        self.assertTrue(saved.is_file())
-
     def test_resume_uses_prompt_and_vad_mapping(self):
         chunks = [dict(start=0, end=32000), dict(start=48000, end=64000)]
         first = FakeWhisper([segment(0, .1, .5), segment(100, 1.1, 1.5), segment(200, 2.1, 2.2)])

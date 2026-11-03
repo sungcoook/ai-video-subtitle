@@ -2,7 +2,7 @@
 
 - 구간별 세기가 다른 실제 WAV 의 파형 봉우리가 그 세기를 따라가고, 원본 파일은 바뀌지 않는다.
 - 같은 파일은 다시 디코딩하지 않고(캐시), 수정 시각이 바뀌면 새로 만든다. 캐시 개수는 CACHE_SIZE 로 제한한다.
-- 만든 파형은 체크포인트 폴더에 저장해 서버를 다시 켜도 디코딩 없이 쓴다. 음성 인식 오디오로 만든 파형도 같은 모양이다.
+- 만든 파형은 체크포인트 폴더에 저장해 서버를 다시 켜도 디코딩 없이 쓴다.
 - 동시에 하나만 추출하며(바쁘면 429), 너무 긴 영상은 디코딩 전에 422, 취소는 499, 닫은 뒤에는 거부한다.
 - 디코딩은 자식 프로세스가 한다. release·취소는 자식을 끝내 영상 파일을 놓게 한다.
 - 오디오 없음·손상 파일은 안전한 오류로 끝나고, 파형 API 는 작업 상태·체크포인트를 바꾸지 않는다.
@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.errors import DomainError
-from backend.app.waveforms import Waveforms, BINS, CACHE_SIZE, levels_from_audio
+from backend.app.waveforms import Waveforms, BINS, CACHE_SIZE
 from test_media_probe import media_bytes
 
 
@@ -177,7 +177,7 @@ class WaveformTests(unittest.TestCase):
         restarted = Waveforms(root)
         with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('decoded again')):
             again = restarted.get(job)
-        np.testing.assert_allclose(again['peaks'], first['peaks'], atol=1e-4)
+        self.assertEqual(again['peaks'], first['peaks'])   # 저장본도 모양이 똑같다
         self.assertEqual(again['duration'], first['duration'])
         with patch('backend.app.waveforms.subprocess.Popen', side_effect=OSError('decoded')) as decode:
             with self.assertRaises(DomainError):   # 다른 원본(해시)이면 저장본을 쓰지 않고 디코딩한다
@@ -186,18 +186,6 @@ class WaveformTests(unittest.TestCase):
         saved.write_bytes(b'broken')
         self.assertEqual(len(Waveforms(root).get(job)['peaks']), 16384)   # 손상본은 버리고 다시 만들어 저장
         self.assertEqual(np.load(saved).shape, (BINS,))
-
-    def test_levels_from_decoded_audio_match_the_extractor(self):
-        """음성 인식이 이미 디코딩한 16kHz 오디오로 만든 파형이 자식 프로세스 추출 결과와 같은 모양이다."""
-        rate = 16000
-        seconds = np.arange(rate * 2) / rate
-        audio = (np.sin(2 * np.pi * 440 * seconds) * np.repeat([.1, .85, .35, .6], rate // 2)).astype(np.float32)
-        from_audio = levels_from_audio(audio, rate, 2)
-        extracted = np.array(self.service.get(self.job)['peaks']).reshape(BINS, 2)[:, 1]
-        self.assertEqual(from_audio.shape, (BINS,))
-        self.assertAlmostEqual(from_audio.max(), 1)
-        for a, b in zip(np.array_split(from_audio, 4), np.array_split(extracted, 4)):
-            self.assertAlmostEqual(np.median(a), np.median(b), delta=.03)
 
     def test_memory_cache_is_bounded(self):
         for index in range(CACHE_SIZE + 2):

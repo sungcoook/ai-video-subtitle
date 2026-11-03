@@ -5,7 +5,6 @@ checkpoints.py - 음성 인식을 "확정된 디코딩 창" 단위로 저장해,
   Worker._process_job → checkpoint_manager(...).open() → transcribe() → 원본 인식 결과 → store.complete
   main 의 이어하기·처음부터 재시작 라우트도 open() 으로 체크포인트가 유효한지 먼저 확인한다.
   저장 위치: DB inference_checkpoints(content JSON·digest) + data/checkpoints/<job_id>/audio.npy
-  같은 폴더에 파형(waveform-<원본 해시>.npy, waveforms.py)도 둔다. cleanup_completed 는 그 파일을 지우지 않는다.
 
 재개 원리("확정 디코딩 창"):
   1. 처음 시작할 때 원본을 16kHz 로 디코딩하고 VAD 로 음성 구간만 이어 붙인 '압축 음성'을 audio.npy 로 저장한다.
@@ -204,24 +203,16 @@ class Checkpoints:
     def prepare(self, model, job, payload):
         """압축 음성(audio.npy)을 준비해 메모리 매핑으로 돌려준다.
 
-        initialized 이면: 16kHz 디코딩 → 파형 저장(waveforms.save_levels) → VAD 음성 구간(chunks) → 이어 붙이기
-                          → audio.npy 원자적 저장 → status='prepared'·chunks·samples·audio_sha256 기록
+        initialized 이면: 16kHz 디코딩 → VAD 음성 구간(chunks) → 이어 붙이기 → audio.npy 원자적 저장
+                          → status='prepared'·chunks·samples·audio_sha256 기록
         """
         import numpy as np
         from faster_whisper.audio import decode_audio
         from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
-        from .waveforms import MAX_DURATION, levels_from_audio, save_levels
         folder = safe_directory(self.root, job['id'])
         folder.mkdir(parents=True, exist_ok=True)
         if payload['status'] == 'initialized':
             audio = decode_audio(job['path'], sampling_rate=SAMPLE_RATE)
-            # 파형 화면이 원본을 다시 디코딩하지 않도록, 이미 디코딩한 오디오로 파형을 저장해 둔다.
-            duration = float(job.get('duration') or 0)
-            if len(audio) and 0 < duration <= MAX_DURATION:
-                try:
-                    save_levels(folder, job.get('digest') or '', levels_from_audio(audio, SAMPLE_RATE, duration))
-                except OSError:
-                    pass   # 파형 저장 실패는 음성 인식을 막지 않는다. 화면이 열 때 한 번 만든다
             chunks = [{key: int(value) for key, value in chunk.items()}
                       for chunk in get_speech_timestamps(audio, VadOptions())]
             parts, _ = collect_chunks(audio, chunks)
