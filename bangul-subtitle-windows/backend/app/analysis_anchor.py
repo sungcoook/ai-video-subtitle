@@ -346,7 +346,8 @@ PLAN_PROMPT = (
     '[전사 텍스트]\n{text}')
 LABEL_PROMPT = (
     '당신은 강의·발표·회의 콘텐츠 분석 전문가입니다. 하나의 구간 텍스트를 받아 한국어 제목·소제목·요약을 작성합니다.\n'
-    '규칙: title 은 20자 이내로 핵심 주제만, subtitle 은 구간 안 세부 토픽 2~4개(각 15자 이내), '
+    '규칙: title 은 20자 이내로 핵심 주제만, subtitle 은 구간 안 세부 토픽을 실제로 다룬 수만큼 3~10개(각 15자 이내)'
+    ' — 수칙·단계·종류처럼 여러 항목을 열거하면 항목마다 하나씩 적습니다(예: 수칙 10가지면 10개), '
     'summary 는 150자 이내로 내용을 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
     '원문의 용어를 그대로 쓰고 번역·번호·원문에 없는 숫자를 쓰지 않습니다.\n\n'
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
@@ -355,7 +356,8 @@ LABEL_PROMPT = (
 LABEL_MERGE_PROMPT = (
     '당신은 강의·발표·회의 콘텐츠 분석 전문가입니다. 하나의 구간이 길어 시간 순서대로 조각을 나눠 분석했습니다. '
     '조각별 결과를 합쳐 이 구간 전체의 한국어 제목·소제목·요약을 작성합니다.\n'
-    '규칙: title 은 20자 이내로 구간 전체의 핵심 주제만, subtitle 은 구간 전체를 대표하는 세부 토픽 2~4개(각 15자 이내), '
+    '규칙: title 은 20자 이내로 구간 전체의 핵심 주제만, subtitle 은 구간 전체의 세부 토픽을 실제로 다룬 수만큼 3~10개(각 15자 이내)'
+    ' — 조각에 걸쳐 열거된 항목(수칙·단계·종류)은 빠짐없이 항목마다 하나씩 적습니다, '
     'summary 는 150자 이내로 구간 전체 흐름을 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
     '조각 결과의 용어를 그대로 쓰고 번역·번호·조각 결과에 없는 숫자나 내용을 쓰지 않습니다.\n\n'
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
@@ -371,7 +373,8 @@ REFINE_PROMPT = (
 
 LABEL_SCHEMA = dict(type='object', properties=dict(
     title=dict(type='string', minLength=1, maxLength=60),
-    subtitle=dict(type='array', minItems=2, maxItems=4, items=dict(type='string', minLength=1, maxLength=40)),
+    # 소제목 3~10개(2026-11-03, 사용자 지시). reference 는 2~4개라 열거형 구간(예: 수칙 10가지)이 4개에서 끊겼다.
+    subtitle=dict(type='array', minItems=3, maxItems=10, items=dict(type='string', minLength=1, maxLength=40)),
     summary=dict(type='string', minLength=1, maxLength=400)),
     required=['title', 'subtitle', 'summary'], additionalProperties=False)
 REFINE_SCHEMA = dict(type='object', properties=dict(merge=dict(type='boolean'), new_anchor_text=dict(type='string')),
