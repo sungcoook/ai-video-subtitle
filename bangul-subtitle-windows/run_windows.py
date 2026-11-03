@@ -10,7 +10,7 @@ run_windows.py - 방울자막 Windows 실행기. 서버 프로세스를 띄우�
   1. configure_environment: .state·workspace 폴더, 용어 사전 시드, 오프라인 환경 변수, 모델 경로.
   2. launcher_lock: .state/launcher.lock 을 잡는다. 압축을 푼 폴더 하나에 실행기는 하나만 돈다.
      못 잡으면 다른 실행기가 서버를 띄우는 중이다. 최대 30초 기다렸다가 그 서버를 Chrome 으로 연다.
-  3. 이미 떠 있는 방울자막(8000~8020 중 /api/config 가 응답하는 포트)이 있으면 그 주소를 연다.
+  3. 이미 떠 있는 방울자막(8000~8020 중 /api/config 가 응답하는 포트)이 있으면 그 주소를 연다. 빈 포트는 묻지 않는다.
   4. 없으면 8000~8020 중 비어 있는 첫 포트로 자식 서버를 띄운다(서버 기록: .state/server.log).
   5. .state/server.json 에 {실행기 pid, 서버 pid, 포트}를 쓴다.
   6. /api/config 가 응답할 때까지 최대 120초 기다린 뒤 Chrome 을 연다.
@@ -18,7 +18,8 @@ run_windows.py - 방울자막 Windows 실행기. 서버 프로세스를 띄우�
   7. 서버가 끝날 때까지 기다린다. Ctrl+C 나 화면의 서버 종료로 끝나면 stop_server 가 서버를
      정상 종료(CTRL_BREAK → 15초 → terminate → 5초 → kill)시키고, 내가 쓴 server.json 만 지운다.
   서버 프로세스는 시작할 때 자기를 Job Object 에 넣는다(kill_children_with_server). 서버가 어떻게 끝나든
-  llama-server·FFmpeg·파형 디코딩 같은 자식이 함께 끝난다.
+  llama-server·FFmpeg·파형 디코딩 같은 자식이 함께 끝난다. POSIX(Rocky)는 stop_server 가 끝으로 서버의
+  프로세스 그룹 전체를 SIGKILL 한다.
 
 의존: 표준 라이브러리, (자식에서만) uvicorn·backend.app.main
 """
@@ -202,9 +203,25 @@ def app_config(port: int, timeout: float = 0.8) -> dict | None:
     return None
 
 
+def port_free(port: int) -> bool:
+    """지금 port 에 bind 할 수 있는가(듣고 있는 프로그램이 없는가)."""
+    with socket.socket() as sock:
+        try:
+            sock.bind((HOST, port))
+            return True
+        except OSError:
+            return False
+
+
 def find_running_app() -> tuple[int, dict] | None:
-    """8000~8020 에서 이미 떠 있는 방울자막의 (포트, 설정)을 찾는다."""
+    """8000~8020 에서 이미 떠 있는 방울자막의 (포트, 설정)을 찾는다.
+
+    빈 포트는 묻지 않는다. Windows 는 듣는 쪽이 없는 포트 연결을 약 2초 기다려 0.8초 제한을 다 쓰므로,
+    예전에는 서버가 없을 때 21개 포트를 묻는 데만 약 17초가 걸렸다.
+    """
     for port in PORTS:
+        if port_free(port):
+            continue
         config = app_config(port)
         if config is not None:
             return port, config
@@ -214,12 +231,8 @@ def find_running_app() -> tuple[int, dict] | None:
 def find_port() -> int:
     """8000~8020 중 지금 bind 할 수 있는 첫 포트."""
     for port in PORTS:
-        with socket.socket() as sock:
-            try:
-                sock.bind((HOST, port))
-                return port
-            except OSError:
-                continue
+        if port_free(port):
+            return port
     raise RuntimeError("8000~8020 포트를 사용할 수 없습니다. 다른 프로그램을 종료한 뒤 다시 실행하세요.")
 
 
@@ -369,9 +382,22 @@ def start_server(port: int) -> subprocess.Popen:
 
 
 def stop_server(server: subprocess.Popen) -> None:
-    """서버를 정상 종료시킨다: CTRL_BREAK(Windows) 또는 terminate → 15초 → terminate → 5초 → kill."""
-    if server.poll() is not None:
-        return
+    """서버를 정상 종료시킨다: CTRL_BREAK(Windows) 또는 terminate → 15초 → terminate → 5초 → kill.
+
+    POSIX 는 끝으로 서버의 프로세스 그룹 전체를 SIGKILL 한다(서버가 이미 죽었어도).
+    """
+    if server.poll() is None:
+        _stop_running_server(server)
+    if os.name != "nt":
+        # Windows 의 Job Object 대신. 서버가 OOM·kill 로 lifespan 정리 없이 끝나면 llama-server(약 3GB)·FFmpeg 가
+        # 남아 다음 실행이 또 띄웠다. 서버는 새 세션으로 떠서(start_server) 자식이 모두 이 그룹에 있다.
+        try:
+            os.killpg(server.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass   # 그룹에 남은 프로세스가 없다
+
+
+def _stop_running_server(server: subprocess.Popen) -> None:
     if os.name == "nt":
         try:
             # 자식은 별도 프로세스 그룹이라 실행기의 Ctrl+C 가 닿지 않는다. 그래서 Uvicorn 이

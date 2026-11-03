@@ -61,6 +61,11 @@ class AnalysisDefaultTests(unittest.TestCase):
         self.assertEqual(model.identity, DEFAULT_SPEC.identity)
         self.assertEqual(model.model.name, resource['model_file'])
 
+    def test_check_reports_configuration_errors_as_exit_code_2(self):
+        """--check 도중 예외는 '받아야 함'(1)이 아니라 '설정 오류'(2)다. bat 는 2 면 받지 않고 멈춘다."""
+        with patch('backend.app.analysis_model.LlamaTextModel', side_effect=ValueError('bad env')),                 patch('sys.stderr'):
+            self.assertEqual(prepare_analysis.check(DEFAULT_SPEC.spec_id), 2)
+
     def test_corrupted_harrier_file_is_downloaded_again(self):
         """해시가 틀린 Harrier 파일은 force_download 로 다시 받는다(캐시 파일을 그대로 돌려받으면 영원히 실패)."""
         def download(repo, name, *, revision, local_dir, force_download=False):

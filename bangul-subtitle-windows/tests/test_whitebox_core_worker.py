@@ -325,6 +325,23 @@ class BatchTests(WorkerFixture):
         self.worker.stop_event.set()
         self.assertTrue(self.worker._finish_video('a', bid))
 
+    def test_finished_video_is_skipped_without_waiting_requests(self):
+        """남은 목차·요약 요청이 없는 영상은 recover·status 를 부르지 않는다(모델 대기 중 5초마다 재검사하던 비용)."""
+        bid = self.batch('a')
+        self.worker.analyses = MagicMock(model=None)
+        self.worker.analyses.recover.return_value = []
+        self.worker.analyses.status.return_value = {'status': 'completed'}
+        with self.store.connection() as db:
+            for table in ('analysis_requests', 'analysis_runs', 'summary_runs'):
+                db.execute(f'CREATE TABLE {table} (id TEXT, job_id TEXT, state TEXT)')
+            db.execute("INSERT INTO analysis_runs VALUES ('old','a','completed')")
+        self.assertTrue(self.worker._finish_video('a', bid))
+        self.worker.analyses.recover.assert_not_called()
+        with self.store.connection() as db:   # 다시 요청한 영상은 이어서 처리한다
+            db.execute("INSERT INTO analysis_requests VALUES ('new','a','pending')")
+        self.assertTrue(self.worker._finish_video('a', bid))
+        self.worker.analyses.recover.assert_called_once_with('a', enqueue=False)
+
     def pause_during_summary(self, bid):
         """요약 실행 도중 일시중지되어 pause 로 끊긴 것처럼 summary_runs 를 running → queued 로 바꾸는 execute 대역."""
         def execute(run_id):

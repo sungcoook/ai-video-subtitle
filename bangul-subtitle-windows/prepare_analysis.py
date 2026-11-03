@@ -20,6 +20,7 @@ prepare_analysis.py - 목차·요약용 CPU 텍스트 모델, llama.cpp 런타�
 import argparse
 import json
 import os
+import sys
 import zipfile
 from pathlib import Path
 
@@ -117,11 +118,19 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
 
 
 def check(profile):
-    """받지 않고 준비 상태만 본다. 종료 코드 0=준비됨, 1=받아야 함, 2=설정 오류."""
+    """받지 않고 준비 상태만 본다. 종료 코드 0=준비됨, 1=받아야 함, 2=설정 오류.
+
+    검사 중 예외는 2 다. 예전에는 처리하지 않은 예외가 1(받아야 함)로 끝나, bat 가 3GB 를 다시 해시하고
+    같은 오류로 실패한 뒤 인터넷·디스크를 확인하라고 엉뚱하게 안내했다.
+    """
     from types import SimpleNamespace
-    from backend.app.analysis_model import LlamaTextModel
-    model = LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[profile], model_env=TEXT_MODEL_ENV)
-    ready = model.readiness()
+    try:
+        from backend.app.analysis_model import LlamaTextModel
+        model = LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[profile], model_env=TEXT_MODEL_ENV)
+        ready = model.readiness()
+    except Exception as exc:
+        print(f'Text-analysis configuration error: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
+        return 2
     return 0 if ready['available'] and ready['embedding']['available'] else 1
 
 

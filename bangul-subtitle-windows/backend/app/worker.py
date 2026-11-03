@@ -48,6 +48,7 @@ import threading
 import time
 
 from .errors import DomainError, JobStopped
+from .history import BUSY_DERIVED_STATES, DERIVED_TABLES
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
 
@@ -528,6 +529,8 @@ class Worker:
         출력: True - 다음 영상으로 가도 됨(완료·실패·일시중지, 또는 설정이 바뀌어 사용자가 다시 요청해야 하는 요청)
               False - 요청이 아직 queued·running(pending) 이라 이 영상에서 기다려야 함(모델 파일 없음 등)
         """
+        if self._derived_done(job_id):
+            return True
         for service in (self.analyses, self.summaries):
             if not service or self.stop_event.is_set():
                 continue
@@ -549,6 +552,20 @@ class Worker:
                 # 묶음이 영원히 '실행 중'이고 다른 작업도 시작하지 못했다. 이 영상의 남은 단계는 두고 넘어간다.
                 return status.get('blocked_reason') == 'CONFIG_CHANGED'
         return True
+
+    def _derived_done(self, job_id):
+        """이 영상에 남은 목차·요약 요청(pending·queued·running)이 하나도 없는가. 표가 하나라도 없으면 모른다(False).
+
+        왜: 모델이 없어 뒤 영상에서 기다리는 동안 5초마다 묶음의 끝난 영상 전부를 recover·status(결과 검증·해시)로
+            다시 봤다. 남은 요청이 없으면 그 검사는 아무것도 하지 않으므로 DB 한 번 확인으로 건너뛴다.
+            다시 요청한 영상은 요청 행이 생기므로 그대로 이어서 처리된다.
+        """
+        with self.store.connection() as db:
+            tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not tables.issuperset(DERIVED_TABLES):
+                return False
+            return not any(db.execute(f'SELECT 1 FROM {table} WHERE job_id=? AND state IN {BUSY_DERIVED_STATES} LIMIT 1',
+                                      (job_id,)).fetchone() for table in DERIVED_TABLES)
 
     # -----------------------------------------------------------------------
     # 영상 하나의 음성 인식

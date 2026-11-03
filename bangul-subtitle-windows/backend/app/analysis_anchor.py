@@ -252,16 +252,21 @@ def normalize(text):
     return _NORMALIZE.sub('', text or '')
 
 
-def find_anchor(anchor, words, start_idx, settings):
-    """anchor 문장을 words[start_idx:] 에서 6~10 단어 창으로 퍼지 매칭. (단어 번호, 유사도) 또는 (None, 최고 유사도)."""
+def find_anchor(anchor, words, start_idx, settings, end_idx=None):
+    """anchor 문장을 words[start_idx:end_idx] 에서 6~10 단어 창으로 퍼지 매칭. (단어 번호, 유사도) 또는 (None, 최고 유사도).
+
+    end_idx: 청크·구간 끝. 반복이 많은 강의에서 뒤 청크의 같은 말이 더 잘 맞으면 경계가 청크 끝으로 몰려
+    그 청크의 나머지 목차가 사라졌다(2026-11-03).
+    """
     target = normalize(anchor)
-    if len(target) < 4 or start_idx >= len(words):
+    limit = len(words) if end_idx is None else min(end_idx, len(words))
+    if len(target) < 4 or start_idx >= limit:
         return None, 0.0
     best_idx, best = None, 0.0
-    for i in range(start_idx, len(words)):
+    for i in range(start_idx, limit):
         for size in range(max(3, settings.anchor_words - 2), settings.anchor_words + 3):
             # 끝에 단어가 모자라도 남은 단어만으로 한 번은 비교한다(reference 는 건너뛰어 마지막 구간 anchor 를 놓쳤다)
-            end = min(i + size, len(words))
+            end = min(i + size, limit)
             candidate = normalize(''.join(w.word for w in words[i:end]))
             if not candidate:
                 continue
@@ -273,7 +278,7 @@ def find_anchor(anchor, words, start_idx, settings):
                 best_idx, best = i, ratio
                 if ratio >= .99:
                     return best_idx, best
-            if end == len(words):
+            if end == limit:
                 break
     return (best_idx if best >= settings.fuzzy_threshold else None), best
 
@@ -287,8 +292,9 @@ def apply_anchors(anchors, words, range_start, range_end, settings):
     """청크 안 anchor 목록 → 경계 시각 목록. 첫 anchor 는 청크 시작에 고정, 실패한 anchor 는 이웃 사이 균등 분할."""
     starts = [range_start]
     search_from = next((i for i, w in enumerate(words) if w.start >= range_start - .01), len(words))
+    search_end = next((i for i, w in enumerate(words) if w.start >= range_end), len(words))
     for anchor in anchors[1:]:
-        index, _ = find_anchor(anchor, words, search_from, settings)
+        index, _ = find_anchor(anchor, words, search_from, settings, search_end)
         if index is None:
             starts.append(None)
             continue
@@ -570,7 +576,8 @@ def _refine(plans, chunks, words, caller, settings):
                 plans[i:i + 2] = [dict(prev, end=nxt['end'])]
         elif str(answer.get('new_anchor_text', '')).strip():
             start_idx = next((k for k, w in enumerate(words) if w.start >= prev['start']), 0)
-            index, _ = find_anchor(answer['new_anchor_text'], words, start_idx, settings)
+            end_idx = next((k for k, w in enumerate(words) if w.start >= nxt['end']), len(words))
+            index, _ = find_anchor(answer['new_anchor_text'], words, start_idx, settings, end_idx)
             if index is not None and abs(words[index].start - prev['end']) > 10 and prev['start'] < words[index].start < nxt['end']:
                 prev['end'] = nxt['start'] = words[index].start
     return plans

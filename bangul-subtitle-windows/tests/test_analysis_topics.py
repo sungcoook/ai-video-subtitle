@@ -298,6 +298,16 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertAlmostEqual(bounds[2], 10.0)
         self.assertAlmostEqual(bounds[1], 40 / 7)   # 0 과 10 사이 균등 분할(5.0) → 다음 단어 시작(5.71)
 
+    def test_anchor_is_searched_only_inside_its_chunk(self):
+        """뒤 청크에 같은 말이 더 정확히 있어도 청크 안의 비슷한 문장을 경계로 쓴다(청크 끝으로 몰리지 않음)."""
+        words = words_from_cues([
+            dict(start=0, end=10, text='오늘은 수업을 시작합니다 첫째로 안전 장비 점검'),
+            dict(start=10, end=20, text='다음으로 수돗물 정수과정의 단계을 하나씩'),
+            dict(start=20, end=30, text='다음으로 수돗물 정수 과정의 단계를 하나씩 설명하겠습니다'),
+        ])
+        bounds = apply_anchors(['첫 발화', '다음으로 수돗물 정수 과정의 단계를 하나씩'], words, 0.0, 20.0, AnchorSettings())
+        self.assertEqual(bounds, [0.0, 10.0])
+
     def test_refine_merge_stops_at_the_long_chapter_limit(self):
         """모델이 모든 이음매에 merge 라 답해도 합친 길이가 REBALANCE 긴 구간 기준을 넘으면 경계를 둔다."""
         from backend.app.analysis_anchor import _refine

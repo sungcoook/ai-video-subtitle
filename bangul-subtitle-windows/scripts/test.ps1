@@ -14,8 +14,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'node --test 실패' }
 } finally { Pop-Location }
 
+# PowerShell 5.1 은 'Stop' 에서 네이티브 명령의 stderr 를 오류로 바꿔, ruff 가 없으면 건너뛰지 못하고 멈췄다.
+$ErrorActionPreference = 'Continue'
 & $python -m ruff --version *> $null
-if ($LASTEXITCODE -eq 0) {
+$hasRuff = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if ($hasRuff) {
     & $python -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
     if ($LASTEXITCODE -ne 0) { throw 'ruff 실패' }
 } else {

@@ -80,10 +80,11 @@
      - 기준은 Git에 든 `models/MODEL_MANIFEST.json`이다(2026-11-01). 이미 있는 파일과 작은 설정 파일까지 모두 그 크기·SHA256과 맞춘다. 예전에는 Hugging Face 목록 API의 해시로만, 작은 파일은 크기로만 확인했다.
      - 큰 파일은 받은 구간을 `*.part.ranges`에 적고, 끊기면 남은 구간만 이어 받는다. 구간·파일마다 5번까지 2·4·6·8초 간격으로 다시 시도한다. 다 받았는데 해시가 다르면 그 파일을 버리고 처음부터 받는다. 요약 모델(`prepare_analysis.py`)의 GGUF·런타임도 같은 함수(`fetch_verified`)를 쓴다.
 3. **분석 모델 확인**
-   - `prepare_analysis.py --check`가 Harrier, Qwen3.5-4B GGUF, llama.cpp b11789 CPU 실행 파일을 확인한다.
+   - `prepare_analysis.py --check`가 Harrier, Qwen3.5-4B GGUF, llama.cpp b11789 CPU 실행 파일을 확인한다. 종료 코드는 0 준비됨·1 받아야 함·2 설정 오류이며, 검사 중 예외는 2라 bat가 받지 않고 멈춘다(2026-11-03).
    - 빠진 것이 있으면 `prepare_analysis.bat /auto`로 준비하고, 과정은 `.state/analysis-setup.log`에 남긴다.
 4. **서버 실행** (`run_windows.py`)
-   - 실행기 잠금을 잡고 8000~8020 중 빈 포트를 고른다.
+   - 실행기 잠금을 잡고, 이미 떠 있는 방울자막이 있으면 그 주소를 연다. 이때 bind 할 수 있는 빈 포트는 묻지 않는다(2026-11-03). Windows는 듣는 쪽이 없는 포트 연결을 약 2초 기다려, 예전에는 서버가 없을 때 21개 포트를 묻는 데만 약 17초가 걸렸다.
+   - 없으면 8000~8020 중 빈 포트를 고른다.
    - 자식 프로세스 `--serve PORT`로 Uvicorn과 FastAPI를 띄운다.
    - 서버가 준비되면 전용 Chrome 프로필(`.state/chrome-profile`)로 창을 연다.
    - 서버가 이미 떠 있으면 그 서버를 연다.
@@ -123,6 +124,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 서버를 다시 켜면 작업 토큰이 바뀐다. 열린 화면의 `api()`는 403을 받으면 `/api/config`에서 새 토큰을 받아 한 번만 다시 보낸다(2026-11-01). 예전에는 '새로고침' 안내로 끝나, 새로고침하면 저장하지 않은 편집이 사라졌다. 토큰이 그대로인 403(다른 사이트 요청 등)은 다시 보내지 않는다.
 - 한계: Worker는 네이티브 연산이 끝나야 중단 요청을 확인한다. 그래서 종료 시간의 상한은 보장하지 않는다.
 - Windows에서 서버 프로세스는 시작할 때 자기를 `KILL_ON_JOB_CLOSE` Job Object에 넣는다(`run_windows.kill_children_with_server`, 2026-11-01). 서버가 어떻게 끝나든(작업 관리자 종료·충돌·15초 강제 종료) llama-server·FFmpeg·파형 디코딩 자식이 함께 끝난다. 예전에는 정상 종료 때만 정리해, 남은 llama-server(약 3GB) 때문에 다음 실행이 메모리를 두 배로 썼다.
+- POSIX(Rocky)에는 Job Object가 없어, 실행기의 `stop_server`가 마지막에 서버의 프로세스 그룹 전체를 SIGKILL 한다(서버가 이미 죽었어도, 2026-11-03). 서버는 새 세션으로 떠서 자식이 모두 그 그룹에 있다. 실행기 자체가 강제 종료되면 이 정리도 일어나지 않는다.
 
 ### 3.3 모델 파일
 현재 고정한 모델 목록과 revision·크기·SHA256은 [`MODEL_FILES.txt`](../bangul-subtitle-windows/MODEL_FILES.txt)와 [`models/MODEL_MANIFEST.json`](../bangul-subtitle-windows/models/MODEL_MANIFEST.json)을 기준으로 한다.
@@ -233,7 +235,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 영구 삭제·초기화는 모델 이력 JSON(`model_metadata/<ID>.json`)이 손상돼도 막히지 않는다(2026-11-03). 그 파일도 지울 대상이라 DB 행만 보고 진행한다(`ResetJobs.manifest`).
   - 휴지통에서 '선택 영구 삭제'를 하면 앱이 보관한 업로드 사본·자막·목차·요약·MP4·체크포인트를 디스크와 DB에서 지운다(2026-11-01, `POST /api/history {action: 'purge'}` → `ResetJobs.purge`). 작업 초기화와 같은 소유 확인·격리·삭제 단계를 쓰고, 상태 대신 '휴지통에 있음'과 진행 중 아님을 확인한다. 되돌릴 수 없어 확인 창에 그렇게 알린다. PC의 원본 영상 파일은 지우지 않는다. 묶음 하나가 지우다 실패하면 그 묶음은 휴지통에 남고, 다시 영구 삭제하면 기록된 단계부터 이어 간다.
 - 목차·요약의 일반 실패는 원문을 보존하고 다음 영상으로 넘어간다.
-- 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인).
+- 로컬 모델이 없어 요청이 pending이면 현재 영상에서 기다린다(5초 간격으로 재확인). 재확인할 때 남은 목차·요약 요청 행(pending·queued·running)이 없는 앞 영상은 다시 검사하지 않는다(`Worker._derived_done`, 2026-11-03). 다시 요청한 영상은 요청 행이 생겨 그대로 이어서 처리된다.
 - 요청 뒤 설정이 바뀌어(CONFIG_CHANGED, 업데이트 뒤 재시작 등) 막힌 목차·요약 요청은 기다리지 않고 다음 영상으로 넘어간다(2026-11-01). 사용자가 다시 요청해야 풀리는 상태라, 기다리면 묶음이 영원히 '실행 중'이고 다른 시작·재시도도 409였다.
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
 
@@ -341,7 +343,7 @@ reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이
 2. **창 신호(Harrier):** 영상 길이별 창(30분 미만 30초, 2시간 미만 60초, 그 외 90초)을 15초 간격으로 임베딩해 이웃 창 유사도의 TextTiling depth 점수를 만든다. 단어 10개 이하·60초 미만이면 없음. 진행률 .25 체크포인트.
 3. **압축 텍스트·Tier·청크(Qwen 입력):** 10초마다 `[HH:MM:SS] 텍스트` 줄로 압축하고, 영상 길이(10/30분)와 압축 길이(4,000/12,000자)로 T1~T3를 정한다. 압축 텍스트가 5,000자를 넘는 청크는 신호가 센 곳(간격 180초 이상)에서 둘로 나눈다(최대 12청크). **12청크에 닿아도 PLAN 프롬프트가 문맥에 안 드는 청크는 같은 방법으로 더 나눈다**(2026-11-02, `split_chunks(fits=…)`). 예전에는 4시간 영상의 청크(약 9,400자)가 넘쳐 뒤가 잘렸다. 문맥에 드는 영상은 청크가 예전과 같다. reference의 T1 70,000자 상한은 Qwen 문맥(8,192)에 들어가지 않아 쓰지 않는다.
 4. **PLAN:** 청크마다 Qwen에 압축 텍스트·권장 구간 수(T1 2~6, T2/T3 청크 길이별 1~3)·**임베딩 경계 후보 시각(상위 8개)**을 주고 "각 구간 시작 발화의 첫 6~10단어"(anchor_text)를 JSON 스키마로 받는다. 후보를 프롬프트에 넣는 것은 reference 현 코드에 없던 부분이다.
-5. **anchor → 시각:** anchor를 단어 목록에서 6~10단어 창 퍼지 매칭(difflib, 유사도 .80 이상)으로 찾아 그 단어의 시작 시각을 경계로 쓴다. 첫 anchor는 청크 시작에 고정, 못 찾은 anchor는 이웃 사이 균등 분할, 모든 경계는 다음 단어 시작으로 snap, 30초보다 가까운 경계는 버린다.
+5. **anchor → 시각:** anchor를 그 청크 안의 단어 목록에서만(REFINE의 새 anchor는 두 구간 안에서만, 2026-11-03) 6~10단어 창 퍼지 매칭(difflib, 유사도 .80 이상)으로 찾아 그 단어의 시작 시각을 경계로 쓴다. 첫 anchor는 청크 시작에 고정, 못 찾은 anchor는 이웃 사이 균등 분할, 모든 경계는 다음 단어 시작으로 snap, 30초보다 가까운 경계는 버린다.
 6. **LABEL:** 구간마다 원문 전체를 주고 제목(20자)·소제목 2~4개·구간 요약(150자)을 JSON 스키마로 받는다. 제목이 비었거나 원문에 없는 숫자·한자·번역이면 실패 대신 원문 첫 문장 20자로 대체한다(reference와 같은 대체 규칙).
 7. **REFINE(T3만)·REBALANCE:** 청크 경계 ±60초의 이음매는 병합/경계 이동을 Qwen에 묻는다. **병합 한도(2026-11-01 추가, 사용자 결정):** 합친 길이가 REBALANCE 의 긴 구간 기준(REFINE 시작 시점 평균 × 1.8 과 900초 중 큰 값)을 넘으면 merge 답을 무시하고 경계를 둔다(reference 에는 없는 규칙. 실측에서 4B 모델이 이음매를 전부 합친 것을 막는다, 아래 실측). 평균 × .5 미만 구간은 인접 구간과 합치고, 평균 × 1.8 초과이면서 15분 넘는 구간은 신호가 센 곳에서 나눈다(최대 3회). 경계가 바뀐 구간만 다시 LABEL 한다(reference는 전부 다시 요청).
 8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
@@ -402,6 +404,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-03, 전체 감사 7~14번 수정 뒤):** 이 변경만 올린 깨끗한 사본에서 Python unittest 699개 통과(skipped 3), ruff 통과. 같은 폴더의 다른 작업(목차·요약 갱신 필요 판정 수정 중)이 섞인 상태에서는 그쪽 테스트 10개가 실패해, HEAD 에 이 변경만 얹은 임시 worktree 에서 다시 돌렸다. 이 PC에서 서버가 없을 때 기존 서버 찾기는 0.0초(전에는 포트당 약 0.8초 × 21). PowerShell 5.1 에서 ruff 없는 경우 건너뜀을 재현·확인했다. Rocky 실제 실행(프로세스 그룹 정리)과 실제 모델·영상의 목차 비교는 하지 않았다.
 - **관측 (2026-11-03, 전체 감사 1~6번 수정 뒤):** Python unittest 694개 통과(skipped 3, `discover -s tests -p "test_*.py"`). 고친 6건마다 회귀 테스트를 더했다(8.3). snap 뒤 제목 재검사와 Harrier 재다운로드 테스트는 고치기 전 코드에서 실패함을 확인했다. 실제 모델·실제 영상으로는 다시 돌려 보지 않았다.
 - **관측 (2026-11-03, AI 분석 JSON 파일 이름을 `<영상 이름>.json`으로 바꾼 뒤):** Python 목차·요약 관련 unittest 131개 통과(`discover -p "test_*analysis*.py"`). 단일 다운로드가 `.analysis.json`이 아니라 km101 파일(BOM 포함)을 내주고 이름에 `km101`이 없는지 단언을 더했다(`test_km101_download_uses_immutable_source_in_reference_format`). Playwright whitebox-batch 의 목차 묶음 ZIP 검사(영상마다 '<이름>.json' 2개 확인)는 라이트·다크 통과. 같은 프로젝트의 review 묶음 검사 2건은 MP4 버튼이 꺼져 실패했다. 이 PC에 libass FFmpeg(SUBTITLE_FFMPEG)가 없어서이며 JSON 이름 변경과 상관없다. 이미 내려받은 옛 이름 파일은 그대로다.
 - **관측 (2026-11-02, 처리 현황을 고른 영상 기준으로 바꾼 뒤):** 프런트엔드만 바뀌었다(서버·저장 형식 불변). Playwright design·ui·whitebox-frontend 61건 중 59 통과, whitebox-frontend progress 검사 2건(라이트·다크)이 실패해 고친 뒤 2 통과. 실패는 reset_failed 묶음의 멈춘 영상(progress 1) 단언이었다. 예전에는 started 가 없어 자동 선택이 영상을 못 골라 단계가 모두 대기였고, 이제 고른 영상 기준이라 음성 추출 완료·나머지 대기(진행 중 없음)로 바뀌어 단언을 고쳤다. 고른 영상 전환 단언(다른 영상 처리 중이면 고른 완료 영상은 4단계 완료·'다른 영상 처리 중'·빛 없음, 처리 중 영상을 고르면 자막 생성 진행 중·경과)을 더했다. whitebox 14(실제 서버의 경과 표시 포함) 통과, Node 단위 3파일 6건 통과. Python 변경이 없어 unittest 는 돌리지 않았다. 실제 영상 여러 개로 처리 중인 앱 화면은 보지 않았다.
@@ -464,6 +467,15 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **이전 기록:** 브라우저 화면·버튼 검사 범위와 수치는 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md)과 위 디자인 보고서에 있다.
 
 ### 8.3 알려진 결함
+- 2026-11-03 수정(전체 감사 7~14번):
+  - 실행할 때마다 서버를 찾느라 약 17초를 기다리던 문제(3.2). 회귀 테스트: `test_launcher_ports.py`의 `test_free_ports_are_not_probed`.
+  - Rocky에서 서버가 강제 종료되면 llama-server·FFmpeg가 남던 문제(3.2). 회귀 테스트: `test_launcher_ports.py`의 `test_posix_stop_kills_the_server_group_even_after_a_crash`(os.killpg 대역. 실제 Linux에서는 돌려 보지 않음).
+  - 반복이 많은 강의에서 anchor가 뒤 청크에서 맞아 경계가 청크 끝으로 몰리고 목차가 줄던 문제(7절 5단계). 회귀 테스트: `test_analysis_topics.py`의 `test_anchor_is_searched_only_inside_its_chunk`(고치기 전 코드에서 실패 확인). 파이프라인 이름은 올리지 않았다. 이미 만든 목차는 그대로 유효하고, 같은 입력의 결과는 이 경우에만 달라진다.
+  - 모델이 없어 기다리는 동안 5초마다 끝난 영상 전부를 다시 검사하던 문제(5.1). 회귀 테스트: `test_whitebox_core_worker.py`의 `test_finished_video_is_skipped_without_waiting_requests`.
+  - `prepare_analysis.py --check`가 설정 오류를 '받아야 함'(1)으로 알리던 문제(3.1). 회귀 테스트: `test_analysis_default.py`의 `test_check_reports_configuration_errors_as_exit_code_2`.
+  - `SECURITY_INTEGRITY.md`가 없는 테스트 파일·백업 도구와 옛 함수 이름을 적던 문제. 실제 테스트 파일과 함수 이름으로 고치고 백업 도구 설명을 지웠다.
+  - 낯선 Host(DNS 리바인딩)와 토큰 없는 요청을 막는 장치에 테스트가 없던 문제. 회귀 테스트: `test_whitebox_core_main.py`의 `test_origin_and_token_checks`(낯선 Host 400, 토큰 없음 403).
+  - `scripts/test.ps1`이 ruff 없는 PC의 Windows PowerShell 5.1에서 건너뛰지 못하고 멈추던 문제. 같은 줄을 PowerShell 5.1로 재현해 고친 뒤 '건너뜀'으로 끝나는 것을 확인했다.
 - 2026-11-03 수정(전체 감사 1~6번):
   - 자막 경계로 snap 한 뒤 제목 근거가 이웃 구간으로 넘어가면 목차 저장 검증이 실패하고 다시 해도 계속 실패하던 문제(7절 8단계). 회귀 테스트: `test_analysis_topics.py`의 `test_title_whose_evidence_moves_to_the_previous_chapter_falls_back`.
   - 초기화 중·초기화 실패 묶음의 영상을 재시도하면 묶음이 `running`이 되어 다시 초기화할 수 없던 문제(5.1). 회귀 테스트: `test_whitebox_core_store.py`의 `test_retry_guards`(reset_failed 묶음 재시도 409, 상태 유지).

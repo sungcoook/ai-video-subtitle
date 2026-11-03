@@ -170,6 +170,10 @@ class GuardMiddlewareTests(ApiBase):
         self.assertEqual(self.client.post(url, headers={**self.headers, 'Origin': 'http://evil'}).status_code, 403)
         self.assertEqual(self.client.post(url, headers={**self.headers, 'Origin': 'http://testserver/x'}).status_code, 403)
         self.assertEqual(self.client.post(url, headers={'X-Workspace-Token': 'wrong'}).status_code, 403)
+        self.assertEqual(self.client.post(url).status_code, 403)   # 토큰 없음
+        # 낯선 Host(DNS 리바인딩)는 토큰이 맞아도 TrustedHost 가 400 으로 거부한다
+        self.assertEqual(self.client.post(url, headers={**self.headers, 'Host': 'evil.example'}).status_code, 400)
+        self.assertEqual(self.client.get('/api/config', headers={'Host': 'evil.example'}).status_code, 400)
         ok = self.client.post(url, headers={**self.headers, 'Origin': 'http://testserver'})
         self.assertEqual(ok.status_code, 404)
         self.assertEqual(ok.headers['Cache-Control'], 'no-store')
