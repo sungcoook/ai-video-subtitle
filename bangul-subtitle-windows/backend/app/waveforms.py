@@ -25,6 +25,8 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
   6. 디코딩은 자식 프로세스에서 한다. 서버 스레드로 돌리면 같은 프로세스의 음성 인식 스레드와 GIL 을 다퉈
      27분 영상이 16초 대신 4분 넘게 걸렸고, 그동안 화면은 '오디오 추출 중'에 머물렀다(ENGINEERING 6).
      취소·release·서버 종료는 자식을 끝내 파일을 놓게 한다.
+  7. 저장본이 없는 영상은 start_backfill 스레드가 하나씩 미리 만들어 둔다. 영상을 열 때 기다리지 않게 하려는 것이다(ENGINEERING 6).
+     자식은 낮은 우선순위로 돌려 음성 인식을 늦추지 않고, 화면 요청이 오면 멈춰 자리를 내주며 나중에 다시 만든다.
 
 의존:
     av(PyAV)    - 디코딩(자식 프로세스 안). 테스트는 subprocess.Popen·child_command 를 patch 한다.
@@ -33,7 +35,9 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
     file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, media_probe - NO_AUDIO_MESSAGE
 """
 import asyncio
+import logging
 import math
+import os
 import subprocess
 import sys
 import threading
@@ -61,6 +65,8 @@ CHILD_POLL_SECONDS = .1       # 자식 프로세스 추출 중 취소·release·
 CHILD_DOMAIN_ERROR = 3        # 자식이 화면에 보일 문구(stderr)와 함께 끝날 때의 종료 코드
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]   # python -m backend.app.waveforms 가 패키지를 찾는 위치
 SAVED_FILE = 'waveform-{}.npy'   # 작업 체크포인트 폴더 안 저장 이름. 원본 해시를 넣어 다른 파일의 파형을 쓰지 않는다
+BACKFILL_SCAN_SECONDS = 30    # 저장본 없는 영상을 다시 찾는 간격(초). 서버가 막 켜졌을 때도 이만큼 쉬고 시작한다
+BACKFILL_RETRY_SECONDS = 5    # 화면 요청에 자리를 내준 뒤 다음 영상을 시도하기까지 쉬는 시간(초)
 
 
 def child_command(path, duration):
@@ -147,6 +153,7 @@ class Waveforms:
     lock - 동시 추출 1개 제한(기다리지 않고 바로 429), cache_lock - 캐시 보호, closing - 서버 종료 신호
     released - 작업 초기화가 옮길 경로(폴더·파일) 묶음, active - 지금 추출 중인 영상 경로
     root - 칸별 음량을 저장·재사용할 체크포인트 폴더(data/checkpoints). None 이면 저장하지 않는다(단위 테스트)
+    background_active - 지금 추출이 미리 만들기인가, preempt - 미리 만들기를 멈추라는 화면 요청 신호
     """
 
     def __init__(self, root=None):
@@ -157,6 +164,9 @@ class Waveforms:
         self.closing = threading.Event()
         self.released = ()   # 통째로 바꿔 끼운다(추출 스레드가 잠금 없이 읽는다)
         self.active = None
+        self.background_active = False
+        self.preempt = threading.Event()
+        self.thread = None
 
     def release(self, paths, timeout=RELEASE_TIMEOUT_SECONDS):
         """작업 초기화가 옮길 경로 아래 영상의 파형 추출을 멈추고 새 추출을 막는다. 추출이 파일을 놓을 때까지 기다린다.
@@ -185,6 +195,42 @@ class Waveforms:
         self.closing.set()
         with self.cache_lock:
             self.cache.clear()
+        if self.thread:
+            self.thread.join(RELEASE_TIMEOUT_SECONDS)   # 자식이 끝나 영상 파일을 놓고, DB 를 닫기 전에 스레드가 멈춘다
+
+    def start_backfill(self, jobs):
+        """저장본 없는 영상의 파형을 미리 만드는 스레드를 켠다. jobs() 는 영상 행(id·path·digest·duration)을 앞설 순서로 준다."""
+        self.thread = threading.Thread(target=self._backfill, args=(jobs,), name='waveform-backfill', daemon=True)
+        self.thread.start()
+
+    def _backfill(self, jobs):
+        """BACKFILL_SCAN_SECONDS 마다 저장본 없는 영상을 찾아 하나씩 만든다. 서버가 닫힐 때까지 돈다."""
+        finished = set()   # 이번 서버 실행에서 다시 시도하지 않을 영상(저장했거나 만들 수 없는 영상)
+        while not self.closing.wait(BACKFILL_SCAN_SECONDS):
+            try:
+                pending = [job for job in jobs() if job['id'] not in finished and not self._is_saved(job)]
+            except Exception as exc:
+                logging.error('Waveform backfill scan failed (%s)', type(exc).__name__)
+                continue
+            for job in pending:
+                if self.closing.is_set():
+                    return
+                try:
+                    self.get(job, background=True)
+                except DomainError as exc:
+                    if exc.status not in (429, 499):   # 오디오 없음·파일 없음 등은 다시 해도 같다
+                        finished.add(job['id'])
+                    elif self.closing.wait(BACKFILL_RETRY_SECONDS):   # 화면 요청 중이다. 멈춘 영상은 다음 검사에서 다시 만든다
+                        return
+                except Exception as exc:
+                    logging.error('Waveform backfill failed (%s)', type(exc).__name__)
+                    finished.add(job['id'])
+                else:
+                    finished.add(job['id'])
+
+    def _is_saved(self, job):
+        """이 영상의 저장본이 있는가. 내용 검사는 실제로 읽을 때(saved_levels) 한다."""
+        return (safe_directory(self.root, job['id']) / SAVED_FILE.format(job['digest'])).is_file()
 
     async def response(self, job, request):
         """get() 을 스레드에서 돌리면서 브라우저 연결이 끊기면 취소 신호를 보낸다."""
@@ -201,12 +247,13 @@ class Waveforms:
         finally:
             cancelled.set()
 
-    def get(self, job, cancelled=None):
+    def get(self, job, cancelled=None, background=False):
         """영상 하나의 파형 {'version': 2, 'duration': 초, 'sample_rate', 'peaks': [-음량, 음량, ...]}.
 
         캐시 키: 작업 ID·파일 해시·경로·크기·수정 시각(파일이 바뀌면 다시 만든다).
         메모리에 없으면 저장된 파일(saved_levels)을 먼저 쓰고, 그것도 없을 때만 디코딩한 뒤 저장한다.
         실패: 길이 초과·오디오 없음·디코딩 오류 → 422, 다른 추출 중 → 429, 취소·종료 → 499.
+        background=True(미리 만들기): 낮은 우선순위로 저장까지만 하고 None 을 돌려준다. 화면 요청이 오면 499 로 멈춘다.
         """
         path = regular_media_file(job['path'])
         info = path.stat()
@@ -225,11 +272,14 @@ class Waveforms:
         if levels is not None:
             return self.remember(key, levels, duration)
         if not self.lock.acquire(blocking=False):
-            if self.active != path:
+            if background or (self.active != path and not self.background_active):
                 raise DomainError('다른 파형을 준비 중입니다. 잠시 후 다시 요청해주세요.', 429)
             # 같은 영상의 추출이 이미 돈다(다른 탭·새로고침 직후의 요청). 끝나기를 기다렸다가 그 결과를 쓴다.
             # 예전에는 429 를 받은 화면이 재시도를 금방 다 쓰고 '파형을 표시할 수 없습니다'로 굳었다.
+            # 미리 만들기가 돌고 있으면 영상이 같아도 멈추게 한다. 낮은 우선순위라 인식 중에는 한없이 느릴 수 있다.
             while not self.lock.acquire(timeout=CHILD_POLL_SECONDS):
+                if self.background_active:
+                    self.preempt.set()
                 if self.closing.is_set() or (cancelled and cancelled.is_set()) or self.is_released(path):
                     raise DomainError('파형 요청이 취소되었습니다.', 499)
             with self.cache_lock:
@@ -239,27 +289,31 @@ class Waveforms:
                 return cached
         # 첫 check() 전에 기록한다. 그래야 release 가 이 추출을 놓치지 않는다(파일을 열기 전에 멈추거나, 연 뒤면 기다린다).
         self.active = path
+        self.background_active = background
+        self.preempt.clear()
 
         def check():
-            if self.closing.is_set() or (cancelled and cancelled.is_set()) or self.is_released(path):
+            if self.closing.is_set() or (cancelled and cancelled.is_set()) or self.is_released(path) \
+                    or (background and self.preempt.is_set()):
                 raise DomainError('파형 요청이 취소되었습니다.', 499)
 
         try:
             check()
-            levels = self._extract(path, duration, check)
+            levels = self._extract(path, duration, check, background)
             check()
             if folder:
                 try:
                     save_levels(folder, job['digest'], levels)
                 except OSError:
                     pass   # 저장하지 못해도 이번 파형은 보낸다. 다음 서버 실행에서 한 번 더 디코딩할 뿐이다
-            return self.remember(key, levels, duration)
+            return None if background else self.remember(key, levels, duration)   # 미리 만들기가 메모리 캐시를 밀어내지 않게 한다
         except DomainError:
             raise
         except Exception:
             raise DomainError('이 파일의 파형을 만들 수 없어 기본 진행률을 표시합니다.', 422) from None
         finally:
             self.active = None   # _extract 가 자식 프로세스를 끝낸(파일을 닫은) 뒤다
+            self.background_active = False
             self.lock.release()
 
     def remember(self, key, levels, duration):
@@ -274,11 +328,16 @@ class Waveforms:
         return result
 
     @staticmethod
-    def _extract(path, duration, check):
+    def _extract(path, duration, check, background=False):
         """자식 프로세스로 decode_levels 를 돌려 BINS 칸 음량을 받는다. check() 가 예외를 내면 자식을 끝낸다."""
-        process = subprocess.Popen(child_command(path, duration), cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        command = child_command(path, duration)
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        if background and os.name == 'nt':
+            flags |= subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        elif background:
+            command = ['nice', '-n', '10', *command]
+        process = subprocess.Popen(command, cwd=PACKAGE_ROOT, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
         try:
             while True:
                 try:

@@ -272,7 +272,7 @@ def _same_origin(request):
 # ---------------------------------------------------------------------------
 
 def create_app(settings=None, model_factory=None, analysis_factory=None, shutdown_callback=None,
-               summary_auto_enabled=None, summary_factory=None):
+               summary_auto_enabled=None, summary_factory=None, waveform_backfill=False):
     """FastAPI 앱 하나를 만든다. 서비스는 서버가 시작될 때(lifespan) 만들어진다.
 
     입력: settings - 없으면 환경 변수로 Settings() 를 만든다
@@ -280,6 +280,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
           shutdown_callback - 화면의 '서버 종료'가 부를 함수(run_windows.py 가 넘긴다).
                               None 이면 종료 버튼을 503 으로 거절한다
           summary_auto_enabled - 요약 자동 생성을 강제로 켜거나 끈다(None 이면 build_services 규칙)
+          waveform_backfill - 저장본 없는 영상의 파형을 미리 만든다(run_windows.py 만 켠다. 테스트 서버는 끈 채 둔다)
     실패: root_path 가 안전한 URL 접두사가 아니면 ValueError
     """
     settings = settings or Settings()
@@ -346,6 +347,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 resetter.downloads = downloads
                 resetter.waveforms = app.state.waveforms
                 app.state.resetter = resetter
+                if waveform_backfill:
+                    app.state.waveforms.start_backfill(store.waveform_jobs)
                 yield
             finally:
                 if hasattr(app.state, 'waveforms'):

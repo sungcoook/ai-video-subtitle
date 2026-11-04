@@ -378,6 +378,12 @@ class Store:
                 raise DomainError('영상을 찾을 수 없습니다.', 404)
             return self._with_model_metadata(dict(row))
 
+    def waveform_jobs(self):
+        """파형을 미리 만들 영상 목록. 최근에 끝난 영상부터 준다(Waveforms.start_backfill)."""
+        with self.connection() as db:
+            rows = db.execute('SELECT id, path, digest, duration FROM jobs ORDER BY finished DESC').fetchall()
+        return [dict(row) for row in rows]
+
     def segments(self, job_id):
         """지금 저장본의 자막 줄 목록(segment_edits.current_segments)."""
         with self.connection() as db:

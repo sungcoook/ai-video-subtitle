@@ -14,6 +14,7 @@ from contextlib import contextmanager
 import hashlib
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -26,6 +27,7 @@ from unittest.mock import patch
 import numpy as np
 from fastapi.testclient import TestClient
 
+from backend.app import waveforms
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.errors import DomainError
@@ -186,6 +188,86 @@ class WaveformTests(unittest.TestCase):
         saved.write_bytes(b'broken')
         self.assertEqual(len(Waveforms(root).get(job)['peaks']), 16384)   # 손상본은 버리고 다시 만들어 저장
         self.assertEqual(np.load(saved).shape, (BINS,))
+
+    def test_backfill_saves_missing_waveforms_once_and_skips_unusable_files(self):
+        """저장본 없는 영상만 낮은 우선순위로 만들어 저장한다. 만들 수 없는 영상은 다시 시도하지 않고, 멈출 때 스레드도 끝난다."""
+        root = Path(self.temp.name) / 'checkpoints'
+        done = {**self.job, 'digest': 'b' * 64}
+        already = {**self.job, 'id': 'already', 'digest': 'c' * 64}
+        Waveforms(root).get(already)
+        missing = {**self.job, 'id': 'missing', 'path': str(Path(self.temp.name) / 'none.wav')}
+        service = Waveforms(root)
+        spawned, scans = [], []
+
+        def jobs():
+            scans.append(1)
+            return [already, missing, done]
+
+        real = subprocess.Popen
+
+        def popen(command, **options):
+            spawned.append(options['creationflags'])
+            return real(command, **options)
+
+        saved = root / 'audio' / f'waveform-{"b" * 64}.npy'
+        with patch('backend.app.waveforms.BACKFILL_SCAN_SECONDS', .01),                 patch('backend.app.waveforms.subprocess.Popen', side_effect=popen):
+            service.start_backfill(jobs)
+            deadline = time.monotonic() + 30
+            while not saved.is_file() and time.monotonic() < deadline:
+                time.sleep(.01)
+            count = len(scans)
+            while len(scans) < count + 3 and time.monotonic() < deadline:   # 몇 번 더 검사해도 다시 만들지 않는다
+                time.sleep(.01)
+            service.close()
+        self.assertFalse(service.thread.is_alive())
+        self.assertEqual(np.load(saved).shape, (BINS,))
+        self.assertEqual(len(spawned), 1)
+        self.assertTrue(spawned[0] & getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
+                        or not hasattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS'))
+        self.assertFalse(service.cache)   # 미리 만들기는 메모리 캐시를 밀어내지 않는다
+
+    def test_screen_request_stops_backfill_and_is_answered_first(self):
+        """미리 만들기가 돌아도 화면 요청은 429 없이 바로 처리된다(같은 영상이어도). 멈춘 미리 만들기는 499 로 끝난다."""
+        other = Path(self.temp.name) / 'other.wav'
+        signal_file(other)
+        slow = [sys.executable, '-c', 'import time; time.sleep(60)']
+        real = waveforms.child_command
+        for request in ({**self.job, 'id': 'other', 'path': str(other)}, self.job):
+            service = Waveforms()
+            self.addCleanup(service.close)
+            outcome = []
+
+            def backfill():
+                try:
+                    service.get(self.job, background=True)
+                except DomainError as exc:
+                    outcome.append(exc.status)
+
+            started = threading.Event()
+
+            def command(path, duration):
+                if not started.is_set():
+                    started.set()
+                    return slow
+                return real(path, duration)
+
+            with patch('backend.app.waveforms.child_command', side_effect=command):
+                thread = threading.Thread(target=backfill)
+                thread.start()
+                deadline = time.monotonic() + 5
+                while not service.background_active and time.monotonic() < deadline:
+                    time.sleep(.01)
+                began = time.monotonic()
+                result = service.get(request)
+                thread.join(5)
+            self.assertLess(time.monotonic() - began, 30)
+            self.assertEqual(len(result['peaks']), 2 * BINS)
+            self.assertEqual(outcome, [499])
+            self.assertFalse(service.lock.locked())
+            with self.assertRaises(DomainError) as busy:   # 미리 만들기는 다른 추출을 멈추게 하지 않는다
+                with service.lock:
+                    service.get({**self.job, 'id': 'third'}, background=True)
+            self.assertEqual(busy.exception.status, 429)
 
     def test_memory_cache_is_bounded(self):
         for index in range(CACHE_SIZE + 2):

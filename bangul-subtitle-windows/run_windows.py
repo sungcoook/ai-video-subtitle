@@ -569,7 +569,7 @@ def serve(port: int) -> int:
     def shutdown():
         server.should_exit = True
 
-    application = create_app(shutdown_callback=shutdown)
+    application = create_app(shutdown_callback=shutdown, waveform_backfill=True)
     server = uvicorn.Server(uvicorn.Config(application, host=HOST, port=port,
                                           access_log=False, timeout_graceful_shutdown=5))
     server.run()
