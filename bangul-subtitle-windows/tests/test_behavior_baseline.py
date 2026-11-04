@@ -38,10 +38,10 @@ class OutputBaselineTests(unittest.TestCase):
 
     def test_filename_rules_are_distinct_and_collisions_keep_order(self):
         jobs = FIXTURE['jobs']
-        self.assertEqual([download_filename(job, 'srt') for job in jobs], FIXTURE['names'])
+        self.assertEqual([download_filename(job, 'mp4') for job in jobs], FIXTURE['names'])
         self.assertEqual([safe_stem(job['name']) for job in jobs], FIXTURE['stems'])
         # 첫 작업을 한 번 더 넣어 같은 이름이 생겼을 때의 번호 붙이기 순서를 본다.
-        self.assertEqual(archive_names(jobs + jobs[:1], 'srt'), FIXTURE['archive_names'])
+        self.assertEqual(archive_names(jobs + jobs[:1], 'mp4'), FIXTURE['archive_names'])
 
     def test_export_error_types_messages_and_validation_order(self):
         # 형식·인코딩 조합 검사가 내용 검사보다 먼저 일어나야 한다.

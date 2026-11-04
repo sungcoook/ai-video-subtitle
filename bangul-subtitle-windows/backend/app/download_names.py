@@ -5,13 +5,15 @@ download_names.py - DB에 저장된 작업 정보로 내려받기 파일명을 �
   자막 내려받기 라우트(TXT·SRT·VTT·SMI·MP4)와 일괄 ZIP(batch_download·batch_export_plan)이
   download_filename(job, 확장자) 로 이름을 받아 Content-Disposition·ZIP 항목 이름에 쓴다.
 
-이름 형식: <원본 이름 줄기>[_<중복번호>]_<모델>_<분할>_<묶음 생성 시각 KST>.<확장자>
-  예: 강의1_Turbo_자동_20261031-142530.srt
+이름 형식:
+  자막 파일(TXT·SRT·VTT·SMI, 사용자 지시 2026-11-04): <원본 이름 줄기>[_<중복번호>]_ko.<확장자>  예: 강의1_ko.srt
+  그 밖(MP4·ZIP): <원본 이름 줄기>[_<중복번호>]_<모델>_<분할>_<묶음 생성 시각 KST>.<확장자>
+    예: 강의1_Turbo_자동_20261031-142530.mp4
 
 원칙:
   1. Windows·Linux 어디서든 저장되도록 금지 문자를 '_' 로 바꾸고, 예약 이름 앞에 '_' 를 붙인다.
   2. 전체 길이는 UTF-8 기준 240바이트 이하(흔한 파일명 상한 255바이트보다 작게 잡은 값).
-  3. 파일명 규칙은 tests/fixtures/behavior_baseline.json 의 exports 에 고정되어 있다. 바꾸지 않는다.
+  3. MP4·ZIP 파일명 규칙은 tests/fixtures/behavior_baseline.json 에, 자막 파일 규칙은 test_whitebox_batch_upload 에 고정되어 있다.
 
 의존: file_safety.WINDOWS_RESERVED_NAME
 """
@@ -25,6 +27,7 @@ from .file_safety import WINDOWS_RESERVED_NAME
 
 KST = timezone(timedelta(hours=9))
 EXTENSIONS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'zip')
+SUBTITLE_EXTENSIONS = ('txt', 'srt', 'vtt', 'smi')
 UNSAFE_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 # 아래 두 값은 경험적으로 정한 상한이다(검증: tests/test_behavior_baseline.py 의 파일명 고정값).
 STEM_MAX_CHARACTERS = 90      # 원본 이름 줄기를 먼저 자르는 글자 수
@@ -55,23 +58,27 @@ def download_filename(job, extension, number=1):
     if WINDOWS_RESERVED_NAME.match(stem):
         stem = '_' + stem
 
-    # ── 2. 모델·분할·시각 꼬리 ──
-    model = job.get('model_repo') or job.get('model') or ''
-    alias = model.rsplit('/', 1)[-1].removeprefix('faster-whisper-')
-    label = MODEL_LABELS.get(alias, '모델미상')
-    split = _split_label(job)
-    try:
-        stamp = datetime.fromtimestamp(job.get('batch_created'), KST).strftime('%Y%m%d-%H%M%S')
-    except (TypeError, ValueError, OverflowError, OSError):
-        stamp = '날짜미상'
+    # ── 2. 꼬리: 자막 파일은 언어 표시, 나머지는 모델·분할·시각 ──
     duplicate = f'_{number}' if number > 1 else ''
-    tail = f'_{label}_{split}_{stamp}.{extension}'
+    tail = f'_ko.{extension}' if extension in SUBTITLE_EXTENSIONS else f'{_run_label(job)}.{extension}'
 
     # ── 3. 바이트 상한: 꼬리는 지키고 줄기를 UTF-8 글자 경계에서 자른다 ──
     budget = NAME_MAX_BYTES - len((duplicate + tail).encode('utf-8'))
     # W9: 중복 번호가 터무니없이 커도 음수 길이로 반대쪽부터 자르지 않는다
     stem = stem.encode('utf-8')[:max(budget, 0)].decode('utf-8', errors='ignore') or FALLBACK_STEM
     return stem + duplicate + tail
+
+
+def _run_label(job):
+    """'_<모델>_<분할>_<묶음 생성 시각 KST>' 꼬리."""
+    model = job.get('model_repo') or job.get('model') or ''
+    alias = model.rsplit('/', 1)[-1].removeprefix('faster-whisper-')
+    label = MODEL_LABELS.get(alias, '모델미상')
+    try:
+        stamp = datetime.fromtimestamp(job.get('batch_created'), KST).strftime('%Y%m%d-%H%M%S')
+    except (TypeError, ValueError, OverflowError, OSError):
+        stamp = '날짜미상'
+    return f'_{label}_{_split_label(job)}_{stamp}'
 
 
 def _split_label(job):

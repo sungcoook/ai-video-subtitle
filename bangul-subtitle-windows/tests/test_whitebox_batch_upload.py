@@ -86,8 +86,20 @@ class DownloadNameTests(unittest.TestCase):
     base = dict(name='강의.mp4', model='turbo', interval_seconds=None, segmentation_mode='auto',
                 batch_created=0)
 
-    def name(self, ext='srt', number=1, **fields):
+    def name(self, ext='mp4', number=1, **fields):
         return download_filename({**self.base, **fields}, ext, number)
+
+    def test_subtitle_files_are_title_then_ko(self):
+        """자막 파일은 '<영상 제목>_ko.<확장자>' 다. 모델·분할·시각을 붙이지 않고, MP4·ZIP 은 그대로다."""
+        for ext in ('txt', 'srt', 'vtt', 'smi'):
+            self.assertEqual(self.name(ext), f'강의_ko.{ext}')
+        self.assertEqual(self.name('srt', number=2), '강의_2_ko.srt')
+        self.assertEqual(self.name('srt', name='폴더/강의 1.final.mkv'), '강의 1.final_ko.srt')
+        long = self.name('srt', name='가' * 300 + '.mp4')
+        self.assertLessEqual(len(long.encode('utf-8')), 240)
+        self.assertTrue(long.endswith('_ko.srt'))
+        self.assertEqual(self.name('mp4'), '강의_Turbo_자동_19700101-090000.mp4')
+        self.assertEqual(self.name('zip'), '강의_Turbo_자동_19700101-090000.zip')
 
     def test_extension_whitelist(self):
         for ext in ('txt', 'srt', 'vtt', 'smi', 'mp4', 'zip'):
@@ -120,7 +132,7 @@ class DownloadNameTests(unittest.TestCase):
         self.assertIn('_모델미상_', self.name(model=None))
         job = dict(self.base)
         del job['model']
-        self.assertIn('_모델미상_', download_filename(job, 'srt'))
+        self.assertIn('_모델미상_', download_filename(job, 'mp4'))
 
     def test_split_labels_every_condition(self):
         for seconds, label in ((5, '5초'), (2.5, '2.5초'), (1, '1초'), (60, '60초')):
