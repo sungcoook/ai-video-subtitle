@@ -299,7 +299,8 @@ class Analyses:
                 self.notified.discard(run_id)
                 return
             run = dict(row)
-            claimed = db.execute("UPDATE analysis_runs SET state='running',phase='loading',error=NULL,error_code=NULL "
+            # 시작값은 analyze 의 첫 단계와 같다. 'loading' 은 Qwen 준비라서 처리 현황이 '내용 요약'으로 튄다.
+            claimed = db.execute("UPDATE analysis_runs SET state='running',phase='chunking',error=NULL,error_code=NULL "
                                  "WHERE id=? AND state='queued'", (run_id,)).rowcount
             if claimed != 1:
                 return

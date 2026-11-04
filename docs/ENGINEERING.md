@@ -209,7 +209,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 처리 단계 4개의 이름(2026-11-01 개편, 사용자 지시): 음성 추출 / 자막 생성 / 목차 구성 / 내용 요약. 서버 처리 순서는 그대로이고 화면 판정만 바뀌었다(`progress-status.js`).
   - 음성 추출: 인식 모델 준비와 오디오 디코딩·음성 구간 검출(`processing_phase` `model_loading`·`audio_analysis`). 모델 준비를 여기에 넣어야 단계가 거꾸로 움직이지 않는다.
   - 자막 생성: 인식 창 진행과 저장(`transcription`·`saving`). 멈추거나 실패한 영상은 `progress>0`이면 이 단계로 본다.
-  - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외).
+  - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외). 목차 작업을 집어 든 직후의 단계값도 `chunking`이라 여기에 든다(`loading`으로 시작하면 자막 완료 직후 '내용 요약'으로 잠깐 튀었다가 돌아왔다).
   - 내용 요약: Qwen 목차 계획·제목·소제목·구간 요약과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
 - 상태 표시는 대기·진행 중·완료 세 가지뿐이다.
 - **기준 영상(2026-11-02, 사용자 지시):** 처리 현황(단계 4개·오류 띠·`#elapsed`)은 영상 목록에서 고른 영상, 곧 검토 영역에 띄운 영상 기준이다. 영상을 고르면 검토 영역과 함께 바로 바뀐다(`selectJob` → `renderProgress` → `ProgressStatus.render(batch, selectedId)`). 고른 영상이 없을 때만 처리 중 → 대기 → 마지막 완료 영상 순으로 스스로 고른다. 진행 중 빛은 고른 영상이 처리 중일 때만 켜진다. `N개 완료`는 묶음 전체 수다.
@@ -434,6 +434,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-04, 처리 현황 단계 튐 수정 뒤):** 새 테스트 `test_chapter_run_starts_as_boundaries_not_titles`는 수정 전 `chapter_titles`로 실패했고 수정 뒤 통과한다. 관련 unittest `test_video_workflow` 12개, `test_analysis*` 100개, `test_summary*` 41개, `test_whitebox_core_analysis*` 39개와 ruff(바꾼 두 파일) 통과. 전체 unittest와 Playwright는 다시 돌리지 않았고, 실제 영상 처리 화면에서 튐이 사라졌는지도 **미확인**이다.
 - **관측 (2026-11-04, 결과 표·CSV 추가 뒤):** Python unittest 708개 통과(skipped 3), ruff 통과, Node 단위 6개 통과. 이 PC의 Chrome 156.0.8078.76은 빈 페이지에서도 `browser.close()`가 20초 안에 끝나지 않아, Playwright는 저장소 밖 임시 스크립트로 닫기만 3초 뒤 넘기고 돌렸다. 결과는 design 4/6, ui 2/3, whitebox 13/14, whitebox-frontend 50/52다. `whitebox-chapters`(표·JSON 칩 전환 포함)와 player 건은 혼자 다시 돌리면 통과해 묶어 돌릴 때의 시간 초과로 본다. 남은 4건은 이 변경 없는 깨끗한 HEAD 사본에서도 똑같이 실패해 이 변경과 무관하며 **고치지 않았다**: `editor-density`·`history`(수정 모드에서 `.segment textarea`를 못 찾음), `row-layout`(`number.left - row.left`가 0), `theme switch`(작업본·HEAD 모두 3회 중 2회 실패). 실제 결과 `rs101.km101.json`(목차 40개)으로 만든 표를 합성 화면에 넣어 1440px(다크·라이트)·390px(다크)에서 찍어 봤고, 1440px은 가로 스크롤 없이 들어가고 390px은 칸 안에서만 스크롤한다. **미실행:** `whitebox-batch`, 실제 Excel에서 CSV 열기, 실제 앱 서버를 재시작한 뒤의 화면 확인.
 - **관측 (2026-11-03, 파형 저장 뒤, 16kHz 미리 만들기를 뺀 최종본):** Python unittest 705개 통과(skipped 3), ruff 통과. 저장 형식을 float64 로 바꾼 뒤 `test_waveforms` 16개를 다시 돌려 통과했다(저장본 응답이 새 추출과 완전히 같음을 단언). 화면 코드는 바꾸지 않아 Playwright 는 돌리지 않았다. 실행 중인 사용자 서버(8000)는 옛 코드라, 실제 앱에서 서버를 다시 켠 뒤 바로 뜨는지는 확인하지 않았다.
 - **관측 (2026-11-03, 전체 감사 15~18번 수정 뒤):** 이 변경만 HEAD 에 얹은 깨끗한 사본에서 Python unittest 701개 통과(skipped 3), ruff 0.17.3 통과. 같은 폴더에 다른 세션의 목차·요약 수정이 진행 중이라 임시 worktree 에서 돌렸다. 실제 4시간 영상으로 인식 시작 시간이 줄었는지는 재지 않았고, GitHub CI 결과는 푸시 뒤 확인해야 한다.

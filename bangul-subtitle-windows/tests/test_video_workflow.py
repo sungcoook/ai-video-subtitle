@@ -139,6 +139,19 @@ class VideoWorkflowTests(unittest.TestCase):
         self.assertEqual(self.snapshots[4]['workflow_completed'], 1)
         self.assertTrue(all(job['workflow_finished'] >= job['finished'] for job in self.snapshot()['jobs']))
 
+    def test_chapter_run_starts_as_boundaries_not_titles(self):
+        """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""
+        seen = []
+        validated = self.analyses._validated_source
+
+        def spy(request, run):
+            seen.append(self.snapshot()['jobs'][0]['workflow_phase'])
+            return validated(request, run)
+
+        with patch.object(self.analyses, '_validated_source', side_effect=spy):
+            self.worker.batch(self.bid)
+        self.assertEqual(seen[0], 'chapter_boundaries')
+
     def test_model_missing_holds_next_video_and_resumes_without_repeating_stt(self):
         """목차 모델이 없으면 a 의 STT 뒤에서 멈추고(chapter_blocked), 모델이 생기면 STT 반복 없이 끝난다."""
         self.analyses.model.readiness = lambda: dict(available=False, reason='fixture missing')
