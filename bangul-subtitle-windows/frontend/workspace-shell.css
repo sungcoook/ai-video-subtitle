@@ -417,11 +417,11 @@ dialog { border-radius: 20px; }
 
 /* 자막 칸 + 곁 패널(2026-11-02): 목차/요약(위 전체 요약, 아래 목차)과 결과 표·결과 JSON은 자막 오른쪽 곁 패널에 하나만 보인다.
    자막은 늘 보이고, 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다. 아무 패널도 열지 않으면 곁 패널을 숨긴다.
-   보기 칩: [영상] 다음에 간격을 두고 [목차/요약][표][JSON]이 곁 패널 선택 묶음이다(펼침 화살표 없음). */
+   목차/요약·JSON은 자막과 1:1로 나눈다(사용자 지시, 2026-11-04). 폭 50%가 패딩·경계까지 포함한 값이라 자막 칸과 정확히 반씩이다.
+   보기 칩: [영상] 다음에 간격을 두고 [목차/요약][CSV][JSON]이 곁 패널 선택 묶음이다(펼침 화살표 없음). */
 .review-main { flex: 1; min-height: 0; display: flex; }
 .review-main > #subtitle-body { flex: 1; min-width: 0; }
-.review-side { flex: none; width: clamp(320px, 36%, 480px); min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--color-divider); }
-.review-side:has(#json-view:not([hidden])) { width: clamp(360px, 48%, 720px); }
+.review-side { flex: none; width: 50%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--color-divider); }
 /* 표는 열이 7개라 곁 패널 폭에서는 요약 열이 밀려난다. 켜 있는 동안만 자막 칸 자리까지 쓴다(자막 스크롤 위치는 result-table.js 가 되돌린다). */
 .review-side:has(#result-table:not([hidden])) { flex: 1; width: auto; border-left: 0; }
 .review-main:has(#result-table:not([hidden])) > #subtitle-body { display: none; }
@@ -432,7 +432,7 @@ dialog { border-radius: 20px; }
 /* 1100px 이하는 자막과 곁 패널을 나란히 둘 폭이 없고, 펼친 영상 아래 남는 높이도 70~130px뿐이라 나누면 둘 다 읽기 어렵다.
    그래서 패널을 열면 그 자리를 패널이 모두 쓰고(자막은 잠시 숨김), 닫으면 자막이 돌아온다. */
 @media (max-width: 1100px) {
-  .review-side, .review-side:has(#json-view:not([hidden])) { flex: 1; width: auto; border-left: 0; }
+  .review-side { flex: 1; width: auto; border-left: 0; }
   .review-main:has(#analysis-panel:not([hidden]) .review-overview:not([hidden]), #json-view:not([hidden])) > #subtitle-body { display: none; }
 }
 /* 높이가 아주 낮은 창(예 1024×480)에서도 자막·곁 패널 칸이 최소 120px은 남도록, 펼친 영상 칸이 줄어들고 그 안에서 스크롤한다. */

@@ -62,9 +62,9 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length === 2 && !state.busy && document.querySelectorAll('#chapter-list button').length === 2);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    // 결과 JSON 보기: { } JSON 칩을 누르면 자막 옆 곁 패널에 선택 영상의 AI 분석 JSON(km101)을 보이고(자막은 그대로 보임), 다시 누르면 닫힌다.
+    // 결과 JSON 보기: { } JSON 칩을 누르면 자막 옆 곁 패널에 선택 영상의 JSON을 보이고(자막은 그대로 보임), 다시 누르면 닫힌다.
     await page.locator('#json-toggle').click();
-    await expect(page.locator('#json-status')).toContainText('AI 분석 JSON(km101)');
+    await expect(page.locator('#json-status')).toHaveText(/ · JSON$/);
     expect(await page.evaluate(() => {
       const data = JSON.parse(document.querySelector('#json-code').textContent);
       return [document.querySelector('#json-toggle').getAttribute('aria-pressed'), getComputedStyle(document.querySelector('#subtitle-body')).display !== 'none', Array.isArray(data.local)];
@@ -72,7 +72,8 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.locator('#json-toggle').click();
     await expect(page.locator('#json-view')).toBeHidden();
     await expect(page.locator('#subtitle-body')).toBeVisible();
-    // 결과 표 보기: 표 칩은 JSON 칩과 따로 있다. 영상 전체 행과 목차 행을 자막 칸 자리까지 넓혀 보이고, JSON을 켜면 표는 닫힌다.
+    // 결과 표 보기: CSV 칩은 JSON 칩과 따로 있다. 영상 전체 행과 목차 행을 자막 칸 자리까지 넓혀 보이고, JSON을 켜면 표는 닫힌다.
+    await expect(page.locator('#table-toggle')).toHaveText('CSV');
     await page.locator('#table-toggle').click();
     await expect(page.locator('#result-table-scroll tbody tr')).toHaveCount(3);
     await expect(page.locator('#result-table-scroll tbody td').first()).toHaveText('전체');

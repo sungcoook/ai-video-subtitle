@@ -227,7 +227,7 @@ window.AnalysisUI = (() => {
     }
     for (const [id, name] of [['download-analysis-km101', 'JSON'], ['download-analysis-csv', 'CSV']]) {
       $(id).disabled = !available || !data?.km101_ready;
-      $(id).title = data?.km101_reason === 'schema_upgrade_required' ? `AI 분석 ${name}을 받으려면 목차를 갱신해주세요.` : '';
+      $(id).title = data?.km101_reason === 'schema_upgrade_required' ? `${name}을 받으려면 목차를 갱신해주세요.` : '';
     }
     $('analysis-resource').textContent = data?.resource && !data.resource.available ? data.resource.reason : '';
 

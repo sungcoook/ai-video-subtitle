@@ -1,9 +1,9 @@
 /*
  * result-table.js - 선택 영상의 결과를 표로 보여 준다. 첫 행은 영상 전체, 다음 행부터 목차 하나씩이다. JSON 보기(json-view.js)와 별개다.
  *
- * 화면에서 맡는 부분: 보기 버튼 #table-toggle, 결과 칸 #result-table(#result-table-status·#result-table-scroll).
+ * 화면에서 맡는 부분: 보기 버튼 #table-toggle(글자는 CSV), 결과 칸 #result-table(#result-table-status·#result-table-scroll).
  *   7열이 곁 패널 폭에 들지 않아, 켜 있는 동안 자막 칸 자리까지 쓴다(workspace-shell.css).
- * API: GET /api/videos/{id}/analysis/download?format=table → {columns, rows} - 다운로드 메뉴의 'AI 분석 CSV'와 같은 내용이다.
+ * API: GET /api/videos/{id}/analysis/download?format=table → {columns, rows} - 다운로드 메뉴의 'CSV 다운로드'와 같은 내용이다.
  * 다른 파일과의 연결: transcript.js renderResult가 끝에서 window.ResultTable.sync()를 불러 선택 영상을 따라간다.
  *   곁 패널에는 하나만 보인다: 표를 켜면 목차/요약·JSON을 닫고, analysis.js·json-view.js가 자기 패널을 열 때 close()로 표를 닫는다.
  * 원칙: 칸의 글은 textContent로만 넣는다(HTML로 해석되지 않게).
@@ -63,17 +63,17 @@
     if (key === shown) return;
     shown = key;
     const token = ++request;
-    $('result-table-status').textContent = `${job.name} · 결과 표를 불러오는 중입니다`;
+    $('result-table-status').textContent = `${job.name} · CSV를 불러오는 중입니다`;
     $('result-table-scroll').replaceChildren();
     try {
       const data = await api(`/api/videos/${encodeURIComponent(job.id)}/analysis/download?format=table`);
       if (token !== request) return;
-      $('result-table-status').textContent = `${job.name} · 결과 표`;
+      $('result-table-status').textContent = `${job.name} · CSV`;
       $('result-table-scroll').replaceChildren(build(data));
     } catch (error) {
       if (token !== request) return;
       // 목차가 아직 없거나 낡았으면 서버가 409로 이유를 알려 준다.
-      $('result-table-status').textContent = `${job.name} · 결과 표가 아직 없습니다 · ${error.message}`;
+      $('result-table-status').textContent = `${job.name} · CSV가 아직 없습니다 · ${error.message}`;
     }
   }
 

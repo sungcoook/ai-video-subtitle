@@ -1,8 +1,8 @@
 /*
- * json-view.js - 자막 옆 곁 패널에 선택 영상의 결과 JSON(AI 분석 JSON, km101)을 보여 주는 개발자용 보기.
+ * json-view.js - 자막 옆 곁 패널에 선택 영상의 결과 JSON을 보여 주는 개발자용 보기.
  *
  * 화면에서 맡는 부분: 보기 버튼 #json-toggle, 결과 칸 #json-view(#json-status·#json-code).
- * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'AI 분석 JSON'과 같은 내용이다.
+ * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'JSON 다운로드'와 같은 내용이다.
  * 다른 파일과의 연결: transcript.js renderResult가 끝에서 window.JsonView.sync()를 불러 선택 영상을 따라간다.
  *   곁 패널에는 하나만 보인다: JSON을 켜면 목차/요약·표를 닫고, analysis.js·result-table.js가 자기 패널을 열 때 close()로 JSON을 닫는다.
  * 원칙: JSON 글은 textContent로만 넣는다(HTML로 해석되지 않게).
@@ -34,17 +34,17 @@
     if (key === shown) return;
     shown = key;
     const token = ++request;
-    $('json-status').textContent = `${job.name} · 결과 JSON을 불러오는 중입니다`;
+    $('json-status').textContent = `${job.name} · JSON을 불러오는 중입니다`;
     $('json-code').textContent = '';
     try {
       const data = await api(`/api/videos/${encodeURIComponent(job.id)}/analysis/download?format=km101`);
       if (token !== request) return;
-      $('json-status').textContent = `${job.name} · AI 분석 JSON(km101)`;
+      $('json-status').textContent = `${job.name} · JSON`;
       $('json-code').textContent = JSON.stringify(data, null, 2);
     } catch (error) {
       if (token !== request) return;
       // 목차가 아직 없거나 낡았으면 서버가 409로 이유를 알려 준다.
-      $('json-status').textContent = `${job.name} · 결과 JSON이 아직 없습니다 · ${error.message}`;
+      $('json-status').textContent = `${job.name} · JSON이 아직 없습니다 · ${error.message}`;
     }
   }
 
