@@ -26,4 +26,5 @@
 - `BANGUL_TEST_PYTHON`에 앱 `.venv`의 `python.exe` 경로를 지정한다(합성 서버가 그 Python 으로 뜬다).
 - MP4 검사(`whitebox-batch`)는 libass 가 있는 FFmpeg 경로를 `SUBTITLE_FFMPEG`로 지정한다.
 - 결과·스크린샷은 `.state/` 아래에 남고 Git 에서 제외된다.
+- 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`까지 수십 초로 늘어 시간 초과로 실패한다.
 - `design` 프로젝트는 위치·크기·색을 고정하는 디자인 계약이다. 화면 코드를 바꾼 뒤에는 반드시 돌린다.

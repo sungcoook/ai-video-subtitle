@@ -1487,6 +1487,10 @@ for (const theme of ['light', 'dark']) {
     } = await open('review', theme, {});
     try {
       await page.evaluate(() => document.fonts.ready);
+      // 파형은 자식 프로세스 디코딩이라 몇 초 뒤에 온다. 비교 도중에 오면 '오디오 추출 중' 줄이 파형으로 바뀌어 테마와 무관한 차이가 난다.
+      await expect(page.locator('#review-waveform')).toHaveAttribute('data-ready', 'true', {
+        timeout: 30000
+      });
       // 그려진 모든 요소의 위치·크기·글꼴은 테마와 무관해야 한다.
       const snapshot = () => page.evaluate(() => {
         const out = [];
@@ -1823,6 +1827,26 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => document.activeElement.matches('.segment textarea'))).toBe(true);
       page.__dialog = d => d.accept();
       await page.locator('#cancel').click();
+      // 1100px 이하에서는 곁 패널이 자막 자리를 모두 쓴다. 수정을 눌러도 열린 곁 패널을 닫아 자막 입력칸이 보이고, 목차 입력칸은 버튼으로 연다.
+      await page.setViewportSize({
+        width: 1024,
+        height: 768
+      });
+      await page.locator('#overview-toggle').click();
+      await expect(page.locator('#subtitle-body')).toBeHidden();
+      await page.locator('#edit').click();
+      await expect(page.locator('.segment textarea').first()).toBeVisible();
+      await expect(page.locator('#overview')).toBeHidden();
+      await expect(page.locator('#overview-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await page.locator('#overview-toggle').click();
+      await expect(page.locator('#chapter-list .chapter-edit')).toHaveCount(3);
+      await page.locator('#overview .overview-close').click();
+      await expect(page.locator('.segment textarea').first()).toBeVisible();
+      await page.locator('#cancel').click();
+      await page.setViewportSize({
+        width: 1440,
+        height: 900
+      });
       // 영상이 불러오기 전의 이동은 metadata 를 기다렸다가 찾아가고, 범위 밖 목차는 오류를 알린다.
       expect(await page.evaluate(() => document.querySelector('#review-video').readyState)).toBe(0);
       await page.locator('#overview-toggle').click();

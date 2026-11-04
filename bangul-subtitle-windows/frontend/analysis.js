@@ -21,7 +21,7 @@
  *   sync() - generation-controls.js updateControls가 끝에 부른다(선택 영상·결과가 바뀌었는지 확인).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
  *   rendered() - transcript.js renderResult가 자막 목록을 다시 그린 뒤 부른다(목차 제목을 다시 끼워 넣음).
- *   beginEdit() - 수정 버튼(transcript.js)이 부른다. 목차·전체 요약 초안(state.overviewDraft)을 채우고 패널을 연다.
+ *   beginEdit() - 수정 버튼(transcript.js)이 부른다. 목차·전체 요약 초안(state.overviewDraft)을 채우고 패널을 연다(1100px 이하는 자막 입력칸이 보이도록 열지 않는다).
  *     수정 중에는 목차마다 제목·소제목·구간 요약 입력칸을 그린다(저장은 transcript.js save가 PUT …/overview로).
  *   paint 끝에서 window.WholeSummaryUI.sync()를 부른다.
  *   쓰는 전역: state, api, node, timecode, dirty, toast, triggerDownload, setDownloadMenu,
@@ -30,6 +30,7 @@
 'use strict';
 window.AnalysisUI = (() => {
   const POLL_MS = 2500; // 목차 상태 확인 간격(whole-summary.js와 같음)
+  const SIDE_PANEL_REPLACES_SUBTITLES = '(max-width: 1100px)'; // workspace-shell.css의 같은 폭 규칙: 곁 패널을 열면 자막을 숨긴다
   const video = $('review-video');
   let selected = null; // 패널이 보고 있는 영상 ID
   let revision = null; // 그 영상의 저장 자막 revision
@@ -78,6 +79,8 @@ window.AnalysisUI = (() => {
   /**
    * 수정 모드 시작: 지금 목차(와 준비된 전체 요약)로 초안을 만들고 패널을 연다.
    * 목차가 준비되지 않았으면 초안 없이 패널만 연다(상태 문구만 보이고 고칠 칸은 없다).
+   * 주의: 패널이 자막 자리를 모두 쓰는 좁은 화면(SIDE_PANEL_REPLACES_SUBTITLES)에서는 열지 않고 열린 곁 패널도 닫는다.
+   *   열면 자막 입력칸이 숨어 수정 모드에서 자막을 고칠 수 없다. 목차·요약 칸은 초안이 있으니 목차/요약 버튼으로 열어 고친다.
    */
   function beginEdit() {
     const summary = window.WholeSummaryUI?.current();
@@ -87,6 +90,12 @@ window.AnalysisUI = (() => {
       summary: summary ? {summary: summary.summary, tags: (summary.tags || []).join(', ')} : null
     } : null;
     if (state.overviewDraft) state.overviewDraft.original = JSON.stringify(overviewPayload());
+    if (matchMedia(SIDE_PANEL_REPLACES_SUBTITLES).matches) {
+      closeOverview();
+      window.JsonView?.close();
+      window.ResultTable?.close();
+      return;
+    }
     if (overview.hidden && !toggle.disabled) toggleOverview();
   }
 
