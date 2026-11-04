@@ -3886,6 +3886,15 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#workflow-stages li').nth(2)).toHaveAttribute('data-state', 'queued');   // 목차 구성
       // 4단계 판정(2026-11-01): 음성 추출 → 자막 생성 → 목차 구성 → 내용 요약.
       await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/]);
+      // 단계별 소요 시간: 시간·분·초 표기, 내용 요약은 제목+요약 합, 도달하지 않은 단계는 비움.
+      await render({ ...base, state: 'running', jobs: [job({ state: 'completed', workflow_state: 'processing', workflow_phase: 'chapter_titles', stage_times: {
+        audio: { seconds: 5.9, started: null }, subtitle: { seconds: 3723, started: null }, chapter: { seconds: 125, started: null },
+        titles: { seconds: 60, started: null }, summary: { seconds: 30, started: null } } })] });
+      await expect(page.locator('#workflow-stages .stage-time')).toHaveText(['5초', '1시간 2분 3초', '2분 5초', '1분 30초']);
+      await render({ ...base, state: 'running', jobs: [job({ state: 'processing', workflow_state: 'processing', processing_phase: 'audio_analysis', progress: 0, stage_times: {
+        audio: { seconds: 2, started: Date.now() / 1000 - 10 }, summary: { seconds: 30, started: null } } })] });
+      await expect(page.locator('#workflow-stages .stage-time').first()).toHaveText(/^1[23]초$/);
+      await expect(page.locator('#workflow-stages .stage-time').nth(3)).toHaveText('');
       const stageStates = () => page.locator('#workflow-stages li').evaluateAll(items => items.map(item => item.dataset.state));
       for (const [batchState, over, expected] of [
         ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'model_loading', progress: 0}, ['active', 'waiting', 'waiting', 'waiting']],

@@ -30,6 +30,7 @@ import threading
 import time
 import uuid
 
+from . import stage_times
 from .analysis_compat import assemble
 from .analysis_model import LlamaTextModel
 from .analysis_requests import register_source
@@ -226,6 +227,7 @@ class Analyses:
                     (uuid.uuid4().hex, request['job_id'], previous_revision + 1, request['source_revision'],
                      request['input_hash'], PIPELINE_V2, stored_json(self.model.identity), time.time(),
                      request['id'], config, checkpoint))
+                stage_times.reset(db, request['job_id'], 'chapter', 'titles', 'summary')
                 db.execute("UPDATE analysis_requests SET state='materialized',blocked_reason=NULL WHERE id=?",
                            (request['id'],))
             queued = [row['id'] for row in db.execute(f"""SELECT r.id FROM analysis_runs r
@@ -304,6 +306,7 @@ class Analyses:
                                  "WHERE id=? AND state='queued'", (run_id,)).rowcount
             if claimed != 1:
                 return
+            stage_times.enter(db, run['job_id'], stage_times.chapter_stage('chunking'))
             request = db.execute('SELECT * FROM analysis_requests WHERE id=?', (run['request_id'],)).fetchone()
             request = dict(request) if request else None
             self.active = run_id
@@ -337,6 +340,7 @@ class Analyses:
                 self.events.pop(run_id, None)
                 self.notified.discard(run_id)
                 self.paused.discard(run_id)
+            stage_times.close_safely(self.store, run['job_id'])
 
     def _interrupted(self, run_id):
         """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 체크포인트부터 이어 함),
@@ -402,7 +406,11 @@ class Analyses:
         """
         with self.store.connection() as db:
             fields = ','.join(f'{key}=?' for key in values)
-            db.execute(f"UPDATE analysis_runs SET {fields} WHERE id=? AND state='running'", (*values.values(), run_id))
+            changed = db.execute(f"UPDATE analysis_runs SET {fields} WHERE id=? AND state='running'",
+                                 (*values.values(), run_id)).rowcount
+            if changed and 'phase' in values and 'state' not in values:
+                job = db.execute('SELECT job_id FROM analysis_runs WHERE id=?', (run_id,)).fetchone()
+                stage_times.enter(db, job['job_id'], stage_times.chapter_stage(values['phase']))
 
     def close(self):
         self.stopping.set()

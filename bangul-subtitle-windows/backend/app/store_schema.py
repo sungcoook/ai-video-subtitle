@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   position INTEGER NOT NULL, state TEXT NOT NULL, model TEXT, duration REAL NOT NULL,
   processed REAL NOT NULL DEFAULT 0, progress REAL NOT NULL DEFAULT 0,
   error TEXT, started REAL, finished REAL, revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS job_stage_times (
+  job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, stage TEXT NOT NULL,
+  seconds REAL NOT NULL DEFAULT 0, started REAL, PRIMARY KEY(job_id, stage));
 CREATE TABLE IF NOT EXISTS segments (
   id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), sequence INTEGER NOT NULL,
   start REAL NOT NULL, end REAL NOT NULL, original_text TEXT NOT NULL, saved_text TEXT NOT NULL,

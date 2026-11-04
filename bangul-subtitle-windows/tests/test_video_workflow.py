@@ -138,6 +138,10 @@ class VideoWorkflowTests(unittest.TestCase):
         self.assertTrue(all(snapshot['workflow_completed'] == 0 for snapshot in self.snapshots[:4]))
         self.assertEqual(self.snapshots[4]['workflow_completed'], 1)
         self.assertTrue(all(job['workflow_finished'] >= job['finished'] for job in self.snapshot()['jobs']))
+        # 단계별 소요 시간: 목차·제목·요약이 기록되고 끝난 뒤 열린 구간이 남지 않는다(STT 는 대역이라 기록 없음).
+        for job in self.snapshot()['jobs']:
+            self.assertEqual(sorted(job['stage_times']), ['chapter', 'summary', 'titles'])
+            self.assertTrue(all(item['started'] is None for item in job['stage_times'].values()))
 
     def test_chapter_run_starts_as_boundaries_not_titles(self):
         """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""

@@ -39,6 +39,7 @@ import threading
 import time
 import uuid
 
+from . import stage_times
 from .analysis_schema import capture_source, layout_matches, snapshot_hash, validate_source, SourceContractError
 from .history import ensure_job_visible
 from .errors import DomainError
@@ -412,6 +413,7 @@ class Summaries:
             run = dict(row)
             db.execute("UPDATE summary_runs SET state='running',phase='loading',error=NULL,error_code=NULL WHERE id=?",
                        (run_id,))
+            stage_times.enter(db, run['job_id'], 'summary')
             self.active = run_id
             event = self.events.setdefault(run_id, threading.Event())
 
@@ -492,6 +494,7 @@ class Summaries:
                 self.events.pop(run_id, None)
                 self.notified.discard(run_id)
                 self.paused.discard(run_id)
+            stage_times.close_safely(self.store, run['job_id'])
 
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
         """실패를 진단 로그와 summary_runs 에 기록한다."""

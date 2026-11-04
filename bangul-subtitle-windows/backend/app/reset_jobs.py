@@ -12,7 +12,7 @@ reset_jobs.py - 작업 묶음 하나를 영상·자막·체크포인트·렌더�
   - uploads/<묶음 ID>/<작업 ID>/
   - data/checkpoints/<작업 ID>/, outputs/<렌더 ID>/, outputs/batch_downloads/<ZIP 작업 ID>/
   - outputs/model_metadata/<ID>.json, outputs/segmentation_metadata/<ID>.json
-  - DB: 묶음의 jobs·segments·revisions·renders·inference_checkpoints·recognition_originals, batches 행
+  - DB: 묶음의 jobs·segments·revisions·renders·inference_checkpoints·recognition_originals·job_stage_times, batches 행
   API 는 임의 경로를 받지 않는다. 경로는 모두 DB 기록과 정해진 폴더 구조에서 만든다.
 
 초기화 기록(reset_intents 행)의 상태 기계 — 전원이 꺼져도 같은 자리에서 이어 간다:
@@ -56,7 +56,8 @@ from .upload_storage import validate_upload_name
 VIDEO_SUFFIXES = ('.mp4', '.mov', '.mkv', '.avi', '.webm')
 RENDER_ID = re.compile(r'[a-f0-9]{32}')        # 렌더·ZIP 작업 폴더 이름(uuid4().hex)
 BUSY_JOB_STATES = ('queued', 'processing', 'stop_requested')
-DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals')
+DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals',
+                    'job_stage_times')
 RETRY_MESSAGE = '작업 초기화를 완료하지 못했습니다. 디스크·권한 확인 후 같은 작업 초기화를 재시도해주세요.'
 # Windows 는 다른 요청(영상 재생 스트림 등)이 파일을 연 동안 그 폴더 이동을 거부한다(PermissionError).
 # 스트림이 닫히는 짧은 시간만 다시 시도한다. 경험적 값(작업 중단 재현: 파형 추출 외 거부는 1초 안에 풀림).

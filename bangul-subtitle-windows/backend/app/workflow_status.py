@@ -3,7 +3,7 @@ workflow_status.py - 영상마다 "자막 → 목차 → 요약" 전체 처리�
 
 전체 흐름에서의 위치:
   Worker.progress_snapshot → snapshot() → GET /api/batches/{id} 와 SSE(.../events) 응답의
-  jobs[*].workflow_state/phase/error/finished, workflow_completed/failed
+  jobs[*].workflow_state/phase/error/finished·stage_times, workflow_completed/failed
   → 처리 현황 화면(frontend/progress-status.js)의 영상별 상태와 완료 건수.
 
 원칙:
@@ -28,6 +28,7 @@ phase 이름 (화면이 단계 문구를 고르는 값):
 import json
 
 from .analysis_schema import layout_matches
+from . import stage_times
 from .analysis_topics import fingerprint as chapter_fingerprint
 from .summary_context import chapter_digest
 from .summary_generation import fingerprint as summary_fingerprint
@@ -35,8 +36,6 @@ from .summary_generation import fingerprint as summary_fingerprint
 # 목차 진행률이 이 값 이상이면 경계 계산을 마치고 제목 생성 단계에 들어간 것이다.
 # analysis_topics.analyze 가 경계 체크포인트를 저장할 때 progress=.25 를 기록한다.
 CHAPTER_TITLES_PROGRESS = .25
-# 목차 실행 phase 중 '제목 생성' 단계로 보여 줄 값. 나머지 running phase 는 '경계 계산'이다.
-CHAPTER_TITLE_PHASES = ('loading', 'chapters', 'validating')
 # 진행 중이 아니라 "기다리는" 상태로 묶어 보여 줄 상태.
 WAITING_STATES = ('pending', 'queued', 'unavailable')
 # 단계 상태 → 화면 phase 로 그대로 이어 붙이는 상태.
@@ -103,7 +102,8 @@ def snapshot(store, batch, analyses, summaries):
                     # 목차·요약 서비스 중 하나가 없으면 '완료'로 셀 수 없다.
                     state, phase = 'unavailable', 'chapter_waiting'
             jobs.append({**job, 'workflow_state': state, 'workflow_phase': phase,
-                         'workflow_error': error, 'workflow_finished': finished})
+                         'workflow_error': error, 'workflow_finished': finished,
+                         'stage_times': stage_times.read(db, job['id'])})
     return {**batch, 'jobs': jobs,
             'workflow_completed': sum(job['workflow_state'] == 'completed' for job in jobs),
             'workflow_failed': sum(job['workflow_state'] == 'failed' for job in jobs)}
@@ -143,7 +143,7 @@ def stage(run, pending, fresh, token, kind):
     elif state == 'running':
         if kind == 'summary':
             phase = 'summary_generation'
-        elif phase in CHAPTER_TITLE_PHASES:
+        elif phase in stage_times.CHAPTER_TITLE_PHASES:
             phase = 'chapter_titles'
         else:
             phase = 'chapter_boundaries'

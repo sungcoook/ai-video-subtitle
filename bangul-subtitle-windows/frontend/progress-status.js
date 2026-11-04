@@ -5,6 +5,7 @@
  *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 단계 목록).
  *   처리 현황(#elapsed·오류 띠·단계)은 영상 목록에서 고른 영상 기준이다(검토 영역과 같은 영상).
  * API 호출 없음. app.js가 SSE/폴링으로 받은 묶음(batch) 상태를 넘겨주면 그대로 그린다.
+ *   단계 행의 소요 시간은 서버의 jobs[*].stage_times(backend/app/stage_times.py)로 그린다.
  * 원칙: 서버가 확인한 상태만 보여 준다. 추론이 언제 끝날지 예측해 표시를 앞당기지 않는다.
  * 로드 순서: app.js보다 먼저 로드된다(app.js가 window.ProgressStatus를 바로 쓴다).
  *   그래서 전역 $ 대신 document.getElementById를 쓴다.
@@ -20,6 +21,9 @@
   // app.js의 PAUSED_STATES와 같은 목록. 이 파일은 app.js보다 먼저 로드되어 자체 상수를 둔다.
   const PAUSED_STATES = ['stopped', 'stop_requested', 'resetting', 'reset_failed'];
 
+  // 화면 단계(음성 추출·자막 생성·목차 구성·내용 요약)별 서버 시간 단계. 내용 요약은 목차별 제목과 전체 요약을 합친다.
+  const STAGE_TIME_KEYS = [['audio'], ['subtitle'], ['chapter'], ['titles', 'summary']];
+
   let lastResponse = 0; // 마지막으로 서버 연결이 확인된 시각(ms)
   let connected = false;
 
@@ -30,6 +34,22 @@
     const remainder = seconds % 60;
     if (minutes >= 60) return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
     return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  }
+
+  /** 초 → '1시간 2분 3초'·'2분 3초'·'3초' (앞쪽 0 단위는 뺀다) */
+  function duration(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor(total / 60) % 60;
+    if (hours) return `${hours}시간 ${minutes}분 ${total % 60}초`;
+    return minutes ? `${minutes}분 ${total % 60}초` : `${total}초`;
+  }
+
+  /** 영상의 화면 단계 소요 시간 문구. 기록이 없으면 빈 문자열이다. */
+  function stageTime(job, keys) {
+    const records = keys.map(key => job?.stage_times?.[key]).filter(Boolean);
+    if (!records.length) return '';
+    return duration(records.reduce((sum, item) => sum + item.seconds + (item.started ? Date.now() / 1000 - item.started : 0), 0));
   }
 
   /** 서버 연결 상태를 기록한다. 연결됨이면 마지막 응답 시각도 갱신한다. */
@@ -91,6 +111,8 @@
         // 서버 응답이 최근에 있었을 때만 맥박 애니메이션을 켠다(연결이 끊겼는데 진행 중처럼 보이지 않게).
         stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);
         stageItem.querySelector('small').textContent = status === 'done' ? '완료' : status === 'active' ? '진행 중' : '대기';
+        // 아직 도달하지 않은 단계에는 지난 실행의 시간을 보이지 않는다.
+        stageItem.querySelector('.stage-time').textContent = !idle && (done || i <= index) ? stageTime(current, STAGE_TIME_KEYS[i]) : '';
         stageItem.title = current?.workflow_error || current?.error || '';
       });
     }

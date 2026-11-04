@@ -34,6 +34,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
+from . import stage_times
 from .config import MODEL_REPOS
 from .errors import DomainError, JobStopped
 from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link
@@ -191,6 +192,8 @@ class Store:
             db.execute("UPDATE batches SET state='interrupted' WHERE state='running'")
             db.execute("UPDATE renders SET state='failed',error=? WHERE state IN ('queued','rendering')",
                        ('앱 재시작으로 렌더링이 중단되었습니다. 다시 요청해주세요.',))
+            # 꺼져 있던 시간은 소요 시간에 넣지 않는다.
+            db.execute('UPDATE job_stage_times SET started=NULL WHERE started IS NOT NULL')
 
     def relocate_media(self, uploads, outputs):
         """작업 폴더(workspace)를 옮긴 뒤 옛 위치를 가리키는 영상·렌더 경로를 새 위치로 고친다(서버 시작 때 한 번).
@@ -521,6 +524,7 @@ class Store:
                 raise DomainError('보존된 인식 원본이 있어 재시도를 차단했습니다.', 409)
             if discard_checkpoint:
                 db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
+                stage_times.reset(db, job_id)
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
                        'finished=NULL WHERE id=?', (job_id,))
             db.execute("UPDATE batches SET state='running' WHERE id=?", (job['batch_id'],))
@@ -603,6 +607,7 @@ class Store:
                 if identifier not in stopped_ids:
                     raise DomainError('체크포인트 초기화 대상이 다릅니다.', 409)
                 db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (identifier,))
+                stage_times.reset(db, identifier)
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
                        "finished=NULL WHERE batch_id=? AND state='stopped'", (batch_id,))
             db.execute("UPDATE batches SET state='running' WHERE id=?", (batch_id,))

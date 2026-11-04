@@ -382,6 +382,12 @@ dialog { border-radius: 20px; }
 .setup .workflow-stages li[data-state=done] small { color: var(--color-sidebar-success); }
 .setup .workflow-stages li[data-state=active] small { color: var(--color-sidebar-success); font-weight: 700; }
 
+/* 단계 소요 시간: TDS caption(12px·500)·보조색·tabular 숫자로 상태 글자 왼쪽에 둔다. 상태 칸 폭을 고정해 시간의 오른쪽 끝을 행마다 맞춘다. */
+.setup .workflow-stages li { align-items: baseline; }
+.setup .workflow-stages .stage-time { margin-left: auto; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--color-sidebar-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.setup .workflow-stages .stage-time:empty { display: none; }
+.setup .workflow-stages li small { min-width: 44px; justify-content: flex-end; }
+
 /* 결과 JSON 보기: 보기 칩 줄 끝의 { } JSON 칩(누름 상태는 다른 보기 칩의 펼침 상태와 같은 색, 화살표 없음).
    켜면 곁 패널에 선택 영상의 AI 분석 JSON을 고정폭 글꼴 카드로 보인다. */
 .view-controls #json-toggle::after, .view-controls #table-toggle::after { content: none; }

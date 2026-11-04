@@ -47,6 +47,7 @@ import subprocess
 import threading
 import time
 
+from . import stage_times
 from .errors import DomainError, JobStopped
 from .history import BUSY_DERIVED_STATES, DERIVED_TABLES
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
@@ -167,12 +168,15 @@ class Worker:
         now = time.time()
         with self.activity_lock:
             item = self.activity.setdefault(job_id, {})
-            if item.get('processing_phase') != phase:
+            changed = item.get('processing_phase') != phase
+            if changed:
                 item.update(processing_phase=phase, phase_started=now)
             if phase == 'model_loading':
                 item.pop('progress_updated', None)
             if progress:
                 item['progress_updated'] = now
+        if changed and phase in stage_times.STAGE_BY_WORKER_PHASE:
+            stage_times.enter_safely(self.store, job_id, stage_times.STAGE_BY_WORKER_PHASE[phase])
 
     def progress_snapshot(self, batch):
         """처리 현황 화면(GET·SSE)용 묶음 진행 상태를 만든다. 읽기 전용이며 예상 퍼센트를 지어내지 않는다.
@@ -643,6 +647,7 @@ class Worker:
             finally:
                 segments.clear()
                 generator = None
+        stage_times.close_safely(self.store, job['id'])
         if stopped or self.store.job(job['id'])['state'] == 'stop_requested':
             self.store.acknowledge_stop(job['id'])
             self.set_phase(job['id'], 'stopped')
