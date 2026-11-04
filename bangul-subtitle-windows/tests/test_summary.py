@@ -271,6 +271,22 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(result['source_revision'], 0)
         self.assertNotIn('chapter_notes', json.dumps(result))
 
+    def test_subtitles_only_batch_refuses_chapter_and_summary_requests(self):
+        """자막만 생성한 영상은 요청 행이 생기지 않고, 직접 온 POST 도 409 로 막힌다."""
+        bid = self.store.register([dict(id='subs-only', name='자막만.mp4', relative_path='자막만.mp4',
+                                        path=self.settings.root / 'synthetic.mp4', digest='b' * 64, duration=60)])
+        self.store.start(bid, 'turbo', subtitles_only=True)
+        self.store.complete('subs-only', [dict(start=0, end=20, text='자막만 만듭니다.')])
+        self.store.finish_batch(bid)
+        for route in ('analysis', 'summary'):
+            response = self.client.post(f'/api/videos/subs-only/{route}', headers=self.headers)
+            self.assertEqual(response.status_code, 409, route)
+        with self.store.connection() as db:
+            for table in ('analysis_requests', 'summary_runs'):
+                count = db.execute(f"SELECT COUNT(*) FROM {table} WHERE job_id='subs-only'").fetchone()[0]
+                self.assertEqual(count, 0, table)
+        self.assertEqual(self.client.post('/api/videos/summary-a/summary', headers=self.headers).status_code, 200)
+
     def test_auth_missing_video_and_idempotent_request(self):
         """토큰 없음 403, 없는 영상 404, 완료 뒤 같은 요청은 같은 summary_id 이고 모델 호출이 없다."""
         self.assertEqual(self.client.post('/api/videos/summary-a/summary').status_code, 403)

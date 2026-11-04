@@ -537,6 +537,11 @@
           ],
           "default": null,
           "title": "Segmentation Mode"
+        },
+        "subtitles_only": {
+          "default": false,
+          "title": "Subtitles Only",
+          "type": "boolean"
         }
       },
       "title": "StartBody",

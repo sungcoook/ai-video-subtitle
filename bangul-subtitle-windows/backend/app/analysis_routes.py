@@ -44,12 +44,21 @@ DOWNLOAD_FORMATS = {
 def register_analysis_routes(app):
     """목차·요약 라우트를 등록한다. 서비스는 app.state.analyses·summaries 다."""
 
+    def refuse_subtitles_only(job_id):
+        """자막만 생성하는 묶음의 영상이면 409. 화면은 버튼을 끄지만 직접 온 요청도 막는다."""
+        with app.state.store.connection() as db:
+            row = db.execute('SELECT b.subtitles_only FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE j.id=?',
+                             (job_id,)).fetchone()
+        if row and row['subtitles_only']:
+            raise DomainError('자막만 생성한 작업에는 목차·요약을 만들 수 없습니다.', 409)
+
     @app.get('/api/videos/{job_id}/analysis')
     def status(job_id: str):
         return app.state.analyses.status(job_id)
 
     @app.post('/api/videos/{job_id}/analysis')
     def generate(job_id: str):
+        refuse_subtitles_only(job_id)
         return app.state.analyses.request(job_id)
 
     @app.get('/api/videos/{job_id}/summary')
@@ -58,6 +67,7 @@ def register_analysis_routes(app):
 
     @app.post('/api/videos/{job_id}/summary')
     def summary_generate(job_id: str):
+        refuse_subtitles_only(job_id)
         return app.state.summaries.request(job_id)
 
     @app.post('/api/videos/{job_id}/summary/cancel')

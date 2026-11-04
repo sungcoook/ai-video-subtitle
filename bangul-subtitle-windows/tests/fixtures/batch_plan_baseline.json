@@ -14,14 +14,14 @@
         "name": "영상2.mp4",
         "relative_path": "a/영상2.mp4",
         "revision": 0,
-        "filename": "영상2_Turbo_자동_19700101-090000.txt"
+        "filename": "영상2_ko.txt"
       },
       {
         "id": "second",
         "name": "영상2.mp4",
         "relative_path": "b/영상2.mp4",
         "revision": 0,
-        "filename": "영상2_2_Turbo_자동_19700101-090000.txt"
+        "filename": "영상2_2_ko.txt"
       }
     ],
     "excluded": [
@@ -48,14 +48,14 @@
         "name": "영상2.mp4",
         "relative_path": "a/영상2.mp4",
         "revision": 1,
-        "filename": "영상2_Turbo_자동_19700101-090000.txt"
+        "filename": "영상2_ko.txt"
       },
       {
         "id": "second",
         "name": "영상2.mp4",
         "relative_path": "b/영상2.mp4",
         "revision": 0,
-        "filename": "영상2_2_Turbo_자동_19700101-090000.txt"
+        "filename": "영상2_2_ko.txt"
       }
     ],
     "excluded": [

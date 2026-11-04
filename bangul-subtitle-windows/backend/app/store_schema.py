@@ -80,6 +80,7 @@ ADDED_COLUMNS = {
         'history_deleted_at': 'REAL',                       # 휴지통으로 옮긴 시각(history.py)
         'interval_seconds':   'REAL',                       # '시간 간격' 분할의 간격(초)
         'segmentation_mode':  "TEXT NOT NULL DEFAULT 'auto'",
+        'subtitles_only':     'INTEGER NOT NULL DEFAULT 0',  # 1 이면 자막만 생성하고 목차·요약을 만들지 않는다
     },
     'jobs': {
         'interval_seconds':    'REAL',

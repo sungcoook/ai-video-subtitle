@@ -361,11 +361,13 @@ async function openBatch(id) {
       state.selected = state.batch.jobs[0]?.id || null;
       window.BangulStorage.setItem('subtitle-batch', id);
       setIntervalChoice(state.batch.interval_seconds, state.batch.segmentation_mode);
+      $('subtitles-only').checked = Boolean(state.batch.subtitles_only);
       connectEvents();
     } else {
       window.BangulStorage.removeItem('subtitle-batch');
       setModelChoice(null);
       setIntervalChoice(null, 'auto');
+      $('subtitles-only').checked = false;
     }
     // 첫 실행은 목록을 먼저 채운 뒤 작업을 열므로, 여기서 선택칸을 연 작업에 맞춘다(안 하면 '새 작업'에 체크가 남는다).
     $('batch-select').value = state.batch?.id || '';

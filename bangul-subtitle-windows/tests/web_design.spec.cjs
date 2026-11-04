@@ -136,6 +136,12 @@ test('blue workspace visual and interaction contracts', async () => {
       });
       measurements.push(metric);
       check(width + ': no horizontal overflow', !metric.overflow);
+      check(width + ': subtitles-only box is 22px and stays inside the sidebar', await page.evaluate(() => {
+        const input = document.querySelector('#subtitles-only').getBoundingClientRect();
+        const row = document.querySelector('.subtitles-only').getBoundingClientRect();
+        const aside = document.querySelector('.setup').getBoundingClientRect();
+        return input.width === 22 && input.height === 22 && row.left >= aside.left && row.right <= aside.right;
+      }));
       check(width + ': time aligned', metric.aligned);
       check(width + ': player collapses by toggle', metric.collapsed);
       check(width + ': generation footer stays inside its panel', metric.actionsInside);

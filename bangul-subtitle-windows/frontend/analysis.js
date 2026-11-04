@@ -198,7 +198,7 @@ window.AnalysisUI = (() => {
     const available = ready();
     const structureChanged = Boolean(window.SegmentEditor?.structureChanged());
     $('chapter-navigation').dataset.ready = String(available && data?.status === 'completed' && data?.km101_ready && !dirty() && !structureChanged && !data?.error && data?.freshness !== 'stale');
-    $('analysis-panel').hidden = job?.state !== 'completed' || state.result?.job.id !== selected;
+    $('analysis-panel').hidden = job?.state !== 'completed' || state.result?.job.id !== selected || Boolean(state.batch?.subtitles_only);
     toggle.disabled = $('analysis-panel').hidden;
 
     // ── 1. 상태 문구 ──

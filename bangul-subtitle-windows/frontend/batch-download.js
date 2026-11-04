@@ -50,7 +50,8 @@
     $('batch-download-start').disabled = blocked;
     $('batch-download-start').title = !completed ? '다운로드할 완료 결과가 아직 없습니다.' : '현재 작업의 완료 결과를 ZIP으로 받습니다. 미완료 영상은 확인 후 제외합니다.';
     for (const button of $('batch-download-menu').querySelectorAll('[data-batch-format]')) {
-      button.disabled = blocked || (button.dataset.batchFormat === 'mp4' && !state.config?.ffmpeg.available);
+      button.disabled = blocked || (button.dataset.batchFormat === 'mp4' && !state.config?.ffmpeg.available)
+        || (button.dataset.batchFormat === 'analysis' && Boolean(state.batch?.subtitles_only));
     }
     if (blocked) menu(false);
     // 다른 묶음의 준비 작업은 진행 중이거나 준비 완료일 때만 보여 준다.

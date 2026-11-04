@@ -149,6 +149,11 @@ class RegisterAndMetadataTests(StoreBase):
 
 
 class StartRetryStopTests(StoreBase):
+    def test_subtitles_only_is_saved_with_the_batch(self):
+        self.assertEqual(self.store.batch(self.batch('a', start=False))['subtitles_only'], 0)
+        bid = self.batch('b', subtitles_only=True)
+        self.assertEqual(self.store.batch(bid)['subtitles_only'], 1)
+
     def test_start_guards(self):
         draft = self.batch('a', start=False)
         self.assertDomain(400, self.store.start, draft, 'turbo', 2, segmentation_mode='auto')

@@ -211,6 +211,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 자막 생성: 인식 창 진행과 저장(`transcription`·`saving`). 멈추거나 실패한 영상은 `progress>0`이면 이 단계로 본다.
   - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외). 목차 작업을 집어 든 직후의 단계값도 `chunking`이라 여기에 든다(`loading`으로 시작하면 자막 완료 직후 '내용 요약'으로 잠깐 튀었다가 돌아왔다).
   - 내용 요약: Qwen 목차 계획·제목·소제목·구간 요약과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
+- **자막만 생성(2026-11-04, 사용자 지시):** 작업 설정의 `자막 분할 방식` 아래 체크박스 `#subtitles-only`로 고른다. 기본은 꺼짐(전체 처리)이고, 작업 시작 전에만 바꿀 수 있다.
+  - 저장: `POST /api/batches/{id}/start`의 `subtitles_only`(불리언) → `batches.subtitles_only`(0/1, 기존 작업은 0). 묶음 응답에 그대로 실린다. 자막 결과와 무관하므로 체크포인트 지문에는 넣지 않는다.
+  - 처리: `Store.complete`가 켜진 묶음에서는 목차·요약 요청을 등록하지 않는다. Worker는 요청 행만 보고 움직이므로 영상마다 STT만 돌고 다음 영상으로 넘어가며, Qwen·Harrier를 올리지 않는다. 일시중지 후 재시작·재시도도 같은 경로를 따른다. `workflow_status.snapshot`은 자막 완료를 곧 영상 완료로 보고, `POST /api/videos/{id}/analysis`·`/summary`는 409로 거부한다.
+  - 화면: 켜진 묶음은 처리 현황이 음성 추출·자막 생성 2단계만 보이고(시작 전 draft는 4단계), `목차/요약`·`CSV`·`JSON` 칩이 꺼진다. 영상별 다운로드는 TXT·SRT·VTT·SMI·MP4만, 일괄 다운로드는 목차 항목만 빠진다(MP4는 사용자 확정으로 유지, 기존처럼 FFmpeg가 있을 때만 켜진다).
+  - 한계: 이 묶음에서는 목차·요약을 나중에 만들 수 없고, 체크를 끈 새 작업으로 등록해야 한다. 묶음이 끝나면 Whisper가 다음 작업이나 서버 종료 때까지 메모리에 남는다(다음 일반 작업은 기존 `prepare_text_model`이 내린다).
 - 상태 표시는 대기·진행 중·완료 세 가지뿐이다.
 - **기준 영상(2026-11-02, 사용자 지시):** 처리 현황(단계 4개·오류 띠·`#elapsed`)은 영상 목록에서 고른 영상, 곧 검토 영역에 띄운 영상 기준이다. 영상을 고르면 검토 영역과 함께 바로 바뀐다(`selectJob` → `renderProgress` → `ProgressStatus.render(batch, selectedId)`). 고른 영상이 없을 때만 처리 중 → 대기 → 마지막 완료 영상 순으로 스스로 고른다. 진행 중 빛은 고른 영상이 처리 중일 때만 켜진다. `N개 완료`는 묶음 전체 수다.
 - 처리 현황 제목 오른쪽에는 `#elapsed`만 표시한다(확정, 2026-10-30).
@@ -443,6 +448,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-04, '자막만 생성' 추가 뒤):** Python unittest 718개 실행, 실패 1(skipped 3). 실패는 이번 변경이 아니라 `0e4c3a1`이 `_ko` 이름으로 바꾸며 고치지 않은 `fixtures/batch_plan_baseline.json`이었고, 파일 이름 4줄만 고친 뒤 실제 응답과 값 비교에서 차이가 없고 `test_file_contracts` 7개가 통과했다(전체 unittest는 이 뒤에 다시 돌리지 않았다). ruff 통과, Node 단위 6개 통과. Playwright `design` 6, `ui` 3, `whitebox` 14, `whitebox-frontend` 54 통과. `whitebox-frontend`는 첫 전체 실행에서 `review rendering`(light) 1건이 실패했으나 단독 재실행과 두 번째 전체 실행에서 통과했다. 첫 실행 도중 체크박스 설명 줄을 지웠으므로 그 영향일 수 있고, 원인은 확정하지 않았다. `whitebox-batch`는 review 양 테마가 FFmpeg가 없어 MP4 버튼이 꺼진 지점에서 실패하며 이번 변경과 무관하다. 워커 흐름은 대역 STT로 영상마다 `stt` 한 번, 텍스트 모델 미로드, 목차·요약 요청 행 0개, 완료 2개를 확인했다. 합성 서버 화면을 라이트·다크 1440px, 라이트 390px, 다크 1024×480으로 찍어 넘침 없음을 확인했다. **미실행:** 실제 모델로 영상을 돌리는 확인.
 - **관측 (2026-11-04, 자막 파일 이름을 `<영상 제목>_ko.<확장자>`로 바꾼 뒤):** `test_behavior_baseline` 6개, `test_whitebox_batch_upload` 69개(skipped 2), `test_whitebox_core_main` 29개, `test_whitebox_core_worker` 33개, 바꾼 파일의 ruff 통과. Playwright `whitebox-editor` 4개 통과. 합성 서버의 실제 응답에서 `합성 영상_ko.txt`·`.srt`·`.vtt`·`.smi`와 일괄 항목 `합성 영상_ko.srt`·`합성 영상_2_ko.srt`를 확인했다. `whitebox-batch`(review, dark)는 FFmpeg가 없어 MP4 버튼이 비활성인 지점에서 실패하며, 이름 변경을 뺀 `download_names.py`로도 같은 지점에서 실패한다. 전체 unittest와 나머지 Playwright는 다시 돌리지 않았다. 동작 기준값(`behavior_baseline.json`)의 파일 이름은 기존 규칙이 남은 MP4 기준으로 바꿨다.
 - **관측 (2026-11-04, Playwright 실패 4건 원인 조사와 수정 뒤):** 우회 스크립트 없이 `whitebox-frontend` 52, `design` 6, `ui` 3, `whitebox` 14 모두 통과(`4ee3d4d`의 곁 패널 50%를 합치기 전과 합친 뒤 각각 한 번). `theme switch` 양 테마 5회씩 10/10 통과(합치기 전, 고치기 전 라이트 3/3 실패). Node 단위 6개 통과. Python은 바꾸지 않아 unittest·ruff를 돌리지 않았고, **미실행:** `whitebox-batch`, 실제 앱 화면에서의 확인.
   - `editor-density`·`history`·`row-layout`(제품 회귀, 수정): 테스트가 낡은 것이 아니었다. `60ec401`부터 `수정`이 곁 패널을 함께 여는데, 1100px 이하에서는 패널이 자막 자리를 모두 쓰므로 `#subtitle-body`가 `display:none`이 되어 입력칸을 못 찾고(`editor-density`·`history`) 행 좌표가 모두 0이 됐다(`row-layout`). `analysis.js beginEdit`을 고쳤다(6절 수정 모드). 세 spec은 고치기 전 실패·고친 뒤 통과. `whitebox-frontend`의 chapters panel 검사에 1024px 단언을 더했고, 이 분기를 끄면 실패함을 확인했다.

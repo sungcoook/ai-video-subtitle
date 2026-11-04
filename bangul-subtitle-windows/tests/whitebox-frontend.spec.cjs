@@ -709,6 +709,88 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`subtitles only: checkbox, two stages, closed panels and subtitle downloads (${theme})`, async () => {
+    const {
+      page,
+      errors,
+      context,
+      dir,
+      url
+    } = await open('generation', theme, {
+      ready: () => true
+    });
+    try {
+      const box = page.locator('#subtitles-only'),
+        stages = page.locator('#workflow-stages li:visible'),
+        bodies = [];
+      await page.route('**/api/batches/*/start', r => {
+        bodies.push(r.request().postDataJSON());
+        return r.continue();
+      });
+      await freshUpload(page, dir);
+      await expect(box).toBeEnabled();
+      await expect(box).not.toBeChecked();
+      await expect(stages).toHaveCount(4);
+      // 줄 어디를 눌러도 켜지고, 상자는 22px·TDS blue-500 면이다.
+      await page.locator('.subtitles-only strong').click();
+      await expect(box).toBeChecked();
+      expect(await box.evaluate(input => {
+        const s = getComputedStyle(input);
+        return [s.width, s.height, s.backgroundColor];
+      })).toEqual(['22px', '22px', theme === 'dark' ? 'rgb(52, 133, 250)' : 'rgb(49, 130, 246)']);
+      await page.locator('#start').click();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      expect(bodies[0].subtitles_only).toBe(true);
+      await expect(box).toBeDisabled();
+      await expect(box).toBeChecked();
+      await expect(stages).toHaveText([/^음성 추출/, /^자막 생성/]);
+      expect(await stages.nth(1).evaluate(li => getComputedStyle(li, '::after').display)).toBe('none');
+      await step(page, url, 'complete');
+      await page.waitForFunction(() => state.batch?.state === 'completed' && state.batch.workflow_completed === 1 && state.result?.job.state === 'completed' && !state.busy);
+      await expect(page.locator('#workflow-stages li:visible[data-state=done]')).toHaveCount(2);
+      await expect(page.locator('#elapsed')).toHaveText('처리 종료');
+      // 목차/요약·CSV·JSON 칩은 꺼지고 패널은 뜨지 않는다.
+      for (const chip of ['#overview-toggle', '#table-toggle', '#json-toggle']) await expect(page.locator(chip)).toBeDisabled();
+      for (const panel of ['#analysis-panel', '#result-table', '#json-view']) await expect(page.locator(panel)).toBeHidden();
+      // 다운로드: 자막 파일은 켜지고 목차 파일은 꺼진다. MP4는 FFmpeg 유무만 따른다.
+      await page.locator('#download-toggle').click();
+      for (const id of ['txt', 'srt', 'vtt', 'smi']) await expect(page.locator(`#download-${id}`)).toBeEnabled();
+      for (const id of ['txt', 'km101', 'csv', 'zip']) await expect(page.locator(`#download-analysis-${id}`)).toBeDisabled();
+      await page.locator('#download-toggle').click();
+      // 일괄 다운로드: 목차 항목만 꺼진다(메뉴는 영상 2개 이상부터 보인다).
+      await page.evaluate(() => {
+        state.batch.jobs.push({...state.batch.jobs[0], id: 'second'});
+        BatchDownloadUI.update();
+      });
+      await expect(page.locator('[data-batch-format=analysis]')).toBeDisabled();
+      for (const format of ['txt', 'srt', 'vtt', 'smi']) await expect(page.locator(`[data-batch-format=${format}]`)).toBeEnabled();
+      // 다시 열어도 저장값으로 복원되고, 새 작업은 꺼진 상태로 돌아간다.
+      await page.reload();
+      await page.waitForFunction(() => state.batch?.state === 'completed' && !state.busy);
+      await expect(box).toBeChecked();
+      await expect(box).toBeDisabled();
+      await freshUpload(page, dir);
+      await expect(box).not.toBeChecked();
+      await expect(box).toBeEnabled();
+      await page.locator('#start').click();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      expect(bodies[1].subtitles_only).toBe(false);
+      await expect(stages).toHaveCount(4);
+      for (const chip of ['#table-toggle', '#json-toggle']) await expect(page.locator(chip)).toBeEnabled();
+      // 열려 있던 JSON 패널도 자막만 생성하는 작업으로 바뀌면 닫힌다.
+      await page.locator('#json-toggle').click();
+      await expect(page.locator('#json-view')).toBeVisible();
+      await page.evaluate(() => {
+        state.batch.subtitles_only = 1;
+        JsonView.sync();
+      });
+      await expect(page.locator('#json-view')).toBeHidden();
+      await step(page, url, 'complete');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`generation controls: retry and restart from beginning, reset plan, reset failure (${theme})`, async () => {
     const {
       page,

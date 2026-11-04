@@ -1,6 +1,6 @@
 // generation-controls.js - 자막 생성 설정(모델·분할 방식)과 시작·일시중지·재시작·초기화 버튼, 화면 버튼 상태 갱신.
 //
-// 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help,
+// 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #subtitles-only,
 //   #start·#start-label·#start-reason, #generation-control(일시중지/작업 초기화).
 //   updateControls는 화면 전체 버튼(업로드·이전/다음·편집·다운로드 등)의 사용 가능 여부를 한곳에서 정한다.
 // 부르는 API: POST /api/batches/{id}/start, /restart, /stop, GET /reset-plan, POST /reset
@@ -169,6 +169,7 @@ function updateControls() {
   updateQueueControls();
   updateModelControls(draft);
   $('interval-select').disabled = !draft || state.busy;
+  $('subtitles-only').disabled = !draft || state.busy;
   const interval = intervalValue();
   updateIntervalHelp();
 
@@ -259,7 +260,7 @@ async function start() {
   state.busy = true;
   updateControls();
   try {
-    const body = {model: state.model, interval_seconds: interval, segmentation_mode: intervalMode()};
+    const body = {model: state.model, interval_seconds: interval, segmentation_mode: intervalMode(), subtitles_only: $('subtitles-only').checked};
     state.batch = await api(`/api/batches/${state.batch.id}/start`, {method: 'POST', body: JSON.stringify(body)});
     renderQueue();
     renderProgress();

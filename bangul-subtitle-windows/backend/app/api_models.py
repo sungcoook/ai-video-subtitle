@@ -43,6 +43,7 @@ class StartBody(BaseModel):
     model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'auto', 'time'] | None = None
+    subtitles_only: bool = Field(default=False, strict=True)  # 참이면 자막만 생성하고 목차·요약을 만들지 않는다
 
 
 # POST /api/batches/{id}/restart, /api/videos/{id}/retry

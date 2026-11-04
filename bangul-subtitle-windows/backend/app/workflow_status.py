@@ -89,7 +89,11 @@ def snapshot(store, batch, analyses, summaries):
             # ── 2. 영상 전체 상태: 자막이 끝났으면 아직 안 끝난 첫 단계를 보여 준다 ──
             state, phase, error = job['state'], job.get('processing_phase'), job.get('error')
             finished = None
-            if job['state'] == 'completed':
+            if job['state'] == 'completed' and batch.get('subtitles_only'):
+                # 자막만 생성하는 묶음은 목차·요약을 만들지 않으므로 자막 완료가 곧 영상 완료다.
+                state, phase = 'completed', 'completed'
+                finished = job.get('finished')
+            elif job['state'] == 'completed':
                 active = next((item for item in stages if item['state'] == 'running'), None)
                 unfinished = active or next((item for item in stages if item['state'] != 'completed'), None)
                 if unfinished:

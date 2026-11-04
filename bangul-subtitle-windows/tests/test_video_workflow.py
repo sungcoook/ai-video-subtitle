@@ -143,6 +143,23 @@ class VideoWorkflowTests(unittest.TestCase):
             self.assertEqual(sorted(job['stage_times']), ['chapter', 'summary', 'titles'])
             self.assertTrue(all(item['started'] is None for item in job['stage_times'].values()))
 
+    def test_subtitles_only_batch_moves_on_after_each_stt(self):
+        """자막만 생성: 영상마다 STT 만 돌고, 텍스트 모델·목차·요약 요청 없이 묶음이 완료된다."""
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET subtitles_only=1 WHERE id=?', (self.bid,))
+        self.worker.batch(self.bid)
+        self.assertEqual(self.events, [('a', 'stt'), ('b', 'stt')])
+        self.assertFalse(self.resident)
+        with self.store.connection() as db:
+            for table in ('analysis_requests', 'summary_runs'):
+                self.assertEqual(db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0], 0, table)
+        snapshot = self.snapshot()
+        self.assertEqual(snapshot['state'], 'completed')
+        self.assertEqual(snapshot['workflow_completed'], 2)
+        for job in snapshot['jobs']:
+            self.assertEqual((job['workflow_state'], job['workflow_phase']), ('completed', 'completed'))
+            self.assertEqual(job['workflow_finished'], job['finished'])
+
     def test_chapter_run_starts_as_boundaries_not_titles(self):
         """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""
         seen = []
