@@ -72,7 +72,7 @@ def km101(result, source, summary=None, saved=None):
       input_key / input_name / tag_text / 대본 4종 / summary / ko2en 3종("")
     """
     if result.get('schema_version') != SCHEMA_VERSION:
-        fail('SCHEMA_UPGRADE_REQUIRED', 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
+        fail('SCHEMA_UPGRADE_REQUIRED', 'JSON을 받으려면 목차를 갱신해주세요.')
     source = validate_result(result, source)
     original_srt, original_full = render_original_scripts(source)
     saved_srt, saved_full = render_saved_scripts(saved or source)
@@ -115,7 +115,7 @@ def saved_km101(db, result):
     수정 대본은 지금 저장본으로 만든다(analysis_status.current 가 구성이 같음을 이미 확인했다).
     """
     if result.get('schema_version') != SCHEMA_VERSION:
-        fail('SCHEMA_UPGRADE_REQUIRED', 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.')
+        fail('SCHEMA_UPGRADE_REQUIRED', 'JSON을 받으려면 목차를 갱신해주세요.')
     row = db.execute('SELECT source_snapshot FROM analysis_requests WHERE id=?', (result['request_id'],)).fetchone()
     if row is None:
         fail('SNAPSHOT_INVALID', '분석 기준 입력을 찾을 수 없습니다. 다시 생성해주세요.')
