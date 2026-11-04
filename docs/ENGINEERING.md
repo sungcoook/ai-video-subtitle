@@ -1,6 +1,6 @@
 # 방울자막: 현재 설계와 검증 상태
 
-최종 갱신: 2026-11-03 (Asia/Seoul)
+최종 갱신: 2026-11-04 (Asia/Seoul)
 
 이 문서는 **현재 유효한 사양과 판단 근거**를 정리한 기준 문서다. 작업 일지가 아니다.
 - 구현이나 계획이 바뀌면 해당 항목을 고쳐 현재 상태와 맞춘다.
@@ -160,7 +160,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
   - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
-  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기)
+  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기), `result-table.js`(결과 표 보기)
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
   - 라이트(2026-10-31, 토스 디자인 시스템 TDS 팔레트): 바탕 grey-100 `#F2F4F6`, 흰 카드(그림자 없음, 8% 헤어라인), 글자 grey-900·grey-700·fg-tertiary, 선택 면 blue-50 `#E8F3FF`, 주요 버튼 blue-600 `#1065CC`, 초점·선택 테두리·진행 blue-500 `#3182F6`. 자간은 TDS 타입 램프(양 테마 공통). 상세는 [DESIGN](../DESIGN.md) 2절
@@ -292,7 +292,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 시간 버튼은 시작 시각을 가장 가까운 초로 반올림해 표시하지만, 클릭하면 원래 밀리초 시각으로 이동한다.
   - 줄 앞 공백은 화면에서만 숨기고, 원문·편집·출력에는 그대로 둔다.
 - **목차/요약 패널(2026-11-02, 사용자 지시로 전체 요약·목차 버튼을 하나로 합침):**
-  - 검토 머리의 `목차/요약` 버튼(`#overview-toggle`)으로 자막 오른쪽 곁 패널의 `#overview`를 연다. 처음에는 숨겨져 있고, 결과 JSON 보기와 번갈아 하나만 보인다.
+  - 검토 머리의 `목차/요약` 버튼(`#overview-toggle`)으로 자막 오른쪽 곁 패널의 `#overview`를 연다. 처음에는 숨겨져 있고, 결과 표·결과 JSON 보기와 번갈아 하나만 보인다.
   - 위 칸은 전체 요약(`#whole-summary`, `whole-summary.js`), 아래 칸은 목차(`#chapter-navigation`, `analysis.js`)다. 목차마다 시각·제목 이동 버튼 아래에 목차별 요약(목차 결과의 `summary`, 서버가 이미 내려 주는 값)을 글로 붙인다. 요약이 빈 목차는 글이 없다. 보기 모드에서는 소제목(`subtitle`)과 태그가 보이지 않는다.
   - 각 칸의 생성·갱신·취소 버튼과 상태 문구는 그 칸 안에 있고, 준비가 끝나면 숨는다.
   - 닫는 방법은 닫기 버튼, 버튼 다시 누르기, Escape다. 닫으면 편집 중이던 자막 입력칸, 없으면 버튼으로 초점이 돌아간다. 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다. 다른 영상을 고르면 닫히고, 같은 영상의 저장(revision 변경)으로는 닫히지 않는다.
@@ -377,7 +377,15 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
   - 근거: 문구만 고친 저장(`Store.save`의 텍스트 경로)은 줄 ID·시각·순서를 바꾸지 않고, 목차 경계는 `owned_segment_ids`라 그대로 유효하다. 구조 편집(나누기·합치기·시간 수정)은 지금처럼 갱신 필요다.
   - 한계: 문구를 크게 바꿔도 목차 제목·구간 요약·전체 요약은 자동으로 바뀌지 않는다. 사용자가 수정 모드에서 직접 고친다(6장). 필요하면 사용자가 목차·요약 생성을 다시 요청할 수 있지만, 지금은 결과가 '준비됨'이라 생성 버튼이 꺼져 있다.
   - 수동 수정(`PUT /api/videos/{id}/overview`, `analysis_overview.save`): `analysis_runs.result`의 제목·소제목·구간 요약만 그 자리에서 고치고 `review_status='user_edited'`·`edited_at`을 남긴다. 시각·소유 범위는 고치지 않는다. 고친 목차는 형식 검사만 받는다(제목 1~80자, 제목 근거·한국어 검사는 건너뜀: 사람이 쓴 숫자·한자 허용). 현재 전체 요약이 있으면 `summary`·`tags`를 고치고 `diagnostics.chapter_hash`를 고친 목차의 해시로 다시 묶는다(사용자가 수정 화면에서 보고 저장한 요약이므로). 목차·요약 생성이 진행·대기 중이거나, 화면이 불러온 뒤 목차가 다시 생성됐거나(`analysis_run_id`), 목차 ID·순서가 다르면 409다. 편집 이력·되돌리기는 없다.
-- 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, ZIP. 파일 이름은 `<영상 이름>.목차.txt`·`.analysis.json`·`.chapters.vtt`·`.json`(km101)·`.목차.zip`이다.
+- 내보내기: TXT(소제목·구간 요약 포함), native JSON, 목차 VTT, km101 JSON, CSV, ZIP. 파일 이름은 `<영상 이름>.목차.txt`·`.analysis.json`·`.chapters.vtt`·`.json`(km101)·`.csv`·`.목차.zip`이다.
+- 결과 표·CSV(2026-11-04, 사용자 지시: "화면에서는 표, 저장은 CSV", JSON 버튼·보기·다운로드는 유지, 대본은 넣지 않음):
+  - 보기 칩에 `표`(`result-table.js`, `format=table`)를, 다운로드 메뉴에 `AI 분석 CSV`(`format=csv`)를 더했다. JSON 보기와 km101 JSON 다운로드는 그대로다. 표가 켜 있는 동안은 자막 칸 자리까지 쓴다(곁 패널 폭 446px에는 7열이 들지 않았다).
+  - 화면 표와 CSV는 `analysis_exports.result_table`(km101 → 행) 하나로 만들어 내용이 어긋나지 않는다. 열: 번호·시작·끝·제목·소제목·요약·태그. 첫 행은 번호가 '전체'이고 영상 이름·전체 요약·태그가 들어가며, 다음 행부터 목차 하나씩이다. 전체 요약·태그는 km101과 같이 현재 요약이 없으면 비어 있다.
+  - 근거: CSV 한 파일은 표 하나만 담으므로 영상 단위 값을 "전체" 행 하나에 둔다. 목차마다 반복하면 전체 요약이 구간 수만큼 들어가고, 파일을 나누면 영상 하나에 CSV가 여러 개 생긴다. 소제목(3~10개)·태그는 수가 달라 열로 나누면 대부분 빈칸이므로 한 칸에 ` | `로 잇는다.
+  - 빼는 항목: 값이 같은 `contents_text`·`tag_text`·`summary`(결과 파일 3개에서 일치 확인), 항상 빈 `ko2en_*`·`error_message`, 내부 ID `input_key`, 대본 4종.
+  - 대본을 뺀 근거(사용자 결정): `rs101.km101.json`의 `full_script` 98,657자·`timestamp_script` 125,430자는 Excel 한 칸 한도 32,767자를 넘는다. 목차별로 나누면 칸에는 들지만(최대 7,118자) 목차 경계 39곳 중 34곳에서 자막 줄이 넘어가고 어느 목차에도 속하지 않는 줄이 1개 있다. 대본은 자막 칸과 TXT·SRT 다운로드로 본다.
+  - CSV 형식: UTF-8 BOM·CRLF(Excel에서 한글이 깨지지 않게), 표준 라이브러리 `csv`. `=`·`+`·`-`·`@`·탭·CR로 시작하는 칸은 Excel이 수식으로 실행하지 않도록 앞에 `'`를 붙인다(화면 표에는 붙이지 않는다).
+  - 일괄 다운로드의 목차 ZIP과 단일 목차 ZIP에도 영상마다 `<영상 이름>.csv`가 들어간다. 폴더 전체를 합친 CSV는 만들지 않는다(AGENTS.md).
   - km101 JSON(화면의 'AI 분석 JSON')은 reference 결과 파일(`rs101.json`)처럼 `<영상 이름>.json`이다(2026-11-03, 사용자 지시). 예전 이름 `<영상 이름>.km101.json`은 형식 이름 km101이 영상 이름처럼 보여 다른 영상(km101)의 결과로 오해됐다.
   - 단일 다운로드는 형식별 이름 끝을 붙인 이름 전체로 파일을 찾는다. 끝부분만 비교하면 `.json`이 `.analysis.json`에도 맞기 때문이다.
 - `format=km101`은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식이다: 최상위 `tag_all_text[]`·`summary_all_text`·`error_message`·`local[1]`, `local[0]` 13필드(목차·시간표·`tag_text[]`·대본 4종·`summary`·ko2en 3종은 항상 ""), 시각은 초 단위 `HH:MM:SS`, 파일은 UTF-8 BOM·들여쓰기 4. 전체 요약·태그는 현재 목차 해시와 같은 완료 요약이 있을 때 채우고 없으면 ""·[]다. 필드 근거는 [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md).
@@ -426,6 +434,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 검사 결과는 `.state/` 아래에 저장되며 Git에서 제외된다.
 
 ### 8.2 최근 결과
+- **관측 (2026-11-04, 결과 표·CSV 추가 뒤):** Python unittest 708개 통과(skipped 3), ruff 통과, Node 단위 6개 통과. 이 PC의 Chrome 156.0.8078.76은 빈 페이지에서도 `browser.close()`가 20초 안에 끝나지 않아, Playwright는 저장소 밖 임시 스크립트로 닫기만 3초 뒤 넘기고 돌렸다. 결과는 design 4/6, ui 2/3, whitebox 13/14, whitebox-frontend 50/52다. `whitebox-chapters`(표·JSON 칩 전환 포함)와 player 건은 혼자 다시 돌리면 통과해 묶어 돌릴 때의 시간 초과로 본다. 남은 4건은 이 변경 없는 깨끗한 HEAD 사본에서도 똑같이 실패해 이 변경과 무관하며 **고치지 않았다**: `editor-density`·`history`(수정 모드에서 `.segment textarea`를 못 찾음), `row-layout`(`number.left - row.left`가 0), `theme switch`(작업본·HEAD 모두 3회 중 2회 실패). 실제 결과 `rs101.km101.json`(목차 40개)으로 만든 표를 합성 화면에 넣어 1440px(다크·라이트)·390px(다크)에서 찍어 봤고, 1440px은 가로 스크롤 없이 들어가고 390px은 칸 안에서만 스크롤한다. **미실행:** `whitebox-batch`, 실제 Excel에서 CSV 열기, 실제 앱 서버를 재시작한 뒤의 화면 확인.
 - **관측 (2026-11-03, 파형 저장 뒤, 16kHz 미리 만들기를 뺀 최종본):** Python unittest 705개 통과(skipped 3), ruff 통과. 저장 형식을 float64 로 바꾼 뒤 `test_waveforms` 16개를 다시 돌려 통과했다(저장본 응답이 새 추출과 완전히 같음을 단언). 화면 코드는 바꾸지 않아 Playwright 는 돌리지 않았다. 실행 중인 사용자 서버(8000)는 옛 코드라, 실제 앱에서 서버를 다시 켠 뒤 바로 뜨는지는 확인하지 않았다.
 - **관측 (2026-11-03, 전체 감사 15~18번 수정 뒤):** 이 변경만 HEAD 에 얹은 깨끗한 사본에서 Python unittest 701개 통과(skipped 3), ruff 0.17.3 통과. 같은 폴더에 다른 세션의 목차·요약 수정이 진행 중이라 임시 worktree 에서 돌렸다. 실제 4시간 영상으로 인식 시작 시간이 줄었는지는 재지 않았고, GitHub CI 결과는 푸시 뒤 확인해야 한다.
 - **관측 (2026-11-03, 문구 수정 후 목차·요약 유지 + 수정 모드의 목차·요약 수동 편집 뒤):**

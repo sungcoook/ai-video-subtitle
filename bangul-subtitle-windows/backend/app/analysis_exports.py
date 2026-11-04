@@ -1,16 +1,22 @@
 """
-analysis_exports.py - 영상 하나의 목차 결과를 내려받을 파일(TXT·JSON·VTT·km101 JSON·ZIP) 바이트로 만든다.
+analysis_exports.py - 영상 하나의 목차 결과를 내려받을 파일(TXT·JSON·VTT·km101 JSON·CSV·ZIP) 바이트로 만든다.
 
 전체 흐름에서의 위치:
   검토 화면 "목차 다운로드" → GET /api/videos/{id}/analysis/download (analysis_routes)
   일괄 다운로드 ZIP의 analysis 형식 → batch_download._build
   둘 다 export_files() 의 결과를 그대로 쓴다. DB·파일을 바꾸지 않는 순수 함수만 있다.
+  화면 결과 표(result-table.js)와 CSV 는 result_table() 하나로 만들어 내용이 어긋나지 않는다.
 """
+import csv
 import hashlib
 import io
 import json
 import re
 import zipfile
+
+TABLE_COLUMNS = ('번호', '시작', '끝', '제목', '소제목', '요약', '태그')   # 화면 표·CSV 공통 열
+TABLE_SEPARATOR = ' | '                     # 한 칸에 여러 값(소제목·태그)을 잇는 글자. 값 수가 달라 열로 나누지 않는다
+FORMULA_START = ('=', '+', '-', '@', '\t', '\r')   # Excel 이 수식으로 실행할 수 있는 첫 글자
 
 
 def clock(ms):
@@ -29,6 +35,32 @@ def safe_stem(name):
     return stem
 
 
+def result_table(compat):
+    """km101 JSON → 표 {'columns', 'rows'}. 첫 행은 영상 전체, 다음 행부터 목차 하나씩이다.
+
+    빼는 항목: 다른 항목과 값이 같은 contents_text·tag_text·summary, 항상 빈 ko2en_*·error_message, 내부 ID input_key,
+    대본 4종(Excel 한 칸 한도 32,767자를 넘고, 자막 줄이 목차 경계에 맞지 않는다. 대본은 TXT·SRT 로 받는다. 사용자 결정).
+    """
+    local = compat['local'][0]
+    timeline = local['timeline_text']
+    rows = [['전체', timeline[0]['timeline_start'], timeline[-1]['timeline_end'], local['input_name'], '',
+             compat['summary_all_text'], TABLE_SEPARATOR.join(compat['tag_all_text'])]]
+    for number, chapter in enumerate(timeline, 1):
+        rows.append([str(number), chapter['timeline_start'], chapter['timeline_end'], chapter['timeline_title'],
+                     TABLE_SEPARATOR.join(chapter['timeline_subtitle']), chapter['timeline_summary'], ''])
+    return {'columns': list(TABLE_COLUMNS), 'rows': rows}
+
+
+def table_csv(table):
+    """표 → Excel 에서 바로 열리는 CSV 바이트(UTF-8 BOM, CRLF). 수식으로 실행될 수 있는 칸은 앞에 ' 를 붙인다."""
+    output = io.StringIO(newline='')
+    writer = csv.writer(output, lineterminator='\r\n')
+    writer.writerow(table['columns'])
+    for row in table['rows']:
+        writer.writerow(["'" + cell if cell.startswith(FORMULA_START) else cell for cell in row])
+    return output.getvalue().encode('utf-8-sig')
+
+
 def export_files(result, compat=None):
     """목차 결과 → {파일명: 바이트}.
 
@@ -38,6 +70,7 @@ def export_files(result, compat=None):
       <이름>.analysis.json : 결과 원본 JSON
       <이름>.chapters.vtt  : 플레이어에서 쓰는 목차 트랙(WebVTT)
       <이름>.json          : km101 JSON. compat 이 있을 때만 (UTF-8 BOM, 들여쓰기 4 — reference 결과 파일 rs101.json 과 같은 이름·형식)
+      <이름>.csv           : 결과 표(result_table). compat 이 있을 때만
     """
     stem = safe_stem(result['media']['filename'])
     lines = [result['media']['filename'],
@@ -62,6 +95,7 @@ def export_files(result, compat=None):
     if compat is not None:
         # reference 결과 파일(km101.json)과 같은 저장 형식: UTF-8 BOM, 들여쓰기 4
         files[stem + '.json'] = json.dumps(compat, ensure_ascii=False, indent=4).encode('utf-8-sig')
+        files[stem + '.csv'] = table_csv(result_table(compat))
     return files
 
 

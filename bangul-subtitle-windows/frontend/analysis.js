@@ -6,13 +6,13 @@
  *   #analysis-panel(상태 #analysis-status, 진행 #analysis-progress, #analysis-generate, #analysis-cancel, #analysis-resource),
  *   목차/요약 패널 #overview와 열기 버튼 #overview-toggle(패널 위쪽 #whole-summary는 whole-summary.js가 그린다),
  *   #chapter-navigation(목차 목록 #chapter-list: 목차마다 시각·제목 이동 버튼과 그 아래 목차별 요약, #chapter-count, #analysis-version),
- *   #subtitle-rows 안의 .transcript-chapter 제목(자막 행 사이), 목차 다운로드 버튼(#download-analysis-txt / -zip / -km101).
+ *   #subtitle-rows 안의 .transcript-chapter 제목(자막 행 사이), 목차 다운로드 버튼(#download-analysis-txt / -zip / -km101 / -csv).
  * API:
  *   GET  /api/videos/{id}/analysis → {status, phase, progress, available, result: {chapters, diagnostics, analysis_id},
  *        source_revision, freshness, km101_ready, resource, blocked_reason, error}
  *        목차 하나: {id, start_ms, end_ms, title, subtitle, summary(목차별 요약), owned_segment_ids, …}
  *   POST /api/videos/{id}/analysis (생성),  POST …/analysis/cancel (취소),
- *   GET  …/analysis/download?format=txt|zip|km101 (triggerDownload로 받음)
+ *   GET  …/analysis/download?format=txt|zip|km101|csv (triggerDownload로 받음)
  * 원칙: 저장된 결과만 보여 준다. 화면 이동이나 다운로드는 모델 추론을 부르지 않는다(생성 버튼만 요청).
  *   목차는 현재 저장 revision과 같을 때만 '준비됨'으로 본다. 구간 나누기·시간 수정 중에는 목차 이동을 막는다
  *   (시간이 바뀐 자막에 옛 목차 위치를 붙이지 않기 위해).
@@ -41,7 +41,7 @@ window.AnalysisUI = (() => {
   let pending = null; // 영상이 아직 로드되지 않아 미뤄 둔 목차 이동 {ms, id, chapterId}
   const toggle = $('overview-toggle'), overview = $('overview'); // 목차/요약 열기 버튼과 패널(위 전체 요약, 아래 목차)
 
-  // ─── 목차/요약 패널 열고 닫기 (자막 옆 곁 패널, 결과 JSON과 번갈아 하나만) ───
+  // ─── 목차/요약 패널 열고 닫기 (자막 옆 곁 패널, 결과 표·JSON과 번갈아 하나만) ───
 
   function overviewState() {
     toggle.setAttribute('aria-expanded', String(!overview.hidden));
@@ -60,7 +60,7 @@ window.AnalysisUI = (() => {
   }
 
   /**
-   * 패널을 열거나 닫는다. 곁 패널에는 하나만 보이므로 열 때 결과 JSON 보기를 닫는다.
+   * 패널을 열거나 닫는다. 곁 패널에는 하나만 보이므로 열 때 결과 표·JSON 보기를 닫는다.
    * 자막 칸과 따로 있으므로 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다.
    */
   function toggleOverview() {
@@ -70,6 +70,7 @@ window.AnalysisUI = (() => {
     }
     if (document.activeElement?.matches('#subtitle-rows textarea')) editingInput = document.activeElement;
     window.JsonView?.close();
+    window.ResultTable?.close();
     overview.hidden = false;
     overviewState();
   }
@@ -181,7 +182,7 @@ window.AnalysisUI = (() => {
   /**
    * 목차 패널 전체(상태 문구·버튼·목록·다운로드)를 지금 상태로 다시 그린다.
    * 끝에서 WholeSummaryUI.sync()와 rendered()를 부른다.
-   * 다운로드 버튼은 현재 저장 자막의 목차가 준비됐을 때만 켠다(km101은 형식 업그레이드도 필요).
+   * 다운로드 버튼은 현재 저장 자막의 목차가 준비됐을 때만 켠다(km101·CSV는 형식 업그레이드도 필요).
    */
   function paint() {
     const job = state.batch?.jobs.find(item => item.id === selected);
@@ -224,8 +225,10 @@ window.AnalysisUI = (() => {
       $(id).disabled = !available;
       $(id).title = available ? '현재 저장 자막의 목차를 받습니다.' : '현재 저장 자막의 목차가 필요합니다.';
     }
-    $('download-analysis-km101').disabled = !available || !data?.km101_ready;
-    $('download-analysis-km101').title = data?.km101_reason === 'schema_upgrade_required' ? 'AI 분석 JSON을 받으려면 목차를 갱신해주세요.' : '';
+    for (const [id, name] of [['download-analysis-km101', 'JSON'], ['download-analysis-csv', 'CSV']]) {
+      $(id).disabled = !available || !data?.km101_ready;
+      $(id).title = data?.km101_reason === 'schema_upgrade_required' ? `AI 분석 ${name}을 받으려면 목차를 갱신해주세요.` : '';
+    }
     $('analysis-resource').textContent = data?.resource && !data.resource.available ? data.resource.reason : '';
 
     // ── 4. 목차 목록: 시각·제목 이동 버튼 아래에 목차별 요약 (내용이 같으면 다시 만들지 않음) ──
@@ -426,7 +429,7 @@ window.AnalysisUI = (() => {
   });
   for (const name of ['timeupdate', 'seeked', 'loadedmetadata', 'ended']) video.addEventListener(name, highlight);
   // 다운로드 직전에 상태를 다시 확인한다(그사이 자막이 저장돼 목차가 낡았으면 받지 않음).
-  for (const [id, format] of [['download-analysis-txt', 'txt'], ['download-analysis-zip', 'zip'], ['download-analysis-km101', 'km101']]) $(id).onclick = async () => {
+  for (const [id, format] of [['download-analysis-txt', 'txt'], ['download-analysis-zip', 'zip'], ['download-analysis-km101', 'km101'], ['download-analysis-csv', 'csv']]) $(id).onclick = async () => {
     if (!selected) return;
     const jobId = selected;
     try {

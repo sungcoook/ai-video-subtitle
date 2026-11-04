@@ -24,6 +24,7 @@ test_analysis.py - 목차 생성의 API 수명주기·버전(stale) 판정·내�
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다: Model (test_summary 의 OriginalModel)
 """
+import csv
 import hashlib
 import io
 import json
@@ -235,7 +236,8 @@ class AnalysisTests(unittest.TestCase):
             def member(suffix):
                 return archive.read(next(name for name in names if name.endswith(suffix)))
 
-            self.assertEqual(len(names), 4)
+            self.assertEqual(len(names), 5)
+            self.assertEqual(member('.csv')[:3], b'\xef\xbb\xbf')
             data = json.loads(member('.analysis.json'))
             self.assertEqual(data['schema_version'], 5)
             self.assertEqual(data, downloaded)
@@ -282,7 +284,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertNotIn('/', safe_stem('../unsafe/name.mp4'))
 
     def test_batch_analysis_zip_uses_per_video_folders_and_manifest(self):
-        """같은 이름 영상 두 개의 묶음 ZIP 은 001_·002_ 폴더, manifest, km101 두 개로 9개 항목이다."""
+        """같은 이름 영상 두 개의 묶음 ZIP 은 001_·002_ 폴더, manifest, km101·CSV 각 두 개로 11개 항목이다."""
         self.make('b', name='교육.mp4')
         # 두 번째 합성 영상을 같은 묶음으로 옮겨 이름 충돌을 일으킨다.
         self.move_into_batch('b')
@@ -303,11 +305,27 @@ class AnalysisTests(unittest.TestCase):
             names = archive.namelist()
             manifest = json.loads(archive.read('manifest.json'))
             self.assertEqual(len(manifest['videos']), 2)
-            self.assertEqual(len(names), 9)
+            self.assertEqual(len(names), 11)
+            self.assertEqual(len([name for name in names if '/' in name and name.endswith('.csv')]), 2)   # 영상마다 CSV 하나, 합친 CSV 없음
             self.assertTrue(any(name.startswith('001_') for name in names))
             self.assertTrue(any(name.startswith('002_') for name in names))
             self.assertEqual(len([name for name in names if '/' in name and name.endswith('.json')
                                   and not name.endswith('.analysis.json')]), 2)   # 영상마다 '<이름>.json'(km101)
+
+    def test_csv_and_screen_table_come_from_the_same_rows(self):
+        """화면 표(format=table)와 CSV 내려받기가 같은 행이고, 파일 이름은 '<영상 이름>.csv' 다."""
+        result = self.generate()['result']
+        table = self.client.get('/api/videos/a/analysis/download?format=table').json()
+        self.assertEqual(table['rows'][0][0], '전체')
+        self.assertEqual(len(table['rows']), len(result['chapters']) + 1)
+        self.assertEqual(table['rows'][1][3], result['chapters'][0]['title'])
+        response = self.client.get('/api/videos/a/analysis/download?format=csv')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers['content-type'].startswith('text/csv'))
+        filename = unquote(response.headers['content-disposition'].split("''", 1)[1])
+        self.assertTrue(filename.endswith('.csv'), filename)
+        rows = list(csv.reader(io.StringIO(response.content.decode('utf-8-sig'), newline='')))
+        self.assertEqual(rows, [table['columns']] + table['rows'])
 
     def test_km101_download_uses_immutable_source_in_reference_format(self):
         """km101 다운로드는 BOM 과 들여쓰기 4(reference 파일 형식), 요약 전이면 빈 요약·태그, 교정 대본 비어 있음, 제목은 결과와 같다."""

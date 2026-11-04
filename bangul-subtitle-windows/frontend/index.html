@@ -33,21 +33,22 @@
   <script src="assets/queue-view.js?v=20261031-split" defer></script>
   <script src="assets/generation-controls.js?v=20261101-tone" defer></script>
   <script src="assets/upload.js?v=20261031-split" defer></script>
-  <script src="assets/transcript.js?v=20261103-overview-edit" defer></script>
+  <script src="assets/transcript.js?v=20261104-table" defer></script>
   <script src="assets/downloads.js?v=20261031-whitebox2" defer></script>
   <!-- 보조 모듈: app 조각 뒤에 실린다(로드 때 app 전역을 쓸 수 있다). -->
   <script src="assets/server-control.js?v=20261031-whitebox" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261103-overview-edit">
-  <script src="assets/analysis.js?v=20261103-overview-edit" defer></script>
+  <script src="assets/analysis.js?v=20261104-table" defer></script>
   <script src="assets/whole-summary.js?v=20261103-overview-edit" defer></script>
-  <script src="assets/json-view.js?v=20261102-overview" defer></script>
+  <script src="assets/json-view.js?v=20261104-table" defer></script>
+  <script src="assets/result-table.js?v=20261104-table" defer></script>
   <script src="assets/history.js?v=20261103-overview-edit" defer></script>
   <link rel="stylesheet" href="assets/history.css?v=20261031-settings">
   <script src="assets/batch-download.js?v=20261031-whitebox" defer></script>
   <script src="assets/korean-review.js?v=20261102-side" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261102-stepper">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261104-table">
 </head>
 <body>
 <!-- 아이콘 심볼(<use href="#i-…">로 쓴다) -->
@@ -111,7 +112,7 @@
   <div class="result-top">
    <h2 class="sr-only">자막 검토</h2>
    <div class="file-navigation"><div class="file-title"><svg aria-hidden="true"><use href="#i-video"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" title="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" title="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
-   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차/요약</span></button><button id="json-toggle" type="button" aria-pressed="false" aria-controls="json-view" title="선택 영상의 결과 JSON 보기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H7a2 2 0 00-2 2v4l-2 2 2 2v4a2 2 0 002 2h1M16 4h1a2 2 0 012 2v4l2 2-2 2v4a2 2 0 01-2 2h-1"/></svg><span>JSON</span></button></div>
+   <div class="review-heading-actions view-controls" role="group" aria-label="검토 보기"><button id="player-toggle" type="button" disabled aria-expanded="false" aria-controls="player-content"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg><span>영상 펼치기</span></button><button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>목차/요약</span></button><button id="table-toggle" type="button" aria-pressed="false" aria-controls="result-table" title="선택 영상의 결과 표 보기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg><span>표</span></button><button id="json-toggle" type="button" aria-pressed="false" aria-controls="json-view" title="선택 영상의 결과 JSON 보기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H7a2 2 0 00-2 2v4l-2 2 2 2v4a2 2 0 002 2h1M16 4h1a2 2 0 012 2v4l2 2-2 2v4a2 2 0 01-2 2h-1"/></svg><span>JSON</span></button></div>
   </div>
   <!-- 원본 영상 플레이어(video-review.js) -->
   <div id="review-player" class="review-player player-collapsed" hidden>
@@ -130,12 +131,12 @@
    </div>
   </div>
   <!-- 검토 본문: 요약·목차(whole-summary.js, analysis.js)와 자막 행(transcript.js) -->
-  <!-- 자막 칸과 곁 패널: 곁 패널에는 목차/요약(위 전체 요약, 아래 목차별 시각·제목·요약)과 결과 JSON 중 하나만 보인다(analysis.js·json-view.js) -->
+  <!-- 자막 칸과 곁 패널: 곁 패널에는 목차/요약(위 전체 요약, 아래 목차별 시각·제목·요약)과 결과 표·결과 JSON 중 하나만 보인다(analysis.js·result-table.js·json-view.js) -->
   <div class="review-main">
   <div id="subtitle-body" class="subtitle-body has-empty-state" role="region" aria-label="자막 검토" tabindex="0">
   <div id="subtitle-rows"><div class="empty-state"><svg aria-hidden="true"><use href="#i-video"/></svg><h3>아직 검토할 자막이 없어요</h3><p>왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요<br>처리가 끝난 영상부터 바로 검토할 수 있습니다</p></div></div>
   </div>
-  <aside id="review-side" class="review-side" aria-label="목차/요약·결과 JSON">
+  <aside id="review-side" class="review-side" aria-label="목차/요약·결과 표·결과 JSON">
   <section id="analysis-panel" class="analysis-panel" aria-label="영상 요약과 목차" hidden>
    <section id="overview" class="review-overview" aria-labelledby="overview-title" hidden><div class="overview-head"><h3 id="overview-title">목차/요약</h3><button type="button" class="overview-close" aria-label="목차/요약 닫기">닫기</button></div>
    <section id="whole-summary" class="overview-section" aria-labelledby="whole-summary-title"><h4 id="whole-summary-title">전체 요약 <span id="whole-summary-state" class="overview-state">준비 전</span></h4><p id="whole-summary-status" class="help" role="status" aria-live="polite"></p><div id="whole-summary-content" class="whole-summary-content">저장된 전체 자막을 바탕으로 요약합니다.</div><div class="analysis-actions"><button id="summary-generate" type="button" disabled>전체 요약 생성</button><button id="summary-cancel" type="button" hidden>요약 취소</button></div></section>
@@ -147,6 +148,7 @@
    </section>
    </section>
   </section>
+  <section id="result-table" class="result-table" aria-label="결과 표" hidden><p id="result-table-status" class="result-table-status" role="status" aria-live="polite"></p><div id="result-table-scroll" class="result-table-scroll" tabindex="0"></div></section>
   <section id="json-view" class="json-view" aria-label="결과 JSON" hidden><p id="json-status" class="json-status" role="status" aria-live="polite"></p><pre id="json-code" class="json-code" tabindex="0"></pre></section>
   </aside>
   </div>
@@ -164,7 +166,7 @@
   <p id="batch-download-summary">현재 작업의 완료된 결과 · 마지막 저장본 ZIP</p>
  </div>
 </div>
-<div class="download-wrap"><button id="download-toggle" class="primary" aria-expanded="false" disabled><svg><use href="#i-download"/></svg>다운로드 <span>▾</span></button><div id="download-menu" class="download-menu" hidden><button id="download-txt">TXT 다운로드</button><button id="download-srt">SRT 다운로드</button><button id="download-vtt">VTT 다운로드 · CC 자막</button><button id="download-smi">SMI 다운로드</button><label class="smi-encoding-label" for="smi-encoding">SMI 인코딩<select id="smi-encoding"><option value="utf-8">UTF-8 (기본)</option><option value="cp949">CP949 (구형 플레이어)</option></select></label><p id="download-version">모든 파일은 마지막 저장본 기준입니다.</p><button id="download-analysis-txt" disabled>목차 TXT 다운로드</button><button id="download-analysis-km101" disabled>AI 분석 JSON 다운로드</button><button id="download-analysis-zip" disabled>목차 묶음 ZIP 다운로드</button><button id="download-mp4">자막 삽입 MP4 다운로드</button><p id="ffmpeg-help"></p></div></div>
+<div class="download-wrap"><button id="download-toggle" class="primary" aria-expanded="false" disabled><svg><use href="#i-download"/></svg>다운로드 <span>▾</span></button><div id="download-menu" class="download-menu" hidden><button id="download-txt">TXT 다운로드</button><button id="download-srt">SRT 다운로드</button><button id="download-vtt">VTT 다운로드 · CC 자막</button><button id="download-smi">SMI 다운로드</button><label class="smi-encoding-label" for="smi-encoding">SMI 인코딩<select id="smi-encoding"><option value="utf-8">UTF-8 (기본)</option><option value="cp949">CP949 (구형 플레이어)</option></select></label><p id="download-version">모든 파일은 마지막 저장본 기준입니다.</p><button id="download-analysis-txt" disabled>목차 TXT 다운로드</button><button id="download-analysis-km101" disabled>AI 분석 JSON 다운로드</button><button id="download-analysis-csv" disabled>AI 분석 CSV 다운로드</button><button id="download-analysis-zip" disabled>목차 묶음 ZIP 다운로드</button><button id="download-mp4">자막 삽입 MP4 다운로드</button><p id="ffmpeg-help"></p></div></div>
 
 </div></div>
  </section>

@@ -70,10 +70,10 @@ class ChaptersOnlyTests(unittest.TestCase):
         self.assertEqual(with_summary['local'][0]['summary'], '전체 요약 문단.')
 
     def test_exports_carry_chapter_labels_but_no_whole_summary(self):
-        """내보내기 파일 4개: TXT 에는 소제목·구간 요약, native JSON 에는 전체 요약·키워드 없음, km101 은 BOM·들여쓰기 4."""
+        """내보내기 파일 5개: TXT 에는 소제목·구간 요약, native JSON 에는 전체 요약·키워드 없음, km101 은 BOM·들여쓰기 4."""
         sample, _, result = self.result()
         files = export_files(result, km101(result, sample))
-        self.assertEqual(len(files), 4)
+        self.assertEqual(len(files), 5)
         text = next(data for name, data in files.items() if name.endswith('.목차.txt')).decode('utf-8-sig')
         self.assertIn('[목차]', text)
         self.assertIn('   - 점검 절차', text)

@@ -72,6 +72,16 @@ for (const theme of ['light', 'dark']) test(`chapter and summary refresh after s
     await page.locator('#json-toggle').click();
     await expect(page.locator('#json-view')).toBeHidden();
     await expect(page.locator('#subtitle-body')).toBeVisible();
+    // 결과 표 보기: 표 칩은 JSON 칩과 따로 있다. 영상 전체 행과 목차 행을 자막 칸 자리까지 넓혀 보이고, JSON을 켜면 표는 닫힌다.
+    await page.locator('#table-toggle').click();
+    await expect(page.locator('#result-table-scroll tbody tr')).toHaveCount(3);
+    await expect(page.locator('#result-table-scroll tbody td').first()).toHaveText('전체');
+    await expect(page.locator('#subtitle-body')).toBeHidden();
+    await page.locator('#json-toggle').click();
+    await expect(page.locator('#result-table')).toBeHidden();
+    await expect(page.locator('#json-view')).toBeVisible();
+    await expect(page.locator('#subtitle-body')).toBeVisible();
+    await page.locator('#json-toggle').click();
     await page.locator('#overview-toggle').click();
     await expect(page.locator('#chapter-list button')).toHaveCount(2);
     async function split() {

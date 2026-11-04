@@ -22,7 +22,7 @@ from urllib.parse import quote
 from fastapi.responses import Response
 
 from .analysis_compat import saved_km101
-from .analysis_exports import export_files, safe_stem, single_zip
+from .analysis_exports import export_files, result_table, safe_stem, single_zip
 from .analysis_overview import save as save_overview
 from .api_models import OverviewBody
 from .analysis_status import current
@@ -30,12 +30,14 @@ from .analysis_topics import fingerprint
 from .errors import DomainError
 
 # 목차 다운로드 형식 → (영상 이름 뒤에 붙는 export_files 파일 이름의 끝, Content-Type). zip 은 따로 만든다.
+# table 은 파일이 아니라 화면 결과 표에 쓰는 JSON 이다.
 # km101 은 reference 결과 파일(rs101.json)처럼 '<영상 이름>.json' 이다.
 DOWNLOAD_FORMATS = {
     'txt':   ('.목차.txt',       'text/plain; charset=utf-8'),
     'json':  ('.analysis.json', 'application/json'),
     'km101': ('.json',          'application/json'),
     'vtt':   ('.chapters.vtt',  'text/vtt; charset=utf-8'),
+    'csv':   ('.csv',           'text/csv; charset=utf-8'),
 }
 
 
@@ -70,15 +72,17 @@ def register_analysis_routes(app):
     def download(job_id: str, format: str = 'txt'):
         """현재 목차 결과를 파일로 내려준다. 현재 결과가 없거나 낡았으면 409(current required=True).
 
-        km101·zip 은 저장된 호환 투영(saved_km101)을 함께 쓴다.
+        km101·csv·table·zip 은 저장된 호환 투영(saved_km101)을 함께 쓴다.
         """
-        if format not in DOWNLOAD_FORMATS and format != 'zip':
+        if format not in DOWNLOAD_FORMATS and format not in ('zip', 'table'):
             raise DomainError('목차 다운로드 형식이 유효하지 않습니다.')
         with app.state.store.connection() as db:
             db.execute('BEGIN')
             result = current(db, job_id, required=True, identity=app.state.analyses.model.identity,
                              config_fingerprint=fingerprint(app.state.analyses.model))['result']
-            compat = saved_km101(db, result) if format in ('km101', 'zip') else None
+            compat = saved_km101(db, result) if format in ('km101', 'csv', 'table', 'zip') else None
+        if format == 'table':
+            return result_table(compat)
         stem = safe_stem(result['media']['filename'])
         if format == 'zip':
             filename = stem + '.목차.zip'

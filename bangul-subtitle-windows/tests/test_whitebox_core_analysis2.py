@@ -5,6 +5,8 @@
 - 요청 기록이 없는 옛 형식 대기 실행은 위임하지 않고 실패로 닫히는지 본다.
 """
 import json
+import csv
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -16,7 +18,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from backend.app.analysis_exports import export_files
+from backend.app.analysis_exports import export_files, result_table, table_csv
 from backend.app.analysis_schema import (ChapterVideoEntry, SourceContractError, capture_source, snapshot_hash,
                                          validate_source, _milliseconds)
 from backend.app.analysis_topics import analyze, fingerprint, validate_new_chapters
@@ -140,12 +142,39 @@ class ExportTests(unittest.TestCase):
     def test_file_set_and_title_escaping(self):
         result = dict(schema_version=4, media=dict(filename='con.mp4'), source_revision=1, analysis_revision=2,
                       chapters=[dict(id='chapter-001', start_ms=0, end_ms=1000, title='<a&b>-->')])
-        files = export_files(result, compat={'k': 1})
-        self.assertEqual(sorted(files), ['영상.analysis.json', '영상.chapters.vtt', '영상.json', '영상.목차.txt'])
+        files = export_files(result, compat=self.compat())
+        self.assertEqual(sorted(files), ['영상.analysis.json', '영상.chapters.vtt', '영상.csv', '영상.json', '영상.목차.txt'])
         text = files['영상.목차.txt'].decode('utf-8-sig')
         self.assertIn('1. 00:00:00.000  <a&b>-->', text)
         self.assertIn('&lt;a&amp;b&gt;→', files['영상.chapters.vtt'].decode())
         self.assertNotIn('영상.json', export_files(result))
+        self.assertNotIn('영상.csv', export_files(result))
+
+    @staticmethod
+    def compat():
+        chapter = dict(timeline_start='00:00:00', timeline_end='00:01:00', timeline_title='=위험, "제목"',
+                       timeline_subtitle=['소제목1', '소제목2'], timeline_summary='줄\n바꿈')
+        return dict(tag_all_text=['태그1', '태그2'], summary_all_text='전체 요약',
+                    local=[dict(input_name='영상', timeline_text=[chapter, {**chapter, 'timeline_start': '00:01:00',
+                                'timeline_end': '00:02:30', 'timeline_title': '둘째'}])])
+
+    def test_result_table_is_one_whole_row_then_one_row_per_chapter(self):
+        table = result_table(self.compat())
+        self.assertEqual(table['columns'], ['번호', '시작', '끝', '제목', '소제목', '요약', '태그'])
+        self.assertEqual(table['rows'][0], ['전체', '00:00:00', '00:02:30', '영상', '', '전체 요약', '태그1 | 태그2'])
+        self.assertEqual(table['rows'][1], ['1', '00:00:00', '00:01:00', '=위험, "제목"', '소제목1 | 소제목2', '줄\n바꿈', ''])
+        self.assertEqual([row[0] for row in table['rows']], ['전체', '1', '2'])
+
+    def test_csv_opens_in_excel_and_blocks_formula_cells(self):
+        """BOM·CRLF 로 Excel 에서 한글이 깨지지 않고, 쉼표·따옴표·줄바꿈을 지키며, 수식 칸은 글자로 남는다."""
+        data = table_csv(result_table(self.compat()))
+        self.assertTrue(data.startswith(b'\xef\xbb\xbf'))
+        self.assertIn(b'\r\n', data)
+        rows = list(csv.reader(io.StringIO(data.decode('utf-8-sig'), newline='')))
+        self.assertEqual(rows[0][0], '번호')
+        self.assertEqual(rows[2][3], '\'=위험, "제목"')   # = 로 시작해 앞에 ' 를 붙였다
+        self.assertEqual(rows[2][5], '줄\n바꿈')
+        self.assertEqual(rows[3][3], '둘째')
 
 
 class TopicTests(unittest.TestCase):
