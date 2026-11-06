@@ -961,9 +961,9 @@ class ReadableRegroupTests(unittest.TestCase):
 
     def test_reflow_action_and_neighbor_selection(self):
         from backend.app import subtitle_reflow as rf
-        sources = [src(0, 1, '가' * 14), src(1, 2, '나' * 14)]          # adaptive: cps 14 > 12, < 2 s
-        candidate = [dict(start=0, end=1.2, text='가' * 14, source_spans=[dict(source_index=0, char_start=0, char_end=14)]),
-                     dict(start=1.2, end=2, text='나' * 14, source_spans=[dict(source_index=1, char_start=0, char_end=14)])]
+        sources = [src(0, 1.5, '가' * 20), src(1.5, 3, '나' * 20)]      # adaptive: cps 13.3 > 12, < 2 s
+        candidate = [dict(start=0, end=1.7, text='가' * 20, source_spans=[dict(source_index=0, char_start=0, char_end=20)]),
+                     dict(start=1.7, end=3, text='나' * 20, source_spans=[dict(source_index=1, char_start=0, char_end=20)])]
         report = {}
         with patch.object(rf, '_partition', return_value=candidate):
             out, timing, _ = self.regroup(sources, report=report)
@@ -975,7 +975,7 @@ class ReadableRegroupTests(unittest.TestCase):
         countdown = [src(0, 0.5, '하나'), src(0.5, 1, '둘'), src(1, 1.5, '셋 시작!'), src(1.5, 3.5, '이제 출발합니다 모두 함께')]
         out, _, _ = self.regroup(countdown, report=report)
         self.assertEqual([s['text'] for s in out][:3], ['하나', '둘', '셋 시작!'])
-        fast = [src(0, 1, '가나다라마바사아자차카타파'), src(1.1, 4, '천천히 말합니다.'), src(6, 9, '쉬고 나서 말합니다.')]
+        fast = [src(0, 1, '가나다라마바사아자차카타파'), src(1.1, 4, '조금 더 천천히 말합니다.'), src(6, 9, '쉬고 나서 말합니다.')]
         report = {}
         self.regroup(fast, report=report)
         self.assertEqual(report['decisions'][0]['source_indices'], [0, 1])       # neighbor pulled in

@@ -1213,17 +1213,21 @@ for (const theme of ['light', 'dark']) {
       }, '방울이가 하던 일을 정리하고 있어요'], [{
         state: 'stopped'
       }, '일시중지되어 방울이가 쉬고 있어요']]) {
-        await page.evaluate(j => {
-          Object.assign(state.batch.jobs[1], j);
-          state.batch.stop_notice = state.batch.restart_notice = undefined;
-          renderResult();
-        }, job);
-        await expect(page.locator('.empty-state h3')).toHaveText(title);
+        // 화면의 주기적 갱신이 넣어 둔 상태를 덮어쓸 수 있어, 표시를 확인할 때까지 다시 넣는다.
+        await expect(async () => {
+          await page.evaluate(j => {
+            Object.assign(state.batch.jobs[1], j);
+            state.batch.stop_notice = state.batch.restart_notice = undefined;
+            renderResult();
+          }, job);
+          await expect(page.locator('.empty-state h3')).toHaveText(title, { timeout: 1000 });
+        }).toPass();
       }
       await expect(page.locator('.empty-state p')).toContainText('이어서 처리합니다');
       // 일시중지 계열은 배경을 없앤 쉬는 방울이 그림을 보인다.
       await expect(page.locator('.processing-mascot')).toHaveAttribute('src', /bangwooli_resting\.png/);
-      expect(await page.locator('.processing-mascot').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+      // src가 바뀐 직후에는 그림이 아직 내려받는 중일 수 있어 다 불러올 때까지 기다린다.
+      await expect.poll(() => page.locator('.processing-mascot').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
       await page.evaluate(() => {
         state.batch.jobs[1].state = 'processing';
         renderResult();

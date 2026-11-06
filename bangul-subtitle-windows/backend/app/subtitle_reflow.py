@@ -23,6 +23,7 @@ subtitle_reflow.py - 잘게 쪼개졌거나 너무 긴 자막을, 원문 문자�
   3. 동적 계획법(_partition)으로 원자 열을 자막들로 나누는 최소 비용 분할을 찾는다.
   4. 후보가 원문 계약(validate_candidate)과 품질 한도(읽기 속도·긴 자막 수·최대 길이)를
      악화시키지 않을 때만 채택하고, 아니면 원본을 유지하며 이유를 audit 에 남긴다.
+  5. 그래도 홀로 남은 짧은 자막을 앞뒤 자막에 붙인다(_absorb_short_cues).
 
 의존:
     adaptive_segmentation - metrics, source_digest, validate_candidate, validate_timeline,
@@ -44,7 +45,7 @@ from .diagnostics import exception_frames
 # 정책과 한도 (근거: docs/SEGMENTATION_REPAIR_20261026.md)
 # ---------------------------------------------------------------------------
 
-POLICY = 'readable-cues-v2'   # 체크포인트 identity·audit 에 들어간다. 규칙을 바꾸면 이름도 바꾼다
+POLICY = 'readable-cues-v3'   # 체크포인트 identity·audit 에 들어간다. 규칙을 바꾸면 이름도 바꾼다
 AUDIT_VERSION = 2
 MAX_SECONDS = 8.0             # 자막 최대 길이(초)
 MAX_CHARS = 48                # 자막 최대 글자 수(24자×2줄 대리 지표, 실제 두 줄 보증 아님)
@@ -68,6 +69,11 @@ FRAGMENT_MAX_GAP = .6         # 창 안 이웃 간 휴지가 이보다 길면 �
 FRAGMENT_SMALL_CHARS = 16     # '짧은 구간'의 글자 수 한도(경험값)
 COUNTDOWN_MIN_RUN = 3         # 숫자 세기가 이만큼 이어지면 보호한다
 FAST_SHORT_SECONDS = 2        # adaptive: 이보다 짧고 PREFERRED_CPS 보다 빠르면 재구성 대상
+
+# 홀로 남은 짧은 자막 붙이기(_absorb_short_cues). 실측 근거: ENGINEERING 8.2
+SHORT_CUE_CHARS = 10          # 공백을 뺀 글자 수가 이 이하면 짧은 자막. 5자는 줄어드는 양이 너무 적었다
+SHORT_CUE_SECONDS = 1.0       # 이보다 짧게 표시되면 짧은 자막
+SHORT_CUE_MAX_GAP = STRONG_PAUSE   # 이 이상 쉬면 따로 한 말로 보고 붙이지 않는다
 
 # 예: "하나", "3!", "십…" — 숫자 세기 첫 어절
 COUNT = re.compile(r'^(?:하나|둘|셋|넷|다섯|여섯|일|이|삼|사|오|육|칠|팔|구|십|\d+)[.!?,…]*$')
@@ -152,6 +158,7 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
 
     # ── 1. 대상 묶음마다 후보를 만들고 채택 여부를 결정 ──
     outputs, coverage, decisions = [], [], []
+    keep_apart = set(countdown)   # 붙이지 않을 원본 번호: 숫자 세기, 분석에 실패해 원본을 유지한 묶음
     index = 0
     while index < len(sources):
         if index not in selected:
@@ -176,7 +183,10 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
             outputs.extend(candidate)
             coverage.extend(candidate)
         decisions.append(_decision(indices, original, candidate, changed, reason, failure))
+        if failure:
+            keep_apart.update(indices)
         index = stop
+    _absorb_short_cues(sources, outputs, coverage, decisions, keep_apart)
 
     # ── 2. 전체 출력 재검증과 audit ──
     validate_timeline(outputs, duration)
@@ -360,6 +370,65 @@ def _whole_source(sources, index):
     """바꾸지 않은 원본 하나가 자기 문자 전체를 덮는다는 coverage 항목."""
     return {**sources[index],
             'source_spans': [dict(source_index=index, char_start=0, char_end=len(sources[index]['text']))]}
+
+
+# ---------------------------------------------------------------------------
+# 홀로 남은 짧은 자막 붙이기
+# ---------------------------------------------------------------------------
+
+def _joined_cue(left, right, sources, keep_apart):
+    """이웃한 두 자막을 합친 자막. 합치면 안 되면 None.
+
+    막는 경우: 숫자 세기·분석 실패 묶음, 강한 경계, SHORT_CUE_MAX_GAP 이상 휴지, 8초·48자 초과, 읽기 속도 악화.
+    """
+    atoms = [dict(start=cue['start'], end=cue['end'], source=span['source_index'],
+                  lo=span['char_start'], hi=span['char_end'])
+             for cue in (left, right) for span in cue['source_spans']]
+    if any(atom['source'] in keep_apart for atom in atoms) or right['start'] - left['end'] >= SHORT_CUE_MAX_GAP:
+        return None
+    # 재구성 자막에는 speaker_id 가 없어 원본에서 찾아 강한 경계를 판단한다.
+    left_source = sources[left['source_spans'][-1]['source_index']]
+    right_source = sources[right['source_spans'][0]['source_index']]
+    if _hard_boundary({**left, 'speaker_id': left_source.get('speaker_id')},
+                      {**right, 'speaker_id': right_source.get('speaker_id')}):
+        return None
+    joined = _cue(atoms, sources)
+    measure = metrics(joined)
+    if (measure['duration'] > MAX_SECONDS + TIME_TOLERANCE or measure['characters'] > MAX_CHARS
+            or measure['cps'] > max(READING_CPS, metrics(left)['cps'], metrics(right)['cps'])):
+        return None
+    return joined
+
+
+def _absorb_short_cues(sources, outputs, coverage, decisions, keep_apart):
+    """짧은 자막을 앞이나 뒤 자막에 붙여 outputs·coverage(서로 1:1)를 고치고 decisions 에 남긴다.
+
+    방향: 문장 끝을 넘지 않는 쪽을 먼저 고르고, 둘 다 같으면 더 가까운 쪽에 붙인다. 문장 끝을 넘는 쪽밖에 없어도
+          휴지 없이 이어 말한 경우('…입니다. 자')에는 붙인다. 앞뒤로 쉬는 단독 발화는 _joined_cue 가 막아 그대로 남는다.
+    """
+    index = 0
+    while index < len(coverage):
+        cue = coverage[index]
+        if len(''.join(cue['text'].split())) > SHORT_CUE_CHARS and cue['end'] - cue['start'] >= SHORT_CUE_SECONDS:
+            index += 1
+            continue
+        options = []
+        if index:
+            options.append((bool(TERMINAL.search(coverage[index - 1]['text'])),
+                            cue['start'] - coverage[index - 1]['end'], index - 1))
+        if index + 1 < len(coverage):
+            options.append((bool(TERMINAL.search(cue['text'])), coverage[index + 1]['start'] - cue['end'], index))
+        for _, _, first in sorted(options):
+            pair = coverage[first:first + 2]
+            joined = _joined_cue(*pair, sources, keep_apart)
+            if joined:
+                indices = list(dict.fromkeys(span['source_index'] for span in joined['source_spans']))
+                decisions.append(_decision(indices, pair, [joined], True, 'isolated_short_cue', None))
+                coverage[first:first + 2] = outputs[first:first + 2] = [joined]
+                index = first
+                break
+        else:
+            index += 1
 
 
 # ---------------------------------------------------------------------------

@@ -226,6 +226,38 @@ class WaveformTests(unittest.TestCase):
                         or not hasattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS'))
         self.assertFalse(service.cache)   # 미리 만들기는 메모리 캐시를 밀어내지 않는다
 
+    def test_backfill_survives_errors_and_retries_only_busy_videos(self):
+        """목록 조회 실패·예상 못 한 오류에도 스레드가 죽지 않는다. 바빴던 영상(429)만 다음 검사에서 다시 만든다."""
+        service = Waveforms(Path(self.temp.name) / 'checkpoints')
+        scans, attempts = [], []
+        videos = [{**self.job, 'id': 'busy'}, {**self.job, 'id': 'broken'}]
+
+        def jobs():
+            scans.append(1)
+            if len(scans) == 1:
+                raise OSError('목록 조회 실패')
+            return videos
+
+        def get(job, background=False):
+            attempts.append(job['id'])
+            if job['id'] == 'broken':
+                raise RuntimeError('예상 못 한 오류')
+            if attempts.count('busy') == 1:
+                raise DomainError('다른 파형을 준비 중', 429)
+
+        with patch('backend.app.waveforms.BACKFILL_SCAN_SECONDS', .01), \
+                patch('backend.app.waveforms.BACKFILL_RETRY_SECONDS', .01), \
+                patch.object(service, 'get', side_effect=get), self.assertLogs(level='ERROR'):
+            service.start_backfill(jobs)
+            deadline = time.monotonic() + 10
+            while (attempts.count('busy') < 2 or len(scans) < 5) and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(service.thread.is_alive())
+            service.close()
+        self.assertFalse(service.thread.is_alive())
+        self.assertEqual(attempts.count('busy'), 2)     # 성공한 뒤로는 다시 만들지 않는다
+        self.assertEqual(attempts.count('broken'), 1)   # 예상 못 한 오류도 반복하지 않는다
+
     def test_screen_request_stops_backfill_and_is_answered_first(self):
         """미리 만들기가 돌아도 화면 요청은 429 없이 바로 처리된다(같은 영상이어도). 멈춘 미리 만들기는 499 로 끝난다."""
         other = Path(self.temp.name) / 'other.wav'

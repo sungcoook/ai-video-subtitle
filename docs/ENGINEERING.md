@@ -277,6 +277,12 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 원문 span과 실제 단어 시각, Kiwi를 써서 재구성한다.
   - 원문을 새로 생성하거나 시각을 비례 보간하지 않는다.
   - 안전한 후보가 없으면 원래 구간을 유지하고 `분할 검토 필요`로 표시한다.
+- **홀로 남은 짧은 자막 붙이기(2026-11-05, 사용자 지시, 자동·가독성 공통, 정책 `readable-cues-v3`):** 재구성 뒤에도 공백을 뺀 10자 이하이거나 1초 미만인 자막을 앞뒤 자막에 붙인다(`_absorb_short_cues`).
+  - 방향: 문장 끝을 넘지 않는 쪽을 먼저 고르고, 같으면 더 가까운 쪽이다. 문장 끝을 넘는 쪽밖에 없어도 휴지 0.35초 미만이면 붙인다.
+  - 붙이지 않는 경우: 휴지 0.35초 이상, 강한 경계(화자 전환·대화 표시·단독 응답), 숫자 세기, 분석에 실패해 원본을 유지한 묶음, 합치면 8초·48자를 넘거나 읽기 속도가 나빠지는 경우. 그래서 앞뒤로 쉬는 `네.`·`TCP.` 같은 단독 발화는 남는다.
+  - 원문 문자·시각 계약과 전체 재검증은 재구성과 같고, audit에는 이유 `isolated_short_cue`로 남는다.
+  - 근거와 한계: 글자 기준 5·8·10자를 실제 인식 원본으로 비교해 정했다(8.2). 휴지 기준은 0.35~1.2초 사이에서 결과가 거의 같아 기존 `STRONG_PAUSE`를 썼다. 한 자막에 두 문장이 들어가는 경우가 조금 늘고, 사람이 영상과 함께 본 시청 평가는 하지 않았다.
+  - 기존 영상의 자막은 바뀌지 않는다(자막 수정 → 자막 자동 정리로 적용). 정책 이름이 바뀌어 이 변경 전에 멈춘 작업을 이어 하면 체크포인트 불일치로 처음부터 다시 시작할지 확인을 받는다.
 - **audit:** v2 JSON audit에 원본 해시, 정책, 변환 span, 거부 이유를 저장한다. audit 저장이 실패하면 변환을 채택하지 않는다.
 - **시간 분할:** 길이 0인 단어(시점만 있는 단어)나 1ms 이내 겹침 단어로 새 구간을 열지 않는다. 길이 0 자막이 생겨 영상 전체 생성이 실패하던 결함을 2026-10-31에 고쳤다.
 - **기존 결과 복구:** 자막 수정 → 자막 자동 정리 → 확인하고 초안에 적용 → 변경 저장. 결과는 새 revision으로 저장되며 실행 취소를 지원한다.
@@ -446,6 +452,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
 | 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
 | 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
+| 실제 모델 통합(수동) | `tests`에서 `BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>`. 실제 진입점(`run_windows.py --serve`)과 Whisper·Harrier·Qwen으로 전체 처리, 자막만 생성, 일시중지·재시작, 구간 다시 인식, Small·Medium, 파형 미리 만들기, 작업 중단을 확인한다. 약 15~20분이고, 도는 동안 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다 |
 
 브라우저 검사 실행 조건:
 - `BANGUL_TEST_PYTHON`을 앱 `.venv`의 python으로 지정한다.
@@ -454,8 +461,25 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-06, 전체 검사·실제 모델 통합 테스트, Small·Medium 수정과 짧은 자막 붙이기 뒤):**
+  - 전체 검사(같은 코드, 통합 스크립트 예외 필터만 이후 수정): ruff 통과, Python unittest 723개 통과(skipped 3), Node 단위 6개 통과, Playwright `design` 6, `ui` 3, `whitebox` 14, `whitebox-frontend` 54 통과. `whitebox-batch`는 2 통과, review 양 테마 2 실패(FFmpeg가 없어 MP4 버튼이 꺼지는 기존 지점). 커버리지는 unittest 기준 백엔드 97%(분기 포함, 저장소 밖 임시 설치로 측정해 제품 의존성은 아니다). 프런트엔드 JS 커버리지는 재지 않았다.
+  - 통합(`integration_real.cjs`, 20분 길이 교육 영상에서 자른 조각, 16스레드 CPU 추론): **79/79 통과.** 전체 처리(3분 조각) 473초, 자막만 생성(2분 조각) 121초, Small(1분) 24초, Medium(1분) 68초, 구간 다시 인식 15·11·104초(Large·Small·Medium), 서버 재시작 뒤 화면 없이 저장본 재생성 40초, 그 뒤 '오디오 추출 중' 노출 141ms. 같은 시나리오의 앞선 실행에서 전체 처리는 319~345초로, 473초와의 차이 원인은 찾지 않았다. 비교 대상이 아닌 측정이다.
+  - 통합이 찾은 제품 결함(수정): **Small·Medium을 고르면 영상이 첫 인식 창을 저장할 때 무조건 실패했다.** 두 모델의 `tokenizer.json`에는 시각 토큰이 없어 `<|0.00|>` 조회가 `None`이 되고 `prompt_context`가 ValueError를 냈다. faster-whisper의 `timestamp_begin`과 같은 `<|notimestamps|>`+1로 바꿨고, Large의 경계값은 50365로 같다. 단위 테스트는 가짜 토크나이저라 잡지 못했다. 사용자 작업 DB에 두 모델로 처리한 영상은 없다.
+  - 실행 실패 기록: 다른 실행들의 시간 초과는 시스템 전원 기록(Kernel-Power 506/507)상 덮개·전원 버튼으로 들어간 대기 모드 시간과 겹쳤다. 파일 끝의 `asyncio` `_attach` 단언은 서버가 닫히는 순간 들어온 연결로 앱 코드가 아니어서 예외 검사에서 뺐다. 종료 때 `Cancel 0 running task(s)` 로그가 남는 것은 5초 종료 제한에 걸린 빈 연결이며 하던 작업은 없다.
+  - 간헐 실패: `review rendering`의 그림 로딩 대기(`expect.poll`)와 상태 주입(`toPass`)을 고쳤다. 상태 주입 실패 원인은 화면의 주기적 갱신이 덮어쓴 것으로 **추정**하며 재현으로 확인하지는 않았다. `themes share geometry`·`chapter and summary refresh`는 16개 프로세스로 CPU를 채운 상태에서도 재현되지 않아 원인 미확인이다. `folder registration and reset`(light) 180초 시간 초과는 한 번만 나왔고 다음 전체 실행에서 통과했다. 원인 미확인이다.
+  - 짧은 자막 붙이기(5.3) 전후. 저장된 실제 인식 원본에 `자동`을 적용한 수치이고, 전→후 순이다. 인식을 다시 돌리지 않았고 시청 평가는 하지 않았다. 붙이기 전에는 `자동`과 `가독성 최적화`의 분할 수치가 영상 5개 모두 같았다.
+
+    | 영상 | 전체 자막 | 10자 이하 | 5자 이하 | 2초 미만 | 1초 미만 | 8초 초과 |
+    |---|---|---|---|---|---|---|
+    | 부산대 회귀분석(33분) | 427→401 | 50→22 | 4→1 | 32→18 | 1→0 | 0→0 |
+    | 한양대 네트워크(62분) | 938→853 | 175→84 | 33→16 | 249→179 | 17→12 | 2→2 |
+    | 대구가톨릭대 마케팅(25분) | 359→350 | 11→2 | 0→0 | 11→4 | 0→0 | 0→0 |
+    | 법정공통교육_3(20분) | 262→252 | 15→5 | 2→0 | 17→11 | 1→0 | 0→0 |
+    | rs101(4시간) | 3759→3585 | 287→101 | 25→12 | 605→460 | 22→14 | 1→1 |
+
+    글자 기준 5자는 10자 이하가 한양대 175→157, rs101 287→268에 그쳐 10자로 정했다. 대신 마침표 뒤에 말이 이어지는 자막(두 문장 대리 지표)이 한양대 185→227, rs101 413→464로 늘었다. **미실행:** MP4 내보내기(FFmpeg 없음), 수정 코드를 실제 사용자 서버로 돌린 확인.
 - **관측 (2026-11-04, 파형 미리 만들기 뒤):** Python unittest 720개 통과(skipped 3, 앞선 실패였던 `batch_plan_baseline.json`도 통과), ruff 통과. Playwright `whitebox-frontend`의 파형·진행 표시 6개와 `whitebox` 14개 통과. 화면 코드는 바꾸지 않아 나머지 Playwright는 다시 돌리지 않았다. 격리 폴더에서 요청 없이 저장본이 만들어지고, 서버를 다시 켠 뒤 디코딩 없이 22ms에 응답함을 확인했다. 합성 서버 브라우저에서 메모리 캐시로 응답을 받을 때 '오디오 추출 중' 노출은 34~62ms였다(서버 첫 추출을 포함한 첫 접속은 601ms). 실제 영상의 디코딩·저장본 시간은 6절 수치다. **미실행:** 실제 서버(`run_windows.py`)로 사용자 작업을 돌린 확인, 인식 중 미리 만들기가 인식 시간에 주는 영향 측정.
-- **관측 (2026-11-04, '자막만 생성' 추가 뒤):** Python unittest 718개 실행, 실패 1(skipped 3). 실패는 이번 변경이 아니라 `0e4c3a1`이 `_ko` 이름으로 바꾸며 고치지 않은 `fixtures/batch_plan_baseline.json`이었고, 파일 이름 4줄만 고친 뒤 실제 응답과 값 비교에서 차이가 없고 `test_file_contracts` 7개가 통과했다(전체 unittest는 이 뒤에 다시 돌리지 않았다). ruff 통과, Node 단위 6개 통과. Playwright `design` 6, `ui` 3, `whitebox` 14, `whitebox-frontend` 54 통과. `whitebox-frontend`는 첫 전체 실행에서 `review rendering`(light) 1건이 실패했으나 단독 재실행과 두 번째 전체 실행에서 통과했다. 첫 실행 도중 체크박스 설명 줄을 지웠으므로 그 영향일 수 있고, 원인은 확정하지 않았다. `whitebox-batch`는 review 양 테마가 FFmpeg가 없어 MP4 버튼이 꺼진 지점에서 실패하며 이번 변경과 무관하다. 워커 흐름은 대역 STT로 영상마다 `stt` 한 번, 텍스트 모델 미로드, 목차·요약 요청 행 0개, 완료 2개를 확인했다. 합성 서버 화면을 라이트·다크 1440px, 라이트 390px, 다크 1024×480으로 찍어 넘침 없음을 확인했다. **미실행:** 실제 모델로 영상을 돌리는 확인.
+- **관측 (2026-11-04, '자막만 생성' 추가 뒤):** Python unittest 718개 실행, 실패 1(skipped 3). 실패는 이번 변경이 아니라 `0e4c3a1`이 `_ko` 이름으로 바꾸며 고치지 않은 `fixtures/batch_plan_baseline.json`이었고, 파일 이름 4줄만 고친 뒤 실제 응답과 값 비교에서 차이가 없고 `test_file_contracts` 7개가 통과했다(전체 unittest는 이 뒤에 다시 돌리지 않았다). ruff 통과, Node 단위 6개 통과. Playwright `design` 6, `ui` 3, `whitebox` 14, `whitebox-frontend` 54 통과. `whitebox-frontend`는 첫 전체 실행에서 `review rendering`(light) 1건이 실패했으나 단독 재실행과 두 번째 전체 실행에서 통과했다. 이후 다크에서도 같은 검사가 간헐적으로 실패해 설명 줄 삭제 때문은 아니다(다음 관측 참고). `whitebox-batch`는 review 양 테마가 FFmpeg가 없어 MP4 버튼이 꺼진 지점에서 실패하며 이번 변경과 무관하다. 워커 흐름은 대역 STT로 영상마다 `stt` 한 번, 텍스트 모델 미로드, 목차·요약 요청 행 0개, 완료 2개를 확인했다. 합성 서버 화면을 라이트·다크 1440px, 라이트 390px, 다크 1024×480으로 찍어 넘침 없음을 확인했다. **미실행:** 실제 모델로 영상을 돌리는 확인.
 - **관측 (2026-11-04, 자막 파일 이름을 `<영상 제목>_ko.<확장자>`로 바꾼 뒤):** `test_behavior_baseline` 6개, `test_whitebox_batch_upload` 69개(skipped 2), `test_whitebox_core_main` 29개, `test_whitebox_core_worker` 33개, 바꾼 파일의 ruff 통과. Playwright `whitebox-editor` 4개 통과. 합성 서버의 실제 응답에서 `합성 영상_ko.txt`·`.srt`·`.vtt`·`.smi`와 일괄 항목 `합성 영상_ko.srt`·`합성 영상_2_ko.srt`를 확인했다. `whitebox-batch`(review, dark)는 FFmpeg가 없어 MP4 버튼이 비활성인 지점에서 실패하며, 이름 변경을 뺀 `download_names.py`로도 같은 지점에서 실패한다. 전체 unittest와 나머지 Playwright는 다시 돌리지 않았다. 동작 기준값(`behavior_baseline.json`)의 파일 이름은 기존 규칙이 남은 MP4 기준으로 바꿨다.
 - **관측 (2026-11-04, Playwright 실패 4건 원인 조사와 수정 뒤):** 우회 스크립트 없이 `whitebox-frontend` 52, `design` 6, `ui` 3, `whitebox` 14 모두 통과(`4ee3d4d`의 곁 패널 50%를 합치기 전과 합친 뒤 각각 한 번). `theme switch` 양 테마 5회씩 10/10 통과(합치기 전, 고치기 전 라이트 3/3 실패). Node 단위 6개 통과. Python은 바꾸지 않아 unittest·ruff를 돌리지 않았고, **미실행:** `whitebox-batch`, 실제 앱 화면에서의 확인.
   - `editor-density`·`history`·`row-layout`(제품 회귀, 수정): 테스트가 낡은 것이 아니었다. `60ec401`부터 `수정`이 곁 패널을 함께 여는데, 1100px 이하에서는 패널이 자막 자리를 모두 쓰므로 `#subtitle-body`가 `display:none`이 되어 입력칸을 못 찾고(`editor-density`·`history`) 행 좌표가 모두 0이 됐다(`row-layout`). `analysis.js beginEdit`을 고쳤다(6절 수정 모드). 세 spec은 고치기 전 실패·고친 뒤 통과. `whitebox-frontend`의 chapters panel 검사에 1024px 단언을 더했고, 이 분기를 끄면 실패함을 확인했다.

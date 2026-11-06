@@ -172,8 +172,9 @@ class FfmpegAndStateTests(ConfigBase):
 
     def test_invalid_numeric_env_fails_fast_at_import(self):
         env = {**os.environ, 'SUBTITLE_MAX_FILE_MB': 'many', 'PYTHONPATH': str(APP)}
+        # 자식 출력 인코딩은 환경(PYTHONIOENCODING)에 따라 달라지므로, 깨진 글자는 바꿔 읽고 영문 예외 이름만 본다.
         result = subprocess.run([sys.executable, '-B', '-c', 'import backend.app.config'], cwd=APP, env=env,
-                                capture_output=True, text=True, timeout=60)
+                                capture_output=True, encoding='utf-8', errors='replace', timeout=60)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('ValueError', result.stderr)
 
@@ -193,16 +194,16 @@ class RecognitionModelTests(unittest.TestCase):
         class FakeWhisper:
             def __init__(self, path, **kwargs):
                 calls.append((path, kwargs))
-                self.hf_tokenizer = SimpleNamespace(token_to_id=lambda _token: self.boundary, get_vocab=lambda: {',': 5})
+                self.hf_tokenizer = SimpleNamespace(token_to_id={}.get, get_vocab=lambda: {',': 5})
             def get_prompt(self, tokenizer, previous_tokens, **kwargs):
                 return previous_tokens, kwargs
         with patch('faster_whisper.WhisperModel', FakeWhisper):
             model = create_whisper_model(Path('m'), device='cpu')
         self.assertEqual(calls, [('m', {'device': 'cpu'})])
-        model.boundary = None
         with self.assertRaises(ValueError):
             model.prompt_context([1])
-        model.boundary = 10
+        # Small·Medium 토크나이저처럼 <|0.00|> 없이 <|notimestamps|> 만 있어도 경계를 찾아야 한다.
+        model.hf_tokenizer.token_to_id = {'<|notimestamps|>': 9}.get
         self.assertEqual(model.prompt_context([1, 5, 10, 11, 2]), [1, 2])   # 5 = 쉼표, 10 이상 = timestamp
         tokens, kwargs = model.get_prompt(SimpleNamespace(timestamp_begin=10), [3, 5, 12, 4], prefix='p')
         self.assertEqual((tokens, kwargs['prefix'], kwargs['without_timestamps']), ([3, 4], 'p', False))

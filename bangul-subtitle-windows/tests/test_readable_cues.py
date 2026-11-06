@@ -99,6 +99,38 @@ class ReflowTests(unittest.TestCase):
             source = [dict(start=index * .5, end=(index + 1) * .5, text=text) for index, text in enumerate(words)]
             self.assertEqual(readable_regroup(source, 10)[0], source)
 
+    def test_isolated_short_cue_joins_a_neighbor_in_both_modes(self):
+        """문장 끝을 넘지 않는 쪽으로 붙이고 audit 에 남긴다. 원문 보존은 readable_regroup 안의 전체 검증이 확인한다."""
+        cases = ((['오늘 내용을 설명하겠습니다.', '자', '다음 절차를 함께 보겠습니다.'],
+                  ['오늘 내용을 설명하겠습니다.', '자 다음 절차를 함께 보겠습니다.']),
+                 (['이 부분이 조금', '어렵죠.', '다음 절차를 함께 보겠습니다.'],
+                  ['이 부분이 조금 어렵죠.', '다음 절차를 함께 보겠습니다.']),
+                 # 붙일 곳이 문장 끝 너머뿐이어도 휴지 없이 이어 말했으면 붙인다.
+                 (['오늘 내용을 설명하겠습니다.', '자'], ['오늘 내용을 설명하겠습니다. 자']))
+        for mode in ('auto', 'adaptive'):
+            for words, expected in cases:
+                with self.subTest(mode=mode, words=words):
+                    source = [dict(start=index * 3., end=index * 3 + 2.9, text=text) for index, text in enumerate(words)]
+                    report = {}
+                    output, timing, _ = readable_regroup(source, 20, report, mode=mode)
+                    self.assertEqual([row['text'] for row in output], expected)
+                    self.assertEqual(timing, f'{mode}-reflow')
+                    self.assertEqual(report['decisions'][-1]['reason'], 'isolated_short_cue')
+
+    def test_short_cue_stays_when_joining_would_be_wrong(self):
+        """응답·휴지·글자 한도·화자 전환이면 붙이지 않는다."""
+        cases = (('단독 응답', ['앞 문장을 설명하고', '네.', '다음 절차를 함께 보겠습니다'], .1, None),
+                 ('휴지', ['앞 문장을 설명하고', '자', '다음 절차를 함께 보겠습니다'], .5, None),
+                 ('앞뒤로 쉬는 단독 문장', ['오늘 내용을 설명합니다.', '그러니까.', '다음 절차를 보겠습니다.'], .5, None),
+                 ('글자 한도', ['가' * 47, '자', '나' * 47], .1, None),
+                 ('화자 전환', ['앞 문장을 설명하고', '자', '다음 절차를 함께 보겠습니다'], .1, ['A', 'B', 'C']))
+        for name, words, gap, speakers in cases:
+            with self.subTest(case=name):
+                source = [dict(start=index * 3., end=index * 3 + 3 - gap, text=text) for index, text in enumerate(words)]
+                for row, speaker in zip(source, speakers or []):
+                    row['speaker_id'] = speaker
+                self.assertEqual([row['text'] for row in readable_regroup(source, 20, mode='auto')[0]], words)
+
     def test_dialogue_marker_is_not_joined_to_neighbors(self):
         source = fragments()
         source[5]['text'] = '- 질문입니다.'
@@ -325,7 +357,7 @@ class PromptCheckpointTests(ReflowFixture):
         class Base:
             max_length = 448
             feature_extractor = SimpleNamespace(time_per_frame=.01)
-            hf_tokenizer = SimpleNamespace(token_to_id=lambda _: 1000, get_vocab=lambda: {',': 7, 'a': 12})
+            hf_tokenizer = SimpleNamespace(token_to_id=lambda _: 999, get_vocab=lambda: {',': 7, 'a': 12})   # 999 = <|notimestamps|>, 시각 토큰은 1000부터
 
             def __init__(self, *args, **kwargs):
                 pass

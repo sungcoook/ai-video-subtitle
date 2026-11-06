@@ -43,10 +43,11 @@ def create_whisper_model(path, **kwargs):
 
         def prompt_context(self, tokens):
             """체크포인트에 저장할 prompt 에서 timestamp·쉼표 토큰을 뺀다(checkpoints._save_window 가 부름)."""
-            boundary = self.hf_tokenizer.token_to_id('<|0.00|>')
-            if boundary is None:
+            # Small·Medium 의 tokenizer.json 에는 <|0.00|> 이 없다. faster-whisper 의 timestamp_begin 과 같은 계산을 쓴다.
+            last_special = self.hf_tokenizer.token_to_id('<|notimestamps|>')
+            if last_special is None:
                 raise ValueError('Whisper timestamp vocabulary is unavailable')
-            return text_context_tokens(tokens, boundary, self.comma_tokens)
+            return text_context_tokens(tokens, last_special + 1, self.comma_tokens)
 
         def get_prompt(self, tokenizer, previous_tokens, without_timestamps=False,
                        prefix=None, hotwords=None):
