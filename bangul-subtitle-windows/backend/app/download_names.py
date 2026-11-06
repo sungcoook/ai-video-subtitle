@@ -7,6 +7,7 @@ download_names.py - DB에 저장된 작업 정보로 내려받기 파일명을 �
 
 이름 형식:
   자막 파일(TXT·SRT·VTT·SMI, 사용자 지시 2026-11-04): <원본 이름 줄기>[_<중복번호>]_ko.<확장자>  예: 강의1_ko.srt
+  폴더로 올린 묶음의 일괄 ZIP(사용자 지시 2026-11-06): <폴더 이름>.zip  예: 신규 전입자 온보딩(토목_수도).zip
   그 밖(MP4·ZIP): <원본 이름 줄기>[_<중복번호>]_<모델>_<분할>_<묶음 생성 시각 KST>.<확장자>
     예: 강의1_Turbo_자동_20261031-142530.mp4
 
@@ -51,22 +52,40 @@ def download_filename(job, extension, number=1):
     """
     if extension not in EXTENSIONS:
         raise ValueError('Unsupported download extension')
-    # ── 1. 원본 이름 줄기: 경로·확장자 제거, NFC, 금지 문자 치환, 예약 이름 회피 ──
-    stem = PurePosixPath(job['name'].replace('\\', '/')).stem
-    stem = unicodedata.normalize('NFC', stem)
-    stem = UNSAFE_CHARACTERS.sub('_', stem).strip(' .')[:STEM_MAX_CHARACTERS] or FALLBACK_STEM
-    if WINDOWS_RESERVED_NAME.match(stem):
-        stem = '_' + stem
+    # ── 1. 원본 이름 줄기: 경로·확장자 제거 뒤 안전한 이름으로 ──
+    stem = _safe_stem(PurePosixPath(job['name'].replace('\\', '/')).stem)
 
     # ── 2. 꼬리: 자막 파일은 언어 표시, 나머지는 모델·분할·시각 ──
     duplicate = f'_{number}' if number > 1 else ''
     tail = f'_ko.{extension}' if extension in SUBTITLE_EXTENSIONS else f'{_run_label(job)}.{extension}'
+    return _fit(stem, duplicate + tail)
 
-    # ── 3. 바이트 상한: 꼬리는 지키고 줄기를 UTF-8 글자 경계에서 자른다 ──
-    budget = NAME_MAX_BYTES - len((duplicate + tail).encode('utf-8'))
+
+def folder_archive_name(jobs):
+    """폴더로 올린 묶음의 일괄 ZIP 이름 '<폴더 이름>.zip'(사용자 지시 2026-11-06).
+
+    입력: jobs - 묶음의 모든 작업 행(relative_path 는 '폴더/영상.mp4' 모양)
+    출력: 모든 영상이 같은 맨 위 폴더 아래 있으면 그 이름, 낱개 파일이 섞이거나 폴더가 여럿이면 None
+    주의: 폴더 이름의 점은 확장자가 아니므로 download_filename 과 달리 .stem 을 쓰지 않는다.
+    """
+    folders = {PurePosixPath(job.get('relative_path') or '').parts[:-1][:1] for job in jobs}
+    if len(folders) != 1 or not (folder := folders.pop()):
+        return None
+    return _fit(_safe_stem(folder[0]), '.zip')
+
+
+def _safe_stem(value):
+    """NFC 정규화, 금지 문자 치환, 길이 제한, 예약 이름 회피를 거친 이름 줄기."""
+    stem = unicodedata.normalize('NFC', value)
+    stem = UNSAFE_CHARACTERS.sub('_', stem).strip(' .')[:STEM_MAX_CHARACTERS] or FALLBACK_STEM
+    return '_' + stem if WINDOWS_RESERVED_NAME.match(stem) else stem
+
+
+def _fit(stem, tail):
+    """바이트 상한: 꼬리는 지키고 줄기를 UTF-8 글자 경계에서 자른다."""
+    budget = NAME_MAX_BYTES - len(tail.encode('utf-8'))
     # W9: 중복 번호가 터무니없이 커도 음수 길이로 반대쪽부터 자르지 않는다
-    stem = stem.encode('utf-8')[:max(budget, 0)].decode('utf-8', errors='ignore') or FALLBACK_STEM
-    return stem + duplicate + tail
+    return (stem.encode('utf-8')[:max(budget, 0)].decode('utf-8', errors='ignore') or FALLBACK_STEM) + tail
 
 
 def _run_label(job):

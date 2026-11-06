@@ -74,6 +74,9 @@ for (const theme of ['light', 'dark']) test(`folder registration and reset (${th
     const paths = await page.evaluate(() => state.batch.jobs.map(j => j.relative_path));
     expect(paths.some(p => p.endsWith('/one.mp4'))).toBe(true);
     expect(paths.some(p => p.endsWith('/nested/two.mp4'))).toBe(true);
+    // 브라우저가 보낸 실제 폴더 경로로 일괄 ZIP 이름이 폴더 이름이 된다
+    const plan = await page.evaluate(async () => (await fetch(`/api/batches/${state.batch.id}/download-plan?format=srt&encoding=utf-8`)).json());
+    expect(plan.archive_filename).toBe('folder-fixture.zip');
     await page.locator('#queue .queue-name').nth(1).click();
     await expect(page.locator('#file-position')).toContainText('2 / 2');
     await page.locator('#queue .queue-name').first().click();

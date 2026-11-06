@@ -177,8 +177,34 @@ class ArchiveNameTests(unittest.TestCase):
 
 class BuildPlanTests(unittest.TestCase):
     def job(self, jid, **extra):
-        return dict(id=jid, name=jid + '.mp4', relative_path='d/' + jid + '.mp4', revision=1,
+        return dict(id=jid, name=jid + '.mp4', relative_path=jid + '.mp4', revision=1,
                     model='turbo', batch_created=0, **extra)
+
+    def test_archive_is_named_after_the_uploaded_folder(self):
+        """폴더 하나로 올린 묶음만 ZIP 이 폴더 이름을 쓴다. 안의 자막 파일은 <영상 이름>_ko.<확장자> 다."""
+        def archive(*paths, fmt='srt'):
+            jobs = [{**self.job(str(i)), 'name': path.rsplit('/', 1)[-1], 'relative_path': path}
+                    for i, path in enumerate(paths)]
+            plan = build_plan('bid', fmt, 'utf-8', jobs, jobs, [], archive_namer=archive_names,
+                              filename=download_filename)
+            return plan['archive_filename'], [file['filename'] for file in plan['files']]
+
+        folder = '신규 전입자 온보딩(토목_수도)'
+        self.assertEqual(archive(f'{folder}/1강.mp4', f'{folder}/하위/2강.final.mkv'),
+                         (f'{folder}.zip', ['1강_ko.srt', '2강.final_ko.srt']))
+        # 하위 폴더에 이름이 같은 영상이 있으면 ZIP 안에서만 번호로 구분한다
+        self.assertEqual(archive('수업/1강.mp4', '수업/하위/1강.mp4')[1], ['1강_ko.srt', '1강_2_ko.srt'])
+        # 형식이 달라도 ZIP 이름은 폴더 이름이다. 폴더 이름의 점은 확장자로 자르지 않는다
+        self.assertEqual(archive('자료 v1.2/1강.mp4', fmt='txt'), ('자료 v1.2.zip', ['1강_ko.txt']))
+        # 낱개 파일만, 폴더+낱개, 폴더 둘이면 기존 이름을 유지한다
+        for paths in (('1강.mp4',), ('수업/1강.mp4', '2강.mp4'), ('가/1강.mp4', '나/2강.mp4')):
+            self.assertIn('일괄결과-SRT_', archive(*paths)[0], paths)
+        # 위험한 폴더 이름도 Windows·Linux 에 저장되는 이름이 된다
+        self.assertEqual(archive('a*b?/1강.mp4')[0], 'a_b_.zip')
+        self.assertEqual(archive('CON/1강.mp4')[0], '_CON.zip')
+        long = archive('가' * 300 + '/1강.mp4')[0]
+        self.assertLessEqual(len(long.encode('utf-8')), 240)
+        self.assertTrue(long.endswith('.zip'))
 
     def test_plan_paths(self):
         a, b = self.job('a', analysis_id='x', analysis_revision=2), self.job('b')
@@ -709,11 +735,13 @@ class BatchDownloadTests(AppCase):
             self.assertEqual(status['state'], 'ready')
             response = self.client.get(f'/api/batch-downloads/{status["id"]}/file')
             self.assertEqual(response.status_code, 200)
-            self.assertIn("filename*=UTF-8''", response.headers['content-disposition'])
+            # self.batch 는 영상을 dir/ 폴더 아래로 등록한다: ZIP 은 폴더 이름, 안의 파일은 <영상 이름>_ko.<형식>
+            self.assertEqual(response.headers['content-disposition'], "attachment; filename*=UTF-8''dir.zip")
             with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                 names = archive.namelist()
                 self.assertEqual(len({n.casefold() for n in names}), 3)
-                self.assertTrue(all(n.endswith('.' + fmt) and '/' not in n for n in names))
+                self.assertIn(f'강의_ko.{fmt}', names)
+                self.assertTrue(all(n.endswith('_ko.' + fmt) and '/' not in n for n in names))
                 body = archive.read(names[2])
                 body.decode(enc)
             self.assertEqual(self.manager.status(status['id'])['state'], 'downloaded')

@@ -13,10 +13,12 @@ plan_key:
   batch_plan_baseline.json 에 고정되어 있어, json_text.canonical_json(압축 구분자)으로 바꾸면
   같은 대상의 키가 달라진다.
 
-의존: 없음(이름 짓기 함수는 인자로 받는다: archive_names, download_filename)
+의존: download_names.folder_archive_name(나머지 이름 짓기 함수는 인자로 받는다: archive_names, download_filename)
 """
 import hashlib
 import json
+
+from .download_names import folder_archive_name
 
 
 def build_plan(batch_id, fmt, encoding, jobs, available, excluded, *, archive_namer, filename):
@@ -39,7 +41,7 @@ def build_plan(batch_id, fmt, encoding, jobs, available, excluded, *, archive_na
             file['analysis_id'] = job['analysis_id']
             file['analysis_revision'] = job['analysis_revision']
         files.append(file)
-    # ZIP 이름은 첫 번째 대상 영상(없으면 첫 작업)의 모델·분할·시각을 빌려 짓는다.
+    # 폴더로 올린 묶음은 폴더 이름을 쓴다. 아니면 첫 번째 대상 영상(없으면 첫 작업)의 모델·분할·시각을 빌려 짓는다.
     if available:
         archive_source = available[0]
     elif jobs:
@@ -48,6 +50,6 @@ def build_plan(batch_id, fmt, encoding, jobs, available, excluded, *, archive_na
         archive_source = {}
     archive_job = {**archive_source, 'name': f'일괄결과-{fmt.upper()}.zip'}
     return {'batch_id': batch_id, 'format': fmt, 'encoding': encoding, 'plan_key': key,
-            'archive_filename': filename(archive_job, 'zip'),
+            'archive_filename': folder_archive_name(jobs) or filename(archive_job, 'zip'),
             'total': len(jobs), 'available': len(files), 'excluded_count': len(excluded),
             'files': files, 'excluded': excluded}
