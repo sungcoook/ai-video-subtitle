@@ -13,11 +13,17 @@
 // 영상 id → 목록 행 DOM. 행을 매번 새로 만들지 않고 고쳐 써서 포커스·파형이 끊기지 않게 한다.
 const queueRows = new Map();
 
-/** 요청 중(state.busy)이거나 작업이 돌고 있으면 행의 버튼을 끈다. updateControls가 부른다. */
+/**
+ * 요청 중(state.busy)이거나 작업이 돌고 있으면 행의 버튼을 끈다. updateControls가 부른다.
+ * 재시도는 다른 작업이 처리 중이거나 차례를 기다려도 서버가 409로 막으므로 서버의 retry_blocked로 같이 끈다.
+ */
 function updateQueueControls() {
+  const othersActive = Boolean(state.batch?.retry_blocked) && state.batch.state !== 'running';
   for (const row of queueRows.values()) {
     row.querySelector('.queue-name').disabled = state.busy;
-    row.querySelector('.retry').disabled = state.batch?.state === 'running' || state.busy;
+    const retry = row.querySelector('.retry');
+    retry.disabled = state.batch?.state === 'running' || othersActive || state.busy;
+    retry.title = othersActive ? '진행 중인 다른 작업이 끝나면 재시도할 수 있습니다.' : '';
   }
 }
 

@@ -33,7 +33,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.store import Store
 from backend.app.summary_service import Summaries
-from backend.app.worker import Worker
+from backend.app.worker import JOB_BATCH, Worker
 from test_summary import Model
 
 
@@ -181,6 +181,40 @@ class VideoWorkflowTests(unittest.TestCase):
         for batch_id in (self.bid, second):
             value = self.worker.progress_snapshot(self.store.batch(batch_id))
             self.assertEqual((value['state'], value['workflow_completed'], value['waiting_turn']), ('completed', 2, False))
+
+    def later_batch(self, *job_ids):
+        """처리 중 묶음(self.bid) 뒤에 시작한 묶음."""
+        source = Path(self.temp.name) / 'fixture.mp4'
+        batch_id = self.store.register([dict(id=job_id, name=job_id + '.mp4', relative_path=job_id + '.mp4',
+                                             path=source, digest=job_id * 64, duration=60) for job_id in job_ids])
+        self.store.start(batch_id, 'turbo')
+        return batch_id
+
+    def test_batch_queue_items_follow_start_order_not_queue_order(self):
+        """일시중지했다 재시작한 묶음(second)의 옛 큐 항목이 먼저 꺼내져도 시작 순서(queued_at)대로 처리한다."""
+        second, third = self.later_batch('c'), self.later_batch('e')
+        with self.store.connection() as db:   # second 가 third 뒤에 다시 시작한 상태
+            for batch_id, at in ((self.bid, 1), (third, 2), (second, 3)):
+                db.execute('UPDATE batches SET queued_at=? WHERE id=?', (at, batch_id))
+        self.worker._dispatch((JOB_BATCH, second))
+        self.assertEqual([job for job, phase in self.events if phase == 'stt'], ['a', 'b', 'e', 'c'])
+        self.worker._dispatch((JOB_BATCH, second))   # 남은 옛 항목은 할 일이 없다
+        self.assertEqual(sum(phase == 'stt' for _, phase in self.events), 4)
+
+    def test_trashed_waiting_batch_does_not_stop_the_worker(self):
+        """차례를 기다리다 일시중지한 뒤 휴지통에 넣은 묶음의 옛 큐 항목이 Worker 를 fault 로 멈추지 않는다.
+        예전에는 batch() 가 410 을 내고 복구도 같은 410 으로 실패해, 뒤에 시작한 묶음이 영원히 처리되지 않았다."""
+        second = self.later_batch('c')
+        self.store.request_stop(second)
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET history_deleted_at=1 WHERE id=?', (second,))
+        third = self.later_batch('e')
+        self.worker.batch(second)
+        self.worker._recover_operation((JOB_BATCH, second))
+        self.worker._dispatch((JOB_BATCH, second))
+        self.assertIsNone(self.worker.fault)
+        self.assertEqual([job for job, phase in self.events if phase == 'stt'], ['a', 'b', 'e'])
+        self.assertEqual((self.store.batch(third)['state'], self.store.job('c')['state']), ('completed', 'stopped'))
 
     def test_chapter_run_starts_as_boundaries_not_titles(self):
         """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""

@@ -227,8 +227,14 @@ def register_upload_routes(app, *, settings, control, model_factory):
             discard = []
             if batch['state'] == 'stopped':
                 from .checkpoints import checkpoint_manager
+                # started 만 보면 안 된다. 재시작이 started 를 지우므로 '재시작 → 차례 전에 다시 일시중지'한 영상은
+                # 체크포인트가 있어도 검사를 건너뛰어, 깨진 체크포인트를 묻지 않고 Worker 에서 실패했다.
+                with app.state.store.connection() as db:
+                    saved = {row['job_id'] for row in db.execute(
+                        'SELECT c.job_id FROM inference_checkpoints c JOIN jobs j ON j.id=c.job_id WHERE j.batch_id=?',
+                        (batch_id,))}
                 for public in batch['jobs']:
-                    if public['state'] != 'stopped' or public['started'] is None:
+                    if public['state'] != 'stopped' or (public['started'] is None and public['id'] not in saved):
                         continue
                     job = app.state.store.job(public['id'])
                     try:

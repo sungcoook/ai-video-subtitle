@@ -191,6 +191,17 @@ class CheckpointRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.submit.assert_called_once_with(batch_id)
 
+    def test_restart_checks_checkpoint_even_after_started_was_cleared(self):
+        """재시작 → 차례 전에 다시 일시중지한 영상은 started 가 비어도 체크포인트가 있으면 검사하고 확인을 묻는다."""
+        batch_id = self.batch('restart', [('bad', 'corrupt')])
+        with self.store.connection() as db:   # Store.restart 가 started 를 지운 상태
+            db.execute("UPDATE jobs SET started=NULL WHERE id='bad'")
+        with self.reads() as (opened, _):
+            response = self.post(f'/api/batches/{batch_id}/restart')
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(opened, ['bad'])
+        self.submit.assert_not_called()
+
     def test_restart_corruption_preserves_data_and_stops_before_later_jobs(self):
         batch_id = self.batch('restart', [('bad', 'corrupt'), ('later', 'valid')])
         before = self.database(), self.files()

@@ -403,7 +403,8 @@ class Worker:
                 self._drop_speech_model()
         elif kind == JOB_BATCH:
             self.release_text_models()
-            self.batch(item[1])
+            # 항목의 묶음 ID 가 아니라 시작 순서대로 돈다(_run_batches 의 '왜' 참고).
+            self._run_batches()
         else:
             self.release_text_models()
             self.render(*item[1:])
@@ -415,20 +416,34 @@ class Worker:
             이어서 해야 한다(영상 단위 순서 보장).
         """
         try:
-            # 시작한 순서(queued_at)대로 이어 간다. 목록은 만든 시각 역순이라 그대로 돌면 뒤 묶음이 먼저 된다.
-            for batch in sorted(self.store.batches(), key=lambda item: item.get('queued_at') or 0):
-                if batch['state'] == 'running':
-                    try:
-                        self.batch(batch['id'])
-                    except Exception as exc:
-                        self._recover_safely((JOB_BATCH, batch['id']), exc)
-                if self.fault:
-                    return
+            self._run_batches()
+            if self.fault:
+                return
             self.analyses.recover()
             if self.summaries:
                 self.summaries.recover()
         except Exception as exc:
             logging.error('Analysis request scan failed (%s)', type(exc).__name__)
+
+    def _run_batches(self):
+        """running 묶음을 시작한 순서(queued_at, 같으면 만든 순서)대로 처리한다. 큐의 묶음 항목과 유휴 재개가 같이 쓴다.
+
+        왜: 큐 항목 순서는 시작 순서와 어긋날 수 있다. 일시중지했다 재시작한 묶음은 새 항목이 뒤에 붙지만
+            옛 항목도 남아 먼저 시작한 묶음을 앞질렀다. 그래서 항목은 '처리할 묶음이 생겼다'는 신호로만 쓰고
+            순서는 DB 로 정한다. 남은 옛 항목은 처리할 running 묶음이 없어 그냥 지나간다.
+        주의: 실패는 그 묶음만 복구하고 다음 묶음으로 간다. 목록은 만든 시각 역순이라 다시 정렬한다.
+        """
+        order = sorted(self.store.batches(), key=lambda item: (item.get('queued_at') or 0, item['created']))
+        for batch in order:
+            if self.stop_event.is_set() or self.fault:
+                return
+            if batch['state'] != 'running':
+                continue
+            try:
+                self.batch(batch['id'])
+            except Exception as exc:
+                logging.error('Worker operation failed (%s)', type(exc).__name__)
+                self._recover_safely((JOB_BATCH, batch['id']), exc)
 
     # -----------------------------------------------------------------------
     # 실패 기록(복구)
@@ -452,7 +467,11 @@ class Worker:
                 self._recover_operation(self.inline_operation, cause=cause,
                                         recovery_attempt=recovery_attempt)
                 self.inline_operation = None
-            for job in self.store.batch(target)['jobs']:
+            # store.batch() 를 쓰지 않는다. 휴지통(410)·모델 이력 오류로 실패한 묶음이면 복구도 같은 이유로 실패해
+            # Worker 가 fault 로 멈췄다. 실패 기록에는 영상 ID·상태만 있으면 된다.
+            with self.store.connection() as db:
+                jobs = db.execute('SELECT id, state FROM jobs WHERE batch_id=? ORDER BY position', (target,)).fetchall()
+            for job in jobs:
                 if job['state'] in ('processing', 'queued'):
                     self.store.fail_job(job['id'], '작업 오류로 중단되었습니다. 상태를 확인한 뒤 재시도해주세요.')
                 # 조건부 쓰기라 이 스냅숏이 아니라 DB 의 현재 상태를 다시 확인한다.
@@ -503,6 +522,9 @@ class Worker:
             with self.store.connection() as db:
                 removed = db.execute('SELECT 1 FROM reset_intents WHERE batch_id=?', (batch_id,)).fetchone()
             if exc.status == 404 and removed:
+                return
+            # 차례를 기다리다 일시중지한 뒤 휴지통에 넣은 묶음의 옛 큐 항목. 복원하면 재시작으로 다시 큐에 오른다.
+            if exc.status == 410:
                 return
             raise
         if batch['state'] != 'running':

@@ -231,13 +231,15 @@ class RunLoopTests(WorkerFixture):
     def test_items_dispatch_and_fault_skips(self):
         self.worker.analyses, self.worker.summaries = MagicMock(model=None), MagicMock(model=None)
         self.worker.clip_retries = MagicMock()
+        bid = self.batch('job')
         with patch.object(self.worker, 'batch') as batch, patch.object(self.worker, 'render') as render:
-            q = self.run_items(('analysis', 'a'), ('summary', 's'), ('clip_retry', 'c'), ('batch', 'b'),
+            # 묶음 항목은 신호일 뿐이다. 항목의 ID('stale')가 아니라 running 묶음을 시작 순서대로 처리한다.
+            q = self.run_items(('analysis', 'a'), ('summary', 's'), ('clip_retry', 'c'), ('batch', 'stale'),
                                ('render', 'r', b'srt', None, None, 0))
         self.worker.analyses.execute.assert_called_once_with('a')
         self.worker.summaries.execute.assert_called_once_with('s')
         self.worker.clip_retries.execute.assert_called_once_with('c')
-        batch.assert_called_once_with('b')
+        batch.assert_called_once_with(bid)
         render.assert_called_once_with('r', b'srt', None, None, 0)
         self.assertEqual(q.done, 6)
         self.worker.fault = {'message': 'x'}
@@ -246,12 +248,15 @@ class RunLoopTests(WorkerFixture):
         batch.assert_not_called()
 
     def test_operation_failure_recovers_and_cleanup_failure_is_logged(self):
+        bid = self.batch('job')
         with patch.object(self.worker, 'batch', side_effect=RuntimeError()), \
              patch.object(self.worker, '_recover_safely') as recover, \
              patch.object(self.worker, 'release_text_models', side_effect=[None, OSError('close')]):
             with self.assertLogs(level='ERROR') as logs:
                 self.run_items(('batch', 'b'))
+        # 실패한 묶음(bid)만 복구한다. 항목의 ID 로 복구하면 엉뚱한 묶음을 실패로 적는다.
         recover.assert_called_once()
+        self.assertEqual(recover.call_args.args[0], ('batch', bid))
         self.assertTrue(any('cleanup failed' in line for line in logs.output))
 
     def test_speech_model_is_dropped_when_queue_empties(self):

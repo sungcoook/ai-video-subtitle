@@ -56,7 +56,8 @@ MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
 # 상태 묶음 (전이표는 Store docstring 참고)
 # ---------------------------------------------------------------------------
 
-# 묶음 중 하나라도 이 상태면 새 생성 시작·재시도·재시작을 받지 않는다(Worker 는 한 번에 한 묶음).
+# 처리 중이거나 차례를 기다리는 묶음. 하나라도 있으면 실패 영상 재시도를 받지 않는다(Worker 는 한 번에 한 묶음).
+# 시작·재시작은 막지 않고 queued_at 순서로 뒤에 세운다.
 ACTIVE_BATCH_STATES = ('running', 'stop_requested')
 # 작업 초기화 중인 묶음. 저장·렌더를 막고, 상태 계산이 이 상태를 덮어쓰지 않는다.
 RESETTING_BATCH_STATES = ('resetting', 'reset_failed')
@@ -125,14 +126,17 @@ class Store:
                                               └request_stop→ stop_requested ─acknowledge_stop→ stopped
                           queued ─request_stop→ stopped ─restart→ queued
         앱 재시작(recover): stop_requested→stopped, 체크포인트 있는 processing→stopped,
-                           일시중지 묶음의 queued→stopped, 나머지 processing·queued→failed
+                           일시중지 묶음·처리 중 영상이 없는 running 묶음의 queued→stopped,
+                           나머지 processing·queued→failed
 
       batches.state (묶음)
         draft ─start→ running ─finish_batch→ completed / partial(일부 실패) / failed(전부 실패)
                          │                    / interrupted(대기 영상이 남은 채 끝남)
                          └request_stop→ stop_requested ─(처리 중 영상이 멈추면)→ stopped ─restart→ running
         failed·partial 등 ─retry(영상 하나)→ running
-        앱 재시작(recover): 멈춘 영상이 있는 running·stop_requested → stopped, 나머지 running → interrupted
+        running 이 여럿이면 Worker 가 queued_at 순서로 하나씩 처리하고, 나머지는 차례를 기다린다(waiting_turn).
+        앱 재시작(recover): 멈춘 영상이 있는 running·stop_requested → stopped,
+                           처리 중 영상 없이 대기 영상이 남은 running → stopped, 나머지 running → interrupted
         작업 초기화(reset_jobs): → resetting → reset 완료 또는 reset_failed(재시도 필요).
           이 두 상태는 request_stop·finish_batch 가 덮어쓰지 않는다.
 
@@ -338,6 +342,8 @@ class Store:
             result['stop_notice'] = '일시중지되었습니다.' if result['state'] == 'stop_requested' else None
             result['progress'] = (sum(job['progress'] for job in jobs) / len(jobs)) if jobs else 0
             result['waiting_turn'] = batch_id in _waiting_batch_ids(db)
+            # 화면의 실패 영상 재시도 버튼. 다른 묶음이 처리 중이어도 retry 가 409 이므로 미리 끈다(SSE 로 갱신).
+            result['retry_blocked'] = _any_batch_active(db)
             return result
 
     def _with_model_metadata(self, item):

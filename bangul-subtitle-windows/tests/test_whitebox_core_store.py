@@ -182,6 +182,8 @@ class StartRetryStopTests(StoreBase):
         self.assertEqual(waiting(), {first: False, second: True})
         self.assertEqual((self.store.batch(first)['waiting_turn'], self.store.batch(second)['waiting_turn']),
                          (False, True))
+        # 처리 중인 묶음이 있는 동안은 어느 묶음을 열어도 재시도 버튼을 끈다(retry 가 409)
+        self.assertTrue(self.store.batch(second)['retry_blocked'])
         from backend.app.history import History
         self.assertEqual({item['id']: item['waiting_turn'] for item in History(self.store).items()['items']},
                          {first: False, second: True})
@@ -193,6 +195,7 @@ class StartRetryStopTests(StoreBase):
         # 앞 묶음이 끝나면 대기도 없다
         self.store.request_stop(first)
         self.assertEqual(waiting(), {first: False, second: False})
+        self.assertFalse(self.store.batch(second)['retry_blocked'])
 
     def test_recover_keeps_a_waiting_batch_restartable(self):
         """서버가 비정상 종료되면 차례를 기다리던 묶음은 실패가 아니라 일시중지로 남아 재시작할 수 있다."""

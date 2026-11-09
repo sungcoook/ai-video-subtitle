@@ -218,6 +218,14 @@ test('generation availability, action emphasis and pause feedback agree', async 
       await page.waitForFunction(() => state.batch?.state === 'failed');
       await phase(theme, 'failed', false, false, false);
       await expect(page.locator('#queue .retry')).toBeEnabled();
+      // 다른 작업이 처리 중이면(서버 retry_blocked) 재시도가 409 이므로 버튼을 끄고 이유를 보인다.
+      expect(await page.evaluate(() => {
+        state.batch = { ...state.batch, retry_blocked: true };
+        updateQueueControls();
+        const button = document.querySelector('#queue .retry');
+        return [button.disabled, button.title];
+      })).toEqual([true, '진행 중인 다른 작업이 끝나면 재시도할 수 있습니다.']);
+      await page.waitForFunction(() => !document.querySelector('#queue .retry').disabled);   // 다음 SSE 가 되돌린다
       await page.screenshot({
         path: path.join(out, theme + '-failed.png')
       });
