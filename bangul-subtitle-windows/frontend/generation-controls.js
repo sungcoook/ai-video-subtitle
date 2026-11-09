@@ -140,7 +140,8 @@ function controlState(state) {
 function startReason(workerError, flags, interval) {
   const {active, draft, selectedModel, available} = flags;
   if (workerError) return workerError;
-  if (active) return '현재 작업이 끝난 후 새 작업을 시작할 수 있습니다.';
+  // 다른 작업은 + 새 작업에서 지금 시작해도 된다. 서버가 이 작업 뒤에 줄을 세운다(waiting_turn).
+  if (active) return state.batch?.waiting_turn ? '앞 작업이 끝나면 자동으로 시작합니다.' : '처리 중입니다. 새 작업을 만들어 시작하면 이 작업 뒤에 이어서 처리합니다.';
   // 이미 시작한 작업은 안내 문구 없이 둔다(사용자 지시로 '새 작업을 만들어주세요' 안내 삭제).
   if (!draft) return '';
   if (!selectedModel) return '모델을 선택해주세요.';
@@ -265,7 +266,9 @@ async function start() {
     renderQueue();
     renderProgress();
     renderResult();
-    toast('시작했습니다. 진행 상황은 처리 현황에서 확인할 수 있습니다.');
+    // SSE 는 상태가 바뀔 때만 기록 목록을 고치므로, 시작 응답으로 바뀐 상태(처리 중·대기 중)를 여기서 맞춘다.
+    refreshHistory().catch(() => {});
+    toast(state.batch.waiting_turn ? '앞 작업이 끝나면 바로 시작합니다. 그동안 영상은 대기로 표시됩니다.' : '시작했습니다. 진행 상황은 처리 현황에서 확인할 수 있습니다.');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -296,7 +299,8 @@ async function restartGeneration() {
       state.batch = result;
       renderQueue();
       renderProgress();
-      toast('멈춘 곳부터 다시 시작했습니다.');
+      refreshHistory().catch(() => {});
+      toast(result.waiting_turn ? '앞 작업이 끝나면 멈춘 곳부터 이어서 시작합니다.' : '멈춘 곳부터 다시 시작했습니다.');
     }
   } catch (error) {
     toast(error.message, true);

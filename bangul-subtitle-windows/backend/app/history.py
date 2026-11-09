@@ -130,6 +130,8 @@ class History:
         with self.store.connection() as db:
             db.execute('BEGIN')
             busy = self.busy(db, batches, jobs)
+            from .store import _waiting_batch_ids
+            waiting = _waiting_batch_ids(db)
             rows = db.execute('''SELECT b.id,b.created,b.state,b.history_deleted_at,
                 (SELECT count(*) FROM jobs j WHERE j.batch_id=b.id) AS video_count,
                 (SELECT j.name FROM jobs j WHERE j.batch_id=b.id ORDER BY j.position LIMIT 1) AS first_name
@@ -140,7 +142,7 @@ class History:
                 if (value['history_deleted_at'] is not None) != trash:
                     continue
                 is_busy = value['id'] in busy
-                items.append({**value, 'can_delete': not is_busy,
+                items.append({**value, 'can_delete': not is_busy, 'waiting_turn': value['id'] in waiting,
                               'blocked_reason': '처리·생성·다운로드가 진행 중이거나 대기 중입니다.' if is_busy else ''})
             return dict(items=items,
                         active_count=sum(value['history_deleted_at'] is None for value in values),

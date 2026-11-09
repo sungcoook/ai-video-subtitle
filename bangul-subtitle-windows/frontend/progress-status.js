@@ -82,7 +82,7 @@
 
     // ── 3. 경과 시간 문구 (고른 영상이 처리 중일 때만 경과 시간) ──
     const elapsed = isProcessing(current) && current.started ? clock((Date.now() / 1000) - current.started) : null;
-    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : processing && !isProcessing(current) ? '다른 영상 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
+    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : batch?.waiting_turn ? '앞 작업이 끝나면 시작' : processing && !isProcessing(current) ? '다른 영상 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
     const stage = el('processing-stage');
     stage.hidden = true;
     stage.dataset.active = 'false';

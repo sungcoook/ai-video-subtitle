@@ -147,3 +147,66 @@ for (const theme of ['light', 'dark']) test(`folder registration and reset (${th
     stopServer(server);
   }
 });
+
+// 작업 대기열(사용자 지시 2026-11-09): 처리 중인 작업이 있어도 + 새 작업에서 업로드·시작하면 거절하지 않고
+// 앞 작업 뒤에 줄을 세운다. 그동안 영상은 '대기', 작업은 '대기 중'으로 보이고 앞 작업이 끝나면 대기가 풀린다.
+test('second batch queues behind the running one', async () => {
+  const out = path.join(root, '.state/whitebox-upload');
+  fs.mkdirSync(out, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(out, 'queue-'));
+  const server = await startServer({ script: 'run_generation_browser.py', dir, polls: 300 });
+  let browser;
+  const errors = [];
+  try {
+    const source = path.join(dir, 'review.mp4');
+    const folder = path.join(dir, '신규 전입자 온보딩');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.copyFileSync(source, path.join(folder, 'one.mp4'));
+    fs.copyFileSync(source, path.join(folder, 'two.mp4'));
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.on('pageerror', e => errors.push(String(e)));
+    const step = (id, mode) => page.evaluate(([batch, value]) => api(`/api/qa/generation-step?batch_id=${batch}&mode=${value}`, { method: 'POST' }), [id, mode]);
+    const pick = async (button, files) => {
+      await page.locator('#drop-zone').click();
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator(button).click();
+      await (await chooser).setFiles(files);
+    };
+    await page.goto(server.url);
+    await page.waitForFunction(() => state.config && !state.busy);
+    await page.locator('#new-batch').click();
+    await page.waitForFunction(() => !state.batch && !state.busy);
+    // ── 1. 첫 작업: 폴더 업로드 → 시작 → 첫 영상 처리 중 ──
+    await pick('#pick-folder', folder);
+    await page.waitForFunction(() => state.batch?.jobs?.length === 2 && !state.busy);
+    await page.locator('#start').click();
+    await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+    const first = await page.evaluate(() => state.batch.id);
+    await step(first, 'claim');
+    await expect(page.locator('#start-reason')).toContainText('이 작업 뒤에 이어서 처리합니다');
+    // ── 2. + 새 작업: 업로드 → 시작해도 거절되지 않고 대기한다 ──
+    await page.locator('#new-batch').click();
+    await page.waitForFunction(() => !state.batch && !state.busy);
+    await pick('#pick-video', source);
+    await page.waitForFunction(() => state.batch?.jobs?.length === 1 && !state.busy);
+    await page.locator('#start').click();
+    await expect(page.locator('#toast')).toContainText('앞 작업이 끝나면 바로 시작합니다');
+    await page.waitForFunction(() => state.batch?.state === 'running' && state.batch.waiting_turn && !state.busy);
+    const second = await page.evaluate(() => state.batch.id);
+    expect(second).not.toBe(first);
+    await expect(page.locator('#queue .status')).toHaveText(['대기']);
+    await expect(page.locator('#elapsed')).toHaveText('앞 작업이 끝나면 시작');
+    await expect(page.locator('#start-reason')).toHaveText('앞 작업이 끝나면 자동으로 시작합니다.');
+    await expect.poll(() => page.locator('#batch-select option').allTextContents()).toContainEqual(expect.stringContaining('대기 중'));
+    // ── 3. 앞 작업이 끝나면 대기가 풀린다(실제 처리는 Worker 가 시작 순서대로 한다: test_video_workflow) ──
+    const done = await step(first, 'complete');
+    expect([done.state, done.jobs.map(job => job.state)]).toEqual(['completed', ['completed', 'completed']]);
+    const after = await page.evaluate(id => fetch(`/api/batches/${id}`).then(r => r.json()), second);
+    expect([after.state, after.waiting_turn]).toEqual(['running', false]);
+    expect(errors).toEqual([]);
+  } finally {
+    if (browser) await browser.close();
+    stopServer(server);
+  }
+});

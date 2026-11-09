@@ -160,6 +160,28 @@ class VideoWorkflowTests(unittest.TestCase):
             self.assertEqual((job['workflow_state'], job['workflow_phase']), ('completed', 'completed'))
             self.assertEqual(job['workflow_finished'], job['finished'])
 
+    def test_second_batch_started_meanwhile_runs_after_the_first(self):
+        """처리 중에 시작한 두 번째 묶음은 기다렸다가(waiting_turn) 앞 묶음의 모든 단계가 끝난 뒤 처리된다.
+
+        유휴 재개는 목록(만든 시각 역순)이 아니라 시작 순서(queued_at)대로 돈다.
+        """
+        source = Path(self.temp.name) / 'fixture.mp4'
+        second = self.store.register([dict(id=job_id, name=job_id + '.mp4', relative_path='폴더/' + job_id + '.mp4',
+                                           path=source, digest=job_id * 64, duration=60) for job_id in ('c', 'd')])
+        self.store.start(second, 'turbo')
+        with self.store.connection() as db:   # 시각 해상도와 무관하게 '나중에 만들고 나중에 시작'을 고정한다
+            db.execute('UPDATE batches SET created=1, queued_at=1 WHERE id=?', (self.bid,))
+            db.execute('UPDATE batches SET created=2, queued_at=2 WHERE id=?', (second,))
+        waiting = self.store.batch(second)
+        self.assertTrue(waiting['waiting_turn'])
+        self.assertEqual({job['state'] for job in waiting['jobs']}, {'queued'})
+        self.assertFalse(self.store.batch(self.bid)['waiting_turn'])
+        self.worker._resume_idle_work()
+        self.assertEqual(self.events, [(job_id, phase) for job_id in ('a', 'b', 'c', 'd') for phase in ALL_STAGES])
+        for batch_id in (self.bid, second):
+            value = self.worker.progress_snapshot(self.store.batch(batch_id))
+            self.assertEqual((value['state'], value['workflow_completed'], value['waiting_turn']), ('completed', 2, False))
+
     def test_chapter_run_starts_as_boundaries_not_titles(self):
         """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""
         seen = []

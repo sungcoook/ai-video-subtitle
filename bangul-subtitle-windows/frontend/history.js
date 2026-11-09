@@ -10,7 +10,7 @@
  *   되돌릴 수 없다는 확인을 받은 뒤에만 보낸다. PC 의 원본 영상 파일은 지우지 않는다.
  * 다른 파일과의 연결 (app.js 뒤에 로드되므로 전역 $·node·api 등을 바로 쓴다):
  *   window.HistoryUI.update() - generation-controls.js updateControls가 끝에 불러 버튼 사용 가능 여부를 맞춘다.
- *   쓰는 전역: state, statusLabels, dirty, confirm(테스트가 바꿔 끼움), updateControls, refreshHistory, openBatch, toast.
+ *   쓰는 전역: state, batchStatusLabel, dirty, confirm(테스트가 바꿔 끼움), updateControls, refreshHistory, openBatch, toast.
  */
 (() => {
   const selected = new Set(); // 선택한 묶음 ID
@@ -93,7 +93,7 @@
       const copy = node('span', 'history-copy');
       const title = node('strong', '', name);
       title.title = name;
-      copy.append(title, node('span', '', `${date} · 영상 ${record.video_count}개 · ${statusLabels[record.state] || record.state}`));
+      copy.append(title, node('span', '', `${date} · 영상 ${record.video_count}개 · ${batchStatusLabel(record)}`));
       if (!trash && !record.can_delete) copy.append(node('small', 'history-blocked', record.blocked_reason));
       label.append(input, copy);
       const button = node('button', '', trash ? '복원' : '삭제');

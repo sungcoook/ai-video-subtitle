@@ -65,6 +65,11 @@ const statusLabels = {
   reset_failed: '초기화 재시도 필요',
 };
 
+/** 작업 기록 상태 문구. 앞 작업이 끝나기를 기다리는 작업(서버 waiting_turn)은 '처리 중' 대신 '대기 중'. history.js도 쓴다. */
+function batchStatusLabel(batch) {
+  return batch.waiting_turn ? '대기 중' : statusLabels[batch.state] || batch.state;
+}
+
 // 일시중지·초기화 계열 작업 상태. 이 상태에서는 영상이 '진행 중'으로 보이지 않는다.
 // progress-status.js와 file-waveforms.js는 이 파일보다 먼저 로드되어 같은 목록을 따로 갖고 있다.
 const PAUSED_STATES = ['stopped', 'stop_requested', 'resetting', 'reset_failed'];
@@ -259,7 +264,7 @@ async function refreshHistory() {
   select.replaceChildren(...(trigger ? [trigger] : []), manage, document.createElement('hr'), new Option('새 작업', ''));
   for (const batch of state.batches) {
     const date = new Date(batch.created * 1000).toLocaleString('ko-KR', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
-    select.add(new Option(`${date} · ${statusLabels[batch.state]||batch.state}`, batch.id));
+    select.add(new Option(`${date} · ${batchStatusLabel(batch)}`, batch.id));
   }
   select.value = state.batch?.id || '';
   window.HistoryUI?.update();
@@ -299,7 +304,7 @@ function connectEvents() {
   source.onmessage = event => {
     if (window.ServerControl?.stoppingRequested()) return;
     if (state.batch?.id !== batchId) return;
-    const oldState = state.batch.state;
+    const oldState = state.batch.state, oldWaiting = state.batch.waiting_turn;
     state.batch = JSON.parse(event.data);
     setConnected(true);
     renderQueue();
@@ -322,7 +327,8 @@ function connectEvents() {
     } else if (needsCompletedResult && !state.loading) {
       loadResult(selected.id);
     }
-    if (oldState !== state.batch.state) refreshHistory().catch(() => {});
+    // 작업 기록 선택칸의 상태 문구(처리 중·대기 중 등)를 맞춘다.
+    if (oldState !== state.batch.state || oldWaiting !== state.batch.waiting_turn) refreshHistory().catch(() => {});
   };
   source.onerror = () => setConnected(false);
 }

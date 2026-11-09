@@ -3970,6 +3970,10 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('#elapsed')).toHaveText('다음 영상 준비 중');
       await expect(page.locator('#workflow-stages li').nth(2)).toHaveAttribute('data-state', 'queued');   // 목차 구성
+      // 앞 작업이 끝나기를 기다리는 작업(waiting_turn)은 준비 중이 아니라 기다린다고 보인다.
+      await render({ ...base, state: 'running', waiting_turn: true, jobs: base.jobs.map(item => ({ ...item, state: 'queued', workflow_state: 'queued' })) });
+      await expect(page.locator('#elapsed')).toHaveText('앞 작업이 끝나면 시작');
+      await expect(page.locator('#workflow-stages li[data-state="active"]')).toHaveCount(0);
       // 4단계 판정(2026-11-01): 음성 추출 → 자막 생성 → 목차 구성 → 내용 요약.
       await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/]);
       // 단계별 소요 시간: 시간·분·초 표기, 내용 요약은 제목+요약 합, 도달하지 않은 단계는 비움.

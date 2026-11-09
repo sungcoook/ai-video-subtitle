@@ -4,7 +4,8 @@ store.py - 작업 묶음·영상·자막·저장본·렌더를 SQLite(workspace.
 전체 흐름에서의 위치:
   main.lifespan 이 Store 하나를 만들어 app.state.store 로 모든 라우트·Worker·목차·요약 서비스에 준다.
     업로드(upload_routes)  → register()            영상 등록(waiting)
-    생성 시작              → start()               queued, 모델 이력 파일 기록
+    생성 시작              → start()               queued, 모델 이력 파일 기록. 다른 묶음이 처리 중이면
+                                                  그 뒤에 줄을 선다(queued_at 순서, waiting_turn 표시)
     Worker                → claim_job() → complete()/fail_job()/acknowledge_stop() → finish_batch()
     검토 화면(video_routes) → result()·save()·preview()·create_render()
   스키마·마이그레이션은 store_schema.py 에 있다.
@@ -186,6 +187,13 @@ class Store:
                        AND batch_id IN (SELECT batch_id FROM jobs WHERE state='stopped')""", (time.time(),))
             db.execute("""UPDATE batches SET state='stopped' WHERE state='running'
                        AND id IN (SELECT batch_id FROM jobs WHERE state='stopped')""")
+            # 처리 중 영상이 없는 running 묶음(앞 묶음 차례를 기다리던 묶음 등)의 대기 영상은 시작 전이므로
+            # 실패가 아니라 일시중지로 남겨 재시작만 누르면 되게 한다.
+            db.execute("""UPDATE jobs SET state='stopped',error=NULL,finished=? WHERE state='queued'
+                       AND batch_id IN (SELECT id FROM batches WHERE state='running')
+                       AND batch_id NOT IN (SELECT batch_id FROM jobs WHERE state='processing')""", (time.time(),))
+            db.execute("""UPDATE batches SET state='stopped' WHERE state='running'
+                       AND id IN (SELECT batch_id FROM jobs WHERE state='stopped')""")
             db.execute("UPDATE batches SET state='stopped' WHERE state='stop_requested'")
             db.execute("UPDATE jobs SET state='failed', error=?, finished=? WHERE state IN ('processing','queued')",
                        ('앱 재시작으로 작업이 중단되었습니다. 재시도해주세요.', time.time()))
@@ -294,10 +302,12 @@ class Store:
         예전에는 파일 하나 때문에 목록 전체가 409 였고, Worker 의 유휴 재개도 멈췄다.
         """
         with self.connection() as db:
+            waiting = _waiting_batch_ids(db)
             rows = db.execute('SELECT * FROM batches WHERE history_deleted_at IS NULL ORDER BY created DESC')
             items = []
             for row in rows:
                 item = _without_history(row)
+                item['waiting_turn'] = item['id'] in waiting
                 try:
                     self._with_model_metadata(item)
                 except DomainError:
@@ -327,6 +337,7 @@ class Store:
             result['restart_notice'] = RESTART_NOTICE
             result['stop_notice'] = '일시중지되었습니다.' if result['state'] == 'stop_requested' else None
             result['progress'] = (sum(job['progress'] for job in jobs) / len(jobs)) if jobs else 0
+            result['waiting_turn'] = batch_id in _waiting_batch_ids(db)
             return result
 
     def _with_model_metadata(self, item):
@@ -465,11 +476,14 @@ class Store:
               *, subtitles_only=False):
         """draft 묶음을 running 으로, 영상들을 queued 로 바꾼다.
 
+        다른 묶음이 처리 중이어도 거절하지 않는다(사용자 지시 2026-11-09). 단일 Worker 가 시작한 순서대로
+        처리하므로 이 묶음은 앞 묶음이 끝날 때까지 기다린다(waiting_turn). 순서는 queued_at 에 남긴다.
+
         입력: model - 화면 모델 ID, interval_seconds - '시간 간격' 분할 간격(초) 또는 None,
               model_identity - Settings.model_identity() 결과(저장소·revision). 있으면 jobs.model 에
               저장소 이름을 쓰고, 묶음·영상마다 outputs/model_metadata/<ID>.json 에 이력을 남긴다.
               subtitles_only - 참이면 complete() 가 목차·요약 요청을 남기지 않는다.
-        실패: 다른 묶음이 처리 중이면 409, 영상이 없으면 400.
+        실패: draft 가 아니면 409, 영상이 없으면 400.
         """
         try:
             segmentation_mode = validate_mode(interval_seconds, segmentation_mode)
@@ -478,8 +492,6 @@ class Store:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             ensure_batch_visible(db, batch_id)
-            if _any_batch_active(db):
-                raise DomainError('이미 처리 중인 작업이 있습니다.', 409)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
             if not batch:
                 raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
@@ -497,8 +509,8 @@ class Store:
             db.execute("UPDATE jobs SET model=?,interval_seconds=?,segmentation_mode=?,state='queued' "
                        'WHERE batch_id=?', (stored_model, interval_seconds, segmentation_mode, batch_id))
             db.execute("UPDATE batches SET model=?,interval_seconds=?,segmentation_mode=?,subtitles_only=?,"
-                       "state='running' WHERE id=?",
-                       (stored_model, interval_seconds, segmentation_mode, int(subtitles_only), batch_id))
+                       "state='running',queued_at=? WHERE id=?",
+                       (stored_model, interval_seconds, segmentation_mode, int(subtitles_only), time.time(), batch_id))
 
     def _write_model_metadata(self, db, batch_id, model_identity):
         """묶음과 그 영상마다 모델 이력 JSON 을 쓴다(atomic_write_bytes: 임시 파일에 쓰고 fsync 뒤 바꿔치기).
@@ -521,6 +533,8 @@ class Store:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             ensure_job_visible(db, job_id)
+            # 처리 중이거나 차례를 기다리는 묶음이 있으면 막는다. 도는 중인 묶음의 영상을 되돌리면
+            # Worker 가 이미 지나간 자리라 처리되지 않고 묶음이 interrupted 로 끝난다.
             if _any_batch_active(db):
                 raise DomainError('진행 중인 작업이 끝난 후 재시도해주세요.', 409)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
@@ -588,6 +602,7 @@ class Store:
 
         입력: discard_checkpoints - 체크포인트를 버리고 처음부터 할 영상 ID(사용자 확인을 받은 것)
         출력: True, 이미 running 이면 False(같은 재시작이 두 번 큐에 들어가지 않게)
+        다른 묶음이 처리 중이면 start() 처럼 그 뒤에 줄을 선다(queued_at 을 지금 시각으로 바꾼다).
         실패: 원본 영상 파일이 없거나, 멈춘 영상에 이미 인식 원본이 있으면 409(덮어쓰지 않는다).
         """
         with self.connection() as db:
@@ -600,8 +615,6 @@ class Store:
                 return False
             if batch['state'] != 'stopped':
                 raise DomainError('중지 완료된 작업만 재시작할 수 있습니다. 중지 요청 중이면 기다려주세요.', 409)
-            if _any_batch_active(db):
-                raise DomainError('다른 작업이 끝난 뒤 다시 시작해주세요.', 409)
             jobs = db.execute("SELECT id,path FROM jobs WHERE batch_id=? AND state='stopped'", (batch_id,)).fetchall()
             if not jobs and not self._derived_pending(db, batch_id):
                 raise DomainError('재시작할 중지 영상이 없습니다.', 409)
@@ -619,7 +632,7 @@ class Store:
                 stage_times.reset(db, identifier)
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
                        "finished=NULL WHERE batch_id=? AND state='stopped'", (batch_id,))
-            db.execute("UPDATE batches SET state='running' WHERE id=?", (batch_id,))
+            db.execute("UPDATE batches SET state='running',queued_at=? WHERE id=?", (time.time(), batch_id))
             return True
 
     # -----------------------------------------------------------------------
@@ -906,6 +919,20 @@ def _without_history(row):
 def _any_batch_active(db):
     """처리 중(running·stop_requested)인 묶음이 하나라도 있으면 True."""
     return db.execute(f'SELECT 1 FROM batches WHERE state IN {ACTIVE_BATCH_STATES}').fetchone() is not None
+
+
+def _waiting_batch_ids(db):
+    """앞 묶음이 끝나기를 기다리는 running 묶음 ID 집합(화면의 '대기 중' 표시).
+
+    기준: 처리 중 영상이 없고, 먼저 시작한(queued_at 이 작은) 처리 중 묶음이 있다.
+    주의: Worker 는 시작 순서대로 묶음을 처리한다. 앞 묶음이 목차 모델 대기 등으로 멈춰 뒤 묶음 영상을
+          처리하는 동안에는 뒤 묶음에 처리 중 영상이 있으므로 대기로 보이지 않는다.
+    """
+    rows = db.execute(f"""SELECT b.id, b.state, COALESCE(b.queued_at, 0) AS queued_at,
+        EXISTS(SELECT 1 FROM jobs j WHERE j.batch_id=b.id AND j.state IN ('processing','stop_requested')) AS busy
+        FROM batches b WHERE b.state IN {ACTIVE_BATCH_STATES}""").fetchall()
+    return {row['id'] for row in rows if row['state'] == 'running' and not row['busy']
+            and any(other['queued_at'] < row['queued_at'] for other in rows)}
 
 
 def _is_resetting(db, batch_id):

@@ -415,7 +415,8 @@ class Worker:
             이어서 해야 한다(영상 단위 순서 보장).
         """
         try:
-            for batch in self.store.batches():
+            # 시작한 순서(queued_at)대로 이어 간다. 목록은 만든 시각 역순이라 그대로 돌면 뒤 묶음이 먼저 된다.
+            for batch in sorted(self.store.batches(), key=lambda item: item.get('queued_at') or 0):
                 if batch['state'] == 'running':
                     try:
                         self.batch(batch['id'])

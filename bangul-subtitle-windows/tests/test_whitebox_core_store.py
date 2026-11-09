@@ -165,10 +165,43 @@ class StartRetryStopTests(StoreBase):
         self.assertTrue((self.metadata / f'{draft}.json').is_file() and (self.metadata / 'a.json').is_file())
         self.assertEqual(self.store.batch(draft)['model'], 'turbo')
         other = self.batch('b', start=False)
-        self.assertDomain(409, self.store.start, other, 'turbo')    # another batch running
+        self.store.start(other, 'turbo')                             # another batch running: queues behind it
+        self.assertEqual(self.store.batch(other)['state'], 'running')
         self.store.request_stop(draft)
         self.assertDomain(409, self.store.start, draft, 'turbo')    # not draft
         self.assertDomain(404, self.store.start, 'missing', 'turbo')
+
+    def test_started_batches_wait_in_start_order(self):
+        """처리 중 묶음이 있어도 시작되고, 시작 순서(queued_at)로 뒤 묶음만 '대기 중'(waiting_turn)이다."""
+        first, second = self.batch('a'), self.batch('b')
+        with self.store.connection() as db:   # 같은 시각 해상도에 걸리지 않게 순서를 못 박는다
+            db.execute('UPDATE batches SET queued_at=? WHERE id=?', (1, first))
+            db.execute('UPDATE batches SET queued_at=? WHERE id=?', (2, second))
+        def waiting():
+            return {item['id']: item['waiting_turn'] for item in self.store.batches()}
+        self.assertEqual(waiting(), {first: False, second: True})
+        self.assertEqual((self.store.batch(first)['waiting_turn'], self.store.batch(second)['waiting_turn']),
+                         (False, True))
+        from backend.app.history import History
+        self.assertEqual({item['id']: item['waiting_turn'] for item in History(self.store).items()['items']},
+                         {first: False, second: True})
+        # 뒤 묶음 영상을 처리하는 중이면(앞 묶음이 목차 모델 대기 등) 대기가 아니다
+        self.assertTrue(self.store.claim_job('b'))
+        self.assertFalse(self.store.batch(second)['waiting_turn'])
+        self.store.fail_job('b', 'x')
+        self.store.finish_batch(second)
+        # 앞 묶음이 끝나면 대기도 없다
+        self.store.request_stop(first)
+        self.assertEqual(waiting(), {first: False, second: False})
+
+    def test_recover_keeps_a_waiting_batch_restartable(self):
+        """서버가 비정상 종료되면 차례를 기다리던 묶음은 실패가 아니라 일시중지로 남아 재시작할 수 있다."""
+        first, second = self.batch('a'), self.batch('b')
+        self.assertTrue(self.store.claim_job('a'))
+        self.store.recover()
+        self.assertEqual((self.store.batch(first)['state'], self.store.job('a')['state']), ('interrupted', 'failed'))
+        self.assertEqual((self.store.batch(second)['state'], self.store.job('b')['state']), ('stopped', 'stopped'))
+        self.assertTrue(self.store.restart(second))
 
     def test_update_job_rejects_unknown_fields(self):
         with self.assertRaises(ValueError):
@@ -255,7 +288,8 @@ class RestartTests(StoreBase):
         self.assertDomain(409, self.store.restart, draft)
         bid = self.stopped('a')
         other = self.batch('b')
-        self.assertDomain(409, self.store.restart, bid)              # another batch running
+        self.assertTrue(self.store.restart(bid))                     # another batch running: queues behind it
+        self.store.request_stop(bid)
         self.store.request_stop(other)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='completed' WHERE id=?", (other,))
