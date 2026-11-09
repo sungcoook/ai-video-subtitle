@@ -217,7 +217,7 @@ class CheckpointTranscribePaths(unittest.TestCase):
 
     def test_backwards_or_overlapping_window_never_confirms_prefix(self):
         cases = ([segment(100, 1.1, 1.5, '앞'), segment(0, 1.6, 1.8, '뒤')],
-                 [segment(0, .1, 1.5, '앞'), segment(100, 1.6, 1.8, '뒤')])
+                 [segment(0, .1, 1.5, '앞', words=[SimpleNamespace(start=.1, end=1.5, word='앞')]), segment(100, 1.6, 1.8, '뒤')])
         for items in cases:
             with self.subTest(first=items[0].seek):
                 self.writes.clear()
@@ -226,6 +226,18 @@ class CheckpointTranscribePaths(unittest.TestCase):
                     self.run_case(decoder)
                 self.assertEqual(self.writes, [])
                 self.assertTrue(decoder.generator.closed)
+
+    def test_wordless_tail_past_boundary_is_dropped_but_kept_in_prompt(self):
+        """창 끝의 단어 없는 조각이 다음 창 시작(마지막 단어 끝)을 넘으면 그 음성은 다음 창이 다시 인식한다.
+        영상을 실패시키지 않고 raw 에서만 빼며, 문맥 토큰은 라이브러리처럼 prompt 에 남긴다."""
+        word = SimpleNamespace(start=.1, end=.8, word='말')
+        decoder = Decoder([segment(0, .1, .8, '말', tokens=(1,), words=[word]),
+                           segment(0, .9, 1.4, '...', tokens=(2,), words=[]),
+                           segment(80, .9, 1.6, '다음', tokens=(3,))])
+        result = self.run_case(decoder)
+        self.assertEqual(texts(result), ['말', '다음'])
+        self.assertEqual((self.writes[0]['cursor'], texts(self.writes[0]['raw'])), (12800, ['말']))
+        self.assertEqual(self.writes[0]['prompt'], [1, 2])
 
     def test_stop_after_window_saves_only_confirmed_prefix(self):
         decoder = Decoder([segment(0, .1, .8, '첫 창'), segment(100, 1.1, 1.8, '둘째 창')])

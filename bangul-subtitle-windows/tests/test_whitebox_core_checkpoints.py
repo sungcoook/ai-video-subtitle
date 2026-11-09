@@ -273,7 +273,8 @@ class CheckpointTranscribeTests(StoreFixture):
 
     def test_unsafe_window_boundary_is_not_persisted(self):
         for segments in ([segment(100, .1, .5), segment(50, .6, .9)],     # seek moved backwards
-                         [segment(0, .1, 1.5), segment(100, 1.6, 1.9)]):  # pending cue crosses boundary
+                         [segment(0, .1, 1.5, words=[SimpleNamespace(start=.1, end=1.5, word='말')]),
+                          segment(100, 1.6, 1.9)]):  # pending cue with words crosses boundary
             with self.subTest(segments=segments):
                 with self.assertRaisesRegex(DomainError, '디코딩 창 경계'):
                     self.run_transcribe(FakeWhisper(segments))

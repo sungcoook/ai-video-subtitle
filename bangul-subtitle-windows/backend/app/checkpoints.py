@@ -37,6 +37,7 @@ payload(DB content JSON) 필드:
 import copy
 import hashlib
 import json
+import logging
 import math
 import re
 from importlib.metadata import version
@@ -317,17 +318,25 @@ class Checkpoints:
                      restore):
         """앞 창(pending)을 확정해 raw 에 더하고 cursor=seek 로 체크포인트를 저장한다. 새 prompt 를 돌려준다.
 
-        거부(409): seek 가 뒤로 가거나, 앞 창의 segment 가 새 창 경계를 넘어 끝나면
+        새 창 경계를 넘어 끝나는 단어 시각 없는 segment: raw 에서 뺀다(토큰은 prompt 에 남긴다).
+                   단어 시각을 켜면 faster-whisper 는 다음 창을 '마지막 단어 끝'에서 시작하므로, 창 끝의
+                   단어 없는 조각(문장부호만 남은 조각 등)은 경계를 넘고 그 음성은 다음 창이 다시 인식한다.
+                   prompt 는 끊김 없이 인식할 때 라이브러리가 쓰는 문맥과 같게 둔다.
+        거부(409): seek 가 뒤로 가거나, 단어 시각이 있는 segment 가 새 창 경계를 넘어 끝나면
                    안전한 재개 위치가 아니므로 저장하지 않는다.
         prompt: 앞 창 토큰을 이어 붙이고, 높은 temperature 창 뒤에는 비우고, 모델 어댑터(prompt_context)로
                 timestamp 토큰을 뺀 뒤, faster-whisper get_prompt 처럼 마지막 (max_length//2 - 1)개만 남긴다.
                 (timestamp 를 뺀 뒤에 자르므로 같은 텍스트 문맥이 보존된다. SEGMENTATION_REPAIR 문서)
         """
         boundary = seek / SAMPLE_RATE
-        if seek <= group_seek or any(old.end + offset > boundary + TIME_TOLERANCE for old in pending):
+        crossing = [old for old in pending if old.end + offset > boundary + TIME_TOLERANCE]
+        if seek <= group_seek or any(old.words for old in crossing):
             raise DomainError('안전한 디코딩 창 경계를 확인할 수 없어 재개 위치를 저장하지 않았습니다.', 409)
+        if crossing:
+            logging.warning('Dropped %d wordless segment(s) past window boundary', len(crossing))
         for old in pending:
-            raw.append(self.absolute(old, offset, payload['chunks'], restore))
+            if old not in crossing:
+                raw.append(self.absolute(old, offset, payload['chunks'], restore))
             prompt.extend(old.tokens)
         if pending and pending[-1].temperature > RESET_PROMPT_TEMPERATURE:
             prompt = []
