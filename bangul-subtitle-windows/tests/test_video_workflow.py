@@ -216,6 +216,45 @@ class VideoWorkflowTests(unittest.TestCase):
         self.assertEqual([job for job, phase in self.events if phase == 'stt'], ['a', 'b', 'e'])
         self.assertEqual((self.store.batch(third)['state'], self.store.job('c')['state']), ('completed', 'stopped'))
 
+    def failing_first_stt(self, job_id, during=None):
+        """job_id 의 첫 STT 는 실패로 끝내고, during 이 있으면 그 영상 STT 중에 during() 을 부른다."""
+        original, calls = self.worker._process_job.side_effect, []
+
+        def stt(job):
+            calls.append(job['id'])
+            if job['id'] == job_id and calls.count(job_id) == 1:
+                self.store.fail_job(job_id, '합성 실패')
+                return
+            if during and job['id'] != job_id and calls.count(job['id']) == 1:
+                during()
+            original(job)
+        self.worker._process_job.side_effect = stt
+        return calls
+
+    def test_retry_during_the_same_batch_runs_after_its_remaining_videos(self):
+        """처리 중인 묶음에서 앞 영상을 재시도하면 남은 영상 뒤에 처리되고 묶음은 completed 로 끝난다.
+        예전에는 Worker 가 지나간 자리라 처리되지 않고 묶음이 interrupted 로 끝났다."""
+        calls = self.failing_first_stt('a', during=lambda: self.store.retry('a'))
+        self.worker.batch(self.bid)
+        self.assertEqual(calls, ['a', 'b', 'a'])
+        value = self.snapshot()
+        self.assertEqual((value['state'], value['workflow_completed']), ('completed', 2))
+
+    def test_retry_of_a_finished_batch_waits_behind_the_running_one(self):
+        """끝난 묶음의 실패 영상을 다른 묶음 처리 중에 재시도하면 맨 뒤에 줄을 서고 앞 묶음이 끝난 뒤 처리된다."""
+        calls = self.failing_first_stt('a')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'partial')
+        second = self.later_batch('c')
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET queued_at=1 WHERE id=?', (second,))
+        self.store.retry('a')
+        self.assertTrue(self.store.batch(self.bid)['waiting_turn'])
+        self.worker._dispatch((JOB_BATCH, self.bid))
+        self.assertEqual(calls, ['a', 'b', 'c', 'a'])
+        self.assertEqual((self.store.batch(self.bid)['state'], self.store.batch(second)['state']),
+                         ('completed', 'completed'))
+
     def test_chapter_run_starts_as_boundaries_not_titles(self):
         """목차 작업을 집어 든 직후도 경계 계산이다. 제목 단계로 읽히면 처리 현황이 '내용 요약'으로 튀었다 돌아온다."""
         seen = []

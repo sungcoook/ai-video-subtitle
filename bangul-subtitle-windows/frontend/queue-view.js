@@ -3,7 +3,7 @@
 // 화면에서 맡는 부분: #queue(영상 행 목록), #queue-count, 행마다 번호·이름·상태·재시도 버튼.
 // 부르는 API: POST /api/videos/{id}/retry (실패 영상 재시도)
 // 다른 파일과 주고받는 것:
-//   - app.js의 state·node·api·toast·selectJob을 쓴다.
+//   - app.js의 state·node·api·toast·selectJob·refreshHistory를 쓴다.
 //   - 파형은 window.FileWaveforms.sync(jobs), 전체 진행 표시는 window.ProgressStatus.render(batch)가 그린다.
 //   - renderQueue·renderProgress는 SSE 메시지, 작업 열기, 업로드 뒤에 app.js 등이 부르고, 테스트도 직접 부른다.
 'use strict';
@@ -13,17 +13,14 @@
 // 영상 id → 목록 행 DOM. 행을 매번 새로 만들지 않고 고쳐 써서 포커스·파형이 끊기지 않게 한다.
 const queueRows = new Map();
 
-/**
- * 요청 중(state.busy)이거나 작업이 돌고 있으면 행의 버튼을 끈다. updateControls가 부른다.
- * 재시도는 다른 작업이 처리 중이거나 차례를 기다려도 서버가 409로 막으므로 서버의 retry_blocked로 같이 끈다.
- */
+// 서버가 재시도를 받지 않는 묶음 상태(일시중지 정리 중·작업 초기화 중). 그 밖에는 처리 중이어도 줄 뒤에 세운다.
+const RETRY_LOCKED_STATES = ['stop_requested', 'resetting', 'reset_failed'];
+
+/** 요청 중(state.busy)이거나 재시도를 받지 않는 상태면 행의 버튼을 끈다. updateControls가 부른다. */
 function updateQueueControls() {
-  const othersActive = Boolean(state.batch?.retry_blocked) && state.batch.state !== 'running';
   for (const row of queueRows.values()) {
     row.querySelector('.queue-name').disabled = state.busy;
-    const retry = row.querySelector('.retry');
-    retry.disabled = state.batch?.state === 'running' || othersActive || state.busy;
-    retry.title = othersActive ? '진행 중인 다른 작업이 끝나면 재시도할 수 있습니다.' : '';
+    row.querySelector('.retry').disabled = RETRY_LOCKED_STATES.includes(state.batch?.state) || state.busy;
   }
 }
 
@@ -97,19 +94,25 @@ function renderProgress() {
 /**
  * 실패한 영상을 다시 처리한다(행의 재시도 버튼).
  * 서버가 "확정 구간을 재사용할 수 없어 처음부터"라고 답하면, 사용자에게 물은 뒤 처음부터 처리를 다시 요청한다.
+ * 다른 작업이 처리 중이면 서버가 이 작업을 맨 뒤에 세우고(waiting_turn), 이 작업이 처리 중이면 남은 영상 뒤에 한다.
  */
 async function retryJob(id) {
   if (state.busy) return;
+  const wasRunning = state.batch?.state === 'running';
   state.busy = true;
   updateControls();
   try {
+    let result;
     try {
-      await api(`/api/videos/${id}/retry`, {method: 'POST'});
+      result = await api(`/api/videos/${id}/retry`, {method: 'POST'});
     } catch (error) {
       if (!error.message.includes('처음부터') || !confirm(`${error.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`)) throw error;
-      await api(`/api/videos/${id}/retry`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
+      result = await api(`/api/videos/${id}/retry`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
     }
-    toast('실패한 영상을 다시 처리합니다.');
+    toast(result?.waiting_turn ? '앞 작업이 끝나면 이 영상을 다시 처리합니다. 그동안 대기로 표시됩니다.'
+      : wasRunning ? '이 작업의 남은 영상을 처리한 뒤 이 영상을 다시 처리합니다.' : '실패한 영상을 다시 처리합니다.');
+    // 끝난 작업이 다시 처리 중·대기 중이 되므로 작업 기록 선택칸의 상태 문구를 맞춘다.
+    refreshHistory().catch(() => {});
   } catch (error) {
     toast(error.message, true);
   } finally {

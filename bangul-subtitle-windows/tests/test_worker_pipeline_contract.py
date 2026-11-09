@@ -115,9 +115,9 @@ def trace_case(policy):
             trace.append(['failed', job_id, message])
             return fail(job_id, message)
 
-        def finished(batch):
+        def finished(batch, **options):
             trace.append(['finish_batch'])
-            return finish(batch)
+            return finish(batch, **options)
 
         with patch.object(worker, 'set_phase', side_effect=set_phase), \
              patch.object(worker, 'load_model', side_effect=load), \

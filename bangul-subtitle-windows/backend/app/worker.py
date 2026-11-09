@@ -529,19 +529,28 @@ class Worker:
             raise
         if batch['state'] != 'running':
             return
-        for public in batch['jobs']:
-            if self.stop_event.is_set():
-                break
-            if not self._batch_running(batch_id):
-                break
-            if public['state'] == 'queued' and self.store.claim_job(public['id']):
-                self.release_text_models()
-                self._process_job(self.store.job(public['id']))
-            if self.store.job(public['id'])['state'] == 'completed':
-                if not self._finish_video(public['id'], batch_id):
+        while True:
+            for public in batch['jobs']:
+                if self.stop_event.is_set():
+                    break
+                if not self._batch_running(batch_id):
+                    break
+                if public['state'] == 'queued' and self.store.claim_job(public['id']):
                     self.release_text_models()
-                    return
-        self.store.finish_batch(batch_id)
+                    self._process_job(self.store.job(public['id']))
+                if self.store.job(public['id'])['state'] == 'completed':
+                    if not self._finish_video(public['id'], batch_id):
+                        self.release_text_models()
+                        return
+            else:
+                # 끝까지 돌았다. 그사이 재시도로 되돌린 앞 영상(queued)이 있으면 묶음을 running 으로 두고 한 번 더 돈다.
+                if self.store.finish_batch(batch_id, keep_queued=True):
+                    break
+                batch = self.store.batch(batch_id)
+                continue
+            # 앱 종료·일시중지로 멈췄다.
+            self.store.finish_batch(batch_id)
+            break
         self.release_text_models()
 
     def _batch_running(self, batch_id):

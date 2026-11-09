@@ -182,8 +182,6 @@ class StartRetryStopTests(StoreBase):
         self.assertEqual(waiting(), {first: False, second: True})
         self.assertEqual((self.store.batch(first)['waiting_turn'], self.store.batch(second)['waiting_turn']),
                          (False, True))
-        # 처리 중인 묶음이 있는 동안은 어느 묶음을 열어도 재시도 버튼을 끈다(retry 가 409)
-        self.assertTrue(self.store.batch(second)['retry_blocked'])
         from backend.app.history import History
         self.assertEqual({item['id']: item['waiting_turn'] for item in History(self.store).items()['items']},
                          {first: False, second: True})
@@ -195,7 +193,6 @@ class StartRetryStopTests(StoreBase):
         # 앞 묶음이 끝나면 대기도 없다
         self.store.request_stop(first)
         self.assertEqual(waiting(), {first: False, second: False})
-        self.assertFalse(self.store.batch(second)['retry_blocked'])
 
     def test_recover_keeps_a_waiting_batch_restartable(self):
         """서버가 비정상 종료되면 차례를 기다리던 묶음은 실패가 아니라 일시중지로 남아 재시작할 수 있다."""
@@ -206,6 +203,45 @@ class StartRetryStopTests(StoreBase):
         self.assertEqual((self.store.batch(second)['state'], self.store.job('b')['state']), ('stopped', 'stopped'))
         self.assertTrue(self.store.restart(second))
 
+    def test_retry_queues_behind_other_batches(self):
+        """다른 묶음이 처리 중이어도 재시도를 받는다(사용자 지시). 끝난 묶음은 맨 뒤에 줄을 서고,
+        처리 중인 같은 묶음의 영상은 자리를 바꾸지 않은 채 queued 로 돌아간다."""
+        done, other = self.batch('a'), self.batch('b')
+        self.store.claim_job('a')
+        self.store.fail_job('a', 'boom')
+        self.store.finish_batch(done)
+        self.assertTrue(self.store.claim_job('b'))
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET queued_at=1 WHERE id=?', (other,))
+        self.store.retry('a')
+        value = self.store.batch(done)
+        self.assertEqual((value['state'], value['waiting_turn'], self.store.job('a')['state']),
+                         ('running', True, 'queued'))
+        self.assertGreater(value['queued_at'], 1)
+        # 처리 중인 같은 묶음: 순서(queued_at)는 그대로다
+        same = self.batch('c', 'd')
+        self.store.claim_job('c')
+        self.store.fail_job('c', 'boom')
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET queued_at=5 WHERE id=?', (same,))
+        self.store.retry('c')
+        self.assertEqual((self.store.batch(same)['queued_at'], self.store.job('c')['state']), (5, 'queued'))
+
+    def test_finish_batch_keeps_a_batch_with_a_retried_video(self):
+        """Worker 가 영상을 끝까지 돈 뒤 재시도로 되돌린 영상이 있으면 묶음을 닫지 않는다(interrupted 방지)."""
+        bid = self.batch('a', 'b')
+        self.store.claim_job('a')
+        self.store.fail_job('a', 'boom')
+        self.store.claim_job('b')
+        self.store.complete('b', [dict(start=0, end=1, text='자막')])
+        self.store.retry('a')
+        self.assertFalse(self.store.finish_batch(bid, keep_queued=True))
+        self.assertEqual(self.store.batch(bid)['state'], 'running')
+        self.store.claim_job('a')
+        self.store.complete('a', [dict(start=0, end=1, text='자막')])
+        self.assertTrue(self.store.finish_batch(bid, keep_queued=True))
+        self.assertEqual(self.store.batch(bid)['state'], 'completed')
+
     def test_update_job_rejects_unknown_fields(self):
         with self.assertRaises(ValueError):
             self.store.update_job('x', revision=3)
@@ -214,8 +250,12 @@ class StartRetryStopTests(StoreBase):
         bid = self.batch('a', 'b')
         self.store.claim_job('a')
         self.store.fail_job('a', 'boom')
-        self.assertDomain(409, self.store.retry, 'a')                # batch still running
         self.store.claim_job('b')
+        self.store.request_stop(bid)
+        self.assertDomain(409, self.store.retry, 'a')                # pause still settling
+        with self.store.connection() as db:   # 일시중지 요청을 무른 상태로 되돌린다(b 는 아직 처리 중)
+            db.execute("UPDATE jobs SET state='processing' WHERE id='b'")
+            db.execute("UPDATE batches SET state='running' WHERE id=?", (bid,))
         self.store.complete('b', [dict(start=0, end=1, text='자막')])
         self.store.finish_batch(bid)
         self.assertEqual(self.store.batch(bid)['state'], 'partial')

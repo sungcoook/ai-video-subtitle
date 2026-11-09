@@ -56,8 +56,8 @@ MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
 # 상태 묶음 (전이표는 Store docstring 참고)
 # ---------------------------------------------------------------------------
 
-# 처리 중이거나 차례를 기다리는 묶음. 하나라도 있으면 실패 영상 재시도를 받지 않는다(Worker 는 한 번에 한 묶음).
-# 시작·재시작은 막지 않고 queued_at 순서로 뒤에 세운다.
+# 처리 중이거나 차례를 기다리는 묶음. Worker 는 한 번에 한 묶음을 처리하고, 시작·재시작·재시도한 묶음은
+# 막지 않고 queued_at 순서로 뒤에 세운다(_waiting_batch_ids).
 ACTIVE_BATCH_STATES = ('running', 'stop_requested')
 # 작업 초기화 중인 묶음. 저장·렌더를 막고, 상태 계산이 이 상태를 덮어쓰지 않는다.
 RESETTING_BATCH_STATES = ('resetting', 'reset_failed')
@@ -342,8 +342,6 @@ class Store:
             result['stop_notice'] = '일시중지되었습니다.' if result['state'] == 'stop_requested' else None
             result['progress'] = (sum(job['progress'] for job in jobs) / len(jobs)) if jobs else 0
             result['waiting_turn'] = batch_id in _waiting_batch_ids(db)
-            # 화면의 실패 영상 재시도 버튼. 다른 묶음이 처리 중이어도 retry 가 409 이므로 미리 끈다(SSE 로 갱신).
-            result['retry_blocked'] = _any_batch_active(db)
             return result
 
     def _with_model_metadata(self, item):
@@ -534,18 +532,22 @@ class Store:
     def retry(self, job_id, discard_checkpoint=False):
         """실패한 영상 하나를 queued 로 되돌리고 그 묶음을 running 으로 바꾼다.
 
-        실패: 다른 묶음 처리 중·실패 상태가 아님·인식 원본이 이미 있음·묶음이 작업 초기화 중이면 409.
+        다른 묶음이 처리 중이어도 받는다(사용자 지시, 2026-11-09).
+          - 끝난 묶음(partial·failed 등)이면 queued_at 을 지금으로 해 맨 뒤에 줄을 선다(waiting_turn).
+          - 이미 running 인 묶음(처리 중·대기 중)이면 자리를 그대로 두고, Worker 가 그 묶음의 남은 영상 뒤에
+            이 영상을 처리한다(batch() 가 finish_batch(keep_queued=True) 로 한 번 더 돈다).
+        실패: 실패 상태가 아님·인식 원본이 이미 있음·묶음이 일시중지 처리 중·작업 초기화 중이면 409.
         """
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             ensure_job_visible(db, job_id)
-            # 처리 중이거나 차례를 기다리는 묶음이 있으면 막는다. 도는 중인 묶음의 영상을 되돌리면
-            # Worker 가 이미 지나간 자리라 처리되지 않고 묶음이 interrupted 로 끝난다.
-            if _any_batch_active(db):
-                raise DomainError('진행 중인 작업이 끝난 후 재시도해주세요.', 409)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'failed':
                 raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
+            batch_state = db.execute('SELECT state FROM batches WHERE id=?', (job['batch_id'],)).fetchone()['state']
+            # 일시중지 정리 중에 되돌리면 finish_batch 가 그 영상을 남은 영상으로 보고 묶음 상태가 꼬인다.
+            if batch_state == 'stop_requested':
+                raise DomainError('일시중지를 정리하는 중입니다. 끝난 뒤 재시도해주세요.', 409)
             # 초기화가 실패(reset_failed)한 묶음을 running 으로 돌리면 옮기던 파일이 다시 생겨 초기화를 끝낼 수 없다.
             if _is_resetting(db, job['batch_id']):
                 raise DomainError('작업 초기화 중에는 재시도할 수 없습니다.', 409)
@@ -556,7 +558,8 @@ class Store:
                 stage_times.reset(db, job_id)
             db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
                        'finished=NULL WHERE id=?', (job_id,))
-            db.execute("UPDATE batches SET state='running' WHERE id=?", (job['batch_id'],))
+            if batch_state != 'running':
+                db.execute("UPDATE batches SET state='running',queued_at=? WHERE id=?", (time.time(), job['batch_id']))
             return self._with_model_metadata(dict(job))
 
     def update_job(self, job_id, **fields):
@@ -743,8 +746,13 @@ class Store:
                 register(db, job_id, self.summary_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
 
-    def finish_batch(self, batch_id):
+    def finish_batch(self, batch_id, keep_queued=False):
         """Worker 가 묶음의 마지막 영상을 처리한 뒤 묶음 상태를 정한다.
+
+        keep_queued: Worker 가 영상을 끝까지 돈 뒤 부를 때 True. 그사이 재시도로 되돌린 queued 영상이 있으면
+                     묶음을 running 으로 두고 False 를 돌려준다(Worker 가 한 번 더 돈다). 같은 쓰기 잠금 안에서
+                     확인하므로 재시도와 엇갈려도 그 영상이 interrupted 로 남지 않는다.
+        출력: 상태를 정했으면 True.
 
         우선순위: 일시중지 요청 영상 있음 → stop_requested
                   멈춘 영상 있음 → stopped
@@ -760,6 +768,8 @@ class Store:
             states = [row['state'] for row in rows]
             batch_state = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()['state']
             paused = batch_state in PAUSED_BATCH_STATES
+            if keep_queued and batch_state == 'running' and 'queued' in states:
+                return False
             if 'stop_requested' in states:
                 state = 'stop_requested'
             elif 'stopped' in states:
@@ -771,6 +781,7 @@ class Store:
             else:
                 state = _finished_state(states)
             _set_batch_state(db, batch_id, state)
+            return True
 
     @staticmethod
     def _derived_pending(db, batch_id):
@@ -920,11 +931,6 @@ class Store:
 def _without_history(row):
     """batches 행을 사전으로 바꾸면서 history_deleted_at 은 뺀다(화면에 보내지 않는 열)."""
     return {key: row[key] for key in row.keys() if key != 'history_deleted_at'}
-
-
-def _any_batch_active(db):
-    """처리 중(running·stop_requested)인 묶음이 하나라도 있으면 True."""
-    return db.execute(f'SELECT 1 FROM batches WHERE state IN {ACTIVE_BATCH_STATES}').fetchone() is not None
 
 
 def _waiting_batch_ids(db):
