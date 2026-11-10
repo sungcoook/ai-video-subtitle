@@ -42,6 +42,7 @@ VIDEO_MIME_TYPES = {
     '.mkv':  'video/x-matroska',
     '.avi':  'video/x-msvideo',
     '.webm': 'video/webm',
+    '.wmv':  'video/x-ms-wmv',    # Chrome 은 재생하지 못한다(화면이 재생 불가 안내를 띄움)
 }
 # 한 번의 검토 요청에 담을 수 있는 전체 글자 수. ReviewBody 의 줄 수 상한 8과 함께,
 # 화면(korean-review.js)이 요청을 나누는 기준(8줄·2000자)과 같다.

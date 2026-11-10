@@ -10,6 +10,7 @@ VAD 는 고정 음성 구간을 돌려주도록 patch 한다. 영상은 PyAV 로
 """
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,19 +24,26 @@ from fastapi.testclient import TestClient
 from backend.app.checkpoints import Checkpoints
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.media_probe import NO_AUDIO_MESSAGE, probe
+from backend.app.media_probe import CONTAINERS_BY_SUFFIX, DEMUXER_BY_SUFFIX, NO_AUDIO_MESSAGE, probe
+from backend.app.reset_jobs import VIDEO_SUFFIXES
+from backend.app.upload_routes import EXTENSIONS
+from backend.app.video_routes import VIDEO_MIME_TYPES
 from backend.app.worker import Worker
 
+ROOT = Path(__file__).resolve().parents[1]
 
-def media_bytes(*, video=True, audio=True):
-    """1초짜리 검은 화면(160×90, 10fps)·무음(16kHz 모노 AAC) MP4 를 메모리에서 만든다."""
+
+def media_bytes(*, video=True, audio=True, container='mp4', codecs=('mpeg4', 'aac')):
+    """1초짜리 검은 화면(160×90, 10fps)·무음(16kHz 모노) 영상을 메모리에서 만든다. 기본은 MP4(MPEG-4·AAC)."""
     buffer = io.BytesIO()
-    with av.open(buffer, 'w', format='mp4') as output:
-        audio_stream = output.add_stream('aac', rate=16000) if audio else None
+    with av.open(buffer, 'w', format=container) as output:
+        audio_stream = output.add_stream(codecs[1], rate=16000) if audio else None
         if audio_stream is not None:
             audio_stream.layout = 'mono'
+            if codecs[1] == 'wmav2':           # WMA 인코더는 16kHz 에서 기본 비트레이트로 열리지 않는다
+                audio_stream.bit_rate = 32000
         if video:
-            stream = output.add_stream('mpeg4', rate=10)
+            stream = output.add_stream(codecs[0], rate=10)
             stream.width, stream.height, stream.pix_fmt = 160, 90, 'yuv420p'
             for _ in range(10):
                 frame = av.VideoFrame.from_ndarray(np.zeros((90, 160, 3), dtype=np.uint8), format='rgb24')
@@ -126,6 +134,29 @@ class MediaProbeTests(unittest.TestCase):
         # AAC 앞부분 지연(priming) 때문에 1초 fixture 의 컨테이너 길이가 조금 늘 수 있다.
         self.assertGreaterEqual(probe(paths[0]), 1)
         self.assertLess(probe(paths[0]), 1.2)
+
+    def test_wmv_upload_is_accepted_and_transcribed(self):
+        """WMV(ASF 컨테이너·WMV2·WMA2)를 등록하고 실제 디코더로 음성을 읽어 자막까지 저장한다."""
+        wmv = media_bytes(container='asf', codecs=('wmv2', 'wmav2'))
+        result = self.upload([('강의.wmv', wmv)])
+        self.assertEqual((result['accepted'], result['rejected']), (1, []))
+        job = result['batch']['jobs'][0]
+        self.assertGreaterEqual(job['duration'], 1)
+        started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={})
+        self.assertEqual(started.status_code, 200, started.text)
+        self.client.app.state.worker.queue.join()
+        self.assertEqual(self.store.job(job['id'])['state'], 'completed')
+        self.assertEqual(self.model_loads, 1)
+        # MP4 내용에 .wmv 이름을 붙이면 확장자 계열과 맞지 않아 거부한다
+        self.assertEqual(self.upload([('가짜.wmv', self.with_audio)])['accepted'], 0)
+
+    def test_supported_extension_lists_agree(self):
+        """등록·형식 확인·재생 MIME·초기화 소유 확인·파일 선택 창의 확장자 목록이 서로 같다."""
+        html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
+        accept = set(re.search(r'id="files-input" type="file" accept="([^"]+)"', html).group(1).split(','))
+        for other in (set(DEMUXER_BY_SUFFIX), set(CONTAINERS_BY_SUFFIX), set(VIDEO_MIME_TYPES),
+                      set(VIDEO_SUFFIXES), accept):
+            self.assertEqual(other, EXTENSIONS)
 
     def test_audio_only_retains_missing_video_error(self):
         result = self.upload([('audio.mp4', self.audio_only)])

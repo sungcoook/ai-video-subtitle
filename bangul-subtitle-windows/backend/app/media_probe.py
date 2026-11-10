@@ -32,12 +32,13 @@ NO_AUDIO_MESSAGE = (
 LOCAL_FILE_ONLY = {'protocol_whitelist': 'file'}
 
 # 확장자 → 여는 데 쓸 demuxer
-DEMUXER_BY_SUFFIX = {'.mp4': 'mov', '.mov': 'mov', '.mkv': 'matroska', '.webm': 'matroska', '.avi': 'avi'}
+DEMUXER_BY_SUFFIX = {'.mp4': 'mov', '.mov': 'mov', '.mkv': 'matroska', '.webm': 'matroska', '.avi': 'avi',
+                     '.wmv': 'asf'}
 # 확장자 → 허용하는 실제 컨테이너 이름(PyAV format.name 은 'mov,mp4,m4a,...' 처럼 쉼표로 이어져 온다)
 _MOV_FAMILY = {'mov', 'mp4', 'm4a', '3gp', '3g2', 'mj2'}
 _MATROSKA_FAMILY = {'matroska', 'webm'}
 CONTAINERS_BY_SUFFIX = {'.mp4': _MOV_FAMILY, '.mov': _MOV_FAMILY,
-                        '.mkv': _MATROSKA_FAMILY, '.webm': _MATROSKA_FAMILY, '.avi': {'avi'}}
+                        '.mkv': _MATROSKA_FAMILY, '.webm': _MATROSKA_FAMILY, '.avi': {'avi'}, '.wmv': {'asf'}}
 
 
 def _require_audio(container):

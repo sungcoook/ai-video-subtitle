@@ -42,7 +42,7 @@ from .upload_transfer import UploadBudget
 from .worker import Worker
 
 # 등록을 받는 영상 확장자. /api/config 로 화면에도 알려 파일 선택 창을 거른다.
-EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm'}
+EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm', '.wmv'}
 
 
 def register_upload_routes(app, *, settings, control, model_factory):

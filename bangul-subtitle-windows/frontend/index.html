@@ -88,7 +88,7 @@
     <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="영상/폴더 선택 또는 드래그 앤 드롭" aria-haspopup="menu" aria-expanded="false" aria-controls="upload-choice-menu"><svg aria-hidden="true"><use href="#i-upload"/></svg><div class="upload-copy"><strong>영상/폴더 선택</strong></div></div>
     <div id="upload-choice-menu" class="upload-choice-menu" role="menu" aria-label="등록 방식" hidden><button id="pick-video" type="button" role="menuitem"><svg aria-hidden="true"><use href="#i-video"/></svg>영상 선택</button><button id="pick-folder" type="button" role="menuitem"><svg aria-hidden="true"><use href="#i-folder"/></svg>폴더 선택</button></div>
    </div>
-   <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
+   <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.wmv" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
    <div id="upload-status" class="notice" hidden><span></span><progress max="100" value="0"></progress></div>
    <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
     <fieldset class="model-field"><legend>모델 선택 <span id="model-hint" class="model-hint" tabindex="0" aria-label="모델별 속도와 정확도 안내" aria-describedby="model-help">?</span></legend>
