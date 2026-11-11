@@ -73,18 +73,14 @@ function emptyStateText(job) {
 
 /**
  * 빈 화면 방울이 그림. 처리 중이면 타이핑 애니메이션, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다.
- * 처리 중 그림은 <picture>로, 동작 줄이기 설정이면 같은 구도의 정지 PNG를 브라우저가 고른다.
+ * 처리 중 그림은 <picture> 안의 WebP다. 동작 줄이기 설정에서도 움직인다(사용자 결정, 2026-11-11).
  */
 function emptyStateMascot(job) {
   if (job?.state === 'processing') {
     const still = appURL('/assets/images/bangwooli-typing-still.png?v=aedbd20ff838');
     const picture = node('picture', 'processing-mascot');
-    const reduced = node('source');
-    reduced.media = '(prefers-reduced-motion: reduce)';
-    reduced.srcset = still;
     const image = node('img');
-    // source를 먼저 붙여 두어야 동작 줄이기 설정에서 WebP를 먼저 받지 않는다.
-    picture.append(reduced, image);
+    picture.append(image);
     // WebP를 불러오거나 디코딩하지 못하면 정지 PNG로 한 번만 바꾼다(once라 PNG까지 실패해도 다시 바꾸지 않는다).
     image.addEventListener('error', () => { image.src = still; }, {once: true});
     image.src = appURL('/assets/images/bangwooli-typing.webp?v=64d87014b127');

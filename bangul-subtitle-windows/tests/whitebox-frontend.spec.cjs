@@ -1465,6 +1465,8 @@ for (const theme of ['light', 'dark']) {
         renderResult();
       });
       await expect(page.locator('.processing-mascot')).toBeVisible();
+      // 이 컨텍스트는 동작 줄이기다. 그래도 처리 중 방울이는 움직이는 WebP를 쓴다(사용자 결정, 2026-11-11).
+      await expect.poll(() => page.locator('.processing-mascot img').evaluate(image => image.currentSrc)).toMatch(/bangwooli-typing\.webp/);
       await page.evaluate(() => {
         state.batch.jobs[1].state = 'failed';
         state.batch.jobs[1].error = '';
