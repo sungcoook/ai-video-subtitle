@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="assets/tokens.css?v=20261101-stop"><link rel="stylesheet" href="assets/style.css?v=20261030-status"><link rel="stylesheet" href="assets/portal.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/typography.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/header.css?v=20261102-mascot">
   <link rel="stylesheet" href="assets/workspace-controls.css?v=20261101-review-wave">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261102-side">
-  <link rel="stylesheet" href="assets/video-review.css?v=20261027-hide-revisions">
+  <link rel="stylesheet" href="assets/video-review.css?v=20261111-audio">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261101-review-wave">
   <!-- 화면 스크립트: 모두 defer라 문서 순서대로 실행된다. 아래 모듈들은 app.js보다 먼저 실린다. -->
   <script src="assets/quality-analysis.js?v=20261102-side2" defer></script>
@@ -26,13 +26,13 @@
   <script src="assets/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="assets/file-waveforms.js?v=20261102-tall" defer></script>
   <script src="assets/progress-status.js?v=20261109-batch-queue" defer></script>
-  <script src="assets/video-review.js?v=20261102-side" defer></script>
+  <script src="assets/video-review.js?v=20261111-audio" defer></script>
   <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
   <!-- 작업 화면 본체: app.js(공용 상태·도구·SSE) 다음에 화면 조각을 순서대로 싣는다. 함수는 서로를 실행 시점에만 부르고,
        첫 실행 init()은 마지막 조각 downloads.js 끝에서 부른다. progress-status·video-review는 이보다 먼저 와야 한다. -->
-  <script src="assets/app.js?v=20261109-batch-queue" defer></script>
+  <script src="assets/app.js?v=20261111-audio" defer></script>
   <script src="assets/queue-view.js?v=20261109-retry-queue" defer></script>
-  <script src="assets/generation-controls.js?v=20261111-find" defer></script>
+  <script src="assets/generation-controls.js?v=20261111-audio" defer></script>
   <script src="assets/upload.js?v=20261031-split" defer></script>
   <script src="assets/transcript.js?v=20261111-find" defer></script>
   <script src="assets/find-replace.js?v=20261111-find2" defer></script>
@@ -94,7 +94,7 @@
     <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="영상/폴더 선택 또는 드래그 앤 드롭" aria-haspopup="menu" aria-expanded="false" aria-controls="upload-choice-menu"><svg aria-hidden="true"><use href="#i-upload"/></svg><div class="upload-copy"><strong>영상/폴더 선택</strong></div></div>
     <div id="upload-choice-menu" class="upload-choice-menu" role="menu" aria-label="등록 방식" hidden><button id="pick-video" type="button" role="menuitem"><svg aria-hidden="true"><use href="#i-video"/></svg>영상 선택</button><button id="pick-folder" type="button" role="menuitem"><svg aria-hidden="true"><use href="#i-folder"/></svg>폴더 선택</button></div>
    </div>
-   <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.wmv" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
+   <input id="files-input" type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.wmv,.mp3,.m4a,.wav,.flac,.ogg" hidden><input id="folder-input" type="file" multiple webkitdirectory hidden>
    <div id="upload-status" class="notice" hidden><span></span><progress max="100" value="0"></progress></div>
    <details id="upload-rejections" hidden><summary>등록 제외 파일</summary><ul></ul></details>
     <fieldset class="model-field"><legend>모델 선택 <span id="model-hint" class="model-hint" tabindex="0" aria-label="모델별 속도와 정확도 안내" aria-describedby="model-help">?</span></legend>

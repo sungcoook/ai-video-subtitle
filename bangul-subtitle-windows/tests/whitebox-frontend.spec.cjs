@@ -1314,6 +1314,21 @@ for (const theme of ['light', 'dark']) {
       // 깨진 렌더 저장 기록은 시작 시 버린다.
       expect(await page.evaluate(() => [state.render, BangulStorage.getItem('subtitle-render')])).toEqual([null, null]);
       await expect(page.locator('#ffmpeg-help')).toHaveText('마지막 저장본을 영상에 삽입합니다.');
+      // 음성 파일(audio_only)은 MP4 버튼을 끄고 이유를 보이며, 플레이어 칸에 '음성 파일' 표시를 붙인다.
+      const markAudio = value => page.evaluate(flag => {
+        state.batch.jobs.find(job => job.id === state.selected).audio_only = flag;
+        updateControls();
+        ReviewPlayer.sync();
+      }, value);
+      await markAudio(true);
+      await expect(page.locator('#download-mp4')).toBeDisabled();
+      await expect(page.locator('#ffmpeg-help')).toHaveText('음성 파일은 화면이 없어 자막 입힌 MP4를 만들 수 없습니다.');
+      await expect(page.locator('.review-media')).toHaveClass(/audio-only/);
+      expect(await page.locator('.review-media').evaluate(node => getComputedStyle(node, '::before').content)).toContain('음성 파일');
+      await markAudio(false);
+      await expect(page.locator('#download-mp4')).toBeEnabled();
+      await expect(page.locator('#ffmpeg-help')).toHaveText('마지막 저장본을 영상에 삽입합니다.');
+      await expect(page.locator('.review-media')).not.toHaveClass(/audio-only/);
       // 편집 중에는 렌더를 막는다.
       await page.locator('#edit').click();
       await page.evaluate(() => renderMp4());

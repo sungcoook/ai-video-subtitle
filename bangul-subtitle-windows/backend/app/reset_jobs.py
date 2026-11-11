@@ -53,7 +53,7 @@ from .upload_storage import validate_upload_name
 
 # 업로드 영상으로 인정하는 확장자. upload_routes.EXTENSIONS·media_probe 의 목록과 같아야 한다
 # (그쪽은 다른 영역 담당이라 여기서 import 로 묶지 않았다. test_media_probe 가 목록 일치를 검사한다).
-VIDEO_SUFFIXES = ('.mp4', '.mov', '.mkv', '.avi', '.webm', '.wmv')
+VIDEO_SUFFIXES = ('.mp4', '.mov', '.mkv', '.avi', '.webm', '.wmv', '.mp3', '.m4a', '.wav', '.flac', '.ogg')
 RENDER_ID = re.compile(r'[a-f0-9]{32}')        # 렌더·ZIP 작업 폴더 이름(uuid4().hex)
 BUSY_JOB_STATES = ('queued', 'processing', 'stop_requested')
 DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals',

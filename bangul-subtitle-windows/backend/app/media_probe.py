@@ -2,7 +2,7 @@
 media_probe.py - 영상 컨테이너를 열어 확장자·영상/오디오 스트림·길이를 확인한다.
 
 전체 흐름에서의 위치:
-  업로드 등록(main → probe)      : 받아들일 영상인지 판정하고 길이(초)를 jobs.duration 에 저장한다.
+  업로드 등록(main → probe)      : 받아들일 영상·음성 파일인지 판정하고 길이(초)를 jobs.duration 에 저장한다.
   추론 시작·재시도(Worker._process_job → require_audio_track): 모델을 불러오기 전에 오디오 트랙을 다시 확인한다.
   실패하면 DomainError 의 한글 문구가 업로드 결과·작업 오류로 화면에 나타난다.
 
@@ -31,14 +31,25 @@ NO_AUDIO_MESSAGE = (
 
 LOCAL_FILE_ONLY = {'protocol_whitelist': 'file'}
 
+# 영상 스트림 없이 받는 음성 파일 확장자. 화면이 없으므로 자막 입힌 MP4 는 만들지 않는다(store.public_job 의 audio_only).
+AUDIO_SUFFIXES = {'.mp3', '.m4a', '.wav', '.flac', '.ogg'}
 # 확장자 → 여는 데 쓸 demuxer
 DEMUXER_BY_SUFFIX = {'.mp4': 'mov', '.mov': 'mov', '.mkv': 'matroska', '.webm': 'matroska', '.avi': 'avi',
-                     '.wmv': 'asf'}
+                     '.wmv': 'asf', '.mp3': 'mp3', '.m4a': 'mov', '.wav': 'wav', '.flac': 'flac', '.ogg': 'ogg'}
 # 확장자 → 허용하는 실제 컨테이너 이름(PyAV format.name 은 'mov,mp4,m4a,...' 처럼 쉼표로 이어져 온다)
 _MOV_FAMILY = {'mov', 'mp4', 'm4a', '3gp', '3g2', 'mj2'}
 _MATROSKA_FAMILY = {'matroska', 'webm'}
 CONTAINERS_BY_SUFFIX = {'.mp4': _MOV_FAMILY, '.mov': _MOV_FAMILY,
-                        '.mkv': _MATROSKA_FAMILY, '.webm': _MATROSKA_FAMILY, '.avi': {'avi'}, '.wmv': {'asf'}}
+                        '.mkv': _MATROSKA_FAMILY, '.webm': _MATROSKA_FAMILY, '.avi': {'avi'}, '.wmv': {'asf'},
+                        '.mp3': {'mp3'}, '.m4a': _MOV_FAMILY, '.wav': {'wav'}, '.flac': {'flac'}, '.ogg': {'ogg'}}
+
+
+AUDIO_RENDER_MESSAGE = '음성 파일은 화면이 없어 자막 입힌 MP4를 만들 수 없습니다.'
+
+
+def is_audio_only(name):
+    """등록 이름의 확장자로 음성 파일인지 본다(등록 때 probe 가 같은 기준으로 영상 스트림 요구를 뺐다)."""
+    return Path(name).suffix.lower() in AUDIO_SUFFIXES
 
 
 def _require_audio(container):
@@ -64,10 +75,11 @@ def require_audio_track(path):
 
 
 def probe(path):
-    """업로드한 영상이 지원 형식인지 확인하고 길이(초, float)를 돌려준다.
+    """업로드한 영상·음성 파일이 지원 형식인지 확인하고 길이(초, float)를 돌려준다.
 
     호출: main 업로드 라우트(테스트가 main.probe 를 patch 한다)
-    길이: 컨테이너 길이를 먼저 쓰고, 없으면 첫 영상 스트림 길이를 쓴다. 0 이하·무한이면 거부한다.
+    스트림: 영상 확장자는 영상 스트림이 있어야 하고, 음성 확장자(AUDIO_SUFFIXES)는 오디오만 있으면 된다.
+    길이: 컨테이너 길이를 먼저 쓰고, 없으면 첫 영상 스트림(음성 파일은 첫 오디오 스트림) 길이를 쓴다. 0 이하·무한이면 거부한다.
     """
     try:
         suffix = Path(path).suffix.lower()
@@ -77,13 +89,13 @@ def probe(path):
         with av.open(str(path), format=demuxer, options=LOCAL_FILE_ONLY) as container:
             if not set(container.format.name.split(',')) & CONTAINERS_BY_SUFFIX.get(suffix, set()):
                 raise DomainError('확장자와 실제 영상 컨테이너가 일치하지 않습니다.')
-            if not container.streams.video:
-                raise DomainError('영상 스트림이 없는 파일입니다.')
+            if not container.streams.video and suffix not in AUDIO_SUFFIXES:
+                raise DomainError('영상 스트림이 없는 파일입니다. 소리만 든 파일은 MP3·M4A 등 음성 확장자로 올려주세요.')
             _require_audio(container)
             duration = container.duration / av.time_base if container.duration else 0
             if duration <= 0:
-                video = container.streams.video[0]
-                duration = float(video.duration * video.time_base) if video.duration else 0
+                stream = (container.streams.video or container.streams.audio)[0]
+                duration = float(stream.duration * stream.time_base) if stream.duration else 0
             if not math.isfinite(duration) or duration <= 0:
                 raise DomainError('영상 길이를 확인할 수 없습니다.')
             return duration

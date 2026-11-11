@@ -1,7 +1,7 @@
 """영상 검사(media_probe.probe)의 분기를 통제된 컨테이너 메타데이터로 고정한다. 사용자 파일은 쓰지 않는다.
 
 업로드 단계에서 확장자·컨테이너 형식 불일치·영상/오디오 스트림 없음·길이 없음/음수/NaN·열기 실패를
-각각 알맞은 한국어 오류로 거부하고, 컨테이너 길이가 없으면 영상 스트림 길이로 대신하는지 본다.
+각각 알맞은 한국어 오류로 거부하고, 컨테이너 길이가 없으면 영상 스트림(음성 파일은 오디오 스트림) 길이로 대신하는지 본다.
 가짜 객체: container() 가 PyAV 컨테이너(format.name, duration[마이크로초], streams.video/audio)를 흉내 내고,
 av.open 은 그 값을 그대로 돌려주는 nullcontext 로 바꾼다.
 """
@@ -40,6 +40,14 @@ class MediaProbeBasisTests(unittest.TestCase):
         for duration in (None, -1):
             with self.subTest(duration=duration):
                 self.assertEqual(self.read(container(duration=duration)), 5)
+
+    def test_audio_file_needs_no_video_and_uses_audio_duration(self):
+        value = container(format_name='mp3', video=False, duration=None)
+        value.streams.audio = [SimpleNamespace(duration=30, time_base=.1)]
+        self.assertEqual(self.read(value, 'lecture.mp3'), 3)
+        # 영상 확장자는 여전히 영상 스트림이 있어야 한다
+        with self.assertRaisesRegex(DomainError, '영상 스트림이 없는'):
+            self.read(container(video=False))
 
     def test_missing_both_durations(self):
         with self.assertRaisesRegex(DomainError, '영상 길이'):

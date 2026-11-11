@@ -198,7 +198,13 @@ function updateControls() {
 
   // ── 다운로드 ──
   $('download-toggle').disabled = !ready || blocked;
-  $('download-mp4').disabled = !state.config?.ffmpeg.available || state.render?.pending || state.editing;
+  // 음성 파일은 화면이 없어 MP4를 만들지 않는다(서버 store.create_render 도 409로 막는다).
+  const audioOnly = Boolean(state.batch?.jobs[index]?.audio_only);
+  $('download-mp4').disabled = !state.config?.ffmpeg.available || audioOnly || state.render?.pending || state.editing;
+  if (state.config) {
+    $('ffmpeg-help').textContent = audioOnly ? '음성 파일은 화면이 없어 자막 입힌 MP4를 만들 수 없습니다.'
+      : state.config.ffmpeg.available ? '마지막 저장본을 영상에 삽입합니다.' : state.config.ffmpeg.reason;
+  }
   $('download-version').textContent = dirty() ? '미저장 변경은 제외 · 마지막 저장본 다운로드' : '모든 형식은 마지막 저장본 기준';
   for (const format of DOWNLOAD_FORMATS) $('download-' + format).disabled = !ready || blocked;
   $('smi-encoding').disabled = !ready || blocked;

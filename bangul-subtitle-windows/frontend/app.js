@@ -439,7 +439,6 @@ async function init() {
   try {
     state.config = await api('/api/config');
     setConnected(true);
-    $('ffmpeg-help').textContent = state.config.ffmpeg.available ? '마지막 저장본을 영상에 삽입합니다.' : state.config.ffmpeg.reason;
     await refreshHistory();
     let batchId = window.BangulStorage.getItem('subtitle-batch');
     if (!state.batches.some(batch => batch.id === batchId)) batchId = state.batches[0]?.id;

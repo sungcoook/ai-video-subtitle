@@ -40,6 +40,7 @@ from .config import MODEL_REPOS
 from .errors import DomainError, JobStopped
 from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link
 from .history import ensure_batch_visible, ensure_job_visible
+from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
 from .store_schema import migrate
@@ -381,9 +382,11 @@ class Store:
         return item
 
     def public_job(self, job):
-        """화면에 보낼 영상 사전. 서버 파일 경로(path)와 원본 해시(digest)는 뺀다."""
-        return self._with_model_metadata({key: value for key, value in job.items()
-                                          if key not in ('path', 'digest')})
+        """화면에 보낼 영상 사전. 서버 파일 경로(path)와 원본 해시(digest)는 빼고, 음성 파일 여부(audio_only)를 더한다."""
+        public = {key: value for key, value in job.items() if key not in ('path', 'digest')}
+        if 'name' in job:
+            public['audio_only'] = is_audio_only(job['name'])
+        return self._with_model_metadata(public)
 
     def job(self, job_id):
         """영상 행 전체(내부용, path 포함). 없으면 404."""
@@ -885,6 +888,8 @@ class Store:
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] != 'completed' or revision != job['revision']:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
+            if is_audio_only(job['name']):
+                raise DomainError(AUDIO_RENDER_MESSAGE, 409)
             if _is_resetting(db, job['batch_id']):
                 raise DomainError('작업 초기화 중에는 렌더링할 수 없습니다.', 409)
             existing = db.execute(f'SELECT * FROM renders WHERE job_id=? AND revision=? '

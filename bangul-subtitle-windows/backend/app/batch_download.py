@@ -40,6 +40,7 @@ from .download_names import download_filename
 from .errors import DomainError
 from .file_safety import MIB
 from .history import ensure_batch_visible
+from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
 from .subtitle_exports import export_text
 
 FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'analysis')
@@ -154,6 +155,9 @@ class BatchDownloads:
             job['segment_count'] = len(current_segments(db, job['id']))
             if job['state'] != 'completed' or not job['segment_count']:
                 excluded.append(_excluded(job, REASONS.get(job['state'], '인식된 자막 결과 없음')))
+                continue
+            if fmt == 'mp4' and is_audio_only(job['name']):
+                excluded.append(_excluded(job, AUDIO_RENDER_MESSAGE))
                 continue
             if fmt == 'analysis':
                 reason = self._attach_analysis(db, job)

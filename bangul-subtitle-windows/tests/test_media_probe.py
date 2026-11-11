@@ -24,7 +24,8 @@ from fastapi.testclient import TestClient
 from backend.app.checkpoints import Checkpoints
 from backend.app.config import Settings
 from backend.app.main import create_app
-from backend.app.media_probe import CONTAINERS_BY_SUFFIX, DEMUXER_BY_SUFFIX, NO_AUDIO_MESSAGE, probe
+from backend.app.media_probe import (AUDIO_RENDER_MESSAGE, CONTAINERS_BY_SUFFIX, DEMUXER_BY_SUFFIX, NO_AUDIO_MESSAGE,
+                                     probe)
 from backend.app.reset_jobs import VIDEO_SUFFIXES
 from backend.app.upload_routes import EXTENSIONS
 from backend.app.video_routes import VIDEO_MIME_TYPES
@@ -161,7 +162,47 @@ class MediaProbeTests(unittest.TestCase):
     def test_audio_only_retains_missing_video_error(self):
         result = self.upload([('audio.mp4', self.audio_only)])
         self.assertEqual(result['accepted'], 0)
-        self.assertEqual(result['rejected'][0]['reason'], '영상 스트림이 없는 파일입니다.')
+        self.assertTrue(result['rejected'][0]['reason'].startswith('영상 스트림이 없는 파일입니다.'))
+
+    def test_audio_files_are_accepted_without_video_and_never_rendered(self):
+        """MP3·M4A·WAV·FLAC·OGG 음성 파일은 영상 스트림 없이 등록하고, 자막 입힌 MP4 는 만들지 않는다."""
+        samples = {'강의.mp3': ('mp3', 'libmp3lame'), '강의.m4a': ('ipod', 'aac'), '강의.wav': ('wav', 'pcm_s16le'),
+                   '강의.flac': ('flac', 'flac'), '강의.ogg': ('ogg', 'libopus')}
+        files = [(name, media_bytes(video=False, container=fmt, codecs=(None, codec)))
+                 for name, (fmt, codec) in samples.items()]
+        result = self.upload(files)
+        self.assertEqual((result['accepted'], result['rejected']), (5, []))
+        jobs = result['batch']['jobs']
+        self.assertEqual({job['name'] for job in jobs}, set(samples))
+        for job in jobs:
+            with self.subTest(name=job['name']):
+                self.assertTrue(job['audio_only'])
+                self.assertGreaterEqual(job['duration'], .9)
+                self.assertLess(job['duration'], 1.2)
+        # 영상 파일은 audio_only 가 거짓이다
+        self.assertFalse(self.upload([('영상.mp4', self.with_audio)])['batch']['jobs'][0]['audio_only'])
+        # MP4 내용에 .mp3 이름을 붙이면 확장자 계열과 맞지 않아 거부한다
+        self.assertEqual(self.upload([('가짜.mp3', self.with_audio)])['accepted'], 0)
+
+        mp3 = next(job for job in jobs if job['name'] == '강의.mp3')
+        with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
+            started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={})
+            self.assertEqual(started.status_code, 200, started.text)
+            self.client.app.state.worker.queue.join()
+        for job in self.store.batch(result['batch']['id'])['jobs']:
+            with self.subTest(transcribed=job['name']):
+                self.assertEqual(job['state'], 'completed', job['error'])
+        source = self.client.get(f"/api/videos/{mp3['id']}/source", headers=self.headers)
+        self.assertEqual((source.status_code, source.headers['content-type']), (200, 'audio/mpeg'))
+        self.client.app.state.ffmpeg = {'available': True, 'reason': ''}
+        revision = self.store.job(mp3['id'])['revision']
+        render = self.client.post(f"/api/videos/{mp3['id']}/render", headers=self.headers, json={'revision': revision})
+        self.assertEqual(render.status_code, 409, render.text)
+        self.assertIn('음성 파일', render.text)
+        # 일괄 MP4 ZIP 계획에서도 음성 파일은 이유와 함께 빠진다
+        plan = self.client.app.state.batch_downloads.plan(result['batch']['id'], 'mp4')
+        self.assertEqual(plan['available'], 0)
+        self.assertEqual({item['reason'] for item in plan['excluded']}, {AUDIO_RENDER_MESSAGE})
 
     def test_folder_upload_preserves_independent_relative_paths(self):
         response = self.client.post(

@@ -334,6 +334,8 @@
     const job = state.batch?.jobs.find(item => item.id === state.selected);
     el('review-player').hidden = !job;
     el('player-toggle').disabled = !job;
+    // 음성 파일은 같은 <video> 로 재생하되 빈 화면 가운데에 '음성 파일' 표시를 둔다(video-review.css).
+    video.parentElement.classList.toggle('audio-only', Boolean(job?.audio_only));
     // 선택 영상의 파형: 같은 영상이어도 상태(처리 중 → 완료)가 바뀌면 칠하는 방식이 바뀐다.
     window.FileWaveforms?.review(job || null, video);
     if ((job?.id || null) === jobId) return;
