@@ -602,3 +602,147 @@ for (const theme of ['light', 'dark']) test(`actual edit controls preserve sourc
     stopServer(server);
   }
 });
+for (const theme of ['light', 'dark']) test(`find and replace changes only the chosen places in the draft (${theme})`, async () => {
+  // 찾아 바꾸기(find-replace.js): 수정 모드에서만 열리고, 한 곳 바꾸기·체크한 곳만 모두 바꾸기·실행 취소가
+  // 초안(state.draft)에만 들어가며, '변경 저장'의 PUT 본문 changes 로 그대로 저장되는지 고정한다.
+  const out = path.join(root, '.state/whitebox-editor');
+  fs.mkdirSync(out, {
+    recursive: true
+  });
+  const server = await startServer({
+    script: 'run_review_browser.py',
+    dir: fs.mkdtempSync(path.join(out, 'find-')),
+    polls: 300
+  });
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch({
+      channel: 'chrome',
+      headless: true
+    });
+    const page = await browser.newPage({
+      viewport: {
+        width: 1440,
+        height: 900
+      }
+    });
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.route('**/api/videos/*/review', r => r.fulfill({
+      json: {
+        dictionary_version: 'qa',
+        items: r.request().postDataJSON().segments.map(s => ({
+          ...s,
+          issues: []
+        }))
+      }
+    }));
+    await page.route('**/api/videos/*/dictionary-candidates', r => r.fulfill({
+      json: {
+        dictionary_version: 'qa',
+        omitted: 0,
+        candidates: []
+      }
+    }));
+    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await page.goto(server.url);
+    await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
+    const bar = page.locator('#find-replace'),
+      open = page.locator('#find-replace-open'),
+      count = page.locator('#find-count'),
+      boxes = page.locator('#subtitle-rows .segment textarea');
+    await expect(open).toBeHidden();
+    await page.locator('#edit').click();
+    await expect(open).toBeVisible();
+    await boxes.nth(1).fill('용수땜에 물을 채웁니다.');
+    await boxes.nth(3).fill('땜처럼 막고 땜 위로 걷습니다.');
+    await boxes.nth(6).fill('배관 땜질을 합니다.');
+    await boxes.nth(6).press('Control+h');
+    await expect(bar).toBeVisible();
+    await expect(page.locator('#find-text')).toBeFocused();
+    await page.locator('#find-text').fill('땜');
+    await page.locator('#replace-text').fill('댐');
+    await expect(count).toHaveText('1/4');
+    await expect(page.locator('.segment.find-match')).toHaveCount(3);
+    const second = await page.evaluate(() => state.result.segments[1].id);
+    await expect(page.locator('.segment.find-current')).toHaveAttribute('data-segment', second);
+    await page.locator('#find-text').press('Enter');
+    await expect(count).toHaveText('2/4');
+    await page.locator('#replace-one').click();
+    await expect(boxes.nth(3)).toHaveValue('댐처럼 막고 땜 위로 걷습니다.');
+    await expect(count).toHaveText('2/3');
+    await page.screenshot({
+      path: path.join(out, theme + '-find-bar.png')
+    });
+    // 모두 바꾸기: 세 곳 중 '땜질'은 체크를 풀고 두 곳만 바꾼다.
+    await page.locator('#replace-all').click();
+    const dialog = page.locator('.find-replace-dialog');
+    await expect(dialog.locator('.find-item')).toHaveCount(3);
+    await expect(dialog.getByRole('button', {
+      name: '선택한 3곳 바꾸기'
+    })).toBeVisible();
+    await page.screenshot({
+      path: path.join(out, theme + '-find-dialog.png')
+    });
+    await dialog.locator('.find-item').filter({
+      hasText: '땜질'
+    }).locator('input').uncheck();
+    await dialog.getByRole('button', {
+      name: '선택한 2곳 바꾸기'
+    }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(boxes.nth(1)).toHaveValue('용수댐에 물을 채웁니다.');
+    await expect(boxes.nth(3)).toHaveValue('댐처럼 막고 댐 위로 걷습니다.');
+    await expect(boxes.nth(6)).toHaveValue('배관 땜질을 합니다.');
+    await expect(count).toHaveText('1/1');
+    await expect(page.locator('#toast')).toContainText('2곳을 바꿨습니다');
+    // 실행 취소는 마지막 모두 바꾸기만 되돌린다(한 곳 바꾸기는 남는다).
+    await page.locator('#replace-undo').click();
+    await expect(boxes.nth(1)).toHaveValue('용수땜에 물을 채웁니다.');
+    await expect(boxes.nth(3)).toHaveValue('댐처럼 막고 땜 위로 걷습니다.');
+    await expect(page.locator('#replace-undo')).toBeDisabled();
+    await page.locator('#replace-all').click();
+    await dialog.locator('.find-item').filter({
+      hasText: '땜질'
+    }).locator('input').uncheck();
+    await dialog.getByRole('button', {
+      name: '선택한 2곳 바꾸기'
+    }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.locator('#find-text').press('Escape');
+    await expect(bar).toBeHidden();
+    await expect(page.locator('.segment.find-match')).toHaveCount(0);
+    await expect(open).toBeFocused();
+    // 좁은 화면에서도 막대가 가로로 넘치지 않는다.
+    await open.click();
+    await page.setViewportSize({
+      width: 390,
+      height: 844
+    });
+    expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth + 1)).toBe(true);
+    await page.screenshot({
+      path: path.join(out, theme + '-find-narrow.png')
+    });
+    await page.setViewportSize({
+      width: 1440,
+      height: 900
+    });
+    const bodies = [];
+    page.on('request', request => {
+      if (request.method() === 'PUT') bodies.push(request.postDataJSON());
+    });
+    await page.locator('#save').click();
+    await page.waitForFunction(() => !state.busy && !state.editing);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].changes.map(change => change.text)).toEqual(['용수댐에 물을 채웁니다.', '댐처럼 막고 댐 위로 걷습니다.', '배관 땜질을 합니다.']);
+    await expect(bar).toBeHidden();
+    await expect(open).toBeHidden();
+    // 수정 모드가 아니면 Ctrl+F 를 가로채지 않는다.
+    await page.locator('#subtitle-body').press('Control+f');
+    await expect(bar).toBeHidden();
+    expect(errors).toEqual([]);
+  } finally {
+    if (browser) await browser.close();
+    stopServer(server);
+  }
+});

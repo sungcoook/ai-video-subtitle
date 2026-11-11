@@ -118,6 +118,7 @@ function editableSegment(content, segment, index) {
     window.SegmentEditor?.changed();
     updateControls();
     ReviewPlayer.draftChanged();
+    window.FindReplace?.refresh();
   };
   content.append(window.KoreanReview ? KoreanReview.attach(input, segment) : input);
   content.append(node('div', 'edit-segment-time', `${timecode(segment.start).replace(',','.')} ~ ${timecode(segment.end).replace(',','.')}`));
@@ -189,6 +190,7 @@ function renderResult() {
   window.KoreanReview?.sync();
   window.DictionaryLearning?.sync();
   window.SegmentEditor?.refresh();
+  window.FindReplace?.refresh();
   window.SubtitleInputSize?.fitAll();
 }
 

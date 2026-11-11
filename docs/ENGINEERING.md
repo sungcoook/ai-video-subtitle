@@ -340,6 +340,16 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 목차가 준비되지 않았거나 갱신 필요면 입력칸 없이 상태만 보인다. 전체 요약이 준비되지 않았으면 요약 입력칸만 없다. 구간 나누기·합치기·시간 수정을 하면 목차가 낡으므로 입력칸을 숨기고 목차·요약 초안은 보내지 않는다.
   - `변경 저장`은 ① 자막이 바뀌었으면 `PUT …/subtitles` ② 목차·요약이 바뀌었으면 `PUT …/overview` 순서로 보낸다. ②가 실패하면 ①은 저장된 채로 수정 모드와 목차·요약 초안을 남기고 오류를 알린다. `취소`는 두 초안을 모두 버린다.
   - 문구만 고친 자막 초안이 있어도 목차·요약 칸에 '미저장 수정은 반영되지 않습니다' 안내나 '저장본 기준' 배지를 띄우지 않는다(저장해도 결과가 낡지 않기 때문).
+- **찾아 바꾸기(2026-11-11, 사용자 지시, `find-replace.js`):** 강의에 자주 나오는 낱말을 인식이 계속 틀리게 적을 때(예: '댐'→'땜') 영상 한 개의 자막을 VS Code처럼 한 번에 고친다.
+  - 열기: 수정 모드에서만 아래 막대에 `찾아 바꾸기` 버튼이 보이고, Ctrl+F·Ctrl+H로도 연다. 수정 모드가 아니면 브라우저 기본 찾기를 가로채지 않는다. 한글 자판에서도 같도록 `event.code`로 본다.
+  - 막대: 자막 목록 위에 고정(sticky)된다. 구성은 찾을 말·바꿀 말·`N/M` 개수·이전·다음·`바꾸기`·`모두 바꾸기`·`실행 취소`·닫기다. 찾은 말이 있는 행은 왼쪽 주황 선이고, 지금 위치의 행은 선택 면과 파란 선이며 화면 가운데로 옮긴다. 찾을 말 칸의 Enter는 다음, Shift+Enter는 이전, 바꿀 말 칸의 Enter는 바꾸기, Esc는 닫기다. 한글 조합 중의 Enter는 무시한다.
+  - 찾기: 지금 초안(`state.draft`, 없으면 저장본)을 글자 그대로 찾는다. 정규식으로 해석하지 않고, 겹치지 않게 왼쪽부터 찾는다(`replaceAll`과 같은 규칙).
+  - `바꾸기`: 지금 위치 한 곳을 입력칸의 글자 입력 명령(`execCommand('insertText')`)으로 바꾼다. 맞춤법 제안 적용과 같은 방식이라 입력칸의 Ctrl+Z가 살아 있다.
+  - `모두 바꾸기`(사용자 확정: 바로 바꾸지 않고 목록 확인): 찾은 곳마다 체크박스(기본 체크)·시각·앞뒤 18자 문맥을 보인다. '땜질'처럼 바꾸면 안 되는 곳은 체크를 풀고 `선택한 N곳 바꾸기`를 누른다. 창을 연 뒤 대상 문구나 구간 구조가 바뀌었으면 적용하지 않고 다시 확인하게 한다.
+  - 결과는 초안에만 들어간다. 저장은 기존 `변경 저장`(`PUT …/subtitles`의 `changes`)이 하고, 서버 API는 바꾸지 않았다. 바꾼 뒤 빈 자막이 되거나 1만 자를 넘는 자막은 서버가 거부하므로 바꾸지 않고 개수를 알린다.
+  - `실행 취소`: 마지막 '모두 바꾸기'만 되돌린다. 그 사이 병합·분할 등으로 구간 목록이 바뀌었으면 꺼진다. 수정 모드를 끝내면 막대를 닫고 기록을 버린다.
+  - 저장 뒤 사전 학습 후보는 기존 규칙 그대로다. 예를 들어 2글자 이상인 '용수땜→용수댐'은 후보가 되고, 한 글자 '땜→댐'은 되지 않는다.
+  - 한계: 정규식·대소문자·낱말 단위 옵션이 없다. 바꾸는 범위는 지금 열린 영상 한 개다. 인식 단계는 고치지 않아서 다음 영상도 같은 오류가 나온다(인식 단계 보정은 별도 검증이 필요한 후속 과제).
 - **목차 제목 배치:**
   - 목차의 `owned_segment_ids` 첫 ID에 해당하는 자막 앞에 제목을 넣는다.
   - 저장하지 않은 구간·시간 변경이 있으면 목차 이동을 잠근다.
@@ -472,7 +482,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 | 종류 | 명령 |
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
-| Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs` |
+| Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs tests/test_find_replace.cjs` |
 | 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
 | 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 | 실제 모델 통합(수동) | `tests`에서 `BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>`. 실제 진입점(`run_windows.py --serve`)과 Whisper·Harrier·Qwen으로 전체 처리, 자막만 생성, 일시중지·재시작, 구간 다시 인식, Small·Medium, 파형 미리 만들기, 작업 중단을 확인한다. 약 15~20분이고, 도는 동안 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다 |
@@ -484,6 +494,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-11, 수정 모드 찾아 바꾸기를 더한 뒤):** 새 Node 단위 `test_find_replace.cjs` 4개(글자 그대로·겹치지 않는 찾기, 고른 위치만 바꾸기, 서버가 거부할 문구 거르기)와 Playwright `whitebox-editor`의 "find and replace…" 라이트·다크 2개(Ctrl+H로 열기, 개수·현재 행, 한 곳 바꾸기, 모두 바꾸기에서 '땜질' 체크 해제, 실행 취소, Esc 닫기, 390px 넘침 없음, `변경 저장` PUT `changes`, 수정 모드 밖 Ctrl+F 미가로채기)를 더했다. Playwright 검사는 기능 마크업을 뺀 화면에서 실패함을 확인했다. 첫 전체 실행에서 `editor-density` 390px가 실패했다(새 버튼 때문에 아래 막대 2열 격자가 한 줄 늘어 자막 행 3→2). 수정 모드에서 아이콘 열을 더하는 `.actions.with-find`로 고친 뒤 통과했다. ruff 통과, Python unittest 737개 통과(skipped 3, 백엔드 변경 없음), Node 단위 10개 통과. Playwright 84개 중 82 통과, `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. **미실행:** 실제 강의 영상(수천 행)에서의 반응 속도, 사용자 서버에서 손으로 써 보는 확인.
 - **관측 (2026-11-10, WMV 등록을 더한 뒤):** `test_media_probe`의 `test_wmv_upload_is_accepted_and_transcribed`(PyAV로 합성한 1초 WMV(ASF·WMV2·WMA2)를 올려 등록·길이 확인·실제 디코더로 음성 인식·자막 저장까지 `completed`, MP4 내용에 `.wmv` 이름을 붙이면 거부)는 수정 전 코드에서 실패하고 수정 뒤 통과했다. `test_supported_extension_lists_agree`는 다섯 확장자 목록의 일치를 고정한다. ruff 통과, Python unittest 737개 통과(skipped 3), Node 단위 6개 통과. Playwright 82개 중 80 통과, `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. **미실행:** 실제 WMV 파일(VC-1·WMA Pro 등 다른 코덱)과 실제 모델로의 처리, Chrome 화면에서 WMV를 골라 올리는 확인, WMV로 자막 입힌 MP4 만들기(FFmpeg 없음).
 - **관측 (2026-11-09, 실패 영상 재시도를 대기열에 넣은 뒤):** 새 검사 4개(`test_whitebox_core_store` 끝난 묶음은 맨 뒤·같은 묶음은 자리 유지, `finish_batch(keep_queued=True)`, `test_video_workflow` 같은 묶음 처리 중 재시도가 남은 영상 뒤에 처리되고 `completed`, 끝난 묶음 재시도가 앞 묶음 뒤에 처리)는 수정 전 코드에서 모두 실패(409)하고 수정 뒤 통과했다. `test_retry_guards`의 '처리 중이면 409'는 '일시중지 정리 중이면 409'로 바꿨다. `test_worker_pipeline_contract`의 `finish_batch` 대역이 새 인자를 받지 못해 첫 전체 실행에서 3개가 오류였고, 인자를 넘기게 고친 뒤(기록 순서는 그대로) 통과했다. ruff 통과, Python unittest 734개 통과(skipped 3), Node 단위 6개 통과. Playwright 82개 중 80 통과(`generation-state`에 처리 중 버튼 켜짐·일시중지 정리 중·초기화 중 꺼짐 검사), `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. **미실행:** 실제 모델로 실패 영상을 다른 작업 처리 중에 재시도하는 통합 테스트, 실제 서버에서 손으로 눌러 보는 확인.
 - **관측 (2026-11-09, 대기열 결함 네 가지를 고친 뒤):** 전체 점검에서 찾은 대기열 결함(휴지통의 대기 묶음이 Worker를 `fault`로 멈춤, 큐 항목 순서가 시작 순서를 앞지름, 재시작 체크포인트 검사 누락, 다른 작업 처리 중 켜진 재시도 버튼)을 고쳤다. 재시도 버튼은 같은 날 다음 관측의 재시도 대기열로 바뀌었다. 새 검사 4개(`test_video_workflow` 시작 순서·휴지통, `test_checkpoint_routes` started가 지워진 재시작, `test_whitebox_core_store` `retry_blocked`)는 수정 전 코드에서 모두 실패하고 수정 뒤 통과함을 확인했다. 기존 `test_whitebox_core_worker` 2개는 '항목 ID의 묶음을 처리'를 고정하고 있어 '시작 순서로 처리·실패한 묶음만 복구'로 바꿨다. ruff 통과, Python unittest 730개 통과(skipped 3), Node 단위 6개 통과. Playwright 82개 중 80 통과(`generation-state`에 `retry_blocked` 버튼 검사 추가), `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. **미실행:** 실제 모델로 두 작업을 이어 처리하는 통합 테스트, 실제 서버에서 휴지통·재시작 순서를 손으로 밟아 보는 확인.

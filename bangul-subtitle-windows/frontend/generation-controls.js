@@ -194,6 +194,7 @@ function updateControls() {
   $('compare').disabled = !ready || blocked;
   $('save').disabled = !dirty() || state.busy;
   $('cancel').disabled = state.busy;
+  window.FindReplace?.sync();   // 찾아 바꾸기 버튼·막대(수정 모드가 끝나면 닫는다)
 
   // ── 다운로드 ──
   $('download-toggle').disabled = !ready || blocked;
