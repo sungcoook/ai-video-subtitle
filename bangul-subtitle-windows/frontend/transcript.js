@@ -71,18 +71,32 @@ function emptyStateText(job) {
   return {title, text};
 }
 
-/** 빈 화면 방울이 그림. 처리 중이면 일하는 모습, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다. */
+/**
+ * 빈 화면 방울이 그림. 처리 중이면 타이핑 애니메이션, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다.
+ * 처리 중 그림은 <picture>로, 동작 줄이기 설정이면 같은 구도의 정지 PNG를 브라우저가 고른다.
+ */
 function emptyStateMascot(job) {
-  const pictures = {
-    processing: ['bangwooli_working.png?v=c17a20eb', '노트북으로 일하는 방울이'],
-    stop_requested: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이'],
-    stopped: ['bangwooli_resting.png?v=20261031', '노트북과 커피로 쉬고 있는 방울이']
-  };
-  const picture = pictures[job?.state];
-  if (!picture) return null;
+  if (job?.state === 'processing') {
+    const still = appURL('/assets/images/bangwooli-typing-still.png?v=a6648185dd71');
+    const picture = node('picture', 'processing-mascot');
+    const reduced = node('source');
+    reduced.media = '(prefers-reduced-motion: reduce)';
+    reduced.srcset = still;
+    const image = node('img');
+    // source를 먼저 붙여 두어야 동작 줄이기 설정에서 WebP를 먼저 받지 않는다.
+    picture.append(reduced, image);
+    // WebP를 불러오거나 디코딩하지 못하면 정지 PNG로 한 번만 바꾼다(once라 PNG까지 실패해도 다시 바꾸지 않는다).
+    image.addEventListener('error', () => { image.src = still; }, {once: true});
+    image.src = appURL('/assets/images/bangwooli-typing.webp?v=eaa018d0d623');
+    image.alt = '노트북으로 일하는 방울이';
+    image.width = 180;
+    image.height = 180;
+    return picture;
+  }
+  if (job?.state !== 'stop_requested' && job?.state !== 'stopped') return null;
   const image = node('img', 'processing-mascot');
-  image.src = appURL('/assets/images/' + picture[0]);
-  image.alt = picture[1];
+  image.src = appURL('/assets/images/bangwooli_resting.png?v=20261031');
+  image.alt = '노트북과 커피로 쉬고 있는 방울이';
   image.width = 180;
   image.height = 180;
   return image;

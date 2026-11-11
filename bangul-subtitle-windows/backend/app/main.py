@@ -81,6 +81,7 @@ STATIC_MIME_TYPES = {
     '.woff2': 'font/woff2',
     '.png':   'image/png',
     '.svg':   'image/svg+xml',
+    '.webp':  'image/webp',
 }
 
 
