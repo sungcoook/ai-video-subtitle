@@ -82,6 +82,7 @@ ADDED_COLUMNS = {
         'segmentation_mode':  "TEXT NOT NULL DEFAULT 'auto'",
         'subtitles_only':     'INTEGER NOT NULL DEFAULT 0',  # 1 이면 자막만 생성하고 목차·요약을 만들지 않는다
         'queued_at':          'REAL',                       # 시작·재시작을 누른 시각(작업 대기열 순서)
+        'skip_summary':       'INTEGER NOT NULL DEFAULT 0',  # 1 이면 자막·목차까지만 만들고 전체 요약을 만들지 않는다
     },
     'jobs': {
         'interval_seconds':    'REAL',

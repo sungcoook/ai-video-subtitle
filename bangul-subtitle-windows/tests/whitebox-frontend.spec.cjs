@@ -709,7 +709,7 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
-  test(`subtitles only: checkbox, two stages, closed panels and subtitle downloads (${theme})`, async () => {
+  test(`output stage slider: click, drag, keyboard, two or three stages, closed panels and subtitle downloads (${theme})`, async () => {
     const {
       page,
       errors,
@@ -720,29 +720,76 @@ for (const theme of ['light', 'dark']) {
       ready: () => true
     });
     try {
-      const box = page.locator('#subtitles-only'),
+      const slider = page.locator('#output-stage'),
+        track = page.locator('#output-stage .stage-slider-track'),
+        thumb = page.locator('#output-stage .stage-slider-thumb'),
         stages = page.locator('#workflow-stages li:visible'),
         bodies = [];
+      const level = async value => {
+        await expect(slider).toHaveAttribute('aria-valuenow', String(value));
+        await expect(slider).toHaveAttribute('aria-valuetext', ['자막 생성', '목차 구성', '내용 요약'][value - 1] + '까지');
+      };
+      // 손잡이 중심이 그 단계 점 위에 놓였는지(클릭·끌기 뒤 단계에 맞춰졌는지) 본다. 점은 트랙의 2~4번째 자식이다.
+      const thumbOnDot = async value => {
+        const [a, b] = await Promise.all([thumb.boundingBox(), page.locator(`#output-stage .stage-slider-dot:nth-child(${value + 1})`).boundingBox()]);
+        expect(Math.abs((a.x + a.width / 2) - (b.x + b.width / 2))).toBeLessThan(1.5);
+      };
       await page.route('**/api/batches/*/start', r => {
         bodies.push(r.request().postDataJSON());
         return r.continue();
       });
       await freshUpload(page, dir);
-      await expect(box).toBeEnabled();
-      await expect(box).not.toBeChecked();
+      await expect(slider).toHaveAttribute('role', 'slider');
+      await expect(slider).toHaveAttribute('aria-disabled', 'false');
+      await level(3);
       await expect(stages).toHaveCount(4);
-      // 줄 어디를 눌러도 켜지고, 상자는 22px·TDS blue-500 면이다.
-      await page.locator('.subtitles-only strong').click();
-      await expect(box).toBeChecked();
-      expect(await box.evaluate(input => {
-        const s = getComputedStyle(input);
-        return [s.width, s.height, s.backgroundColor];
-      })).toEqual(['22px', '22px', theme === 'dark' ? 'rgb(52, 133, 250)' : 'rgb(49, 130, 246)']);
+      // 트랙 왼쪽 끝을 누르면 1단계로 간다. 채움은 TDS blue-500, 손잡이는 흰 원이다.
+      const box = await track.boundingBox();
+      await page.mouse.click(box.x + 4, box.y + box.height / 2);
+      await level(1);
+      await thumbOnDot(1);
+      expect(await page.evaluate(() => {
+        const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).backgroundColor;
+        const knob = getComputedStyle(document.querySelector('.stage-slider-thumb'));
+        return [fill, knob.backgroundColor, knob.borderRadius];
+      })).toEqual([theme === 'dark' ? 'rgb(52, 133, 250)' : 'rgb(49, 130, 246)', 'rgb(255, 255, 255)', '50%']);
+      // 키보드: End·Home·화살표. 범위 밖으로는 나가지 않는다.
+      await expect(slider).toBeFocused();
+      await page.keyboard.press('End');
+      await level(3);
+      await page.keyboard.press('ArrowRight');
+      await level(3);
+      await page.keyboard.press('ArrowLeft');
+      await level(2);
+      await page.keyboard.press('Home');
+      await level(1);
+      await page.keyboard.press('ArrowUp');
+      await level(2);
+      // 손잡이를 끌면 따라오고(끄는 중 표시), 놓으면 가장 가까운 단계로 맞춰진다.
+      const knob = await thumb.boundingBox();
+      await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2, {steps: 5});
+      await expect(slider).toHaveAttribute('data-dragging', 'true');
+      await level(3);
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, {steps: 5});
+      await page.mouse.up();
+      await expect(slider).not.toHaveAttribute('data-dragging', 'true');
+      await level(2);
+      await thumbOnDot(2);
+      // 단계 이름을 눌러도 그 단계로 간다. 고른 단계 이름만 굵게(파랗게) 강조한다.
+      await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
+      await level(1);
+      expect(await page.evaluate(() => [...document.querySelectorAll('.stage-slider-labels li')].map(li => getComputedStyle(li).fontWeight))).toEqual(['600', '400', '400']);
       await page.locator('#start').click();
       await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
-      expect(bodies[0].subtitles_only).toBe(true);
-      await expect(box).toBeDisabled();
-      await expect(box).toBeChecked();
+      expect(bodies[0].output_stage).toBe('subtitles');
+      expect(bodies[0]).not.toHaveProperty('subtitles_only');
+      // 시작 뒤에는 잠겨 클릭·키보드를 받지 않는다.
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
+      await expect(slider).toHaveAttribute('tabindex', '-1');
+      await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+      await level(1);
       await expect(stages).toHaveText([/^음성 추출/, /^자막 생성/]);
       expect(await stages.nth(1).evaluate(li => getComputedStyle(li, '::after').display)).toBe('none');
       await step(page, url, 'complete');
@@ -764,18 +811,28 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('[data-batch-format=analysis]')).toBeDisabled();
       for (const format of ['txt', 'srt', 'vtt', 'smi']) await expect(page.locator(`[data-batch-format=${format}]`)).toBeEnabled();
-      // 다시 열어도 저장값으로 복원되고, 새 작업은 꺼진 상태로 돌아간다.
+      // 다시 열어도 저장값으로 복원되고, 새 작업은 3단계(요약까지)로 돌아간다.
       await page.reload();
       await page.waitForFunction(() => state.batch?.state === 'completed' && !state.busy);
-      await expect(box).toBeChecked();
-      await expect(box).toBeDisabled();
+      await level(1);
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
       await freshUpload(page, dir);
-      await expect(box).not.toBeChecked();
-      await expect(box).toBeEnabled();
+      await level(3);
+      await expect(slider).toHaveAttribute('aria-disabled', 'false');
+      // 2단계(목차 구성까지): 내용 요약 단계와 전체 요약 칸이 없다.
+      await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
+      await level(2);
       await page.locator('#start').click();
       await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
-      expect(bodies[1].subtitles_only).toBe(false);
-      await expect(stages).toHaveCount(4);
+      expect(bodies[1].output_stage).toBe('chapters');
+      await expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/]);
+      expect(await stages.nth(2).evaluate(li => getComputedStyle(li, '::after').display)).toBe('none');
+      await page.evaluate(() => WholeSummaryUI.sync());
+      await expect(page.locator('#whole-summary')).toBeHidden();
+      await page.reload();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await level(2);
+      await expect(stages).toHaveCount(3);
       for (const chip of ['#table-toggle', '#json-toggle']) await expect(page.locator(chip)).toBeEnabled();
       // 열려 있던 JSON 패널도 자막만 생성하는 작업으로 바뀌면 닫힌다.
       await page.locator('#json-toggle').click();

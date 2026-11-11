@@ -257,8 +257,8 @@ async function subtitlesOnly(context) {
   const page = await openPage(context, server.url);
   const before = llamaCount();
   await freshBatch(page, '#files-input', path.join(clips, 'only.mp4'));
-  await page.locator('.subtitles-only strong').click();
-  check('자막만 생성 체크', await page.locator('#subtitles-only').isChecked());
+  await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
+  check('생성 범위 1단계(자막 생성)', await page.locator('#output-stage').getAttribute('aria-valuenow') === '1');
   const began = Date.now();
   await page.locator('#start').click();
   let extraLlama = 0;
@@ -293,7 +293,7 @@ async function pauseRestart(context) {
   let page = await openPage(context, server.url);
   await freshBatch(page, '#folder-input', path.join(clips, 'folder'));
   check('폴더에서 영상 2개 등록', await page.evaluate(() => state.batch.jobs.length) === 2);
-  await page.locator('.subtitles-only strong').click();
+  await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
   await page.locator('#start').click();
   await page.waitForFunction(() => state.batch?.jobs.some(job => job.state === 'processing' && job.progress > 0), null, { timeout: LONG_WAIT, polling: 500 });
   await page.getByRole('button', { name: '일시중지' }).click();
@@ -309,7 +309,7 @@ async function pauseRestart(context) {
   check('재시작 뒤 멈춘 묶음이 남음', Boolean(stopped));
   await page.evaluate(id => openBatch(id), stopped.id);
   await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
-  check('체크가 저장값으로 복원', await page.locator('#subtitles-only').isChecked());
+  check('생성 범위가 저장값으로 복원', await page.locator('#output-stage').getAttribute('aria-valuenow') === '1');
   await page.locator('#start').click();
   await page.waitForFunction(() => ['completed', 'failed'].includes(state.batch?.state) && !state.busy, null, { timeout: LONG_WAIT, polling: 2000 });
   const batch = await page.evaluate(() => state.batch);
@@ -357,7 +357,7 @@ async function otherModels(context) {
     const page = await openPage(context, server.url);
     await freshBatch(page, '#files-input', path.join(clips, `${model}.mp4`));
     await page.locator(`[data-model=${model}]`).click();
-    await page.locator('.subtitles-only strong').click();
+    await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
     const began = Date.now();
     await page.locator('#start').click();
     await page.waitForFunction(() => {
@@ -411,7 +411,7 @@ async function waveformBackfill(context) {
 async function resetBatch(context) {
   const page = await openPage(context, server.url);
   await freshBatch(page, '#files-input', path.join(clips, 'reset.mp4'));
-  await page.locator('.subtitles-only strong').click();
+  await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
   await page.locator('#start').click();
   await page.waitForFunction(() => state.batch?.jobs[0].state === 'processing', null, { timeout: LONG_WAIT, polling: 500 });
   await page.getByRole('button', { name: '일시중지' }).click();

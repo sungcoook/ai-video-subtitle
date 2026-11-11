@@ -1,6 +1,6 @@
 // generation-controls.js - 자막 생성 설정(모델·분할 방식)과 시작·일시중지·재시작·초기화 버튼, 화면 버튼 상태 갱신.
 //
-// 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #subtitles-only,
+// 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #output-stage(생성 범위 슬라이더),
 //   #start·#start-label·#start-reason, #generation-control(일시중지/작업 초기화).
 //   updateControls는 화면 전체 버튼(업로드·이전/다음·편집·다운로드 등)의 사용 가능 여부를 한곳에서 정한다.
 // 부르는 API: POST /api/batches/{id}/start, /restart, /stop, GET /reset-plan, POST /reset
@@ -40,6 +40,89 @@ function updateModelControls(draft) {
     if (first) first.tabIndex = 0;
   }
 }
+
+// ─── 생성 범위(3단계 슬라이더 #output-stage) ───
+
+const OUTPUT_STAGES = ['subtitles', 'chapters', 'summary']; // 1·2·3단계가 서버 StartBody.output_stage 로 가는 값
+const OUTPUT_STAGE_NAMES = ['자막 생성', '목차 구성', '내용 요약']; // 처리 현황(#workflow-stages)의 단계 이름과 같다
+const STAGE_DRAG_THRESHOLD_PX = 3; // 이보다 덜 움직인 누름은 끌기가 아니라 클릭으로 본다(경험적 값)
+
+/**
+ * 슬라이더를 level(1~3) 단계에 둔다.
+ * 입력: ratio - 손잡이 위치(0~1). 끄는 중에만 주고, 생략하면 단계 자리에 맞춘다(CSS가 탄성 있게 옮긴다).
+ * 주의: 끄는 중에도 data-value·aria 값은 가장 가까운 단계로 바꿔 단계 이름 강조가 손잡이를 따라간다.
+ */
+function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1)) {
+  const slider = $('output-stage');
+  slider.dataset.value = String(level);
+  slider.style.setProperty('--stage-ratio', String(ratio));
+  slider.setAttribute('aria-valuenow', String(level));
+  slider.setAttribute('aria-valuetext', `${OUTPUT_STAGE_NAMES[level - 1]}까지`);
+}
+
+/** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary'. */
+function outputStage() {
+  return OUTPUT_STAGES[Number($('output-stage').dataset.value) - 1];
+}
+
+/** 묶음에 저장된 범위(subtitles_only·skip_summary)를 슬라이더 단계(1~3)로 바꾼다. 묶음이 없으면 3(요약까지). */
+function batchOutputLevel(batch) {
+  if (batch?.subtitles_only) return 1;
+  return batch?.skip_summary ? 2 : 3;
+}
+
+/**
+ * 슬라이더 조작을 연결한다: 트랙·단계 이름 클릭(그 단계로 이동), 손잡이 끌기(놓으면 가까운 단계로), 키보드.
+ * 잠금(aria-disabled=true, 작업 시작 뒤)에는 아무 조작도 받지 않는다. 잠금은 updateControls가 정한다.
+ */
+(() => {
+  const slider = $('output-stage');
+  const track = slider.querySelector('.stage-slider-track');
+  const last = OUTPUT_STAGES.length;
+  const locked = () => slider.getAttribute('aria-disabled') === 'true';
+  let pressX = null; // 누른 지점의 x(px). 누르고 있지 않으면 null
+
+  /** 화면 x 좌표 → 손잡이 중심이 움직이는 구간 안의 비율(0~1). 구간 양 끝은 트랙 높이의 절반만큼 안쪽이다. */
+  function ratioAt(clientX) {
+    const box = track.getBoundingClientRect();
+    const edge = box.height / 2;
+    return Math.min(1, Math.max(0, (clientX - box.left - edge) / (box.width - edge * 2)));
+  }
+  const nearest = ratio => Math.round(ratio * (last - 1)) + 1;
+
+  slider.addEventListener('pointerdown', event => {
+    if (locked() || event.button !== 0) return;
+    event.preventDefault();
+    slider.focus();
+    slider.setPointerCapture(event.pointerId);
+    pressX = event.clientX;
+    setOutputStage(nearest(ratioAt(event.clientX)));
+  });
+  slider.addEventListener('pointermove', event => {
+    if (pressX === null) return;
+    if (slider.dataset.dragging !== 'true' && Math.abs(event.clientX - pressX) < STAGE_DRAG_THRESHOLD_PX) return;
+    slider.dataset.dragging = 'true';
+    const ratio = ratioAt(event.clientX);
+    setOutputStage(nearest(ratio), ratio);
+  });
+  function release() {
+    if (pressX === null) return;
+    pressX = null;
+    delete slider.dataset.dragging;
+    setOutputStage(Number(slider.dataset.value));
+  }
+  slider.addEventListener('pointerup', release);
+  slider.addEventListener('pointercancel', release);
+  slider.addEventListener('lostpointercapture', release);
+  slider.addEventListener('keydown', event => {
+    if (locked()) return;
+    const level = Number(slider.dataset.value);
+    const target = {ArrowLeft: level - 1, ArrowDown: level - 1, ArrowRight: level + 1, ArrowUp: level + 1, Home: 1, End: last}[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    setOutputStage(Math.min(last, Math.max(1, target)));
+  });
+})();
 
 // ─── 자막 분할 방식 ───
 
@@ -170,7 +253,9 @@ function updateControls() {
   updateQueueControls();
   updateModelControls(draft);
   $('interval-select').disabled = !draft || state.busy;
-  $('subtitles-only').disabled = !draft || state.busy;
+  const stageLocked = !draft || state.busy;
+  $('output-stage').setAttribute('aria-disabled', String(stageLocked));
+  $('output-stage').tabIndex = stageLocked ? -1 : 0;
   const interval = intervalValue();
   updateIntervalHelp();
 
@@ -268,7 +353,7 @@ async function start() {
   state.busy = true;
   updateControls();
   try {
-    const body = {model: state.model, interval_seconds: interval, segmentation_mode: intervalMode(), subtitles_only: $('subtitles-only').checked};
+    const body = {model: state.model, interval_seconds: interval, segmentation_mode: intervalMode(), output_stage: outputStage()};
     state.batch = await api(`/api/batches/${state.batch.id}/start`, {method: 'POST', body: JSON.stringify(body)});
     renderQueue();
     renderProgress();

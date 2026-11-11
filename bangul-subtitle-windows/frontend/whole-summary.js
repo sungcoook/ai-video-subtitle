@@ -14,6 +14,7 @@
  *   sync() - analysis.js paint가 끝에 부른다(선택 영상·revision이 바뀌면 상태를 비우고 다시 불러옴).
  *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
  *   current() - 지금 보여 주는 요약 결과({summary, tags}) 또는 null. analysis.js beginEdit이 수정 초안을 만들 때 쓴다.
+ * 목차까지만 만드는 묶음(state.batch.skip_summary)에서는 #whole-summary를 숨기고 폴링하지 않는다.
  * 수정 모드(state.overviewDraft.summary가 있을 때)에는 요약 글 대신 전체 요약·태그(쉼표 구분) 입력칸을 그린다.
  */
 'use strict';
@@ -47,6 +48,8 @@ window.WholeSummaryUI = (() => {
     const job = state.batch?.jobs.find(item => item.id === selected);
     const summary = ready() ? data.result.summary : null;
     const stale = data?.freshness === 'stale' || Boolean(data?.available && !ready());
+    // 목차까지만 만드는 묶음(skip_summary)에는 전체 요약이 없으므로 칸을 숨긴다(서버도 생성 요청을 409로 막는다).
+    $('whole-summary').hidden = Boolean(state.batch?.skip_summary);
     $('whole-summary').dataset.ready = String(ready() && !stale && !dirty() && !error && !data?.error && data?.status === 'completed' && !data?.blocked_reason);
     const labels = {
       unavailable: '아직 작성된 전체 요약이 없습니다.',
@@ -109,6 +112,7 @@ window.WholeSummaryUI = (() => {
   /** 자막이 아직 안 끝났거나, 요약이 진행 중·미작성·모델 대기·오류면 POLL_MS 뒤 다시 확인한다. */
   function schedule() {
     clearTimeout(timer);
+    if (state.batch?.skip_summary) return;
     const waiting = state.batch?.jobs.find(item => item.id === selected)?.state !== 'completed';
     if (selected && (waiting || busy() || (!data?.available && data?.status === 'unavailable') || data?.resource?.available === false || error)) timer = setTimeout(refresh, POLL_MS);
   }

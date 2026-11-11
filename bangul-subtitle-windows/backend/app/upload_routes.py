@@ -172,7 +172,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
             app.state.worker.ensure_available()
             app.state.store.start(batch_id, body.model, body.interval_seconds,
                                   settings.model_identity(body.model), _segmentation_mode(body),
-                                  subtitles_only=body.subtitles_only)
+                                  subtitles_only=body.output_stage == 'subtitles',
+                                  skip_summary=body.output_stage == 'chapters')
             app.state.worker.submit_batch(batch_id)
         return app.state.store.batch(batch_id)
 

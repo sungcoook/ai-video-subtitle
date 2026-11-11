@@ -160,6 +160,20 @@ class VideoWorkflowTests(unittest.TestCase):
             self.assertEqual((job['workflow_state'], job['workflow_phase']), ('completed', 'completed'))
             self.assertEqual(job['workflow_finished'], job['finished'])
 
+    def test_chapters_only_batch_skips_summary(self):
+        """목차까지만 생성: 영상마다 STT·목차·제목만 돌고, 요약 없이 목차가 끝나면 영상이 완료된다."""
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET skip_summary=1 WHERE id=?', (self.bid,))
+        self.worker.batch(self.bid)
+        self.assertEqual(self.events, [(job_id, phase) for job_id in ('a', 'b') for phase in ALL_STAGES[:3]])
+        with self.store.connection() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM summary_runs').fetchone()[0], 0)
+        snapshot = self.snapshot()
+        self.assertEqual(snapshot['state'], 'completed')
+        self.assertEqual(snapshot['workflow_completed'], 2)
+        for job in snapshot['jobs']:
+            self.assertEqual((job['workflow_state'], job['workflow_phase']), ('completed', 'completed'))
+
     def test_second_batch_started_meanwhile_runs_after_the_first(self):
         """처리 중에 시작한 두 번째 묶음은 기다렸다가(waiting_turn) 앞 묶음의 모든 단계가 끝난 뒤 처리된다.
 

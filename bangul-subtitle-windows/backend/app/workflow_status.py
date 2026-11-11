@@ -9,7 +9,8 @@ workflow_status.py - 영상마다 "자막 → 목차 → 요약" 전체 처리�
 원칙:
   1. 자막 준비 여부는 여전히 jobs.state=completed 가 기준이다. 이 모듈은 DB 에 쓰지 않는다.
   2. 영상의 '완료'는 현재 저장 버전의 목차와 요약이 모두 성공했을 때만 센다
-     (docs/WORKFLOW_STATUS_20261029.md).
+     (docs/WORKFLOW_STATUS_20261029.md). 생성 범위를 줄인 묶음은 예외다: subtitles_only 는 자막 완료,
+     skip_summary 는 목차 완료가 곧 영상 완료다(요약 단계를 계산하지 않는다).
   3. 목차·요약 결과는 다음이 다르면 stale(갱신 필요)이다.
        - 결과를 만든 자막과 지금 자막의 구성(줄 ID·시각·빈 줄)이 다르다. 문구만 고친 저장은 그대로 둔다
        - 모델·설정 지문(fingerprint)이 지금 모델과 다르다
@@ -75,7 +76,7 @@ def snapshot(store, batch, analyses, summaries):
                 stages.append(stage(run, pending, fresh(db, job, run), chapter_token, 'chapter'))
                 if run and run['state'] == 'completed':
                     chapters = json.loads(run['result']).get('chapters')
-            if summaries:
+            if summaries and not batch.get('skip_summary'):
                 run = db.execute('''SELECT state,phase,source_revision,config_fingerprint,error,blocked_reason,finished,
                     result,source_snapshot FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1''',
                                  (job['id'],)).fetchone()
@@ -99,7 +100,8 @@ def snapshot(store, batch, analyses, summaries):
                 if unfinished:
                     state = WORKFLOW_STATE_NAMES.get(unfinished['state'], unfinished['state'])
                     phase, error = unfinished['phase'], unfinished['error']
-                elif len(stages) == 2:
+                elif len(stages) == 2 or (stages and batch.get('skip_summary')):
+                    # 목차까지만 만드는 묶음은 목차 단계 하나가 끝나면 완료다.
                     state, phase = 'completed', 'completed'
                     finished = stages[-1]['finished']
                 else:

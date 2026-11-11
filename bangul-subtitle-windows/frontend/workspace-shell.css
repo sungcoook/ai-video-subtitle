@@ -444,25 +444,51 @@ dialog { border-radius: 20px; }
 /* 높이가 아주 낮은 창(예 1024×480)에서도 자막·곁 패널 칸이 최소 120px은 남도록, 펼친 영상 칸이 줄어들고 그 안에서 스크롤한다. */
 .review-main { min-height: 120px; }
 .results > #review-player { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-/* '자막만 생성' 체크박스(작업 설정, 자막 분할 방식 아래). TDS 체크박스: 22px 상자·6px 모서리·1.5px 테두리, 체크되면 blue-500 면에 흰 체크.
-   테두리는 입력칸 대비 규칙(3:1)에 따라 사이드바 입력칸과 같은 --color-border를 쓴다. 줄 전체가 클릭 영역이다. */
-.setup .subtitles-only { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 8px 10px; border-radius: var(--radius-small); cursor: pointer; transition: background-color 200ms var(--ease-interface); }
-.setup .subtitles-only:has(input:enabled:not(:checked)):hover { background: var(--color-control-hover); }
-.setup .subtitles-only:has(input:checked) { background: var(--color-sidebar-selected); }
-.setup .subtitles-only:has(input:disabled) { cursor: not-allowed; }
-.setup .subtitles-only input { appearance: none; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 0; padding: 0; border: 1.5px solid var(--color-border); border-radius: 6px; background: var(--color-surface); cursor: inherit; transition: background-color 200ms var(--ease-interface), border-color 200ms var(--ease-interface); }
-.setup .subtitles-only input::after { content: ''; width: 6px; height: 11px; margin-top: -2px; border: solid var(--color-on-action); border-width: 0 2px 2px 0; transform: rotate(45deg); opacity: 0; transition: opacity 200ms var(--ease-interface); }
-.setup .subtitles-only input:checked { background: var(--color-progress); border-color: var(--color-progress); }
-.setup .subtitles-only input:checked::after { opacity: 1; }
-.setup .subtitles-only input:disabled { background: var(--color-disabled-bg); border-color: var(--color-disabled-border); }
-.setup .subtitles-only input:disabled:checked { background: var(--color-disabled-text); border-color: var(--color-disabled-text); }
-.setup .subtitles-only strong { font-size: var(--text-label); line-height: 20px; font-weight: var(--weight-semibold); color: var(--color-sidebar-ink); }
-.setup .subtitles-only:has(input:disabled) strong { color: var(--color-sidebar-muted); }
+/* 생성 범위 슬라이더(작업 설정, 자막 분할 방식 아래): 자막 생성 → 목차 구성 → 내용 요약 3단계.
+   TDS slider(grey-200 트랙·blue-500 채움·흰 원 손잡이)를 바탕으로, 사용자 지시(2026-11-11)에 따라 손잡이 이동에만 약한 탄성을 준다.
+   --stage-ratio(0~1)는 generation-controls.js가 정한다. 손잡이 중심은 트랙 양 끝에서 --stage-edge(트랙 높이의 절반)만큼 안쪽을 오간다.
+   :has()는 쓰지 않는다(Chrome 94 호환). 상태는 data-value(1~3)·data-dragging·aria-disabled로 고른다. */
+/* 트랙은 TDS grey-200(#e5e8eb, 다크 #333333)인 --color-control-hover다. 사이드바의 --color-border는 입력칸 대비용 #8b95a1이라 트랙에 쓰면 무겁다. */
+.setup .stage-field { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.setup .stage-field legend { margin-bottom: 6px; padding: 0; font-size: var(--text-label); line-height: 20px; font-weight: var(--weight-semibold); color: var(--color-label); }
+.stage-slider { --stage-ratio: 1; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.setup .stage-slider:focus-visible { outline: none; }
+.setup .stage-slider:focus-visible .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; background: var(--color-control-hover); }
+.stage-slider-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--stage-edge) * 2 + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); border-radius: inherit; background: var(--color-progress); transition: width var(--stage-move), filter 200ms var(--ease-interface), background-color 200ms var(--ease-interface); }
+.stage-slider-dot { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--color-sidebar-muted); opacity: .45; transition: background-color 200ms var(--ease-interface), opacity 200ms var(--ease-interface); }
+.stage-slider-dot:nth-child(2) { left: var(--stage-edge); }
+.stage-slider-dot:nth-child(3) { left: 50%; }
+.stage-slider-dot:nth-child(4) { left: calc(100% - var(--stage-edge)); }
+/* 파란 채움 안에 든 단계 점은 흰색으로 바꾼다. */
+.stage-slider[data-value="2"] .stage-slider-dot:nth-child(-n+3), .stage-slider[data-value="3"] .stage-slider-dot { background: #ffffff; opacity: .75; }
+.stage-slider-thumb { position: absolute; top: 3px; left: calc(var(--stage-edge) - 10px + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); width: 20px; height: 20px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgb(1 10 37 / 18%), 0 1px 1px rgb(1 10 37 / 8%); transition: left var(--stage-move), transform 220ms var(--stage-spring), box-shadow 200ms var(--ease-interface); }
+.stage-slider-labels { display: grid; grid-template-columns: repeat(3, 1fr); margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--color-sidebar-muted); }
+.stage-slider-labels li { transition: color 200ms var(--ease-interface), transform 260ms var(--stage-spring); }
+.stage-slider-labels li:nth-child(2) { text-align: center; }
+.stage-slider-labels li:nth-child(3) { text-align: right; }
+/* 고른 단계까지 포함되는 단계 이름은 진하게, 고른 단계 이름은 파랗게 살짝 떠오른다. */
+.stage-slider[data-value="2"] .stage-slider-labels li:nth-child(-n+2), .stage-slider[data-value="3"] .stage-slider-labels li { color: var(--color-sidebar-ink); }
+.stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1), .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3) { color: var(--color-progress); font-weight: var(--weight-semibold); transform: translateY(-1px); }
+/* 마우스를 올리면 손잡이가 커지고 그림자가 깊어지며 채움이 한 톤 진해진다. 끄는 중에는 더 커지고 파란 고리가 생긴다. */
+.stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb { transform: scale(1.12); box-shadow: 0 3px 10px rgb(1 10 37 / 22%), 0 1px 2px rgb(1 10 37 / 10%); }
+.stage-slider:not([aria-disabled="true"]):hover .stage-slider-fill { filter: brightness(.92); }
+.stage-slider[data-dragging="true"] { cursor: grabbing; }
+.stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transform: scale(1.2); box-shadow: 0 6px 16px rgb(1 10 37 / 26%), 0 0 0 5px rgb(49 130 246 / 22%); transition: transform 220ms var(--stage-spring), box-shadow 200ms var(--ease-interface); }
+.stage-slider[data-dragging="true"] .stage-slider-fill { transition: filter 200ms var(--ease-interface); }
+/* 작업을 시작한 뒤에는 고른 범위가 보이도록 파란 채움을 흐리게만 하고 잠근다(사이드바의 비활성 글자색은 #4e5968이라 채움에 쓰면 너무 무겁다). */
+.stage-slider[aria-disabled="true"] { cursor: not-allowed; }
+.stage-slider[aria-disabled="true"] .stage-slider-fill { opacity: .5; }
+.stage-slider[aria-disabled="true"] .stage-slider-thumb { box-shadow: 0 1px 2px rgb(1 10 37 / 12%); }
+.stage-slider[aria-disabled="true"] .stage-slider-labels li { color: var(--color-sidebar-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .setup .subtitles-only, .setup .subtitles-only input, .setup .subtitles-only input::after { transition: none; }
+  /* 움직임 줄이기: 손잡이·채움은 미끄러지지 않고 바로 옮겨 가며, 확대·떠오름 같은 변형도 끈다. */
+  .stage-slider .stage-slider-fill, .stage-slider .stage-slider-dot, .stage-slider .stage-slider-labels li, .stage-slider .stage-slider-thumb, .stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transition: none; }
+  .stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb, .stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb, .stage-slider[data-value] .stage-slider-labels li:nth-child(n) { transform: none; }
 }
 @media (max-height: 820px) and (min-width: 761px) {
-  .setup .subtitles-only { margin-top: 8px; padding: 4px 10px; }
+  .setup .stage-field { margin-top: 8px; }
+  .setup .stage-field legend { margin-bottom: 4px; }
 }
 /* 자막만 생성하는 묶음에서 숨긴 단계 줄. style.css의 li{display:flex}가 hidden을 덮으므로 직접 끄고, 마지막으로 보이는 줄의 연결선도 지운다. */
 .setup .workflow-stages li[hidden] { display: none; }

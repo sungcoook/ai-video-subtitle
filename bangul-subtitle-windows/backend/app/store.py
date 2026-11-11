@@ -480,7 +480,7 @@ class Store:
     # -----------------------------------------------------------------------
 
     def start(self, batch_id, model, interval_seconds=None, model_identity=None, segmentation_mode=None,
-              *, subtitles_only=False):
+              *, subtitles_only=False, skip_summary=False):
         """draft 묶음을 running 으로, 영상들을 queued 로 바꾼다.
 
         다른 묶음이 처리 중이어도 거절하지 않는다(사용자 지시 2026-11-09). 단일 Worker 가 시작한 순서대로
@@ -490,6 +490,7 @@ class Store:
               model_identity - Settings.model_identity() 결과(저장소·revision). 있으면 jobs.model 에
               저장소 이름을 쓰고, 묶음·영상마다 outputs/model_metadata/<ID>.json 에 이력을 남긴다.
               subtitles_only - 참이면 complete() 가 목차·요약 요청을 남기지 않는다.
+              skip_summary - 참이면 complete() 가 목차 요청만 남기고 요약 요청은 남기지 않는다.
         실패: draft 가 아니면 409, 영상이 없으면 400.
         """
         try:
@@ -516,8 +517,9 @@ class Store:
             db.execute("UPDATE jobs SET model=?,interval_seconds=?,segmentation_mode=?,state='queued' "
                        'WHERE batch_id=?', (stored_model, interval_seconds, segmentation_mode, batch_id))
             db.execute("UPDATE batches SET model=?,interval_seconds=?,segmentation_mode=?,subtitles_only=?,"
-                       "state='running',queued_at=? WHERE id=?",
-                       (stored_model, interval_seconds, segmentation_mode, int(subtitles_only), time.time(), batch_id))
+                       "skip_summary=?,state='running',queued_at=? WHERE id=?",
+                       (stored_model, interval_seconds, segmentation_mode, int(subtitles_only), int(skip_summary),
+                        time.time(), batch_id))
 
     def _write_model_metadata(self, db, batch_id, model_identity):
         """묶음과 그 영상마다 모델 이력 JSON 을 쓴다(atomic_write_bytes: 임시 파일에 쓰고 fsync 뒤 바꿔치기).
@@ -738,13 +740,13 @@ class Store:
             db.execute("UPDATE jobs SET state='completed',progress=1,processed=duration,finished=?,error=NULL,"
                        'segmentation_timing=?,segmentation_note=? WHERE id=?',
                        (time.time(), timing, note, job_id))
-            # ── 5. 목차·요약 요청 등록(자막만 생성하는 묶음은 건너뜀), 체크포인트 삭제 (같은 트랜잭션) ──
-            subtitles_only = db.execute('SELECT subtitles_only FROM batches WHERE id=?',
-                                        (job['batch_id'],)).fetchone()['subtitles_only']
-            if self.analysis_registration and not subtitles_only:
+            # ── 5. 목차·요약 요청 등록(자막만 생성하면 둘 다, 목차까지만이면 요약을 건너뜀), 체크포인트 삭제 ──
+            scope = db.execute('SELECT subtitles_only,skip_summary FROM batches WHERE id=?',
+                               (job['batch_id'],)).fetchone()
+            if self.analysis_registration and not scope['subtitles_only']:
                 from .analysis_requests import register_source
                 register_source(db, job_id, self.analysis_registration())
-            if self.summary_registration and not subtitles_only:
+            if self.summary_registration and not scope['subtitles_only'] and not scope['skip_summary']:
                 from .summary_service import register
                 register(db, job_id, self.summary_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))

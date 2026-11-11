@@ -136,11 +136,13 @@ test('blue workspace visual and interaction contracts', async () => {
       });
       measurements.push(metric);
       check(width + ': no horizontal overflow', !metric.overflow);
-      check(width + ': subtitles-only box is 22px and stays inside the sidebar', await page.evaluate(() => {
-        const input = document.querySelector('#subtitles-only').getBoundingClientRect();
-        const row = document.querySelector('.subtitles-only').getBoundingClientRect();
+      check(width + ': output-stage slider track is 26px, labels fit, and it stays inside the sidebar', await page.evaluate(() => {
+        const track = document.querySelector('#output-stage .stage-slider-track').getBoundingClientRect();
+        const slider = document.querySelector('#output-stage').getBoundingClientRect();
         const aside = document.querySelector('.setup').getBoundingClientRect();
-        return input.width === 22 && input.height === 22 && row.left >= aside.left && row.right <= aside.right;
+        const labels = [...document.querySelectorAll('.stage-slider-labels li')];
+        const oneLine = labels.every(li => li.getBoundingClientRect().height <= 17 && li.scrollWidth <= li.clientWidth);
+        return track.height === 26 && slider.left >= aside.left && slider.right <= aside.right && oneLine;
       }));
       check(width + ': time aligned', metric.aligned);
       check(width + ': player collapses by toggle', metric.collapsed);

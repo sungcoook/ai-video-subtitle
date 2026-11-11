@@ -542,6 +542,23 @@
           "default": false,
           "title": "Subtitles Only",
           "type": "boolean"
+        },
+        "output_stage": {
+          "anyOf": [
+            {
+              "enum": [
+                "subtitles",
+                "chapters",
+                "summary"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Stage"
         }
       },
       "title": "StartBody",

@@ -287,6 +287,22 @@ class SummaryServiceTests(unittest.TestCase):
                 self.assertEqual(count, 0, table)
         self.assertEqual(self.client.post('/api/videos/summary-a/summary', headers=self.headers).status_code, 200)
 
+    def test_chapters_only_batch_registers_chapters_but_refuses_summary(self):
+        """목차까지만 생성(skip_summary)한 영상은 목차 요청만 생기고, 요약 POST 는 409 로 막힌다."""
+        bid = self.store.register([dict(id='chapters-only', name='목차만.mp4', relative_path='목차만.mp4',
+                                        path=self.settings.root / 'synthetic.mp4', digest='c' * 64, duration=60)])
+        self.store.start(bid, 'turbo', skip_summary=True)
+        self.store.complete('chapters-only', [dict(start=0, end=20, text='목차까지만 만듭니다.')])
+        self.store.finish_batch(bid)
+        response = self.client.post('/api/videos/chapters-only/summary', headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertNotEqual(self.client.post('/api/videos/chapters-only/analysis', headers=self.headers).status_code, 409)
+        with self.store.connection() as db:
+            counts = {table: db.execute(f"SELECT COUNT(*) FROM {table} WHERE job_id='chapters-only'").fetchone()[0]
+                      for table in ('analysis_requests', 'summary_runs')}
+        self.assertGreaterEqual(counts['analysis_requests'], 1)
+        self.assertEqual(counts['summary_runs'], 0)
+
     def test_auth_missing_video_and_idempotent_request(self):
         """토큰 없음 403, 없는 영상 404, 완료 뒤 같은 요청은 같은 summary_id 이고 모델 호출이 없다."""
         self.assertEqual(self.client.post('/api/videos/summary-a/summary').status_code, 403)

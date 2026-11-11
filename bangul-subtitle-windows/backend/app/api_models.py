@@ -22,7 +22,7 @@ api_models.py - HTTP 요청 본문(JSON)의 모양을 정하는 Pydantic 모델 
 """
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .config import DEFAULT_MODEL
 
@@ -38,12 +38,24 @@ SHA256_HEX_LENGTH = 64
 #   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
 #   interval_seconds: '시간 간격'(time) 분할의 간격(초).
 #   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다.
+#   output_stage: 어디까지 만들지(subtitles=자막만, chapters=자막·목차, summary=요약까지). 화면 슬라이더 값이다.
+#     None 이면 옛 화면·호출의 subtitles_only 로 정한다. 둘이 어긋나면 422 다.
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'auto', 'time'] | None = None
     subtitles_only: bool = Field(default=False, strict=True)  # 참이면 자막만 생성하고 목차·요약을 만들지 않는다
+    output_stage: Literal['subtitles', 'chapters', 'summary'] | None = None
+
+    @model_validator(mode='after')
+    def _settle_output_stage(self):
+        # 옛 subtitles_only 와 새 output_stage 를 하나로 맞춘다. 라우트는 output_stage 만 읽는다.
+        if self.output_stage is None:
+            self.output_stage = 'subtitles' if self.subtitles_only else 'summary'
+        elif self.subtitles_only and self.output_stage != 'subtitles':
+            raise ValueError('subtitles_only 와 output_stage 가 일치하지 않습니다.')
+        return self
 
 
 # POST /api/batches/{id}/restart, /api/videos/{id}/retry

@@ -252,6 +252,18 @@ class MediaProbeTests(unittest.TestCase):
         with self.store.connection() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM inference_checkpoints').fetchone()[0], 0)
 
+    def test_start_saves_output_stage_and_rejects_conflicting_flags(self):
+        """output_stage='chapters' 는 skip_summary 로 저장되고, 옛 subtitles_only 와 어긋나면 422 다."""
+        batch_id = self.register_historical()
+        conflict = {'subtitles_only': True, 'output_stage': 'summary'}
+        response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json=conflict)
+        self.assertEqual(response.status_code, 422, response.text)
+        response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers,
+                                    json={'output_stage': 'chapters'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual((response.json()['subtitles_only'], response.json()['skip_summary']), (0, 1))
+        self.client.app.state.worker.queue.join()
+
     def test_historical_initialized_checkpoint_still_reports_no_audio(self):
         batch_id = self.register_historical()
         self.store.start(batch_id, 'turbo')

@@ -103,10 +103,14 @@
       const transcribing = ['transcription', 'saving'].includes(current?.processing_phase) || current?.progress > 0;
       let index = transcribing ? 1 : 0;
       // 목차 구성: 경계 계산. 내용 요약: 목차별 제목과 영상 전체 요약(제목 실패·취소도 여기).
-      if (current?.state === 'completed') index = phase.startsWith('summary') || phase.startsWith('chapter_titles') ? 3 : 2;
+      // 목차까지만 만드는 묶음(skip_summary)은 내용 요약 단계가 없으므로 목차별 제목도 목차 구성에 넣는다.
+      const skipSummary = Boolean(batch?.skip_summary);
+      const summaryPhase = phase.startsWith('summary') || (!skipSummary && phase.startsWith('chapter_titles'));
+      if (current?.state === 'completed') index = summaryPhase ? 3 : 2;
+      const timeKeys = skipSummary ? [...STAGE_TIME_KEYS.slice(0, 2), ['chapter', 'titles']] : STAGE_TIME_KEYS;
       el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
-        // 자막만 생성하는 묶음에는 목차 구성·내용 요약 단계가 없다.
-        stageItem.hidden = Boolean(batch?.subtitles_only) && i >= 2;
+        // 자막만 생성하는 묶음에는 목차 구성·내용 요약 단계가, 목차까지만 만드는 묶음에는 내용 요약 단계가 없다.
+        stageItem.hidden = (Boolean(batch?.subtitles_only) && i >= 2) || (skipSummary && i >= 3);
         const pausedBatch = PAUSED_STATES.includes(batch?.state);
         const status = idle ? 'waiting' : done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
         stageItem.dataset.state = status;
@@ -114,7 +118,7 @@
         stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);
         stageItem.querySelector('small').textContent = status === 'done' ? '완료' : status === 'active' ? '진행 중' : '대기';
         // 아직 도달하지 않은 단계에는 지난 실행의 시간을 보이지 않는다.
-        stageItem.querySelector('.stage-time').textContent = !idle && (done || i <= index) ? stageTime(current, STAGE_TIME_KEYS[i]) : '';
+        stageItem.querySelector('.stage-time').textContent = !idle && (done || i <= index) ? stageTime(current, timeKeys[i]) : '';
         stageItem.title = current?.workflow_error || current?.error || '';
       });
     }
