@@ -32,7 +32,7 @@
        첫 실행 init()은 마지막 조각 downloads.js 끝에서 부른다. progress-status·video-review는 이보다 먼저 와야 한다. -->
   <script src="assets/app.js?v=20261111-output-stage" defer></script>
   <script src="assets/queue-view.js?v=20261109-retry-queue" defer></script>
-  <script src="assets/generation-controls.js?v=20261111-output-stage" defer></script>
+  <script src="assets/generation-controls.js?v=20261111-stage-change" defer></script>
   <script src="assets/upload.js?v=20261031-split" defer></script>
   <script src="assets/transcript.js?v=20261111-superspeed" defer></script>
   <script src="assets/find-replace.js?v=20261111-find2" defer></script>
@@ -50,7 +50,7 @@
   <script src="assets/korean-review.js?v=20261102-side" defer></script>
   <link rel="stylesheet" href="assets/dictionary-learning.css?v=20261028-theme">
   <script src="assets/dictionary-learning.js" defer></script>
-  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261111-stage-row">
+  <link rel="stylesheet" href="assets/workspace-shell.css?v=20261111-stage-svg">
 </head>
 <body>
 <!-- 아이콘 심볼(<use href="#i-…">로 쓴다) -->
@@ -101,7 +101,7 @@
      <div id="models" class="model-grid" role="radiogroup" aria-label="음성 인식 모델 선택"><button type="button" role="radio" data-model="small" aria-checked="false" tabindex="-1" disabled>Small</button><button type="button" role="radio" data-model="medium" aria-checked="false" tabindex="-1" disabled>Medium</button><button type="button" role="radio" data-model="turbo" aria-checked="true" tabindex="0" disabled>Large</button></div>
     </fieldset>
     <fieldset class="interval-field"><legend>자막 분할 방식</legend><div class="interval-controls"><label class="sr-only" for="interval-select">자막 분할 방식 선택</label><select id="interval-select" aria-describedby="interval-help"><button type="button" class="select-trigger"><selectedcontent></selectedcontent></button><option value="auto" selected>자동</option><option value="adaptive">가독성 최적화</option><option value="5">5초</option><option value="10">10초</option></select></div><p id="interval-help" class="help">모델의 인식 구간을 바탕으로 과도하게 짧거나 긴 자막을 원문과 시각을 유지하며 정리합니다.</p></fieldset>
-    <fieldset class="stage-field"><legend id="output-stage-label">생성 범위</legend><div id="output-stage" class="stage-slider" role="slider" tabindex="0" aria-labelledby="output-stage-label" aria-valuemin="1" aria-valuemax="3" aria-valuenow="3" aria-valuetext="내용 요약까지" data-value="3"><span class="stage-slider-track"><span class="stage-slider-fill"></span><span class="stage-slider-dot"></span><span class="stage-slider-dot"></span><span class="stage-slider-dot"></span><span class="stage-slider-thumb"></span></span><ol class="stage-slider-labels" aria-hidden="true"><li>자막 생성</li><li>목차 구성</li><li>내용 요약</li></ol></div></fieldset>
+    <fieldset class="stage-field"><legend id="output-stage-label">생성 범위</legend><div id="output-stage" class="stage-slider" role="slider" tabindex="0" aria-labelledby="output-stage-label" aria-valuemin="1" aria-valuemax="3" aria-valuenow="3" aria-valuetext="내용 요약까지" data-value="3"><span class="stage-slider-track"><svg class="stage-slider-art" aria-hidden="true" focusable="false"><defs><linearGradient id="stage-slider-gradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100%" y2="0"><stop class="stage-slider-stop" offset="0"/><stop class="stage-slider-stop" offset=".5"/><stop class="stage-slider-stop" offset="1"/></linearGradient><clipPath id="stage-slider-clip"><rect class="stage-slider-shape"/></clipPath></defs><rect class="stage-slider-rail stage-slider-shape"/><rect class="stage-slider-fill" clip-path="url(#stage-slider-clip)"/><circle class="stage-slider-dot" data-stage="1"/><circle class="stage-slider-dot" data-stage="2"/><circle class="stage-slider-dot" data-stage="3"/><circle class="stage-slider-thumb"/></svg></span><ol class="stage-slider-labels" aria-hidden="true"><li>자막 생성</li><li>목차 구성</li><li>내용 요약</li></ol></div></fieldset>
    </div></section>
   <!-- 영상 목록(queue-view.js) -->
   <section class="queue-section"><div class="section-heading"><h2>영상 목록 <span id="queue-count" class="count">0</span></h2><span id="queue-completed" class="small-label queue-completed">0개 완료</span></div><div id="queue" class="queue" role="region" aria-label="등록 영상 목록" tabindex="0"><p class="queue-empty">등록한 영상이 이곳에 표시됩니다.</p></div></section>

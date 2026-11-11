@@ -185,7 +185,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 |---|---|
 | 설정·서버 | `GET /api/config`, `POST /api/server/shutdown` |
 | 업로드 | `POST /api/uploads` |
-| 묶음 | `GET /api/batches`, `/{id}`, `/{id}/events`(SSE)<br>`POST .../start`, `/stop`, `/restart`, `.../reset-plan`, `/reset` |
+| 묶음 | `GET /api/batches`, `/{id}`, `/{id}/events`(SSE)<br>`POST .../start`, `/stop`, `/restart`, `/output-stage`(일시중지 중 생성 범위 변경), `.../reset-plan`, `/reset` |
 | 일괄 다운로드 | `/api/batches/{id}/download-plan`, `/downloads`, `/api/batch-downloads/{id}`(`/cancel`, `/file`) |
 | 영상 | `/api/videos/{id}/` 아래: `retry`, `waveform`, `subtitles`(GET·PUT), `clip-retry`, `reflow`, `review`, `download`, `preview`, `render`, `dictionary-candidates`, `dictionary-register` |
 | 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download`), `/api/videos/{id}/summary`(GET·POST, `/cancel`), `PUT /api/videos/{id}/overview`(수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그 저장) |
@@ -225,13 +225,19 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 자막 생성: 인식 창 진행과 저장(`transcription`·`saving`). 멈추거나 실패한 영상은 `progress>0`이면 이 단계로 본다.
   - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외). 목차 작업을 집어 든 직후의 단계값도 `chunking`이라 여기에 든다(`loading`으로 시작하면 자막 완료 직후 '내용 요약'으로 잠깐 튀었다가 돌아왔다).
   - 내용 요약: Qwen 목차 계획·제목·소제목·구간 요약과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
-- **생성 범위(2026-11-11, 사용자 지시. 2026-11-04의 '자막만 생성' 체크박스를 바꿈):** 작업 설정의 `자막 분할 방식` 아래 행에서, 다른 설정처럼 왼쪽 이름 `생성 범위` 오른쪽의 3단계 슬라이더 `#output-stage`로 고른다. 왼쪽부터 **자막 생성 · 목차 구성 · 내용 요약**이고(처리 현황 단계 이름과 같다), 기본은 내용 요약(전체 처리)이다. 작업 시작 전에만 바꿀 수 있다.
+- **생성 범위(2026-11-11, 사용자 지시. 2026-11-04의 '자막만 생성' 체크박스를 바꿈):** 작업 설정의 `자막 분할 방식` 아래 행에서, 다른 설정처럼 왼쪽 이름 `생성 범위` 오른쪽의 3단계 슬라이더 `#output-stage`로 고른다. 왼쪽부터 **자막 생성 · 목차 구성 · 내용 요약**이고(처리 현황 단계 이름과 같다), 기본은 내용 요약(전체 처리)이다. 작업 시작 전과 일시중지된 작업에서 바꿀 수 있다(아래 '일시중지 후 변경').
   - 저장: `POST /api/batches/{id}/start`의 `output_stage`(`subtitles`·`chapters`·`summary`)를 묶음의 두 열로 남긴다. `subtitles` → `batches.subtitles_only=1`, `chapters` → `batches.skip_summary=1`, `summary` → 둘 다 0. 기존 작업은 열 기본값 0이라 바뀌지 않는다. 옛 호출의 `subtitles_only`(불리언)도 계속 받으며, `output_stage`가 없으면 그 값으로 정하고 둘이 어긋나면(`subtitles_only=true`인데 `output_stage`가 `subtitles`가 아님) 422다. 두 열은 묶음 응답에 그대로 실린다. 자막 결과와 무관하므로 체크포인트 지문에는 넣지 않는다.
     - 판단: 세 상태를 열 하나(`output_stage TEXT`)로 두는 안은 옛 DB의 `subtitles_only`를 옮겨 적는 마이그레이션과 이 열을 읽는 화면 6곳의 변경이 필요했다. 추가 전용 열 `skip_summary` 하나로 기존 열·화면을 그대로 두었다.
   - 처리: `Store.complete`는 `subtitles_only` 묶음이면 목차·요약 요청을, `skip_summary` 묶음이면 요약 요청만 등록하지 않는다. Worker는 요청 행만 보고 움직이므로 `subtitles_only`는 영상마다 STT만, `skip_summary`는 STT·목차 창 신호·목차 계획·제목·소제목·구간 요약까지 돌고 다음 영상으로 넘어간다. 일시중지 후 재시작·재시도·체크포인트 복구도 모두 `complete()`를 거치므로 같은 범위를 따른다. `workflow_status.snapshot`은 `subtitles_only`면 자막 완료를, `skip_summary`면 목차 단계 완료를 영상 완료로 본다(`skip_summary` 영상의 `workflow_finished`는 목차 실행 행에 끝난 시각이 없어 비어 있다. 화면은 이 값을 쓰지 않는다). `POST /api/videos/{id}/analysis`는 `subtitles_only`에서, `/summary`는 두 범위 모두에서 409로 거부한다.
   - 화면: 처리 현황은 `subtitles_only`면 음성 추출·자막 생성 2단계, `skip_summary`면 목차 구성까지 3단계만 보인다(시작 전 draft는 4단계). `skip_summary`에서는 목차별 제목 진행(`chapter_titles*`)과 그 시간(`titles`)을 '목차 구성'에 넣고, 목차/요약 패널의 전체 요약 칸(`#whole-summary`)을 숨기며 요약 상태를 폴링하지 않는다. `subtitles_only`에서는 `목차/요약`·`CSV`·`JSON` 칩이 꺼지고, 영상별 다운로드는 TXT·SRT·VTT·SMI·MP4만, 일괄 다운로드는 목차 항목만 빠진다(MP4는 사용자 확정으로 유지, 기존처럼 FFmpeg가 있을 때만 켜진다). `skip_summary`의 목차 다운로드는 전체 요약·태그가 빈 값으로 나간다(`analysis_compat.km101`의 기존 동작).
-  - 조작(`generation-controls.js`): 트랙·단계 이름을 누르면 그 단계로 옮겨 가고, 손잡이를 끌면 따라오다가 놓으면 가장 가까운 단계에 맞춰진다(3px 미만으로 움직인 누름은 클릭). 키보드는 왼쪽·아래 화살표(한 단계 낮춤), 오른쪽·위 화살표(높임), Home·End. 접근성은 `role="slider"`, `aria-valuemin/max/now`, `aria-valuetext`(예: `목차 구성까지`), 잠금은 `aria-disabled="true"`와 `tabindex=-1`이다. 모양은 `DESIGN.md`의 생성 범위 슬라이더 항목을 따른다.
-  - 한계: 이 범위로 시작한 묶음에서는 빠진 단계(목차·요약)를 나중에 만들 수 없고, 범위를 바꾼 새 작업으로 등록해야 한다. 자막만 생성한 묶음이 끝나면 Whisper가 다음 작업이나 서버 종료 때까지 메모리에 남는다(다음 일반 작업은 기존 `prepare_text_model`이 내린다).
+  - 조작(`generation-controls.js`): 트랙·단계 이름을 누르면 그 단계로 옮겨 가고, 손잡이를 끌면 따라오다가 놓으면 가장 가까운 단계에 맞춰진다(3px 미만으로 움직인 누름은 클릭). 키보드는 왼쪽·아래 화살표(한 단계 낮춤), 오른쪽·위 화살표(높임), Home·End. 접근성은 `role="slider"`, `aria-valuemin/max/now`, `aria-valuetext`(예: `목차 구성까지`), 잠금은 `aria-disabled="true"`와 `tabindex=-1`이다. 시작 전(draft)과 일시중지된 묶음(`stopped`)에서만 풀리고, 처리 중·일시중지 요청 중(`running`·`stop_requested`)에는 잠긴 채 `일시중지하면 생성 범위를 바꿀 수 있습니다.` 툴팁을 단다. 모양은 `DESIGN.md`의 생성 범위 슬라이더 항목을 따른다.
+  - 일시중지 후 변경(2026-11-11, 사용자 지시 '모든 단계에 대해 바꿀 수 있는 시점이면 바꿀 수 있게'): 일시중지된 묶음에서 슬라이더를 놓거나 키를 누르면 `commitOutputStage`가 `POST /api/batches/{id}/output-stage` `{output_stage}`로 바로 저장한다(값이 그대로면 보내지 않는다). 서버(`Store.change_output_stage`, `output_stage.py`)는 한 `BEGIN IMMEDIATE` 트랜잭션에서 다음을 한다.
+    - 조건: 묶음이 `stopped`일 때만 된다. 그 밖은 409, 없는 묶음 404, 휴지통 410. Worker와 목차·요약 서비스는 `stopped` 묶음을 실행하지 않으므로 변경과 경합하지 않는다.
+    - 늘리기(1→2, 1→3, 2→3)는 언제나 된다. 자막이 끝난 영상 중 더해진 단계의 요청·실행·결과가 하나도 없는 영상에 `Store.complete`와 같은 목차·요약 요청을 영상 순서대로 남긴다. 취소됐던 목차 요청과 입력이 같으면 dedupe 키가 겹치므로 직전 요청을 부모로 새 요청을 만든다. 자막이 아직 없는 영상은 재시작 뒤 `complete()`가 새 범위로 등록한다. 재시작하면 `Worker.batch`가 영상 순서대로 남은 요청을 처리하므로 앞 영상의 더해진 단계가 먼저 돈다.
+    - 줄이기(3→2, 3→1, 2→1)는 빠지는 단계를 아직 어느 영상도 시작하지 않았을 때만 된다. 그 단계 실행이 완료·실행 중이거나, 대기 상태라도 체크포인트·진행률이 남아 있으면(일시중지로 중간에 멈춤) 409 `이미 {단계} 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. 범위를 늘리는 것은 가능합니다.`다. 만든 결과나 일부 진행을 숨기거나 버리지 않기 위해서다. 실패한 실행은 보여 줄 결과가 없어 막지 않는다. 통과하면 빠지는 단계의 시작 전 요청·실행(목차 pending·queued, 요약 pending·queued)을 `cancelled`로 바꾼다(행은 지우지 않는다).
+    - 줄인 결과 멈춘 영상도 남은 목차·요약 요청도 없으면 묶음을 그 자리에서 끝난 상태(`completed` 등)로 확정한다. 그대로 `stopped`로 두면 재시작할 영상이 없어 묶음이 멈춘 채 남기 때문이다. 화면은 이때 `남은 단계가 없어 작업을 마쳤습니다` 알림을 띄운다.
+    - 화면: 성공하면 응답 묶음으로 영상 목록·처리 현황·검토 화면·목차/요약 패널을 다시 그린다(처리 현황 단계 수가 곧바로 바뀐다). 실패하면 오류 알림을 띄우고 슬라이더를 묶음 값으로 되돌린다.
+  - 한계: 처리 중에는 바꿀 수 없다(먼저 일시중지). 이미 시작한 단계는 뺄 수 없다. 자막만 생성한 묶음이 끝나면 Whisper가 다음 작업이나 서버 종료 때까지 메모리에 남는다(다음 일반 작업은 기존 `prepare_text_model`이 내린다).
 - 상태 표시는 대기·진행 중·완료 세 가지뿐이다.
 - **기준 영상(2026-11-02, 사용자 지시):** 처리 현황(단계 4개·오류 띠·`#elapsed`)은 영상 목록에서 고른 영상, 곧 검토 영역에 띄운 영상 기준이다. 영상을 고르면 검토 영역과 함께 바로 바뀐다(`selectJob` → `renderProgress` → `ProgressStatus.render(batch, selectedId)`). 고른 영상이 없을 때만 처리 중 → 대기 → 마지막 완료 영상 순으로 스스로 고른다. 진행 중 빛은 고른 영상이 처리 중일 때만 켜진다. `N개 완료`는 묶음 전체 수다.
 - 처리 현황 제목 오른쪽에는 `#elapsed`만 표시한다(확정, 2026-10-30).
@@ -504,6 +510,39 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 ### 8.2 최근 결과
 - **관측 (2026-11-11, 처리 중 방울이를 초고속 타이핑 v2로 바꾼 뒤):** 같은 날 넣은 첫 애니메이션(2초·60프레임)을 사용자 요청으로 초고속 v2(2초·120프레임 60fps, 각 손 평균 19Hz, 손 주변 모션 블러)로 덮어쓰고 버전을 `978d45fd5376`·`0727a7ad0c77`로 올렸다. 코드 구조는 그대로다. 아래 일회성 Playwright 검사 48개를 v2로 다시 돌려 Chrome·Edge 모두 48/48 통과했다. 자산은 200과 `image/webp`·`image/png`(271,882·132,876바이트, SHA-256이 자료 manifest와 같음)다. 180px로 찍은 프레임 6장을 눈으로 보니 얼굴·안경·K water 로고는 모든 프레임에서 같고 손 주변만 바뀌었다. 120px(라이트·다크·375px)에서도 가장자리 번짐이 없었다. 실제 모델 확인: 임시 작업 폴더·8765 포트로 앱을 띄워 강의 음성 60초(WAV)를 기본 Large로 처리했다. 대기 → 처리 중(v2 WebP, 프레임 변화 확인) → 일시중지 요청·일시중지됨(쉬는 PNG) → 재시작 후 처리 중(v2 WebP) → 완료(구간 14개, 그림 없음)였다. 그림 높이 180과 제목 위치(y=673)는 전환 내내 같았고 콘솔 오류는 없었다. 저장소 검사(v2): Node 단위 6 통과, Playwright design 21 통과, whitebox-frontend 'review rendering…' 양 테마 통과.
 - **관측 (2026-11-11, 처리 중 방울이를 타이핑 애니메이션으로 바꾼 뒤, 첫 버전):** 합성 서버(`run_review_browser.py`)와 Chrome으로 일회성 Playwright 스크립트(저장소에 넣지 않음)를 돌려 48개 확인이 모두 통과했다. 자산 두 개는 200과 `image/webp`·`image/png`(980,670·129,001바이트, SHA-256이 자료 manifest와 같음). 라이트·다크 1440px에서 180px, 700·375px에서 120px 정사각이고 가운데 정렬이며 제목은 그림 아래다. 그림 스크린샷이 170ms 간격으로 바뀌고 한 주기(2초)를 지난 뒤에도 계속 바뀐다. 처리 중 → 일시중지 요청 → 일시중지됨 → 처리 중 → 완료에서 WebP·쉬는 PNG·쉬는 PNG·WebP·그림 없음 순이고, 그림 높이(180)와 제목 위치가 변하지 않는다. 동작 줄이기를 켜고 열면 `currentSrc`가 정지 PNG이고 WebP 요청이 없으며, 표시 중에 끄면 WebP, 다시 켜면 PNG로 바뀐다. WebP 요청을 끊으면 PNG(자연 폭 360)로 바뀌고 요청은 WebP·PNG 각 1회, PNG까지 끊어도 각 1회에서 멈춘다. `SUBTITLE_ROOT_PATH=/proxy` 서버를 접두사를 떼는 프록시(page.route) 뒤에서 열면 `img`·`source` URL이 `/proxy/assets/images/…`이고 그 경로로 받아진다. 콘솔 오류 없음(재그리기를 막으려 일부러 끊은 SSE 요청 제외). 저장소 검사: Node 단위 6 통과, `test_whitebox_core_main`·`test_security_guard` 30 통과, ruff 통과, Playwright design·ui·whitebox-frontend 65개 중 63 통과. 실패 2개는 `generation controls: retry and restart…` 양 테마의 재시작 토스트 대기 시간 초과였고, 그 테스트만 다시 돌리면 2개 모두 통과했다(같은 작업 트리에서 다른 세션이 생성 범위 변경을 진행 중이었다). 뒤이어 이 커밋만 있는 깨끗한 HEAD 워크트리에서 전체 Playwright를 돌리니 84개 중 82 통과였다. 실패 2개는 FFmpeg가 없어 생기는 기존 `whitebox-batch` review 양 테마였고, 작업 트리에서 실패한 'generation controls…'도 통과했다. 같은 첫 버전으로 Edge 48/48과 실제 모델 처리 흐름도 통과했다.
+- **관측 (2026-11-11, 생성 범위 손잡이를 SVG로 그려 모든 환경에서 트랙 가운데에 맞춘 뒤):** 사용자 지시는 '손잡이 원이 바 안 정확히 가운데인지 다른 환경·창 크기에서도 검사'였다. 새 Playwright `stage-slider-geometry.spec.cjs`(design 프로젝트)로 쟀다.
+  - 방법: 손잡이를 자홍, 트랙을 초록, 둘레를 검정으로 칠하고 스크린숏의 색 비율 무게중심으로 실제 그려진 중심을 장치 픽셀 단위로 잰다. 기준은 손잡이 중심이 트랙 세로 가운데이고, 가로로 트랙 양 끝에서 높이 절반 안쪽 구간의 0·50·100% 자리인지다. 그 밖의 색이 섞이면(다른 요소가 덮음) 실패한다. 허용 오차는 0.35 장치 픽셀이다.
+  - 환경 15개: 390@3, 768@2, 1280·1366·1440·1920·2560@1, Windows 배율 125·150·175%, 브라우저 확대 75·90·110·133·200%(CSS 폭 = 창 폭/배율). 각 환경에서 라이트·다크 × 단계 1~3 × 평소·끄는 중(1.2배)을 재므로 모두 180회다.
+  - 바꾸기 전(HTML 상자, `left` 계산): 가운데 단계에서 1280@1 0.49, 1366@1 0.51, 150% 0.73 장치 픽셀이 어긋났다. 같은 계산을 독립 페이지로 재면 200%에서 1.0이었다. 원인은 Chrome이 트랙과 손잡이 상자를 각자 장치 픽셀에 맞춰 반올림하는 것이다. 트랙 폭이 소수점이면 진짜 가운데가 x.5인데, 20px 손잡이 중심은 정수 자리에만 온다. `left`를 `transform`이나 `will-change`로 바꿔도 트랙 끝의 반올림이 남았다(실험).
+  - 바꾼 뒤(트랙·채움·점·손잡이를 SVG 하나에): 180회 모두 통과했고, 최대 가로 0.10, 세로 0.052 장치 픽셀이다. 두 번 돌려 같은 값이었다. 이 측정은 전역 아이콘 규칙 `svg { stroke: currentColor }`이 트랙·점에 1.6px 테두리를 그리던 것도 잡았다(슬라이더 SVG에서 `stroke: none`으로 끊음). `<base href="/">` 아래 접두사 경로(`/prefix/sub/`)에서도 `url(#stage-slider-gradient)` 참조가 그려지는 것을 따로 확인했다. hover 채움 밝기·끄는 중 고리·그림자가 실제 픽셀에서 바뀌는 것도 확인했다.
+  - 함께 고친 검사: `whitebox-frontend` 'output stage slider…'의 채움 그라데이션 검사(`backgroundImage` → 그라데이션 stop 색과 채움 참조), 손잡이 검사(흰색·반지름 10px), 단계 점 선택자(`data-stage`), 회색 영역 검사(요소 class).
+  - **미실행:** Chrome 94 실기(SVG 도형 속성 `cx`·`r`·`rx`·`width`를 CSS로 쓰고 `filter: drop-shadow`를 SVG에 쓴다. 검사 브라우저는 Playwright Chromium 151), 실제 모니터 배율 전환 중(창을 다른 배율 모니터로 옮김)의 확인.
+- **관측 (2026-11-11, 일시중지 후 생성 범위 변경을 더한 뒤):** 사용자 지시는 '모든 단계에 대해 바꿀 수 있는 시점이면 일시중지 후 바꿀 수 있게, 모든 경로를 철저히 검증'이었다.
+  - Python 새 검사 11개는 구현 전 모두 실패(AttributeError·404)했고 구현 후 통과한다.
+    - `test_whitebox_core_store`(2개): draft·처리 중·없는 묶음·휴지통 410·그 밖 상태 409·모르는 값, 서비스 없는 묶음의 변경.
+    - `test_summary`(1개): 라우트의 묶음 응답과 본문 검증(422).
+    - `test_video_workflow`(8개):
+      - 끝난 영상에 늘린 단계가 먼저 돈다.
+      - 1→3에서 목차·요약이 한 번씩만 등록된다.
+      - 줄이기는 시작 전 요청만 취소한다.
+      - 시작했거나 끝난 단계, 또는 중간에 멈춘 단계는 줄이기를 거절한다.
+      - 1로 줄였다가 다시 늘리면 취소된 요청을 다시 등록한다.
+      - 남은 일이 없어지면 묶음을 끝낸다.
+      - 실패한 단계는 줄이기를 막지 않는다.
+  - 라우트 목록 기준 검사(`test_behavior_baseline`)에는 새 라우트를 범위 밖으로 더했다.
+  - Playwright `whitebox-frontend` 'output stage change after pause…'(라이트·다크)가 확인하는 것:
+    - 처리 중·일시중지 요청 중 잠금과 툴팁. 이때 클릭·키 조작은 무시된다.
+    - 일시중지 확정 뒤 풀림.
+    - 2→3(트랙 클릭), 3→1(Home), 1→2(화살표), 2→1·1→3(단계 이름), 3→2(끌기)가 저장되고, 처리 현황 단계 수가 범위와 같다(2·3·4개).
+    - 값이 그대로인 조작은 요청하지 않는다.
+    - 409 거절 시 알림과 되돌림, 완료 응답 시 알림과 잠금.
+    - 새로고침 뒤 서버 값이 복원된다.
+    - 늘린 뒤 재시작하면 새 범위로 처리하고 다시 잠긴다.
+    - 처리 중 `commitOutputStage`는 요청하지 않는다.
+  - 이 검사가 묶음을 처리 중으로 남기면 같은 서버의 다음 검사('generation controls…')가 '앞 작업 대기'에 걸려 전체 실행에서만 실패했다. 끝에 묶음을 완료시키도록 고쳤다.
+  - ruff 통과, Python unittest 755개 통과(skipped 3), Node 단위 10개 통과.
+  - Playwright 전체 101개 중 97 통과, 실패 4개였다. `whitebox-batch` review 양 테마 2개는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. 나머지 2개는 위 순서 문제였다. 고친 뒤 `whitebox-frontend` 전체 56개를 다시 돌려 모두 통과했다. 손잡이를 SVG로 바꾼 뒤에는 design·ui 24개와 새 기하 검사 15개도 통과했다.
+  - **미실행:** 실제 모델로 범위를 바꾼 뒤 재시작해 목차·요약까지 처리하는 끝-끝 실행(합성 서버와 단위 검사로만 확인).
 - **관측 (2026-11-11, 생성 범위를 이름 오른쪽 한 줄 배치·파란 그라데이션으로 바꾼 뒤):** 화면(CSS)만 바뀌었다. Playwright 'output stage slider…' 라이트·다크에 세 가지 검사를 더했다. 채움이 `linear-gradient(90deg, #64A8FF, --color-progress, --color-action)`인지, `생성 범위` 이름이 자막 분할 방식 이름과 같은 글꼴·크기·굵기·색이고 트랙 왼쪽 같은 줄(세로 중심 2px 안)에 있으며 트랙이 선택칸과 같은 세로선에서 시작하는지, 2단계에서 트랙 25% 지점은 채움이고 80% 지점은 회색 트랙인지(`elementFromPoint`)다. 바꾸기 전 디자인(HEAD)에서는 그라데이션 검사에서 실패했다. Playwright 전체 84개 중 82 통과, `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. Python·JS 동작은 바뀌지 않아 unittest·Node 단위·ruff는 다시 돌리지 않았다. 합성 서버 화면을 1440px 라이트·다크로 찍어 두 단계·세 단계 모양을 눈으로 확인했다. **미실행:** 좁은 화면(390px)에서 눈으로 보는 확인(자동 넘침 검사만 함).
 - **관측 (2026-11-11, '자막만 생성' 체크박스를 3단계 생성 범위 슬라이더로 바꾼 뒤):** 새 검사는 수정 전 코드에서 모두 실패함을 확인했다. Python 4개는 `test_whitebox_core_store` `skip_summary` 저장, `test_summary` 목차까지만 생성한 영상에 목차 요청만 생기고 요약 POST 409, `test_video_workflow` 영상마다 STT·목차·제목만 돌고 목차 완료로 묶음 완료, `test_media_probe` `output_stage='chapters'` 저장과 `subtitles_only`와 어긋나면 422다. Playwright `whitebox-frontend` 'output stage slider…' 라이트·다크 2개는 트랙 클릭, 키보드(End·Home·화살표, 범위 밖 무시), 손잡이 끌기 중 `data-dragging`과 놓은 뒤 가장 가까운 단계 맞춤(손잡이 중심이 단계 점과 1.5px 안), 단계 이름 클릭, 요청 본문 `output_stage`, 시작 뒤 잠금, 새로고침 복원, 2단계에서 처리 현황 3단계와 `#whole-summary` 숨김을 확인한다. 수정 전 코드에서는 `#output-stage`가 없어 실패했다. `StartBody` 스키마 기준값(`fixtures/behavior_baseline.json`)에는 `output_stage`를 더했다. `web_design`의 체크박스 크기 검사는 슬라이더 트랙 26px·단계 이름 한 줄·사이드바 안쪽 검사로 바꿨다. ruff 통과, Python unittest 744개 통과(skipped 3), Node 단위 10개 통과. Playwright 전체 84개 중 82 통과, `whitebox-batch` review 양 테마 2 실패는 FFmpeg가 없어 MP4 버튼이 꺼진 기존 지점이다. 이 실행 도중 트랙 색과 잠금 모양을 고쳐서 `design`·`ui`·`whitebox`·`whitebox-frontend` 80개를 다시 돌렸고 모두 통과했다. 합성 서버 화면을 1440px 라이트로 찍어 세 단계, 끄는 중, 잠금 모양을 눈으로 확인했다. **미실행:** `integration_real.cjs`(선택자만 슬라이더로 바꿨고 문법 검사만 함), 실제 모델로 목차까지만 생성하는 처리, 다크 테마와 좁은 화면에서 눈으로 보는 확인(자동 검사만 함).
 - **관측 (2026-11-11, 실제 강의 음성으로 음성 파일 형식 검증):** 사용자 지시로 저장소의 평가 영상 두 개(`법정공통교육_3_5분.mp4` 30~90초, `KOCW_한양대학교_컴퓨터네트워크_기본1` 앞 10분·120~180초)의 음성을 PyAV로 바꾼 16개 파일을 만들었다. 형식은 MP3(CBR 128k·ID3 태그, ID3 표지 이미지, VBR 22kHz 모노, Xing 헤더 없는 VBR), M4A(AAC 스테레오, 음성 메모형 AAC 48kHz 모노, ALAC), WAV(16비트 44.1kHz, 24비트 48kHz, 8kHz 모노), FLAC(16비트, 24비트), OGG(Vorbis, Opus 2개), 10분 MP3다. 원본 MP4와 함께 사용자 서버와 분리한 검증 서버(포트 8766, 임시 작업 폴더)에 올려 실제 Large(`turbo`, CPU 16스레드, 자막만 생성)로 처리했다. 인터넷에서 받은 파일은 없다.

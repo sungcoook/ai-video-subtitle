@@ -611,6 +611,48 @@ class Store:
             _set_batch_state(db, batch_id, state)
             return True
 
+    def change_output_stage(self, batch_id, output_stage):
+        """일시중지된(stopped) 묶음의 생성 범위를 바꾼다(늘리기는 언제나, 줄이기는 빠지는 단계를 아무도 시작하지 않았을 때).
+
+        호출: POST /api/batches/{id}/output-stage (upload_routes, control 잠금 안)
+        입력: output_stage - 'subtitles' | 'chapters' | 'summary' (output_stage.OUTPUT_STAGE_LEVELS)
+        처리: 한 BEGIN IMMEDIATE 트랜잭션에서 상태 확인 → 줄이기 검사·시작 전 요청 취소 → 늘리기 요청 등록 →
+              범위 열 저장 → 남은 일(멈춘 영상·대기 요청)이 없으면 묶음을 끝난 상태로 바꾼다. 실패하면 전부 되돌린다.
+        왜 stopped 만: Worker 와 목차·요약 서비스는 stopped 묶음을 실행하지 않는다(_RUNNABLE_JOB·execute 의 claim).
+              그래서 이 트랜잭션과 실행이 엇갈리지 않는다. 처리 중·일시중지 처리 중·끝난 묶음은 409 다.
+        왜 끝난 상태로 바꾸나: 줄인 뒤 남은 일이 없으면 restart 가 '재시작할 중지 영상이 없습니다'로 거절해
+              묶음이 일시중지에 영원히 남는다(request_stop 이 남은 일이 없을 때 고르는 상태와 같은 계산).
+        실패: 없는 묶음 404, 휴지통 410, stopped 아님 409, 빠지는 단계를 시작한 영상이 있음 409, 모르는 값 ValueError.
+        """
+        from .output_stage import OUTPUT_STAGE_LEVELS, cancel_unstarted, level_of, refuse_started, register_added
+        target = OUTPUT_STAGE_LEVELS.get(output_stage)
+        if target is None:
+            raise ValueError(f'unknown output stage: {output_stage!r}')
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            ensure_batch_visible(db, batch_id)
+            batch = db.execute('SELECT state,subtitles_only,skip_summary FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if batch['state'] != 'stopped':
+                raise DomainError('생성 범위는 일시중지된 작업에서만 바꿀 수 있습니다. 일시중지가 끝난 뒤 다시 시도해주세요.', 409)
+            current = level_of(batch)
+            if target == current:
+                return
+            tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            started = refuse_started(db, batch_id, current, target, tables)
+            if started:
+                raise DomainError(f'이미 {started} 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. '
+                                  '범위를 늘리는 것은 가능합니다.', 409)
+            cancel_unstarted(db, batch_id, current, target, tables)
+            analysis_token = self.analysis_registration() if self.analysis_registration else None
+            summary_token = self.summary_registration() if self.summary_registration else None
+            register_added(db, batch_id, current, target, tables, analysis_token, summary_token)
+            db.execute('UPDATE batches SET subtitles_only=?,skip_summary=? WHERE id=?',
+                       (int(target == 1), int(target == 2), batch_id))
+            states = [row['state'] for row in db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,))]
+            unfinished = PAUSED_JOB_STATES + UNFINISHED_JOB_STATES
+            if not any(state in unfinished for state in states) and not self._derived_pending(db, batch_id):
+                _set_batch_state(db, batch_id, _finished_state(states))
+
     def restart(self, batch_id, discard_checkpoints=()):
         """일시중지된(stopped) 묶음의 멈춘 영상을 queued 로 되돌리고 running 으로 바꾼다.
 

@@ -729,9 +729,9 @@ for (const theme of ['light', 'dark']) {
         await expect(slider).toHaveAttribute('aria-valuenow', String(value));
         await expect(slider).toHaveAttribute('aria-valuetext', ['자막 생성', '목차 구성', '내용 요약'][value - 1] + '까지');
       };
-      // 손잡이 중심이 그 단계 점 위에 놓였는지(클릭·끌기 뒤 단계에 맞춰졌는지) 본다. 점은 트랙의 2~4번째 자식이다.
+      // 손잡이 중심이 그 단계 점 위에 놓였는지(클릭·끌기 뒤 단계에 맞춰졌는지) 본다. 점은 data-stage 1~3이다.
       const thumbOnDot = async value => {
-        const [a, b] = await Promise.all([thumb.boundingBox(), page.locator(`#output-stage .stage-slider-dot:nth-child(${value + 1})`).boundingBox()]);
+        const [a, b] = await Promise.all([thumb.boundingBox(), page.locator(`#output-stage .stage-slider-dot[data-stage="${value}"]`).boundingBox()]);
         expect(Math.abs((a.x + a.width / 2) - (b.x + b.width / 2))).toBeLessThan(1.5);
       };
       await page.route('**/api/batches/*/start', r => {
@@ -748,13 +748,14 @@ for (const theme of ['light', 'dark']) {
       await page.mouse.click(box.x + 4, box.y + box.height / 2);
       await level(1);
       await thumbOnDot(1);
-      // 채움은 오른쪽으로 진해지는 파란 그라데이션(blue-400 → blue-500 → 주요 버튼 blue-600)이고, 손잡이는 흰 원이다.
+      // 채움은 오른쪽으로 진해지는 파란 그라데이션(blue-400 → blue-500 → 주요 버튼 blue-600)이고, 손잡이는 흰 원(반지름 = 트랙 높이 절반 - 3px)이다.
       const blues = theme === 'dark' ? ['rgb(100, 168, 255)', 'rgb(52, 133, 250)', 'rgb(25, 101, 211)'] : ['rgb(100, 168, 255)', 'rgb(49, 130, 246)', 'rgb(16, 101, 204)'];
       expect(await page.evaluate(() => {
-        const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).backgroundImage;
+        const stops = [...document.querySelectorAll('#stage-slider-gradient stop')].map(stop => [stop.getAttribute('offset'), getComputedStyle(stop).stopColor]);
+        const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).fill;
         const knob = getComputedStyle(document.querySelector('.stage-slider-thumb'));
-        return [fill, knob.backgroundColor, knob.borderRadius];
-      })).toEqual([`linear-gradient(90deg, ${blues[0]} 0%, ${blues[1]} 50%, ${blues[2]} 100%)`, 'rgb(255, 255, 255)', '50%']);
+        return [stops, fill.includes('#stage-slider-gradient'), knob.fill, knob.r];
+      })).toEqual([[['0', blues[0]], ['.5', blues[1]], ['1', blues[2]]], true, 'rgb(255, 255, 255)', '10px']);
       // '생성 범위' 이름은 자막 분할 방식처럼 왼쪽 이름 열에 같은 글자로 있고, 트랙은 그 오른쪽 같은 줄에 있다.
       const row = await page.evaluate(() => {
         const name = document.querySelector('#output-stage-label'), other = document.querySelector('.interval-field legend');
@@ -789,7 +790,7 @@ for (const theme of ['light', 'dark']) {
       await level(2);
       await thumbOnDot(2);
       // 2단계면 손잡이 오른쪽은 회색 트랙만 보인다(채움이 잘려 그 자리를 덮지 않는다).
-      expect(await page.evaluate(({x, y, w}) => [0.25, 0.8].map(ratio => document.elementFromPoint(x + w * ratio, y).className), {x: box.x, y: box.y + box.height / 2, w: box.width})).toEqual(['stage-slider-fill', 'stage-slider-track']);
+      expect(await page.evaluate(({x, y, w}) => [0.25, 0.8].map(ratio => document.elementFromPoint(x + w * ratio, y).getAttribute('class')), {x: box.x, y: box.y + box.height / 2, w: box.width})).toEqual(['stage-slider-fill', 'stage-slider-rail stage-slider-shape']);
       // 단계 이름을 눌러도 그 단계로 간다. 고른 단계 이름만 굵게(파랗게) 강조한다.
       await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
       await level(1);
@@ -856,6 +857,165 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('#json-view')).toBeHidden();
       await step(page, url, 'complete');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+  test(`output stage change after pause: locked while running, raise and lower every way, refusal, reload, restart (${theme})`, async () => {
+    const {
+      page,
+      errors,
+      context,
+      dir,
+      url
+    } = await open('generation', theme, {
+      ready: () => true
+    });
+    try {
+      const slider = page.locator('#output-stage'),
+        track = page.locator('#output-stage .stage-slider-track'),
+        stages = page.locator('#workflow-stages li:visible'),
+        bodies = [];
+      const names = ['자막 생성', '목차 구성', '내용 요약'];
+      const level = async value => {
+        await expect(slider).toHaveAttribute('aria-valuenow', String(value));
+        await expect(slider).toHaveAttribute('aria-valuetext', names[value - 1] + '까지');
+      };
+      // 처리 현황에 보이는 단계 이름이 범위와 같은지 본다(1단계 → 2개, 2단계 → 3개, 3단계 → 4개).
+      const shown = value => expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/].slice(0, value + 1));
+      // 서버 응답으로 받은 묶음의 두 열이 그 단계 값이 될 때까지 기다린다.
+      const saved = value => page.waitForFunction(v => !state.busy && state.batch.subtitles_only === Number(v === 1) && state.batch.skip_summary === Number(v === 2), value);
+      await page.route('**/api/batches/*/output-stage', r => {
+        bodies.push(r.request().postDataJSON().output_stage);
+        return r.continue();
+      });
+      await freshUpload(page, dir);
+      await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
+      await level(2);
+      // 시작 전(draft) 조작은 시작 요청에 실려 가며 범위 변경 API를 부르지 않는다.
+      expect(bodies).toEqual([]);
+      await page.locator('#start').click();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await shown(2);
+      // 처리 중: 잠기고, 왜 잠겼는지 알려 준다. 눌러도·키를 눌러도 바뀌지 않는다.
+      await step(page, url, 'claim');
+      await page.waitForFunction(() => state.batch.jobs[0].state === 'processing');
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
+      await expect(slider).toHaveAttribute('title', '일시중지하면 생성 범위를 바꿀 수 있습니다.');
+      const box = await track.boundingBox();
+      await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+      await page.keyboard.press('End');
+      await level(2);
+      // 일시중지 요청 중(처리 중 영상이 아직 멈추지 않음)에도 잠겨 있다.
+      await page.locator('#generation-control').click();
+      await page.waitForFunction(() => state.batch?.state === 'stop_requested' && !state.busy);
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
+      await expect(slider).toHaveAttribute('title', '일시중지하면 생성 범위를 바꿀 수 있습니다.');
+      await page.mouse.click(box.x + 4, box.y + box.height / 2);
+      await level(2);
+      expect(bodies).toEqual([]);
+      // 일시중지가 확정되면 풀린다.
+      await step(page, url, 'ack');
+      await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
+      await expect(slider).toHaveAttribute('aria-disabled', 'false');
+      await expect(slider).toHaveAttribute('tabindex', '0');
+      await expect(slider).toHaveAttribute('title', '');
+      // 늘리기 2 → 3(트랙 오른쪽 끝 클릭): 저장되고 내용 요약 단계가 생긴다.
+      await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+      await saved(3);
+      await level(3);
+      await shown(3);
+      await toast(page, '생성 범위를 내용 요약까지로 바꿨습니다. 재시작하면');
+      // 줄이기 3 → 1(키보드 Home): 자막 생성만 남는다.
+      await expect(slider).toBeFocused();
+      await page.keyboard.press('Home');
+      await saved(1);
+      await level(1);
+      await shown(1);
+      // 늘리기 1 → 2(화살표), 줄이기 2 → 1·늘리기 1 → 3(단계 이름 클릭), 줄이기 3 → 2(끌기).
+      await page.keyboard.press('ArrowRight');
+      await saved(2);
+      await shown(2);
+      await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
+      await saved(1);
+      await page.locator('.stage-slider-labels li', {hasText: '내용 요약'}).click();
+      await saved(3);
+      await shown(3);
+      const knob = await page.locator('#output-stage .stage-slider-thumb').boundingBox();
+      await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.45, box.y + box.height / 2, {steps: 5});
+      await page.mouse.up();
+      await saved(2);
+      await level(2);
+      await shown(2);
+      expect(bodies).toEqual(['summary', 'subtitles', 'chapters', 'subtitles', 'summary', 'chapters']);
+      // 값이 그대로인 조작(같은 단계 클릭, 끝에서 더 미는 키)은 요청하지 않는다.
+      await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
+      await page.locator('.stage-slider-labels li', {hasText: '내용 요약'}).click();
+      await saved(3);
+      await page.keyboard.press('End');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowLeft');
+      await saved(2);
+      expect(bodies.slice(6)).toEqual(['summary', 'chapters']);
+      // 서버가 거절하면(이미 시작한 단계를 빼는 경우 409) 알림을 띄우고 묶음 값으로 되돌린다.
+      await page.route('**/api/batches/*/output-stage', r => r.fulfill({
+        status: 409,
+        json: {
+          detail: '이미 목차 구성 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. 범위를 늘리는 것은 가능합니다.'
+        }
+      }));
+      await page.keyboard.press('Home');
+      await toast(page, '범위를 줄일 수 없습니다');
+      await page.waitForFunction(() => !state.busy);
+      await level(2);
+      await shown(2);
+      await expect(slider).toHaveAttribute('aria-disabled', 'false');
+      // 줄인 결과 남은 일이 없어 서버가 묶음을 마치면 그 사실을 알리고 잠근다(응답만 흉내 내며 저장하지 않는다).
+      await page.route('**/api/batches/*/output-stage', async r => {
+        const batch = await page.evaluate(() => state.batch);
+        return r.fulfill({json: {...batch, state: 'completed', subtitles_only: 1, skip_summary: 0}});
+      });
+      await page.keyboard.press('Home');
+      await toast(page, '남은 단계가 없어 작업을 마쳤습니다');
+      await page.waitForFunction(() => state.batch.state === 'completed' && !state.busy);
+      await level(1);
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
+      await page.unroute('**/api/batches/*/output-stage');
+      // 다시 열면 서버에 저장된 값(2단계)으로 돌아온다.
+      await page.reload();
+      await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
+      await level(2);
+      await shown(2);
+      await expect(slider).toHaveAttribute('aria-disabled', 'false');
+      // 늘린 뒤 재시작하면 바뀐 범위로 처리한다. 처리 중에는 다시 잠긴다.
+      await page.route('**/api/batches/*/output-stage', r => {
+        bodies.push(r.request().postDataJSON().output_stage);
+        return r.continue();
+      });
+      await page.locator('.stage-slider-labels li', {hasText: '내용 요약'}).click();
+      await saved(3);
+      // 합성 영상은 체크포인트가 없어 재시작이 '처음부터'를 묻는다. 수락한다.
+      page.__dialog = d => d.accept();
+      await page.locator('#start').click();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await expect(slider).toHaveAttribute('aria-disabled', 'true');
+      await level(3);
+      await shown(3);
+      // 처리 중에 commitOutputStage가 불려도 요청하지 않는다(일시중지 중에만 저장).
+      const count = bodies.length;
+      await page.evaluate(async () => {
+        setOutputStage(1);
+        await commitOutputStage();
+        setOutputStage(batchOutputLevel(state.batch));
+      });
+      expect(bodies.length).toBe(count);
+      await level(3);
+      // 같은 서버를 쓰는 다음 검사가 '앞 작업 대기'에 걸리지 않도록 묶음을 끝낸다.
+      await step(page, url, 'complete');
+      await page.waitForFunction(() => state.batch?.state === 'completed' && !state.busy);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

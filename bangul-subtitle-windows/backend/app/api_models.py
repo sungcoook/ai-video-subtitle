@@ -58,6 +58,13 @@ class StartBody(BaseModel):
         return self
 
 
+# POST /api/batches/{id}/output-stage
+#   output_stage: 일시중지된 묶음의 새 생성 범위(Store.change_output_stage). 옛 subtitles_only 형식은 받지 않는다.
+class OutputStageBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    output_stage: Literal['subtitles', 'chapters', 'summary']
+
+
 # POST /api/batches/{id}/restart, /api/videos/{id}/retry
 #   allow_from_beginning: 체크포인트를 쓸 수 없을 때 처음부터 다시 인식해도 된다는 사용자 확인.
 class RestartBody(BaseModel):

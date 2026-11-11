@@ -174,6 +174,171 @@ class VideoWorkflowTests(unittest.TestCase):
         for job in snapshot['jobs']:
             self.assertEqual((job['workflow_state'], job['workflow_phase']), ('completed', 'completed'))
 
+    # ── 일시중지 뒤 생성 범위 바꾸기 ──
+
+    def pause_at(self, job_id, phase):
+        """job_id 영상의 phase 단계 생성 중에 일시중지를 요청한다(그 단계는 끝까지 마친다)."""
+        def pause(current_phase):
+            if self.current == job_id and current_phase == phase:
+                self.store.request_stop(self.bid)
+        self.hook = pause
+
+    def derived_rows(self, table, job_id, state):
+        with self.store.connection() as db:
+            return db.execute(f'SELECT COUNT(*) FROM {table} WHERE job_id=? AND state=?', (job_id, state)).fetchone()[0]
+
+    def set_scope(self, subtitles_only, skip_summary):
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET subtitles_only=?,skip_summary=? WHERE id=?',
+                       (subtitles_only, skip_summary, self.bid))
+
+    def test_raise_scope_after_pause_runs_added_stage_for_finished_video_first(self):
+        """목차까지(2단계)로 시작해 a 제목 단계에서 멈춘 뒤 요약까지(3단계)로 늘리면, 재시작 때 a 요약 → b 전체 순서다."""
+        self.set_scope(0, 1)
+        self.pause_at('a', 'titles')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 0)
+        self.store.change_output_stage(self.bid, 'summary')
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 1)
+        before = len(self.events)
+        self.hook = lambda phase: None
+        self.assertTrue(self.store.restart(self.bid))
+        self.worker.batch(self.bid)
+        self.assertEqual(self.events[before:], [('a', 'summary')] + [('b', phase) for phase in ALL_STAGES])
+        snapshot = self.snapshot()
+        self.assertEqual((snapshot['state'], snapshot['workflow_completed']), ('completed', 2))
+        self.assertEqual((snapshot['subtitles_only'], snapshot['skip_summary']), (0, 0))
+
+    def test_raise_from_subtitles_registers_chapters_and_summary_once(self):
+        """자막만(1단계)으로 a 를 끝낸 뒤 멈추고 요약까지로 늘리면 a 에 목차·요약 요청이 한 번씩 생긴다."""
+        self.set_scope(1, 0)
+        # a STT 저장 직후 일시중지: b 는 stopped 로 남는다.
+        original = self.worker._process_job.side_effect
+        def stt_then_pause(job):
+            original(job)
+            if job['id'] == 'a':
+                self.store.request_stop(self.bid)
+        self.worker._process_job.side_effect = stt_then_pause
+        self.worker.batch(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.assertEqual(self.events, [('a', 'stt')])
+        self.store.change_output_stage(self.bid, 'summary')
+        self.store.change_output_stage(self.bid, 'summary')  # 같은 값은 요청을 다시 만들지 않는다
+        self.assertEqual(self.derived_rows('analysis_requests', 'a', 'pending'), 1)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 1)
+        self.worker._process_job.side_effect = original
+        self.store.restart(self.bid)
+        self.worker.batch(self.bid)
+        self.assertEqual(self.events[1:], [('a', 'plan'), ('a', 'titles'), ('a', 'summary')]
+                         + [('b', phase) for phase in ALL_STAGES])
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
+
+    def test_lower_scope_after_pause_cancels_only_unstarted_stage(self):
+        """요약까지로 시작해 a 제목 단계에서 멈추면 a 요약은 시작 전이다. 목차까지로 줄이면 a·b 모두 요약 없이 끝난다."""
+        self.pause_at('a', 'titles')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 1)
+        self.store.change_output_stage(self.bid, 'chapters')
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 0)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'cancelled'), 1)
+        before = len(self.events)
+        self.hook = lambda phase: None
+        self.store.restart(self.bid)
+        self.worker.batch(self.bid)
+        self.assertEqual(self.events[before:], [('b', 'stt'), ('b', 'plan'), ('b', 'titles')])
+        snapshot = self.snapshot()
+        self.assertEqual((snapshot['state'], snapshot['workflow_completed']), ('completed', 2))
+        with self.store.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM summary_runs WHERE state IN "
+                                        "('pending','queued','running','completed')").fetchone()[0], 0)
+
+    def test_lower_scope_is_refused_once_the_stage_has_started_or_finished(self):
+        """a 요약이 끝난 뒤(b 제목에서 멈춤)에는 목차까지·자막만으로 줄일 수 없고 아무것도 바뀌지 않는다."""
+        self.pause_at('b', 'titles')
+        self.worker.batch(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        for stage in ('chapters', 'subtitles'):
+            with self.assertRaises(DomainError) as caught:
+                self.store.change_output_stage(self.bid, stage)
+            self.assertEqual(caught.exception.status, 409)
+        batch = self.store.batch(self.bid)
+        self.assertEqual((batch['subtitles_only'], batch['skip_summary'], batch['state']), (0, 0, 'stopped'))
+        self.assertEqual(self.derived_rows('summary_runs', 'b', 'pending'), 1)
+        self.hook = lambda phase: None
+        self.store.restart(self.bid)
+        self.worker.batch(self.bid)
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
+
+    def test_lower_scope_is_refused_for_a_stage_paused_midway(self):
+        """시작 전 행이라도 진행 기록(체크포인트·진행률)이 있으면 그 단계는 시작한 것으로 보고 줄이기를 거절한다."""
+        self.analyses.model.readiness = lambda: dict(available=False, reason='missing')
+        self.worker.batch(self.bid)   # a 자막만 끝나고 목차는 모델 대기(pending)
+        self.store.request_stop(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET state='queued',checkpoint='{\"cache\":1}' WHERE job_id='a'")
+        with self.assertRaises(DomainError):
+            self.store.change_output_stage(self.bid, 'chapters')
+        with self.store.connection() as db:
+            db.execute("UPDATE summary_runs SET checkpoint='{}' WHERE job_id='a'")
+            db.execute("""INSERT INTO analysis_runs(id,job_id,analysis_revision,source_revision,input_hash,pipeline,
+                identity,state,progress,created) VALUES ('paused-run','a',1,0,'x','p','{}','queued',0.4,1)""")
+        with self.assertRaises(DomainError):
+            self.store.change_output_stage(self.bid, 'subtitles')
+        self.store.change_output_stage(self.bid, 'chapters')   # 요약은 시작 전이라 줄일 수 있다
+        self.assertEqual(self.store.batch(self.bid)['skip_summary'], 1)
+
+    def test_lower_to_subtitles_then_raise_again_reregisters_cancelled_requests(self):
+        """모델 대기로 멈춘 a 의 목차·요약 요청을 자막만으로 줄여 취소한 뒤 다시 늘리면 새 요청으로 끝까지 처리된다."""
+        self.analyses.model.readiness = lambda: dict(available=False, reason='missing')
+        self.worker.batch(self.bid)
+        self.store.request_stop(self.bid)
+        self.store.change_output_stage(self.bid, 'subtitles')
+        self.assertEqual(self.derived_rows('analysis_requests', 'a', 'pending'), 0)
+        self.assertEqual(self.derived_rows('analysis_requests', 'a', 'cancelled'), 1)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'cancelled'), 1)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')   # b 가 멈춰 있어 재시작을 기다린다
+        self.store.change_output_stage(self.bid, 'summary')
+        self.assertEqual(self.derived_rows('analysis_requests', 'a', 'pending'), 1)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'pending'), 1)
+        self.analyses.model.readiness = lambda: dict(available=True, reason=None)
+        self.store.restart(self.bid)
+        self.worker.batch(self.bid)
+        self.assertEqual([event for event in self.events if event[0] == 'a'],
+                         [('a', 'stt'), ('a', 'plan'), ('a', 'titles'), ('a', 'summary')])
+        self.assertEqual(self.snapshot()['workflow_completed'], 2)
+
+    def test_lowering_that_leaves_no_work_finishes_the_paused_batch(self):
+        """모든 영상의 자막이 끝나고 시작 전 목차·요약만 남은 일시중지 묶음을 자막만으로 줄이면 묶음이 완료된다."""
+        self.analyses.model.readiness = lambda: dict(available=False, reason='missing')
+        with self.store.connection() as db:
+            db.execute("DELETE FROM jobs WHERE id='b'")
+        self.worker.batch(self.bid)
+        self.store.request_stop(self.bid)
+        self.assertEqual(self.store.batch(self.bid)['state'], 'stopped')
+        self.store.change_output_stage(self.bid, 'subtitles')
+        snapshot = self.snapshot()
+        self.assertEqual((snapshot['state'], snapshot['workflow_completed']), ('completed', 1))
+        self.assertEqual(snapshot['jobs'][0]['workflow_state'], 'completed')
+
+    def test_failed_stage_does_not_block_lowering(self):
+        """a 요약이 실패한 뒤 b 제목에서 멈추면, 실패는 시작한 결과로 보지 않아 목차까지로 줄일 수 있다."""
+        def hook(phase):
+            if self.current == 'a' and phase == 'summary':
+                raise DomainError('fixture summary failed')
+            if self.current == 'b' and phase == 'titles':
+                self.store.request_stop(self.bid)
+        self.hook = hook
+        self.worker.batch(self.bid)
+        self.assertEqual(self.derived_rows('summary_runs', 'a', 'failed'), 1)
+        self.store.change_output_stage(self.bid, 'chapters')
+        # b 요약(시작 전)만 남아 있었으므로 줄이고 나면 할 일이 없어 묶음이 바로 끝난다.
+        self.assertNotIn(('b', 'summary'), self.events)
+        snapshot = self.snapshot()
+        self.assertEqual(snapshot['state'], 'completed')
+        self.assertEqual((snapshot['workflow_completed'], snapshot['workflow_failed']), (2, 0))
+
     def test_second_batch_started_meanwhile_runs_after_the_first(self):
         """처리 중에 시작한 두 번째 묶음은 기다렸다가(waiting_turn) 앞 묶음의 모든 단계가 끝난 뒤 처리된다.
 

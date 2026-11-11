@@ -303,6 +303,35 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertGreaterEqual(counts['analysis_requests'], 1)
         self.assertEqual(counts['summary_runs'], 0)
 
+    def test_output_stage_route_changes_paused_batch_and_validates_body(self):
+        """POST .../output-stage: 일시중지된 묶음만 바꾸고(그 밖 409), 모르는 값·필드는 422, 토큰이 없으면 403 이다."""
+        path = self.settings.root / 'second.mp4'
+        path.write_bytes(b'fixture')
+        bid = self.store.register([dict(id='scope-a', name='범위.mp4', relative_path='범위.mp4', path=path,
+                                        digest='d' * 64, duration=60)])
+        url = f'/api/batches/{bid}/output-stage'
+        self.assertEqual(self.client.post(url, headers=self.headers, json={'output_stage': 'chapters'}).status_code, 409)
+        self.store.start(bid, 'turbo', subtitles_only=True)
+        self.assertEqual(self.client.post(url, headers=self.headers, json={'output_stage': 'chapters'}).status_code, 409)
+        self.store.complete('scope-a', [dict(start=0, end=20, text='범위를 바꿉니다.')])
+        self.store.request_stop(bid)
+        self.assertEqual(self.store.batch(bid)['state'], 'completed')  # 남은 일이 없으면 일시중지가 아니라 끝난다
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='stopped' WHERE id=?", (bid,))
+        self.assertEqual(self.client.post(url, json={'output_stage': 'chapters'}).status_code, 403)
+        for body in ({'output_stage': 'all'}, {}, {'output_stage': 'chapters', 'extra': 1}):
+            self.assertEqual(self.client.post(url, headers=self.headers, json=body).status_code, 422, body)
+        self.assertEqual(self.client.post('/api/videos/scope-a/analysis', headers=self.headers).status_code, 409)
+        response = self.client.post(url, headers=self.headers, json={'output_stage': 'chapters'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual((response.json()['subtitles_only'], response.json()['skip_summary']), (0, 1))
+        # 늘린 단계의 요청이 생겨 묶음은 재시작을 기다린다. 목차는 직접 요청할 수 있고 요약은 여전히 막힌다.
+        self.assertEqual(response.json()['state'], 'stopped')
+        with self.store.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM analysis_requests WHERE job_id='scope-a' "
+                                        "AND state='pending'").fetchone()[0], 1)
+        self.assertEqual(self.client.post('/api/videos/scope-a/summary', headers=self.headers).status_code, 409)
+
     def test_auth_missing_video_and_idempotent_request(self):
         """토큰 없음 403, 없는 영상 404, 완료 뒤 같은 요청은 같은 summary_id 이고 모델 호출이 없다."""
         self.assertEqual(self.client.post('/api/videos/summary-a/summary').status_code, 403)

@@ -160,6 +160,40 @@ class StartRetryStopTests(StoreBase):
         self.assertEqual(self.store.batch(bid)['skip_summary'], 1)
         self.assertEqual(self.store.batch(bid)['subtitles_only'], 0)
 
+    def test_output_stage_change_only_for_paused_batches(self):
+        """생성 범위는 일시중지된(stopped) 묶음에서만 바꾼다. 다른 상태·휴지통·없는 묶음은 거절하고 값이 그대로다."""
+        draft = self.batch('a', start=False)
+        self.assertDomain(409, self.store.change_output_stage, draft, 'subtitles')
+        running = self.batch('b')
+        self.assertDomain(409, self.store.change_output_stage, running, 'subtitles')
+        self.assertEqual(self.store.batch(running)['subtitles_only'], 0)
+        self.assertDomain(404, self.store.change_output_stage, 'missing', 'chapters')
+        self.store.request_stop(running)
+        self.assertEqual(self.store.batch(running)['state'], 'stopped')
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET history_deleted_at=1 WHERE id=?', (running,))
+        self.assertDomain(410, self.store.change_output_stage, running, 'subtitles')
+        with self.store.connection() as db:
+            db.execute('UPDATE batches SET history_deleted_at=NULL WHERE id=?', (running,))
+        for state in ('stop_requested', 'completed', 'partial', 'failed', 'interrupted', 'resetting', 'reset_failed'):
+            with self.store.connection() as db:
+                db.execute('UPDATE batches SET state=? WHERE id=?', (state, running))
+            self.assertDomain(409, self.store.change_output_stage, running, 'subtitles')
+        with self.store.connection() as db:
+            db.execute("UPDATE batches SET state='stopped' WHERE id=?", (running,))
+        with self.assertRaises(ValueError):
+            self.store.change_output_stage(running, 'everything')
+
+    def test_output_stage_change_on_paused_batch_without_text_services(self):
+        """목차·요약 서비스가 없으면 표시만 바뀐다. 같은 값은 아무것도 바꾸지 않는다. 멈춘 영상이 있으면 계속 stopped 다."""
+        bid = self.batch('a', 'b')
+        self.store.request_stop(bid)
+        for stage, flags in (('chapters', (0, 1)), ('chapters', (0, 1)), ('subtitles', (1, 0)), ('summary', (0, 0))):
+            self.store.change_output_stage(bid, stage)
+            batch = self.store.batch(bid)
+            self.assertEqual((batch['subtitles_only'], batch['skip_summary']), flags, stage)
+            self.assertEqual(batch['state'], 'stopped')
+
     def test_start_guards(self):
         draft = self.batch('a', start=False)
         self.assertDomain(400, self.store.start, draft, 'turbo', 2, segmentation_mode='auto')

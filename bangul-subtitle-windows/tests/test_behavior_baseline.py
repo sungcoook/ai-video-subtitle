@@ -74,8 +74,11 @@ class OutputBaselineTests(unittest.TestCase):
         self.assertEqual([route for route in routes if route['path'] in added_paths], additions)
         history = [dict(path='/api/history', methods=['GET']), dict(path='/api/history', methods=['POST'])]
         self.assertEqual([route for route in routes if route['path'] == '/api/history'], history)
+        # 일시중지된 묶음의 생성 범위 변경(2026-11-11)도 기준선 뒤에 더한 경로다.
+        scope = [dict(path='/api/batches/{batch_id}/output-stage', methods=['POST'])]
+        self.assertEqual([route for route in routes if route['path'] == scope[0]['path']], scope)
         # 추가 경로를 뺀 나머지는 기준선 경로 목록과 순서까지 같아야 한다.
-        self.assertEqual([route for route in routes if route not in additions + history], FIXTURE['routes'])
+        self.assertEqual([route for route in routes if route not in additions + history + scope], FIXTURE['routes'])
         self.assertEqual(StartBody.model_json_schema(), FIXTURE['schemas']['start'])
         self.assertEqual(SaveBody.model_json_schema(), FIXTURE['schemas']['save'])
 

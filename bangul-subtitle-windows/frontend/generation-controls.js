@@ -72,8 +72,44 @@ function batchOutputLevel(batch) {
 }
 
 /**
+ * 일시중지된 작업에서 슬라이더로 고른 범위를 서버에 저장한다(POST /api/batches/{id}/output-stage).
+ * 시작 전(draft)에는 저장하지 않고 시작 요청에 함께 보낸다. 고른 값이 묶음 값과 같으면 아무것도 하지 않는다.
+ * 서버가 거절하면(이미 시작한 단계를 빼려는 경우 409) 알림을 띄우고 슬라이더를 묶음 값으로 되돌린다.
+ * 주의: 응답이 오기 전에 다른 작업으로 옮겼으면 화면에 반영하지 않는다.
+ */
+async function commitOutputStage() {
+  const id = state.batch?.id;
+  if (!id || state.busy || state.batch.state !== 'stopped') return;
+  const level = Number($('output-stage').dataset.value);
+  if (level === batchOutputLevel(state.batch)) return;
+  state.busy = true;
+  updateControls();
+  try {
+    const result = await api(`/api/batches/${id}/output-stage`, {method: 'POST', body: JSON.stringify({output_stage: outputStage()})});
+    if (state.batch?.id === id) {
+      state.batch = result;
+      renderQueue();
+      renderProgress();
+      renderResult();
+      window.AnalysisUI?.refresh();
+      window.WholeSummaryUI?.refresh();
+      refreshHistory().catch(() => {});
+      const name = OUTPUT_STAGE_NAMES[level - 1];
+      toast(result.state === 'stopped' ? `생성 범위를 ${name}까지로 바꿨습니다. 재시작하면 바뀐 범위로 이어서 처리합니다.` : `생성 범위를 ${name}까지로 바꿨습니다. 남은 단계가 없어 작업을 마쳤습니다.`);
+    }
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    state.busy = false;
+    setOutputStage(batchOutputLevel(state.batch));
+    updateControls();
+  }
+}
+
+/**
  * 슬라이더 조작을 연결한다: 트랙·단계 이름 클릭(그 단계로 이동), 손잡이 끌기(놓으면 가까운 단계로), 키보드.
- * 잠금(aria-disabled=true, 작업 시작 뒤)에는 아무 조작도 받지 않는다. 잠금은 updateControls가 정한다.
+ * 잠금(aria-disabled=true)에는 아무 조작도 받지 않는다. 잠금은 updateControls가 정한다(시작 전·일시중지 중에만 풀림).
+ * 일시중지된 작업에서는 손을 떼거나 키를 누른 뒤 commitOutputStage로 바로 저장한다.
  */
 (() => {
   const slider = $('output-stage');
@@ -110,6 +146,7 @@ function batchOutputLevel(batch) {
     pressX = null;
     delete slider.dataset.dragging;
     setOutputStage(Number(slider.dataset.value));
+    commitOutputStage();
   }
   slider.addEventListener('pointerup', release);
   slider.addEventListener('pointercancel', release);
@@ -121,6 +158,7 @@ function batchOutputLevel(batch) {
     if (target === undefined) return;
     event.preventDefault();
     setOutputStage(Math.min(last, Math.max(1, target)));
+    commitOutputStage();
   });
 })();
 
@@ -253,9 +291,12 @@ function updateControls() {
   updateQueueControls();
   updateModelControls(draft);
   $('interval-select').disabled = !draft || state.busy;
-  const stageLocked = !draft || state.busy;
+  // 생성 범위는 시작 전과 일시중지 중에만 바꾼다. 처리 중·일시중지 요청 중·완료 묶음은 잠근다.
+  const paused = state.batch?.state === 'stopped';
+  const stageLocked = !(draft || paused) || state.busy;
   $('output-stage').setAttribute('aria-disabled', String(stageLocked));
   $('output-stage').tabIndex = stageLocked ? -1 : 0;
+  $('output-stage').title = ['running', 'stop_requested'].includes(state.batch?.state) ? '일시중지하면 생성 범위를 바꿀 수 있습니다.' : '';
   const interval = intervalValue();
   updateIntervalHelp();
 

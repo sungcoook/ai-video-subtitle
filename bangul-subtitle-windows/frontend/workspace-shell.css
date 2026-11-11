@@ -453,21 +453,34 @@ dialog { border-radius: 20px; }
    글자(13px·500·--color-label)는 아래 '.setup .batch-row .field-label, …' 규칙을 함께 쓴다. */
 .setup .stage-field { display: grid; grid-template-columns: 84px minmax(0,1fr); align-items: start; gap: 0 8px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
 .setup .stage-field legend { float: left; margin: 0; padding: 0; line-height: 26px; }
-/* 채움은 트랙 전체에 걸친 파란 그라데이션(왼쪽 TDS blue-400 #64A8FF → 가운데 blue-500 → 오른쪽 주요 버튼 blue-600 --color-action)이다.
-   TDS의 pressed 그라데이션처럼 같은 계열 안에서 오른쪽으로 진해진다. 그라데이션이 단계마다 늘어나거나 줄지 않도록 채움은 트랙 너비 그대로 두고
-   clip-path로 손잡이 오른쪽 끝까지만 보이게 자른다. 잘린 오른쪽은 회색 트랙이 그대로 보인다. */
+/* 그림(트랙·채움·단계 점·손잡이)은 트랙 안 SVG 하나에 그린다(2026-11-11, 사용자 지시 '어떤 환경·창 크기에서도 손잡이가 바 가운데').
+   HTML 상자는 Chrome이 상자마다 장치 픽셀 격자에 맞춰 그려서, 트랙 폭이 소수점일 때 가운데 단계 손잡이가 트랙과 따로 반올림되어
+   0.5~1 장치 픽셀 어긋났다(1280px·150%·200% 배율에서 측정). SVG 도형은 한 좌표계에서 격자 맞춤 없이 그려지므로 서로의 위치가 정확하다.
+   위치는 모두 --stage-edge(트랙 높이의 절반)에서 나온다: 트랙 높이 2×edge, 손잡이 반지름 edge-3px, 손잡이 중심 cx = edge + ratio × (폭 - 2×edge).
+   채움은 트랙 전체에 걸친 파란 그라데이션(왼쪽 TDS blue-400 #64A8FF → 가운데 blue-500 → 오른쪽 주요 버튼 blue-600 --color-action)이고
+   TDS의 pressed 그라데이션처럼 같은 계열 안에서 오른쪽으로 진해진다. 그라데이션은 SVG 폭 기준(userSpaceOnUse)이라 단계마다 늘거나 줄지 않고,
+   채움 사각형은 손잡이 중심 + edge 까지만 그린다(끝 둥근 모서리가 손잡이와 같은 중심). 탄성으로 넘치는 부분은 트랙 모양 clipPath로 자른다. */
 .stage-slider { --stage-ratio: 1; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .setup .stage-slider:focus-visible { outline: none; }
 .setup .stage-slider:focus-visible .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; background: var(--color-control-hover); }
-.stage-slider-fill { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #64a8ff 0%, var(--color-progress) 50%, var(--color-action) 100%); clip-path: inset(0 calc((1 - var(--stage-ratio)) * (100% - var(--stage-edge) * 2)) 0 0 round 999px); transition: clip-path var(--stage-move), filter 200ms var(--ease-interface); }
-.stage-slider-dot { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--color-sidebar-muted); opacity: .45; transition: background-color 200ms var(--ease-interface), opacity 200ms var(--ease-interface); }
-.stage-slider-dot:nth-child(2) { left: var(--stage-edge); }
-.stage-slider-dot:nth-child(3) { left: 50%; }
-.stage-slider-dot:nth-child(4) { left: calc(100% - var(--stage-edge)); }
+.stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; }
+/* 앱 전역 'svg { fill: none; stroke: currentColor; stroke-width: 1.6 }'(아이콘용)을 끊는다. 끊지 않으면 트랙·점에 1.6px 테두리가 생긴다. */
+.stage-slider-art { display: block; width: 100%; height: 100%; overflow: visible; stroke: none; }
+.stage-slider-shape { width: 100%; height: 100%; rx: var(--stage-edge); }
+.stage-slider-rail { fill: var(--color-control-hover); }
+.stage-slider-stop:nth-child(1) { stop-color: #64a8ff; }
+.stage-slider-stop:nth-child(2) { stop-color: var(--color-progress); }
+.stage-slider-stop:nth-child(3) { stop-color: var(--color-action); }
+.stage-slider-fill { width: calc(var(--stage-edge) * 2 + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); height: 100%; rx: var(--stage-edge); fill: url(#stage-slider-gradient); transition: width var(--stage-move), filter 200ms var(--ease-interface); }
+.stage-slider-dot { cy: 50%; r: 2px; fill: var(--color-sidebar-muted); opacity: .45; transition: fill 200ms var(--ease-interface), opacity 200ms var(--ease-interface); }
+.stage-slider-dot[data-stage="1"] { cx: var(--stage-edge); }
+.stage-slider-dot[data-stage="2"] { cx: 50%; }
+.stage-slider-dot[data-stage="3"] { cx: calc(100% - var(--stage-edge)); }
 /* 파란 채움 안에 든 단계 점은 흰색으로 바꾼다. */
-.stage-slider[data-value="2"] .stage-slider-dot:nth-child(-n+3), .stage-slider[data-value="3"] .stage-slider-dot { background: #ffffff; opacity: .75; }
-.stage-slider-thumb { position: absolute; top: 3px; left: calc(var(--stage-edge) - 10px + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); width: 20px; height: 20px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgb(1 10 37 / 18%), 0 1px 1px rgb(1 10 37 / 8%); transition: left var(--stage-move), transform 220ms var(--stage-spring), box-shadow 200ms var(--ease-interface); }
+.stage-slider[data-value="2"] .stage-slider-dot:not([data-stage="3"]), .stage-slider[data-value="3"] .stage-slider-dot { fill: #ffffff; opacity: .75; }
+/* 손잡이: 흰 원(트랙 안쪽 3px 여백)과 그림자. 확대는 원 중심 기준(fill-box)이라 커져도 중심이 그대로다.
+   끄는 중의 파란 고리는 바깥쪽 절반만 보이는 테두리(paint-order: stroke)로 그린다. */
+.stage-slider-thumb { cx: calc(var(--stage-edge) + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); cy: 50%; r: calc(var(--stage-edge) - 3px); fill: #ffffff; stroke: rgb(49 130 246 / 22%); stroke-width: 0; paint-order: stroke; transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 1px 1.5px rgb(1 10 37 / 18%)) drop-shadow(0 1px .5px rgb(1 10 37 / 8%)); transition: cx var(--stage-move), transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface); }
 .stage-slider-labels { display: grid; grid-template-columns: repeat(3, 1fr); margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--color-sidebar-muted); }
 .stage-slider-labels li { transition: color 200ms var(--ease-interface), transform 260ms var(--stage-spring); }
 .stage-slider-labels li:nth-child(2) { text-align: center; }
@@ -476,15 +489,15 @@ dialog { border-radius: 20px; }
 .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(-n+2), .stage-slider[data-value="3"] .stage-slider-labels li { color: var(--color-sidebar-ink); }
 .stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1), .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3) { color: var(--color-progress); font-weight: var(--weight-semibold); transform: translateY(-1px); }
 /* 마우스를 올리면 손잡이가 커지고 그림자가 깊어지며 채움이 한 톤 진해진다. 끄는 중에는 더 커지고 파란 고리가 생긴다. */
-.stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb { transform: scale(1.12); box-shadow: 0 3px 10px rgb(1 10 37 / 22%), 0 1px 2px rgb(1 10 37 / 10%); }
+.stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb { transform: scale(1.12); filter: drop-shadow(0 3px 5px rgb(1 10 37 / 22%)) drop-shadow(0 1px 1px rgb(1 10 37 / 10%)); }
 .stage-slider:not([aria-disabled="true"]):hover .stage-slider-fill { filter: brightness(.92); }
 .stage-slider[data-dragging="true"] { cursor: grabbing; }
-.stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transform: scale(1.2); box-shadow: 0 6px 16px rgb(1 10 37 / 26%), 0 0 0 5px rgb(49 130 246 / 22%); transition: transform 220ms var(--stage-spring), box-shadow 200ms var(--ease-interface); }
+.stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transform: scale(1.2); stroke-width: 10px; filter: drop-shadow(0 6px 8px rgb(1 10 37 / 26%)); transition: transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface); }
 .stage-slider[data-dragging="true"] .stage-slider-fill { transition: filter 200ms var(--ease-interface); }
 /* 작업을 시작한 뒤에는 고른 범위가 보이도록 파란 채움을 흐리게만 하고 잠근다(사이드바의 비활성 글자색은 #4e5968이라 채움에 쓰면 너무 무겁다). */
 .stage-slider[aria-disabled="true"] { cursor: not-allowed; }
 .stage-slider[aria-disabled="true"] .stage-slider-fill { opacity: .5; }
-.stage-slider[aria-disabled="true"] .stage-slider-thumb { box-shadow: 0 1px 2px rgb(1 10 37 / 12%); }
+.stage-slider[aria-disabled="true"] .stage-slider-thumb { filter: drop-shadow(0 1px 1px rgb(1 10 37 / 12%)); }
 .stage-slider[aria-disabled="true"] .stage-slider-labels li { color: var(--color-sidebar-muted); }
 @media (prefers-reduced-motion: reduce) {
   /* 움직임 줄이기: 손잡이·채움은 미끄러지지 않고 바로 옮겨 가며, 확대·떠오름 같은 변형도 끈다. */
