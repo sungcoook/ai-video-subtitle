@@ -18,8 +18,7 @@
 | llama.cpp | b11789 `llama-server`를 **소스에서 빌드**해 `tools/llama/`에 둡니다. 공식 `ubuntu-x64` 빌드는 Ubuntu 22.04(glibc 2.35)용이라 Rocky에서 실행을 보장하지 않습니다 |
 | 모델 | Windows와 같은 파일입니다. 준비된 PC의 `models/` 폴더를 그대로 복사해도 됩니다 |
 | Chrome | `google-chrome`, `google-chrome-stable`, `chromium-browser`, `chromium` 순서로 PATH에서 찾습니다. `BANGUL_CHROME_BIN`으로 직접 지정할 수 있습니다. 그래픽 세션에서 일반 사용자로 실행하세요(root는 Chrome 샌드박스 때문에 열리지 않음) |
-| FFmpeg (선택) | 자막을 입힌 MP4 내보내기에만 필요합니다. 기본 저장소에는 없으므로 RPM Fusion(EPEL·CRB 필요) 또는 `subtitles` 필터(libass)가 포함된 정적 빌드를 반입해 PATH에 두거나 `SUBTITLE_FFMPEG=/절대/경로/ffmpeg`로 지정합니다. 음성 인식·파형은 PyAV에 포함된 라이브러리를 사용하므로 FFmpeg가 필요 없습니다 |
-| 한국어 글꼴 (MP4 내보내기) | `sudo dnf install google-noto-sans-cjk-ttc-fonts`. Linux에서는 자막 스타일 글꼴로 `Noto Sans CJK KR`을 지정합니다(Windows는 `Malgun Gothic`). 없으면 fontconfig 대체 글꼴로 그립니다 |
+| FFmpeg·한국어 글꼴 (자막 삽입 MP4) | `prepare_ffmpeg.py --platform linux`가 FFmpeg 6.0.1 정적 빌드(libass 포함, 동적 링크 없음)와 Noto Sans CJK KR 글꼴을 `tools/ffmpeg`에 받습니다. 인터넷이 되면 `start_linux.sh`가 자동으로 받고, 폐쇄망은 아래 '폐쇄망 설치'처럼 반입합니다. 다른 FFmpeg는 `SUBTITLE_FFMPEG=/절대/경로/ffmpeg`로 지정합니다. 음성 인식·파형은 PyAV에 포함된 라이브러리를 쓰므로 FFmpeg가 필요 없습니다 |
 
 ## 실행
 
@@ -54,8 +53,9 @@ install -m 755 build/bin/llama-server <앱 폴더>/tools/llama/llama-server
    python3.12 -m venv /tmp/stage && /tmp/stage/bin/pip install -U pip
    /tmp/stage/bin/pip wheel -w wheelhouse --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-windows.txt
    ```
-2. `wheelhouse/`, 준비된 `models/{small,medium,turbo,harrier,text-analysis}`, 빌드한 `tools/llama/`를 앱 폴더와 함께 반입합니다.
-3. 대상 PC에서 색인 없이 설치·실행합니다.
+2. 인터넷이 되는 PC(Windows도 됨)의 앱 폴더에서 `python prepare_ffmpeg.py --platform linux`로 Linux용 FFmpeg와 한국어 글꼴을 받습니다(약 57MB, `tools/ffmpeg`).
+3. `wheelhouse/`, 준비된 `models/{small,medium,turbo,harrier,text-analysis}`, 빌드한 `tools/llama/`, `tools/ffmpeg/`를 앱 폴더와 함께 반입합니다. Windows에서 받은 `tools/ffmpeg/bin/ffmpeg`의 실행 권한은 `start_linux.sh`가 다시 붙입니다.
+4. 대상 PC에서 색인 없이 설치·실행합니다.
    ```bash
    PIP_NO_INDEX=1 PIP_FIND_LINKS=/경로/wheelhouse bash start_linux.sh
    ```

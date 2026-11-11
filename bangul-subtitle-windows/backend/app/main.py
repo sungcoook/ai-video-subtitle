@@ -110,7 +110,7 @@ def ffmpeg_status(settings):
     """
     executable = settings.ffmpeg()
     if not executable:
-        return {'available': False, 'reason': 'FFmpeg 준비가 필요합니다. 관리자 승인 후 libass 지원 빌드를 반입해주세요.'}
+        return {'available': False, 'reason': '자막 삽입 MP4를 만드는 FFmpeg가 아직 없습니다. 인터넷에 연결된 상태에서 방울자막을 다시 실행하면 자동으로 받습니다.'}
     try:
         result = subprocess.run([executable, '-hide_banner', '-filters'], capture_output=True,
                                 text=True, encoding='utf-8', errors='replace',

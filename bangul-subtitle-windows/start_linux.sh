@@ -5,7 +5,8 @@
 #       2. Python 3.12 x64 찾기, 없으면 .venv 생성 → windows_environment.py 로 패키지 설치
 #       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
 #       4. 요약과 목차 모델 확인, 없으면 windows_environment.py --prepare-analysis 로 받기
-#       5. run_windows.py 실행(서버 시작 후 Chrome 열기)
+#       5. 자막 입힌 MP4용 FFmpeg·한국어 글꼴 확인, 없으면 prepare_ffmpeg.py 로 받기(인터넷이 될 때만, 실패해도 계속)
+#       6. run_windows.py 실행(서버 시작 후 Chrome 열기)
 # 실행: bash start_linux.sh   (또는 ./start_linux.sh)
 # 실제 Rocky Linux 실행은 아직 검증하지 않았다(README_DEPLOYMENT.md 참고).
 # =====================================================================
@@ -68,7 +69,19 @@ if [ "$code" -eq 1 ]; then
   "$PY" -u -B windows_environment.py --prepare-analysis || fail
 fi
 
-# -- 5. 서버 시작과 Chrome. Ctrl+C 또는 터미널을 닫을 때까지 여기서 기다린다 --
+# -- 5. 자막 입힌 MP4용 FFmpeg. 폐쇄망은 tools/ffmpeg 를 반입해 두면 받지 않는다(README_DEPLOYMENT.md) --
+if ! "$PY" -B prepare_ffmpeg.py --check; then
+  if [ -n "${PIP_NO_INDEX:-}" ]; then
+    # 폐쇄망 설치(PIP_NO_INDEX)에서는 받기를 시도하지 않는다(재시도 대기만 길어짐).
+    echo "FFmpeg가 없어 자막 삽입 MP4만 빼고 시작합니다. tools/ffmpeg를 반입하면 켜집니다(README_DEPLOYMENT.md)."
+  else
+    echo "자막을 입힌 MP4를 만드는 FFmpeg와 한국어 글꼴을 준비합니다. 처음 한 번 약 57MB를 내려받습니다..."
+    "$PY" -u -B prepare_ffmpeg.py || echo "FFmpeg를 받지 못했습니다. 자막 삽입 MP4만 빼고 시작합니다. 인터넷 연결을 확인한 뒤 다시 실행하면 이어서 받습니다."
+  fi
+fi
+chmod +x tools/ffmpeg/bin/ffmpeg 2>/dev/null   # Windows 에서 받아 반입하면 실행 권한이 빠질 수 있다
+
+# -- 6. 서버 시작과 Chrome. Ctrl+C 또는 터미널을 닫을 때까지 여기서 기다린다 --
 if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   echo "그래픽 화면(DISPLAY)이 없어 Chrome을 열 수 없을 수 있습니다. 서버 준비 후 표시되는 주소를 같은 PC의 Chrome에서 여세요."
 fi

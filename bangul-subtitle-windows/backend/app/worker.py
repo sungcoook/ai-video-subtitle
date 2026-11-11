@@ -83,6 +83,23 @@ def subtitle_filter():
     return SUBTITLE_FILTER.format(font='Malgun Gothic' if os.name == 'nt' else 'Noto Sans CJK KR')
 
 
+def render_environment(folder, fonts):
+    """FFmpeg 실행 환경 변수. fonts(받아 둔 글꼴 폴더)가 있으면 fontconfig 가 그 폴더도 보게 하고, 없으면 None(그대로 상속).
+
+    자막 필터의 fontsdir 대신 FONTCONFIG_FILE 을 쓴다: 필터 인자에 절대 경로를 넣으면 ':'·작은따옴표 이스케이프가
+    필요하다(SUBTITLE_FILTER 가 cwd 기준 ASCII 이름만 쓰는 이유와 같음). 설정 파일은 렌더 폴더에 매번 쓰므로
+    앱 폴더를 다른 PC(Windows → Rocky)로 옮겨도 경로가 맞다. 시스템 설정(/etc/fonts)도 함께 읽어 다른 글꼴은 그대로다.
+    """
+    if fonts is None:
+        return None
+    from xml.sax.saxutils import escape
+    config = folder / 'fonts.conf'
+    config.write_text('<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n'
+                      '  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>\n'
+                      f'  <dir>{escape(str(fonts.resolve()))}</dir>\n</fontconfig>\n', encoding='utf-8')
+    return {**os.environ, 'FONTCONFIG_FILE': str(config.resolve())}
+
+
 # ---------------------------------------------------------------------------
 # Worker
 # ---------------------------------------------------------------------------
@@ -769,6 +786,7 @@ class Worker:
             regular_media_file(job['path'])
             self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL,
+                                            env=render_environment(folder, self.settings.ffmpeg_fonts()),
                                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             while self.process.poll() is None:
                 if (cancel_event and cancel_event.is_set()) or self.stop_event.is_set():

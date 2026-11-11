@@ -9,7 +9,8 @@ config.py - 앱 전체 설정(환경 변수)과 음성 인식 모델 위치를 �
   1. 음성 인식 모델 표(MODEL_REPOS 등): 화면의 모델 선택지와 모델 파일 위치의 기준
   2. Settings: 업로드·다운로드 용량 제한, CPU 스레드 수, 작업 폴더 경로
   3. model_path(): 선택한 모델의 로컬 파일이 "완전히" 있는지 확인하고 그 폴더를 돌려준다
-  4. ffmpeg(): 자막 입힌 MP4 내보내기에 쓸 FFmpeg 실행 파일 위치
+  4. ffmpeg(): 자막 입힌 MP4 내보내기에 쓸 FFmpeg 실행 파일 위치(prepare_ffmpeg.py 가 tools/ffmpeg 에 받는다)
+  5. ffmpeg_fonts(): Linux 렌더용 한국어 글꼴 폴더(prepare_ffmpeg.py --platform linux 가 받는다)
 
 의존: 표준 라이브러리만 사용한다.
 """
@@ -192,3 +193,11 @@ class Settings:
         # OS별 실행 파일 이름: Linux 에서도 tools/ffmpeg/bin/ffmpeg 를 동봉할 수 있다
         bundled = ROOT / 'tools/ffmpeg/bin' / ('ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg')
         return str(bundled) if bundled.is_file() else shutil.which('ffmpeg')
+
+    def ffmpeg_fonts(self):
+        """FFmpeg(libass)가 자막 글꼴을 더 찾아볼 폴더. Linux 에서 받아 둔 글꼴이 있을 때만, 없으면 None.
+
+        Windows 는 시스템 글꼴 맑은 고딕을 쓰므로 받지 않는다. Rocky 는 Noto Sans CJK 가 없으면 한글이 네모로 그려진다.
+        """
+        fonts = ROOT / 'tools/ffmpeg/fonts'
+        return fonts if sys.platform != 'win32' and fonts.is_dir() else None

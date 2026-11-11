@@ -82,7 +82,14 @@
 3. **분석 모델 확인**
    - `prepare_analysis.py --check`가 Harrier, Qwen3.5-4B GGUF, llama.cpp b11789 CPU 실행 파일을 확인한다. 종료 코드는 0 준비됨·1 받아야 함·2 설정 오류이며, 검사 중 예외는 2라 bat가 받지 않고 멈춘다(2026-11-03).
    - 빠진 것이 있으면 `prepare_analysis.bat /auto`로 준비하고, 과정은 `.state/analysis-setup.log`에 남긴다.
-4. **서버 실행** (`run_windows.py`)
+4. **FFmpeg 확인** (`prepare_ffmpeg.py`, 2026-11-11, 사용자 지시: 개발을 모르는 사람도 설치만으로 자막 삽입 MP4를 받을 수 있게, Rocky에서도)
+   - `prepare_ffmpeg.py --check`가 `tools/ffmpeg/bin/ffmpeg(.exe)`와 `resource-<os>.json`(받은 압축본 SHA256·꺼낸 실행 파일 크기)을 본다. 해시는 계산하지 않아 즉시 끝난다. `SUBTITLE_FFMPEG`로 직접 지정했으면 받지 않는다.
+   - 없으면 고정 빌드를 `fetch_verified`(크기·SHA256 확인, 이어 받기, 재시도)로 받아 실행 파일과 라이선스만 꺼내고 압축본은 지운다. Windows는 Gyan.dev FFmpeg 9.0.2 essentials(115MB 압축, 실행 파일 105MB), Linux x86_64는 John Van Sickle FFmpeg 6.0.1 정적 빌드(41MB 압축, 79MB)와 한국어 글꼴 Noto Sans CJK KR(notofonts/noto-cjk Sans2.004, 16MB)이다.
+   - 받기에 실패해도 앱은 시작한다(MP4 내보내기만 꺼지고 다음 실행 때 이어 받는다). 화면 안내는 "자막 삽입 MP4를 만드는 FFmpeg가 아직 없습니다. 인터넷에 연결된 상태에서 방울자막을 다시 실행하면 자동으로 받습니다."이다.
+   - 빌드 선택 근거: 앱에 든 PyAV 18.1의 FFmpeg에는 `subtitles`·`ass` 필터가 없어(`av.filter.filters_available`로 확인) 자막을 영상에 그릴 수 없다. 두 빌드는 모두 `--enable-libass --enable-fontconfig --enable-libx264`로 빌드되었다(실행 파일 안의 빌드 설정 문자열로 확인). Windows 빌드는 날짜 빌드 대신 버전 태그(9.0.2)를 고정했고 GitHub가 공개한 SHA256과 받은 파일이 같다. Linux는 버전별 고정 주소가 있는 old-releases의 최신(6.0.1)이며, 동적 링크가 없어 Rocky 8(glibc 2.28)·9에서 따로 설치할 라이브러리가 없다.
+   - Linux 글꼴: 렌더 때 `worker.render_environment`가 렌더 폴더에 fontconfig 설정(`fonts.conf`: 시스템 `/etc/fonts/fonts.conf` 포함 + `tools/ffmpeg/fonts`)을 쓰고 `FONTCONFIG_FILE`로 넘긴다. 자막 필터의 `fontsdir`에 절대 경로를 넣으면 `:`·작은따옴표 이스케이프가 필요해 쓰지 않았다. 설정을 렌더 때 쓰므로 Windows에서 준비한 폴더를 Rocky로 옮겨도 경로가 맞다.
+   - 라이선스: 두 FFmpeg 빌드는 GPL이라 함께 받은 라이선스를 `tools/ffmpeg/LICENSE-<os>.txt`로 둔다. 글꼴은 SIL OFL이다. 앱을 외부에 배포할 때는 FFmpeg 출처를 함께 밝힌다.
+5. **서버 실행** (`run_windows.py`)
    - 실행기 잠금을 잡고, 이미 떠 있는 방울자막이 있으면 그 주소를 연다. 이때 bind 할 수 있는 빈 포트는 묻지 않는다(2026-11-03). Windows는 듣는 쪽이 없는 포트 연결을 약 2초 기다려, 예전에는 서버가 없을 때 21개 포트를 묻는 데만 약 17초가 걸렸다.
    - 없으면 8000~8020 중 빈 포트를 고른다.
    - 자식 프로세스 `--serve PORT`로 Uvicorn과 FastAPI를 띄운다.
@@ -93,7 +100,7 @@
 - Python 3.12 x64는 미리 설치되어 있어야 한다.
 - 인터넷은 첫 준비 때만 필요하다. 준비가 끝나면 오프라인으로 실행된다.
 - 실행 중에는 모델을 내려받지 않는다. 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내한다.
-- FFmpeg는 함께 배포하지 않는다. `subtitles/libass` 필터가 있는 FFmpeg가 PATH에 없으면 자막을 입힌 MP4 내보내기만 쓸 수 없다.
+- FFmpeg는 Git에 넣지 않고 첫 실행 때 받는다(위 4단계). 받지 못했으면 자막을 입힌 MP4 내보내기만 쓸 수 없다. 찾는 순서는 `SUBTITLE_FFMPEG` → `tools/ffmpeg/bin` → PATH다.
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
 - 작업 폴더(`workspace/`)를 다른 위치로 옮겨도 된다. DB의 영상·MP4 경로는 절대 경로라, 서버 시작 때 `Store.relocate_media`가 옛 위치를 가리키는 경로를 새 위치로 고친다.
@@ -108,7 +115,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
 - Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
-- 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(설치 필요)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
+- 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. 폐쇄망 Rocky는 인터넷이 되는 PC(Windows도 됨)에서 `python prepare_ffmpeg.py --platform linux`로 받은 `tools/ffmpeg`를 반입한다. `start_linux.sh`는 없으면 받기를 시도하고, `PIP_NO_INDEX`가 있으면(폐쇄망 설치) 시도하지 않는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(함께 받은 글꼴 또는 시스템 글꼴)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
 ### 3.2 서버 종료
 - 헤더의 `서버 종료` 버튼은 `POST /api/server/shutdown`을 호출한다.
@@ -520,6 +527,13 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-11, FFmpeg 자동 설치를 넣은 뒤):** 사용자 지시는 '개발을 모르는 사람도 설치만으로 자막 삽입 MP4를 받을 수 있게, Rocky Linux에서도'였다.
+  - 고정 빌드 확인: Windows 압축본 SHA256이 GitHub 공개값과 같다(`60f46726…`). Linux 압축본(`28268bf4…`)과 글꼴(`6bcb2a07…`)은 받은 파일로 고정했다. 두 실행 파일의 빌드 설정 문자열에 `--enable-libass --enable-fontconfig --enable-libx264`가 있고, Linux 실행 파일은 동적 링커 경로가 없는 정적 빌드다. OTF 안의 글꼴 이름은 `Noto Sans CJK KR`이다. 받은 Windows `ffmpeg.exe -filters`에 `subtitles`·`ass`(libass)가 있다(사용자 승인 후 실행).
+  - 실제 받기: 이 PC의 `tools/ffmpeg`에 Windows용을 받는 데 13초(115MB)가 걸렸고, 다시 `--check`하면 0이다. 임시 폴더에서 `--platform linux`로 받은 결과는 `bin/ffmpeg` 78,714,496바이트와 글꼴 16,433,112바이트, `--check --platform linux`는 0이다.
+  - 실행 경로: 진짜 `방울자막 실행.bat` → `start_windows.bat`(모델 확인·서버 실행만 대역)으로 세 경우를 돌렸다. 인터넷 차단(닫힌 프록시)은 5번 재시도 뒤 안내 문구를 보이고 앱 실행으로 넘어간다(31초). 인터넷 연결 상태는 받고 실행(26초), 이미 준비된 상태는 0.8초다. Git Bash에서 bat 일부만 잘라 cmd로 돌리면 기존 단계도 같이 줄이 어긋나 깨져서, 이 방식은 판정에 쓰지 않았다.
+  - 실제 렌더: 격리 서버(번들 FFmpeg 자동 인식, `ffmpeg.available=True`)에서 강의 영상 30초를 Large로 처리(34초, 구간 5개)한 뒤 자막 삽입 MP4를 만들었다(2초, H.264 1280×720 + AAC, 30.01초). 13초 화면에 맑은 고딕 한글 자막이 그려졌다.
+  - 저장소 검사: 새 `tests/test_prepare_ffmpeg.py` 10개(가짜 압축본으로 Windows·Linux 꺼내기, 압축본 삭제, 손상·버전 변경 시 다시 받기, 해시 불일치 때 실행 파일 없음, `--check` 종료 코드·`SUBTITLE_FFMPEG`, 고정값 형식, 두 실행기의 단계 순서, Linux 글꼴 설정 파일·XML 이스케이프, `ffmpeg_fonts`의 OS 구분). ruff 통과, Python unittest 765개 통과(건너뜀 2), Playwright 전체 102개 통과. FFmpeg가 생기면서 그동안 실패하던 `whitebox-batch` review 양 테마도 통과했다.
+  - **미실행:** Rocky Linux 실기(Linux 실행 파일·fontconfig 설정·글꼴로 실제 렌더, `start_linux.sh`의 받기 단계). 이 PC에는 WSL·Linux가 없다.
 - **관측 (2026-11-11, 동작 줄이기에서도 UI 모션을 켠 뒤):** 사용자 보고는 '클라우드 PC에서 테마 전환이 딱딱하게 바뀌고 생성 범위 손잡이가 미끄러지지 않는다, 처리 현황 빛은 잘 깜빡인다'였다.
   - 재현: 합성 서버(`run_review_browser.py`)와 Chrome(Playwright `reducedMotion`)으로 테마 스위치를 누르고 40ms 뒤, `setOutputStage(1)` 뒤 90ms에 계산 스타일과 `getAnimations()`를 읽었다. 수정 전 `no-preference`는 테마 전환 transition 178개·해달 손잡이 0.18s·손잡이 `cx` 전환 실행 중이었고, `reduce`는 transition 0개·손잡이 0s·`cx`가 바로 끝 값(`calc(0% + 13px)`)이었다. 수정 뒤 `reduce`도 transition 175개·0.18s·`cx` 전환 실행 중(중간값 `calc(40.8466% + 2.37988px)`)으로 `no-preference`와 같다. 처리 현황 빛은 2026-11-02부터 reduce 예외가 없어 그 PC에서도 깜빡였다. 그래서 원인을 동작 줄이기 예외 규칙으로 보았다.
   - 구분: GPU 없는 원격 데스크톱의 낮은 화면 갱신률이라면 전환이 끊겨 보일 뿐 '딱' 바뀌지는 않는다. 보고처럼 전환이 아예 없던 증상은 reduce 재현과 같다. 그 PC의 실제 Windows 설정과 고친 뒤 화면은 확인하지 못했다. 고친 뒤에도 딱 바뀌면 Console에서 `getComputedStyle(document.querySelector('.theme-thumb')).transitionDuration`(0.18s여야 함)과 캐시(`?v=20261111-motion`)를 확인한다.
