@@ -748,11 +748,22 @@ for (const theme of ['light', 'dark']) {
       await page.mouse.click(box.x + 4, box.y + box.height / 2);
       await level(1);
       await thumbOnDot(1);
+      // 채움은 오른쪽으로 진해지는 파란 그라데이션(blue-400 → blue-500 → 주요 버튼 blue-600)이고, 손잡이는 흰 원이다.
+      const blues = theme === 'dark' ? ['rgb(100, 168, 255)', 'rgb(52, 133, 250)', 'rgb(25, 101, 211)'] : ['rgb(100, 168, 255)', 'rgb(49, 130, 246)', 'rgb(16, 101, 204)'];
       expect(await page.evaluate(() => {
-        const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).backgroundColor;
+        const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).backgroundImage;
         const knob = getComputedStyle(document.querySelector('.stage-slider-thumb'));
         return [fill, knob.backgroundColor, knob.borderRadius];
-      })).toEqual([theme === 'dark' ? 'rgb(52, 133, 250)' : 'rgb(49, 130, 246)', 'rgb(255, 255, 255)', '50%']);
+      })).toEqual([`linear-gradient(90deg, ${blues[0]} 0%, ${blues[1]} 50%, ${blues[2]} 100%)`, 'rgb(255, 255, 255)', '50%']);
+      // '생성 범위' 이름은 자막 분할 방식처럼 왼쪽 이름 열에 같은 글자로 있고, 트랙은 그 오른쪽 같은 줄에 있다.
+      const row = await page.evaluate(() => {
+        const name = document.querySelector('#output-stage-label'), other = document.querySelector('.interval-field legend');
+        const font = element => ['fontFamily', 'fontSize', 'fontWeight', 'color'].map(key => getComputedStyle(element)[key]);
+        const a = name.getBoundingClientRect(), b = document.querySelector('.stage-slider-track').getBoundingClientRect();
+        const select = document.querySelector('#interval-select').getBoundingClientRect();
+        return {sameFont: JSON.stringify(font(name)) === JSON.stringify(font(other)), right: a.right <= b.left, centered: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) <= 2, column: Math.abs(b.left - select.left) <= 1};
+      });
+      expect(row).toEqual({sameFont: true, right: true, centered: true, column: true});
       // 키보드: End·Home·화살표. 범위 밖으로는 나가지 않는다.
       await expect(slider).toBeFocused();
       await page.keyboard.press('End');
@@ -777,6 +788,8 @@ for (const theme of ['light', 'dark']) {
       await expect(slider).not.toHaveAttribute('data-dragging', 'true');
       await level(2);
       await thumbOnDot(2);
+      // 2단계면 손잡이 오른쪽은 회색 트랙만 보인다(채움이 잘려 그 자리를 덮지 않는다).
+      expect(await page.evaluate(({x, y, w}) => [0.25, 0.8].map(ratio => document.elementFromPoint(x + w * ratio, y).className), {x: box.x, y: box.y + box.height / 2, w: box.width})).toEqual(['stage-slider-fill', 'stage-slider-track']);
       // 단계 이름을 눌러도 그 단계로 간다. 고른 단계 이름만 굵게(파랗게) 강조한다.
       await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
       await level(1);

@@ -306,9 +306,9 @@ dialog { border-radius: 20px; }
  .setup .batch-row .icon-button { width: 34px; height: 34px; }
 }
 /* 위계 두 단계(TDS title-1 / 보조 라벨): 사이드바 섹션 제목(작업 설정·영상 목록·처리 현황)은 17px·700 본문색,
-   항목 이름(작업 기록·모델 선택·자막 분할 방식)은 13px·500 보조색으로 같다. */
+   항목 이름(작업 기록·모델 선택·자막 분할 방식·생성 범위)은 13px·500 보조색으로 같다. */
 .setup .section-heading h2 { font-size: 17px; font-weight: 700; line-height: 24px; }
-.setup .batch-row .field-label, .setup .model-field legend, .setup .interval-field legend { font-size: 13px; font-weight: 500; color: var(--color-label); }
+.setup .batch-row .field-label, .setup .model-field legend, .setup .interval-field legend, .setup .stage-field legend { font-size: 13px; font-weight: 500; color: var(--color-label); }
 
 /* 펼침 목록(작업 기록·자막 분할 방식): 브라우저 기본 사각 목록 대신 TDS 메뉴 카드로 그린다(Chrome base-select).
    카드는 12px 모서리·1px 헤어라인·메뉴 그림자, 항목은 36px 높이 8px 모서리 타일, 고른 항목은 옅은 파랑 면·본문색·오른쪽 체크다.
@@ -449,13 +449,18 @@ dialog { border-radius: 20px; }
    --stage-ratio(0~1)는 generation-controls.js가 정한다. 손잡이 중심은 트랙 양 끝에서 --stage-edge(트랙 높이의 절반)만큼 안쪽을 오간다.
    :has()는 쓰지 않는다(Chrome 94 호환). 상태는 data-value(1~3)·data-dragging·aria-disabled로 고른다. */
 /* 트랙은 TDS grey-200(#e5e8eb, 다크 #333333)인 --color-control-hover다. 사이드바의 --color-border는 입력칸 대비용 #8b95a1이라 트랙에 쓰면 무겁다. */
-.setup .stage-field { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
-.setup .stage-field legend { margin-bottom: 6px; padding: 0; font-size: var(--text-label); line-height: 20px; font-weight: var(--weight-semibold); color: var(--color-label); }
+/* 행 배치는 모델 선택·자막 분할 방식과 같은 84px 이름 열 + 조작 열이다. 이름은 트랙(26px) 높이 가운데에 맞추고, 단계 이름은 트랙 아래에 둔다.
+   글자(13px·500·--color-label)는 아래 '.setup .batch-row .field-label, …' 규칙을 함께 쓴다. */
+.setup .stage-field { display: grid; grid-template-columns: 84px minmax(0,1fr); align-items: start; gap: 0 8px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.setup .stage-field legend { float: left; margin: 0; padding: 0; line-height: 26px; }
+/* 채움은 트랙 전체에 걸친 파란 그라데이션(왼쪽 TDS blue-400 #64A8FF → 가운데 blue-500 → 오른쪽 주요 버튼 blue-600 --color-action)이다.
+   TDS의 pressed 그라데이션처럼 같은 계열 안에서 오른쪽으로 진해진다. 그라데이션이 단계마다 늘어나거나 줄지 않도록 채움은 트랙 너비 그대로 두고
+   clip-path로 손잡이 오른쪽 끝까지만 보이게 자른다. 잘린 오른쪽은 회색 트랙이 그대로 보인다. */
 .stage-slider { --stage-ratio: 1; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .setup .stage-slider:focus-visible { outline: none; }
 .setup .stage-slider:focus-visible .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; background: var(--color-control-hover); }
-.stage-slider-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--stage-edge) * 2 + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); border-radius: inherit; background: var(--color-progress); transition: width var(--stage-move), filter 200ms var(--ease-interface), background-color 200ms var(--ease-interface); }
+.stage-slider-fill { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #64a8ff 0%, var(--color-progress) 50%, var(--color-action) 100%); clip-path: inset(0 calc((1 - var(--stage-ratio)) * (100% - var(--stage-edge) * 2)) 0 0 round 999px); transition: clip-path var(--stage-move), filter 200ms var(--ease-interface); }
 .stage-slider-dot { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--color-sidebar-muted); opacity: .45; transition: background-color 200ms var(--ease-interface), opacity 200ms var(--ease-interface); }
 .stage-slider-dot:nth-child(2) { left: var(--stage-edge); }
 .stage-slider-dot:nth-child(3) { left: 50%; }
@@ -488,7 +493,6 @@ dialog { border-radius: 20px; }
 }
 @media (max-height: 820px) and (min-width: 761px) {
   .setup .stage-field { margin-top: 8px; }
-  .setup .stage-field legend { margin-bottom: 4px; }
 }
 /* 자막만 생성하는 묶음에서 숨긴 단계 줄. style.css의 li{display:flex}가 hidden을 덮으므로 직접 끄고, 마지막으로 보이는 줄의 연결선도 지운다. */
 .setup .workflow-stages li[hidden] { display: none; }
