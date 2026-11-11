@@ -151,6 +151,26 @@ class MediaProbeTests(unittest.TestCase):
         # MP4 내용에 .wmv 이름을 붙이면 확장자 계열과 맞지 않아 거부한다
         self.assertEqual(self.upload([('가짜.wmv', self.with_audio)])['accepted'], 0)
 
+    def test_vbr_mp3_without_xing_header_uses_real_length(self):
+        """Xing 헤더 없는 VBR MP3 는 머리 길이가 추정이라 틀린다. 등록 길이는 패킷으로 잰 실제 길이여야 한다
+        (짧게 적히면 그 뒤 자막이 길이 검사에 걸려 영상 처리가 실패했다, 2026-11-11 실제 강의 음성으로 관측)."""
+        path = Path(self.temp.name) / 'vbr.mp3'
+        with av.open(str(path), 'w', format='mp3', options={'write_xing': '0'}) as output:
+            stream = output.add_stream('libmp3lame', rate=16000)
+            stream.layout = 'mono'
+            stream.codec_context.flags |= av.codec.context.Flags.qscale
+            stream.codec_context.global_quality = 4 * 118          # VBR 품질 4(FF_QP2LAMBDA=118)
+            # 앞 1초 무음(낮은 비트레이트) 뒤 3초 잡음(높은 비트레이트): 첫 프레임 기준 추정이 크게 어긋난다
+            noise = np.random.default_rng(0).uniform(-.5, .5, 48000)
+            frame = av.AudioFrame.from_ndarray(np.concatenate([np.zeros(16000), noise]).astype(np.float32)[None],
+                                               format='fltp', layout='mono')
+            frame.sample_rate = 16000
+            for packet in [*stream.encode(frame), *stream.encode()]:
+                output.mux(packet)
+        with av.open(str(path)) as container:
+            self.assertGreater(abs(container.duration / av.time_base - 4), .5)   # 검사 전제: 머리 길이가 틀림
+        self.assertAlmostEqual(probe(path), 4, delta=.2)   # MP3 프레임(72ms) 끝 채움만큼 길 수 있다
+
     def test_supported_extension_lists_agree(self):
         """등록·형식 확인·재생 MIME·초기화 소유 확인·파일 선택 창의 확장자 목록이 서로 같다."""
         html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')

@@ -41,10 +41,19 @@ class MediaProbeBasisTests(unittest.TestCase):
             with self.subTest(duration=duration):
                 self.assertEqual(self.read(container(duration=duration)), 5)
 
-    def test_audio_file_needs_no_video_and_uses_audio_duration(self):
-        value = container(format_name='mp3', video=False, duration=None)
-        value.streams.audio = [SimpleNamespace(duration=30, time_base=.1)]
-        self.assertEqual(self.read(value, 'lecture.mp3'), 3)
+    def test_audio_file_needs_no_video_and_measures_packets(self):
+        packets = [SimpleNamespace(pts=2, duration=10), SimpleNamespace(pts=None, duration=0),
+                   SimpleNamespace(pts=12, duration=20)]
+        value = container(format_name='mp3', video=False, duration=2_000_000)
+        value.streams.audio = [SimpleNamespace(duration=None, time_base=.1, start_time=2)]
+        value.demux = lambda stream: iter(packets)
+        # 머리의 2초(추정일 수 있음) 대신 패킷 끝(32) - 시작(2) = 30 × 0.1 = 3초
+        self.assertAlmostEqual(self.read(value, 'lecture.mp3'), 3)
+        # 패킷 시각이 없으면 컨테이너 길이, 그것도 없으면 오디오 스트림 길이를 쓴다
+        value.demux = lambda stream: iter([])
+        self.assertEqual(self.read(value, 'lecture.mp3'), 2)
+        value.duration, value.streams.audio[0].duration = None, 40
+        self.assertEqual(self.read(value, 'lecture.mp3'), 4)
         # 영상 확장자는 여전히 영상 스트림이 있어야 한다
         with self.assertRaisesRegex(DomainError, '영상 스트림이 없는'):
             self.read(container(video=False))

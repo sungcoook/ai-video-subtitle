@@ -52,6 +52,20 @@ def is_audio_only(name):
     return Path(name).suffix.lower() in AUDIO_SUFFIXES
 
 
+def _packet_end(container):
+    """첫 오디오 스트림의 마지막 패킷 끝 시각(초). 디코딩 없이 패킷 머리만 읽는다(10분 MP3 약 40ms).
+
+    왜: 음성 파일 머리의 길이는 추정일 수 있다. Xing 헤더 없는 VBR MP3 는 첫 프레임 비트레이트로 계산해
+        실제 60초를 54초로 적었고, 그 뒤 자막이 길이 검사(subtitle_results)에 걸려 저장되지 않았다.
+    """
+    stream = container.streams.audio[0]
+    end = None
+    for packet in container.demux(stream):
+        if packet.pts is not None:
+            end = max(end or packet.pts, packet.pts + (packet.duration or 0))
+    return float((end - (stream.start_time or 0)) * stream.time_base) if end is not None else 0
+
+
 def _require_audio(container):
     """열린 컨테이너에 오디오 스트림이 없으면 NO_AUDIO_MESSAGE 로 거부한다(tests/test_basis_dispatch.py 가 직접 부름)."""
     if not container.streams.audio:
@@ -79,7 +93,8 @@ def probe(path):
 
     호출: main 업로드 라우트(테스트가 main.probe 를 patch 한다)
     스트림: 영상 확장자는 영상 스트림이 있어야 하고, 음성 확장자(AUDIO_SUFFIXES)는 오디오만 있으면 된다.
-    길이: 컨테이너 길이를 먼저 쓰고, 없으면 첫 영상 스트림(음성 파일은 첫 오디오 스트림) 길이를 쓴다. 0 이하·무한이면 거부한다.
+    길이: 음성 파일은 패킷 끝 시각(_packet_end)을 먼저 쓴다. 영상 파일과 패킷 시각이 없는 음성 파일은 컨테이너 길이,
+          없으면 첫 영상 스트림(음성 파일은 첫 오디오 스트림) 길이를 쓴다. 0 이하·무한이면 거부한다.
     """
     try:
         suffix = Path(path).suffix.lower()
@@ -92,7 +107,9 @@ def probe(path):
             if not container.streams.video and suffix not in AUDIO_SUFFIXES:
                 raise DomainError('영상 스트림이 없는 파일입니다. 소리만 든 파일은 MP3·M4A 등 음성 확장자로 올려주세요.')
             _require_audio(container)
-            duration = container.duration / av.time_base if container.duration else 0
+            duration = _packet_end(container) if suffix in AUDIO_SUFFIXES else 0
+            if duration <= 0:
+                duration = container.duration / av.time_base if container.duration else 0
             if duration <= 0:
                 stream = (container.streams.video or container.streams.audio)[0]
                 duration = float(stream.duration * stream.time_base) if stream.duration else 0
