@@ -21,6 +21,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..'),
   out = path.join(root, '.state/whitebox-frontend');
 const servers = {};
@@ -78,6 +79,7 @@ async function open(kind, theme, {
     }),
     page = await context.newPage(),
     errors = [];
+  await stillTransitions(context);
   page.setDefaultTimeout(15000);
   page.on('pageerror', e => errors.push(String(e)));
   page.on('dialog', d => page.__dialog ? page.__dialog(d) : d.dismiss());

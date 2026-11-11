@@ -166,19 +166,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .setup .workflow-stages { gap:2px; --stage-gap:2px; margin-block:6px; }
  .setup .workflow-stages li { line-height:16px; }
 }
-@media(prefers-reduced-motion:reduce) { button { transition:none; } button:active:not(:disabled) { transform:none; } }
 
+/* 테마 전환 색 transition. UI 모션은 동작 줄이기(Windows '애니메이션 효과' 끔)에서도 끄지 않는다(사용자 결정, 2026-11-11: 어느 PC에서나 같은 전환). */
 .theme-changing body,.theme-changing .app-header,.theme-changing .panel,
 .theme-changing .result-top,.theme-changing .result-bottom,.theme-changing .subtitle-body,
 .theme-changing .review-overview,.theme-changing .progress-section,.theme-changing .settings-action,
 .theme-changing .download-menu,.theme-changing dialog {
  transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease;
-}
-@media(prefers-reduced-motion:reduce) {
- .theme-changing body,.theme-changing .app-header,.theme-changing .panel,
- .theme-changing .result-top,.theme-changing .result-bottom,.theme-changing .subtitle-body,
- .theme-changing .review-overview,.theme-changing .progress-section,.theme-changing .settings-action,
- .theme-changing .download-menu,.theme-changing dialog { transition:none; }
 }
 
 @media(max-width:360px) { .actions #download-toggle,.actions #batch-download-start { padding-inline:6px; gap:5px; } }
@@ -508,11 +502,6 @@ dialog { border-radius: 20px; }
 .stage-slider[aria-disabled="true"] .stage-slider-fill { opacity: .5; }
 .stage-slider[aria-disabled="true"] .stage-slider-thumb { filter: drop-shadow(0 1px 1px rgb(1 10 37 / 12%)); }
 .stage-slider[aria-disabled="true"] .stage-slider-labels li { color: var(--color-sidebar-muted); }
-@media (prefers-reduced-motion: reduce) {
-  /* 움직임 줄이기: 손잡이·채움은 미끄러지지 않고 바로 옮겨 가며, 확대·떠오름 같은 변형도 끈다. */
-  .stage-slider .stage-slider-fill, .stage-slider .stage-slider-dot, .stage-slider .stage-slider-labels li, .stage-slider .stage-slider-thumb, .stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transition: none; }
-  .stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb, .stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb, .stage-slider[data-value] .stage-slider-labels li:nth-child(n) { transform: none; }
-}
 @media (max-height: 820px) and (min-width: 761px) {
   .setup .stage-field { margin-top: 8px; }
 }

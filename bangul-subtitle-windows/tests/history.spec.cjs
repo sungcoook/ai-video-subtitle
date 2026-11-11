@@ -17,6 +17,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/history'), 'history');
 test.setTimeout(240000);
@@ -66,6 +67,7 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
           },
           reducedMotion: 'reduce'
         });
+      await stillTransitions(c);
       await c.addInitScript(({
         theme,
         id

@@ -126,7 +126,6 @@
   .setup-scroll { display: block; overflow: visible; }
   .setup .queue-section { height: 192px; min-height: 106px; }
 }
-@media (prefers-reduced-motion: reduce) { .model-tooltip { transition: none; transform: none; } }
 
 /* State wording and markers remain independent from the green waveform token. */
 .setup .workflow-stages li { color: var(--color-sidebar-muted); }
@@ -183,7 +182,6 @@
 .setup .workflow-stages li { color:var(--color-sidebar-ink); background:transparent; }
 .setup .workflow-stages li small { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
 .setup .workflow-stages [data-pulsing=true] small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--color-stage-pulse); animation:processing-pulse 1.5s ease-in-out infinite; }
-@media (prefers-reduced-motion:reduce) { .setup .workflow-stages [data-pulsing=true] small::before { animation:none; } }
 
 /* Layout refinement, both themes: one label column, an inset list well, ink stage names and a 12/24px rhythm. */
 .setup .settings-section { padding: 20px 20px 16px; }

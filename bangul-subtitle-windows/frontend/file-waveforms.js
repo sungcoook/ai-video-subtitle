@@ -27,7 +27,6 @@
   const entries = new Map(); // 영상 ID → 진행 상태 item (아래 entry 참고)
   const views = new Map(); // 파형 칸 DOM(host) → view {host, canvas, hint, label, fallback, item, wave, visible, duration}
   const cache = new Map(); // 영상 ID → 파형 데이터 {duration, peaks}. Map 순서를 최근 사용 순으로 쓴다.
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   // app.js PAUSED_STATES + 'failed'. 이 파일은 app.js보다 먼저 로드되어 자체 목록을 둔다.
   const inactive = item => ['failed', 'stopped', 'stop_requested', 'resetting', 'reset_failed'].includes(item.job.state);
   let active = null; // 진행 중인 파형 요청 {item, controller}. 한 번에 하나만 받는다.
@@ -149,7 +148,7 @@
    *   타임스탬프를 줄 수 있다. 그러면 비율이 음수가 되어 막대가 뒤로 움직였다(50 → 49.47).
    *   Math.max(0, …)로 비율을 0 이상으로 자른다.
    * 테스트 계약: test_waveform_timing.cjs가 이 선언만 잘라 실행한다. 여기서 쓰는 이름은
-   *   entries, document, reduced, frame, EASE_MS, paint, requestAnimationFrame 뿐이어야 한다.
+   *   entries, document, frame, EASE_MS, paint, requestAnimationFrame 뿐이어야 한다.
    */
   function tick(now) {
     frame = 0;
@@ -157,7 +156,7 @@
     for (const item of entries.values()) {
       if (!item.moving) continue;
       // 대기 중이던 RAF 타임스탬프가 프레임 중간의 진행률 갱신보다 앞설 수 있다.
-      const fraction = document.hidden || reduced.matches ? 1 : Math.max(0, Math.min(1, (now - item.since) / EASE_MS));
+      const fraction = document.hidden ? 1 : Math.max(0, Math.min(1, (now - item.since) / EASE_MS));
       const ease = 1 - Math.pow(1 - fraction, 3);
       item.value = fraction === 1 ? item.target : item.from + (item.target - item.from) * ease;
       item.moving = fraction < 1;
@@ -169,7 +168,7 @@
 
   /**
    * 새 작업 상태를 item에 반영하고 필요하면 보간을 시작한다.
-   * 다시 처리(attempt 변경)·값 감소·종료 상태·움직임 줄이기·숨은 탭이면 애니메이션 없이 바로 그 값으로 그린다.
+   * 다시 처리(attempt 변경)·값 감소·종료 상태·숨은 탭이면 애니메이션 없이 바로 그 값으로 그린다.
    */
   function update(job) {
     const item = entry(job);
@@ -184,7 +183,7 @@
     }
     // 멈춘 영상의 파형 요청은 취소한다.
     if (inactive(item) && active?.item === item && ![...item.views].some(view => view.review)) active.controller.abort();
-    if (reset || terminal || reduced.matches || document.hidden) {
+    if (reset || terminal || document.hidden) {
       item.value = item.target = target;
       item.moving = false;
     } else if (target !== item.target) {
@@ -464,9 +463,9 @@
     if (current?.review) paint(current.item);
   });
 
-  /** 탭이 숨겨졌거나 '움직임 줄이기'가 켜지면 남은 보간을 끝내고 목표값으로 바로 그린다. */
+  /** 탭이 숨겨지면 남은 보간을 끝내고 목표값으로 바로 그린다. 동작 줄이기 설정과 상관없이 보간한다(사용자 결정, 2026-11-11). */
   function finishMotion() {
-    if (document.hidden || reduced.matches) {
+    if (document.hidden) {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       for (const item of entries.values()) {
@@ -478,7 +477,6 @@
   }
 
   document.addEventListener('visibilitychange', finishMotion);
-  reduced.addEventListener?.('change', finishMotion);
   addEventListener('pagehide', () => {
     active?.controller.abort();
     for (const host of [...views.keys()]) dispose(host);

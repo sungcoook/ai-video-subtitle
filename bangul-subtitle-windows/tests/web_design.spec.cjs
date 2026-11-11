@@ -17,6 +17,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const label = process.env.BANGUL_DESIGN_CAPTURE || 'after';
 const out = process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/web-redesign', label);
@@ -61,6 +62,7 @@ test('blue workspace visual and interaction contracts', async () => {
       },
       reducedMotion: 'reduce'
     });
+    await stillTransitions(context);
     await context.route('**/api/config', async route => {
       const response = await route.fetch();
       const data = await response.json();

@@ -15,6 +15,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/light-sidebar'), 'sidebar-contracts');
 test('light sidebar separates labels, selection, hover, disabled and processing', async () => {
@@ -51,6 +52,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       },
       reducedMotion: 'reduce'
     });
+    await stillTransitions(c);
     await c.route('**/api/config', async route => {
       const r = await route.fetch(),
         d = await r.json();

@@ -34,7 +34,6 @@ test('a RAF timestamp before the latest update cannot move confirmed progress ba
   const context = {
     entries: new Map([['video', item]]),
     document: {hidden: false},
-    reduced: {matches: false},
     frame: 0,
     EASE_MS: 650,
     paint: value => painted.push(value.value),

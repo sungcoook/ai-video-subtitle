@@ -1,6 +1,6 @@
 // 테마 전환 다듬기 검사.
 // 라이트·다크가 같은 배치(위치·크기)와 글꼴을 공유하고, 바뀌는 것은 색뿐인지 노드별로 비교한다.
-// 해·달 전환 스위치가 키보드(Space·Enter)로 동작하고 초점을 유지하며, 동작 줄이기 설정에서 애니메이션이 빠지는지,
+// 해·달 전환 스위치가 키보드(Space·Enter)로 동작하고 초점을 유지하며, 동작 줄이기 설정에서도 손잡이 이동 애니메이션이 남는지(2026-11-11 사용자 결정),
 // 탭 아이콘이 정사각 이미지인지도 확인한다.
 // 서버: run_review_browser.py.
 'use strict';
@@ -227,7 +227,7 @@ test('themes share geometry and typography with an accessible sun moon switch', 
     await page.emulateMedia({
       reducedMotion: 'reduce'
     });
-    check('reduced motion removes thumb travel animation', await page.locator('.theme-thumb').evaluate(e => getComputedStyle(e).transitionDuration === '0s'));
+    check('reduced motion keeps thumb travel animation', await page.locator('.theme-thumb').evaluate(e => getComputedStyle(e).transitionDuration !== '0s'));
     const icon = await page.evaluate(async () => {
       const e = document.querySelector('link[rel=icon]'),
         i = new Image();

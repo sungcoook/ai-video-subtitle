@@ -185,3 +185,25 @@ for (const [name, width, height, scale] of ENVIRONMENTS) {
     }
   });
 }
+
+// 동작 줄이기(Windows '애니메이션 효과' 끔)에서도 손잡이·채움이 미끄러져 옮겨 간다(사용자 결정, 2026-11-11).
+// 클라우드 PC에서 손잡이가 바로 뛰어 옮겨 갔던 원인이 reduce 예외 규칙이었다.
+test('stage slider still glides under reduced motion', async () => {
+  const context = await browser.newContext({viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'});
+  try {
+    const page = await context.newPage();
+    await page.goto(server.url);
+    await page.waitForFunction(() => typeof state === 'object' && state.config && !state.busy);
+    const moving = await page.evaluate(async () => {
+      const slider = document.querySelector('#output-stage');
+      setOutputStage(slider.dataset.value === '1' ? 3 : 1);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const running = element => element.getAnimations().map(animation => animation.transitionProperty);
+      return {thumb: running(slider.querySelector('.stage-slider-thumb')), fill: running(slider.querySelector('.stage-slider-fill'))};
+    });
+    expect(moving.thumb).toContain('cx');
+    expect(moving.fill).toContain('width');
+  } finally {
+    await context.close();
+  }
+});

@@ -9,7 +9,7 @@
  * 다른 파일과의 연결:
  *   window.BangulStorage - localStorage를 감싼 저장소. app.js(선택 묶음·렌더 작업)와
  *     batch-download.js(일괄 다운로드 작업 ID)가 새로고침 뒤 이어 보기용으로 쓴다.
- *   .theme-changing 클래스 - workspace-shell.css가 전환 중 색 애니메이션을 잠시 끄는 데 쓴다.
+ *   .theme-changing 클래스 - workspace-shell.css가 전환하는 동안에만 색 transition(140ms)을 켜는 데 쓴다.
  */
 (() => {
   'use strict';

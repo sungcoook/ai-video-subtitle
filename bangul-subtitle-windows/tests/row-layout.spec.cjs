@@ -17,6 +17,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..'),
   measure = process.env.BANGUL_MEASURE_ONLY === '1';
 test('header copy and full-width caption selection preserve shared row geometry', async () => {
@@ -42,6 +43,7 @@ test('header copy and full-width caption selection preserve shared row geometry'
     const page = await browser.newPage({
       reducedMotion: 'reduce'
     });
+    await stillTransitions(page);
     page.on('pageerror', e => errors.push(String(e)));
     await page.route('**/api/videos/*/review', async r => {
       const d = r.request().postDataJSON();

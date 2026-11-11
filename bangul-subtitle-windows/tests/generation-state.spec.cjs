@@ -17,6 +17,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 test('generation availability, action emphasis and pause feedback agree', async () => {
   const out = path.join(root, '.state/generation-state');
@@ -45,6 +46,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       },
       reducedMotion: 'reduce'
     });
+    await stillTransitions(page);
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto(url);
     await page.waitForFunction(() => state.config && !state.busy && state.batch);

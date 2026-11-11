@@ -121,7 +121,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 .connection .theme-toggle:hover { background:transparent; }
 .connection .theme-toggle:hover::before { background:var(--color-control-hover); }
 .connection .theme-toggle:active:not(:disabled) { transform:none; }
-@media(prefers-reduced-motion:reduce) { .theme-toggle .theme-thumb { transition:none; } }
 @media(max-width:420px) {
  .connection { display:grid; grid-template-columns:56px auto; max-width:none; gap:2px 8px; }
  .connection-status { grid-column:2; font-size:11px; }

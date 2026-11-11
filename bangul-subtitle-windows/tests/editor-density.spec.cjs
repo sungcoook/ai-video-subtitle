@@ -16,6 +16,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/ui-refinements'), 'editor-contracts');
 test('content-sized editors preserve text and selection, with shared dark panels', async () => {
@@ -52,6 +53,7 @@ test('content-sized editors preserve text and selection, with shared dark panels
       },
       reducedMotion: 'reduce'
     });
+    await stillTransitions(context);
     await context.route('**/api/videos/*/review', async route => {
       const d = route.request().postDataJSON();
       await route.fulfill({

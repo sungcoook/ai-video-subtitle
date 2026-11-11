@@ -17,6 +17,7 @@ const {
   startServer,
   stopServer
 } = require('./support/server.cjs');
+const {stillTransitions} = require('./support/still-transitions.cjs');
 const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/light-dark'), 'theme-regression');
 // 상호작용 검사 뒤 Windows Chrome 프로필이 닫힐 시간을 정해진 한도 안에서 준다.
@@ -124,6 +125,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
         reducedMotion: 'reduce',
         colorScheme: prefs.os || 'light'
       });
+      await stillTransitions(c);
       await c.addInitScript(p => {
         if (p.value !== undefined) localStorage.setItem('bangul-ui-theme', p.value);
         if (p.fail === 'all') Object.defineProperty(window, 'localStorage', {

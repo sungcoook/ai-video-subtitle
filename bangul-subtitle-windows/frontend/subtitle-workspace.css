@@ -131,4 +131,3 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
   .diff-body { padding: 0 8px; }
   .diff-cell { padding: 10px 8px; font-size: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
