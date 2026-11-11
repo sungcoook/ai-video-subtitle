@@ -1559,6 +1559,29 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#download-mp4')).toBeEnabled();
       await expect(page.locator('#ffmpeg-help')).toHaveText('마지막 저장본을 영상에 삽입합니다.');
       await expect(page.locator('.review-media')).not.toHaveClass(/audio-only/);
+      // 영상 칸은 실제 영상 비율에 딱 맞고(검은 여백 없음), 영상이 보이는 크기는 예전 칸(폭 clamp(300px,36%,520px)·
+      // 높이 clamp(150px,24vh,220px)에 contain)과 같다: 폭 = min(예전 칸 폭, 높이 × 비율). 비율을 모르면 16:9.
+      const fit = size => page.evaluate(([w, h]) => {
+        const video = document.querySelector('#review-video');
+        Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => w });
+        Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => h });
+        video.dispatchEvent(new Event('resize'));
+        const rect = video.getBoundingClientRect(), media = document.querySelector('.review-media').getBoundingClientRect();
+        const gridW = document.querySelector('#player-content').clientWidth;
+        const oldCol = Math.min(520, Math.max(300, gridW * .36)), oldH = Math.min(220, Math.max(150, innerHeight * .24));
+        return { ratio: rect.width / rect.height, width: rect.width, expected: Math.min(oldCol, oldH * (w && h ? w / h : 16 / 9)),
+          media: [media.width - rect.width, media.height - rect.height] };
+      }, size);
+      const wide = await fit([1920, 1080]), old = await fit([640, 480]), tall = await fit([1080, 1920]), unknown = await fit([0, 0]);
+      expect(wide.ratio).toBeCloseTo(16 / 9, 2);
+      expect(old.ratio).toBeCloseTo(4 / 3, 2);
+      expect(tall.ratio).toBeCloseTo(9 / 16, 2);
+      expect(unknown.ratio).toBeCloseTo(16 / 9, 2);
+      for (const item of [wide, old, tall, unknown]) {
+        expect(Math.abs(item.width - item.expected)).toBeLessThan(1);
+        expect(item.media.map(Math.abs).every(gap => gap < .5)).toBe(true);
+      }
+      await page.evaluate(() => { const video = document.querySelector('#review-video'); delete video.videoWidth; delete video.videoHeight; });
       // 편집 중에는 렌더를 막는다.
       await page.locator('#edit').click();
       await page.evaluate(() => renderMp4());

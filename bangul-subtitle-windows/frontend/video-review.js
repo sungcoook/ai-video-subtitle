@@ -360,6 +360,13 @@
   video.addEventListener('loadedmetadata', () => {
     if (currentMedia()) status('시간 버튼이나 파형을 누르면 그 구간으로 이동합니다');
   });
+  // 영상 칸을 실제 영상 비율에 맞춘다(workspace-shell.css --video-ratio). 화면이 없는 음성 파일·영상을 내린 때는 기본 16:9로 둔다.
+  // resize: 재생 중 해상도가 바뀌는 영상도 따라간다.
+  for (const eventName of ['loadedmetadata', 'resize', 'emptied']) video.addEventListener(eventName, () => {
+    const content = el('player-content');
+    if (video.videoWidth && video.videoHeight) content.style.setProperty('--video-ratio', String(video.videoWidth / video.videoHeight));
+    else content.style.removeProperty('--video-ratio');
+  });
   video.addEventListener('timeupdate', () => {
     if (currentMedia()) highlight();
   });

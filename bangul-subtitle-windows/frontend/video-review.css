@@ -9,7 +9,7 @@
 .review-heading button { height: 28px; padding: 0 10px; font-size: 12px; }
 .player-content { display: grid; grid-template-columns: minmax(220px, 42%) minmax(0,1fr); align-items: center; gap: 16px; }
 .review-media { position: relative; min-width: 0; border-radius: 4px; overflow: hidden; }
-#review-video { display: block; width: 100%; height: clamp(130px,20vh,180px);height: clamp(130px,20dvh,180px); background: #111827; border-radius: 4px; object-fit: contain; }
+#review-video { display: block; width: 100%; background: #111827; border-radius: 4px; object-fit: contain; }
 /* Inline captions stay at the bottom even when native controls move WebVTT cues upward. */
 #review-video:not(.native-captions)::cue { opacity: 0; }
 .inline-captions { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: #fff; font-size: 12px; line-height: 1.35; text-align: center; text-shadow: 0 1px 2px #000; }
@@ -44,10 +44,9 @@
 .subtitle-body { --review-time-width: 112px; scroll-padding: 8px; }
 @media (max-width:1100px) and (min-width:901px) { .player-content { grid-template-columns: minmax(180px,45%) minmax(0,1fr); gap: 10px; } .player-tools > .help:last-child { display: none; } }
 @media (max-width:900px) { .results { height: 100vh;height: 100dvh; min-height: 650px; } }
-@media (max-width:480px) { .review-player { padding: 10px 12px; } .player-content { grid-template-columns: minmax(0,1fr); gap: 8px; } #review-video { height: 150px; } .player-tools > .help:last-child { display: none; } .results { min-height: 760px; } .player-options { margin-top: 6px; } }
+@media (max-width:480px) { .review-player { padding: 10px 12px; } .player-content { grid-template-columns: minmax(0,1fr); gap: 8px; } .player-tools > .help:last-child { display: none; } .results { min-height: 760px; } .player-options { margin-top: 6px; } }
 @media (max-height:700px) and (min-width:901px) {
   .workspace { padding: 12px 20px; }
-  #review-video { height: 90px; }
   .player-tools > .help:last-child { display: none; }
   #player-status:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .player-options { margin-top: 0; }
