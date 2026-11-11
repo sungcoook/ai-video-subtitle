@@ -77,7 +77,7 @@ function emptyStateText(job) {
  */
 function emptyStateMascot(job) {
   if (job?.state === 'processing') {
-    const still = appURL('/assets/images/bangwooli-typing-still.png?v=a6648185dd71');
+    const still = appURL('/assets/images/bangwooli-typing-still.png?v=0727a7ad0c77');
     const picture = node('picture', 'processing-mascot');
     const reduced = node('source');
     reduced.media = '(prefers-reduced-motion: reduce)';
@@ -87,7 +87,7 @@ function emptyStateMascot(job) {
     picture.append(reduced, image);
     // WebP를 불러오거나 디코딩하지 못하면 정지 PNG로 한 번만 바꾼다(once라 PNG까지 실패해도 다시 바꾸지 않는다).
     image.addEventListener('error', () => { image.src = still; }, {once: true});
-    image.src = appURL('/assets/images/bangwooli-typing.webp?v=eaa018d0d623');
+    image.src = appURL('/assets/images/bangwooli-typing.webp?v=978d45fd5376');
     image.alt = '노트북으로 일하는 방울이';
     image.width = 180;
     image.height = 180;
