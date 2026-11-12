@@ -331,7 +331,7 @@
    * 플레이어는 펼친 상태로 시작하고(업로드 직후부터, 사용자 결정 2026-11-01), CC·따라가기 설정은 기본값(켜짐)으로 되돌린다.
    */
   function sync() {
-    const job = state.batch?.jobs.find(item => item.id === state.selected);
+    const job = selectedJob();
     el('review-player').hidden = !job;
     el('player-toggle').disabled = !job;
     // 음성 파일은 같은 <video> 로 재생하되 빈 화면 가운데에 '음성 파일' 표시를 둔다(video-review.css).

@@ -41,6 +41,7 @@ import uuid
 from . import stage_times
 from .analysis_schema import capture_source, layout_matches, snapshot_hash, validate_source, SourceContractError
 from .history import ensure_job_visible
+from .states import DERIVED_PENDING_STATES, UNRUNNABLE_BATCH_STATES
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
 from .summary_context import capture_chapters, chapter_digest, prepare_chapters
@@ -48,7 +49,7 @@ from .diagnostics import ErrorLog, exception_frames
 
 # 실행 중 측정치 중 "이번 실행에서 늘어난 양"만 결과에 남길 항목
 METRIC_KEYS = ('calls', 'load_seconds', 'generation_seconds', 'prompt_tokens', 'completion_tokens')
-ACTIVE_STATES = ('pending', 'queued', 'running')
+ACTIVE_STATES = DERIVED_PENDING_STATES
 # 진단 로그에 오류 문구(최대 240자)를 남기지 않는 코드(원문 내용이 문구에 섞일 수 있다)
 UNLOGGED_MESSAGE_CODES = ('UNSUPPORTED_CONDITION', 'SUMMARY_CHAPTER_OMITTED')
 ERROR_MESSAGE_LOG_CHARS = 240
@@ -156,7 +157,7 @@ class Summaries:
                                 (job_id,)).fetchone()
             saved = db.execute("SELECT * FROM summary_runs WHERE job_id=? AND state='completed' "
                                "ORDER BY summary_revision DESC LIMIT 1", (job_id,)).fetchone()
-            ready = self._saved_is_current(db, job_id, job, saved, token)
+            ready = self.saved_is_current(db, job_id, job, saved, token)
 
             # ── 화면 상태 ──
             status = latest['state'] if latest else 'unavailable'
@@ -193,7 +194,7 @@ class Summaries:
                 resource=self.model.readiness())
 
     @staticmethod
-    def _saved_is_current(db, job_id, job, saved, token):
+    def saved_is_current(db, job_id, job, saved, token):
         """저장된 완료 요약이 지금 자막 구성·설정 지문·목차 해시와 모두 같은가.
 
         문구만 고친 저장은 요약을 낡게 하지 않는다(layout_matches). 고친 문구는 사용자가 요약을 직접 고쳐 반영한다.
@@ -271,9 +272,9 @@ class Summaries:
         available, token = self.model.readiness()['available'], fingerprint(self.model)
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            rows = db.execute("""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
+            rows = db.execute(f"""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.state IN ('pending','queued')
-                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested') AND b.history_deleted_at IS NULL
+                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES} AND b.history_deleted_at IS NULL
                 AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
                 (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
                     AND other.state IN ('queued','processing','stop_requested'))) ORDER BY s.created""",
@@ -405,9 +406,9 @@ class Summaries:
         # ── 1. claim: queued 행을 running 으로 ──
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
+            row = db.execute(f"""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.id=? AND s.state='queued'
-                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')""", (run_id,)).fetchone()
+                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES}""", (run_id,)).fetchone()
             if row is None:
                 self.notified.discard(run_id)
                 return

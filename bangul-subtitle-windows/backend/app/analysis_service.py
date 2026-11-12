@@ -39,6 +39,7 @@ from .analysis_status import current, stored_json
 from .analysis_topics import PIPELINE_V2, analyze, fingerprint
 from .errors import DomainError
 from .history import ensure_job_visible
+from .states import UNRUNNABLE_BATCH_STATES
 
 # 실행 중 측정치 중 "이번 실행에서 늘어난 양"만 결과에 남길 항목
 METRIC_KEYS = ('calls', 'prompt_tokens', 'completion_tokens', 'generation_seconds', 'load_seconds')
@@ -48,8 +49,8 @@ METRIC_KEYS = ('calls', 'prompt_tokens', 'completion_tokens', 'generation_second
 #   - 특정 영상(job_id)을 지정하지 않은 전체 스캔이면, 같은 묶음에서 아직 STT 중인 영상이 있을 때 미룬다
 #     (한 영상씩 STT→목차→요약을 끝까지 하는 순서를 지키기 위해서다).
 #   매개변수 순서: (job_id, job_id, job_id)
-_RUNNABLE_JOB = """
-    b.state NOT IN ('resetting','reset_failed','stopped','stop_requested') AND b.history_deleted_at IS NULL
+_RUNNABLE_JOB = f"""
+    b.state NOT IN {UNRUNNABLE_BATCH_STATES} AND b.history_deleted_at IS NULL
     AND (? IS NULL OR j.id=?)
     AND (? IS NOT NULL OR NOT EXISTS (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
                                       AND other.state IN ('queued','processing','stop_requested')))"""
@@ -299,9 +300,9 @@ class Analyses:
         """
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("""SELECT r.* FROM analysis_runs r JOIN jobs j ON j.id=r.job_id
+            row = db.execute(f"""SELECT r.* FROM analysis_runs r JOIN jobs j ON j.id=r.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE r.id=? AND r.state='queued'
-                AND b.state NOT IN ('resetting','reset_failed','stopped','stop_requested')""", (run_id,)).fetchone()
+                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES}""", (run_id,)).fetchone()
             if row is None:
                 self.notified.discard(run_id)
                 return

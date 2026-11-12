@@ -156,7 +156,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 영역 | 모듈 |
 |---|---|
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
-| 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
+| 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
@@ -863,6 +863,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | 2 | 로그에 발생 위치 기록(`diagnostics.describe`), 삼키던 예외 4곳 기록, 실행기·서버 로그 8MiB 상한 | 767 통과 |
 | 3 | 백엔드 운영 안전성(아래) | 772 통과 |
 | 4 | 프런트엔드 안전성(아래) | Playwright design·ui·whitebox·whitebox-frontend 98건 통과(수정 전에도 98건) |
+| 5 | 구조 개선(아래) | 772 통과. Playwright 98건 중 97 통과, `stage-slider-geometry`의 '동작 줄이기에서도 미끄러진다' 1건 실패 → 단독 3회 재실행은 모두 통과(실행 중 애니메이션을 시점으로 읽는 검사라 부하에 따라 흔들린다. 이번 변경과 무관) |
 | 6 | 여러 명 접속 대비 문서 [MULTI_USER_READINESS](MULTI_USER_READINESS.md)(구현 없음) | - |
 
 단계 3에서 바꾼 동작(구현):
@@ -897,6 +898,18 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 단계 4에서 하지 않은 것: 파형의 일시적 네트워크 실패 재시도(기존 계약 F4가 실패 문구 표시를 요구한다), 폴더 업로드 전 확장자 거르기(제외 목록 표시가 서버 응답에 묶여 있다), 긴 영상 수정 모드의 타이핑·그리기 성능(측정하지 않았다), 낡은 화면 문구("자막 탭을 다시 선택" 등, 사용자 확인 필요).
 
 미검증: Chrome 94 실기. `:has()` 대체는 Playwright의 최신 Chromium에서만 확인했다.
+
+단계 5에서 바꾼 구조(동작은 같다):
+- 상태 묶음 단일 출처 `states.py`. `store`·`history`·`reset_jobs`·`worker`·`batch_download`의 사본과, 목차·요약 서비스 SQL 4곳에 박혀 있던 "실행하면 안 되는 묶음 상태" 목록이 여기서 온다. 상태 하나를 더할 때 고칠 곳이 한 파일이다.
+- 시작 전 목차·요약 요청 취소는 `output_stage.cancel_unstarted` 하나다. 작업 초기화(`reset_jobs`)가 따로 갖고 있던 구현을 없앴다(초기화는 '자막만'으로 줄일 때와 같은 취소를 쓴다. 취소 행에 phase·finished도 함께 적힌다).
+- 다른 모듈의 비공개 이름을 직접 쓰던 곳을 공개 이름으로 바꿨다: `ClipRetries.busy_job_ids`, `store.waiting_batch_ids`, `Summaries.saved_is_current`, `Analyses.storage_failed`.
+- 화면: 선택 영상 찾기를 `app.js`의 `selectedJob()` 하나로 모았다.
+
+단계 5에서 하지 않은 것(다음 구조 작업 후보):
+- 목차·요약 서비스(`Analyses`·`Summaries`)의 recover·pause·execute 공통 골격 추출. 두 서비스의 차이(요청 표 유무, claim 방식)가 테스트 400여 건에 걸쳐 있어 단계 3에서 어긋난 세부(F10~F12에 해당)만 맞췄다.
+- "요약이 최신인가" 판정 통일. 화면(`Summaries.saved_is_current`: 설정 지문·자막 구성·목차 해시)과 내보내기(`analysis_compat.current_summary`: 목차 해시만)의 기준이 다르다. 내보내기를 화면 기준에 맞추면 요약 설정이 바뀐 뒤 km101·CSV에서 요약이 빠지므로 사용자 결정이 필요하다.
+- 화면의 `json-view.js`·`result-table.js` 통합, 목차·요약 폴링 공통화, 메뉴·방향키 처리 통합, 상태 문자열 단일화(전역 이름이 Playwright 검사에 묶여 있다), CSS 덧칠 정리.
+- 내부 이름·호출 순서에 묶인 테스트의 정리와 중복 테스트 통합.
 
 ## 9. 예정 작업
 

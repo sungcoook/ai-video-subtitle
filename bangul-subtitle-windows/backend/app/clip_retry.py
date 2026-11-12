@@ -147,6 +147,11 @@ class ClipRetries:
             raise
         return self.status(retry_id)
 
+    def busy_job_ids(self):
+        """대기·실행 중인 구간 다시 인식의 영상 ID 집합(history.runtime_busy 가 쓴다)."""
+        with self.lock:
+            return {item['job_id'] for item in self.items.values() if item['status'] in ('queued', 'running')}
+
     def status(self, rid):
         """화면에 보여 줄 상태 {'id','job_id','segment_id','status','result','error'}."""
         with self.lock:

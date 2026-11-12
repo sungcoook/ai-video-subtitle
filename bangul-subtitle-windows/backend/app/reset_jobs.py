@@ -52,11 +52,12 @@ from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
 from .history import ensure_batch_visible
 from .json_text import canonical_json
 from .media_probe import MIME_BY_SUFFIX
+from .output_stage import SUBTITLES_LEVEL, SUMMARY_LEVEL, cancel_unstarted
+from .states import BUSY_JOB_STATES
 from .upload_storage import validate_upload_name
 
 VIDEO_SUFFIXES = tuple(MIME_BY_SUFFIX)          # 업로드 영상으로 인정하는 확장자
 RENDER_ID = re.compile(r'[a-f0-9]{32}')        # 렌더·ZIP 작업 폴더 이름(uuid4().hex)
-BUSY_JOB_STATES = ('queued', 'processing', 'stop_requested')
 DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals',
                     'job_stage_times')
 RETRY_MESSAGE = '작업 초기화를 완료하지 못했습니다. 디스크·권한 확인 후 같은 작업 초기화를 재시도해주세요.'
@@ -442,13 +443,10 @@ def _cancel_waiting_runs(db, batch_id):
     호출: reset(intent 를 쓰는 같은 BEGIN IMMEDIATE 트랜잭션 안)
     왜: Worker 큐에 이미 들어간 queued 실행은 묶음 상태를 보지 않고 claim 한다. 파일을 옮기는 동안
         초기화 중인 영상을 실행하지 않도록, claim 조건(state='queued')에서 먼저 빼 둔다.
+    방법: 생성 범위를 '자막만'으로 줄일 때와 같은 취소다(output_stage.cancel_unstarted 하나로 한다).
     """
-    for table, states in (('analysis_requests', ('pending',)), ('analysis_runs', ('queued',)),
-                          ('summary_runs', ('pending', 'queued'))):
-        if _table_exists(db, table):
-            marks = ','.join('?' * len(states))
-            db.execute(f"UPDATE {table} SET state='cancelled' WHERE state IN ({marks}) "
-                       "AND job_id IN (SELECT id FROM jobs WHERE batch_id=?)", (*states, batch_id))
+    tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    cancel_unstarted(db, batch_id, SUMMARY_LEVEL, SUBTITLES_LEVEL, tables)
 
 
 def _rename_retrying(source, target):

@@ -243,6 +243,11 @@ function discard() {
 
 // ─── 서버 연결과 작업 기록 ───
 
+/** 지금 선택한 영상(state.selected)의 묶음 안 항목. 묶음이 없거나 선택이 없으면 undefined. */
+function selectedJob() {
+  return state.batch?.jobs.find(job => job.id === state.selected);
+}
+
 /** 머리말 연결 표시를 바꾼다. 서버 종료 중이면 ServerControl이 표시를 맡는다. */
 function setConnected(yes) {
   if (window.ServerControl?.connection(yes)) return;
@@ -313,7 +318,7 @@ function connectEvents() {
     renderQueue();
     renderProgress();
     updateControls();
-    const selected = state.batch.jobs.find(job => job.id === state.selected);
+    const selected = selectedJob();
     const reviewStale = selected && (state.reviewedJob?.id !== selected.id || state.reviewedJob?.state !== selected.state);
     const resultStale = selected && state.result && (state.result.job.state !== selected.state || state.result.job.revision !== selected.revision);
     const needsCompletedResult = selected?.state === 'completed' && (!state.result || resultStale);

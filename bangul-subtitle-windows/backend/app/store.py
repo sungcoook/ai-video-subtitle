@@ -43,39 +43,23 @@ from .history import ensure_batch_visible, ensure_job_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
+from .states import (ACTIVE_BATCH_STATES, DERIVED_PENDING_STATES, DERIVED_TABLES, PAUSED_BATCH_STATES,
+                     PAUSED_JOB_STATES, RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES,
+                     STOP_IGNORED_BATCH_STATES, UNFINISHED_JOB_STATES)
 from .store_schema import migrate
 from .subtitle_exports import export_text
 from .subtitle_results import prepare_generated_segments, validate_generated_segments
 from .upload_storage import validate_upload_name
 
-__all__ = ['Store', 'natural_key', 'safe_relative']
+__all__ = ['Store', 'natural_key', 'safe_relative', 'waiting_batch_ids']
 
 # 저장소 이름 → 화면 모델 ID (DB 의 jobs.model 에는 저장소 이름이 기록된다)
 MODEL_ALIASES = {repo: name for name, repo in MODEL_REPOS.items()}
 
 # ---------------------------------------------------------------------------
-# 상태 묶음 (전이표는 Store docstring 참고)
+# 상수 (상태 묶음은 states.py, 전이표는 Store docstring 참고)
 # ---------------------------------------------------------------------------
 
-# 처리 중이거나 차례를 기다리는 묶음. Worker 는 한 번에 한 묶음을 처리하고, 시작·재시작·재시도한 묶음은
-# 막지 않고 queued_at 순서로 뒤에 세운다(_waiting_batch_ids).
-ACTIVE_BATCH_STATES = ('running', 'stop_requested')
-# 작업 초기화 중인 묶음. 저장·렌더를 막고, 상태 계산이 이 상태를 덮어쓰지 않는다.
-RESETTING_BATCH_STATES = ('resetting', 'reset_failed')
-# 일시중지(요청 포함)된 묶음.
-PAUSED_BATCH_STATES = ('stopped', 'stop_requested')
-# 더 중지할 것이 없는 묶음. request_stop 이 아무 일도 하지 않고 False 를 돌려준다.
-STOP_IGNORED_BATCH_STATES = ('stopped', 'stop_requested', 'completed', 'partial', 'failed', 'interrupted')
-# 일시중지(요청 포함)된 영상. complete() 가 결과를 저장하지 않고 JobStopped 를 던진다.
-PAUSED_JOB_STATES = ('stop_requested', 'stopped')
-# 아직 인식 중이거나 대기 중인 영상.
-UNFINISHED_JOB_STATES = ('queued', 'processing')
-# 같은 revision 으로 다시 렌더를 요청하면 새로 만들지 않고 돌려줄 렌더 상태.
-REUSABLE_RENDER_STATES = ('queued', 'rendering', 'completed')
-# 목차·요약 요청 중 아직 끝나지 않은 상태.
-DERIVED_PENDING_STATES = ('pending', 'queued', 'running')
-# 목차·요약 테이블. 각 서비스가 처음 실행될 때 만들어지므로 없을 수도 있다.
-DERIVED_TABLES = ('analysis_requests', 'analysis_runs', 'summary_runs')
 # 자막 품질 측정·분할 기록을 남기는 분할 방식.
 ADAPTIVE_MODES = ('auto', 'adaptive')
 # 상대 경로 최대 길이(비정상 요청 방어선).
@@ -307,7 +291,7 @@ class Store:
         예전에는 파일 하나 때문에 목록 전체가 409 였고, Worker 의 유휴 재개도 멈췄다.
         """
         with self.connection() as db:
-            waiting = _waiting_batch_ids(db)
+            waiting = waiting_batch_ids(db)
             rows = db.execute('SELECT * FROM batches WHERE history_deleted_at IS NULL ORDER BY created DESC')
             items = []
             for row in rows:
@@ -342,7 +326,7 @@ class Store:
             result['restart_notice'] = RESTART_NOTICE
             result['stop_notice'] = '일시중지되었습니다.' if result['state'] == 'stop_requested' else None
             result['progress'] = (sum(job['progress'] for job in jobs) / len(jobs)) if jobs else 0
-            result['waiting_turn'] = batch_id in _waiting_batch_ids(db)
+            result['waiting_turn'] = batch_id in waiting_batch_ids(db)
             return result
 
     def _with_model_metadata(self, item):
@@ -982,7 +966,7 @@ def _without_history(row):
     return {key: row[key] for key in row.keys() if key != 'history_deleted_at'}
 
 
-def _waiting_batch_ids(db):
+def waiting_batch_ids(db):
     """앞 묶음이 끝나기를 기다리는 running 묶음 ID 집합(화면의 '대기 중' 표시).
 
     기준: 처리 중 영상이 없고, 먼저 시작한(queued_at 이 작은) 처리 중 묶음이 있다.

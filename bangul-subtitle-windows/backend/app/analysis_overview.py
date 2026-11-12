@@ -12,7 +12,7 @@ analysis_overview.py - 수정 모드에서 사용자가 고친 목차·전체 �
   3. 전체 요약은 고친 목차의 해시(chapter_hash)로 다시 묶는다. 사용자가 수정 화면에서 보고 저장한 요약이기 때문이다.
   4. 목차·요약을 생성하는 중이면 덮어쓰지 않도록 409 로 거절한다.
 
-의존: analysis_status.current, analysis_compat.validate_result, summary_service.Summaries._saved_is_current
+의존: analysis_status.current, analysis_compat.validate_result, summary_service.Summaries.saved_is_current
 """
 import json
 import time
@@ -54,7 +54,7 @@ def save(store, analyses, summaries, job_id, body):
         job = db.execute('SELECT revision FROM jobs WHERE id=?', (job_id,)).fetchone()
         saved = db.execute("SELECT * FROM summary_runs WHERE job_id=? AND state='completed' "
                            'ORDER BY summary_revision DESC LIMIT 1', (job_id,)).fetchone()
-        live = Summaries._saved_is_current(db, job_id, job, saved, summary_fingerprint(summaries.model))
+        live = Summaries.saved_is_current(db, job_id, job, saved, summary_fingerprint(summaries.model))
         if body.summary is not None and not live:
             raise DomainError('전체 요약이 준비되지 않았거나 갱신이 필요해 저장하지 않았습니다.', 409)
 

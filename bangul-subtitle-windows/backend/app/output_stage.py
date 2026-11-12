@@ -20,9 +20,10 @@ output_stage.py - 묶음의 생성 범위(자막 생성 · 목차 구성 · 내�
 import time
 
 # 화면 슬라이더 단계(1~3)와 StartBody.output_stage 값
-OUTPUT_STAGE_LEVELS = {'subtitles': 1, 'chapters': 2, 'summary': 3}
+SUBTITLES_LEVEL = 1
 CHAPTER_LEVEL = 2
 SUMMARY_LEVEL = 3
+OUTPUT_STAGE_LEVELS = {'subtitles': SUBTITLES_LEVEL, 'chapters': CHAPTER_LEVEL, 'summary': SUMMARY_LEVEL}
 
 # 빠지는 단계를 이미 시작한 영상이 있는지. 시작 전 행이라도 진행 기록이 있으면 일시중지로 멈춘 실행이다.
 # analysis_runs.checkpoint·summary_runs.checkpoint 의 기본값은 '{}' 이다.
@@ -54,8 +55,9 @@ def refuse_started(db, batch_id, current, target, tables):
 def cancel_unstarted(db, batch_id, current, target, tables):
     """줄이기: 빠지는 단계의 시작 전 요청(목차 pending·queued, 요약 pending·queued)을 cancelled 로 바꾼다.
 
-    주의: refuse_started 가 통과한 뒤에만 부른다. 그래서 여기서 바꾸는 queued 실행은 진행 기록이 없다.
-          Worker 큐에 이미 들어간 실행 ID 는 execute 가 state='queued' 를 확인하므로 실행되지 않는다.
+    호출: Store.change_output_stage(refuse_started 가 통과한 뒤라 바꾸는 queued 실행에 진행 기록이 없다),
+          reset_jobs(작업 초기화: 진행 기록이 있어도 묶음째 지우므로 모두 취소한다).
+    주의: Worker 큐에 이미 들어간 실행 ID 는 execute 가 state='queued' 를 확인하므로 실행되지 않는다.
     """
     if target < SUMMARY_LEVEL <= current and 'summary_runs' in tables:
         db.execute(f"""UPDATE summary_runs SET state='cancelled',phase='cancelled',blocked_reason=NULL,finished=?

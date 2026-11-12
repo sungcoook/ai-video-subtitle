@@ -296,6 +296,8 @@ class HistoryBasisTests(unittest.TestCase):
         # 리팩토링 후 runtime_busy 는 BatchDownloads.busy_batch_ids() 를 부른다. 같은 판정을 가짜 표에 적용한다.
         from backend.app.batch_download import BatchDownloads
         downloads.busy_batch_ids = lambda: BatchDownloads.busy_batch_ids(downloads)
+        from backend.app.clip_retry import ClipRetries
+        clips.busy_job_ids = lambda: ClipRetries.busy_job_ids(clips)
         app = SimpleNamespace(state=SimpleNamespace(batch_downloads=downloads, clip_retries=clips))
         self.assertEqual(runtime_busy(app), {'batches': {'b-leased', 'b-building'}, 'jobs': {'j-run'}})
 

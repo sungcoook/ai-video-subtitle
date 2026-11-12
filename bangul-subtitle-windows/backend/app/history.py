@@ -24,18 +24,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .errors import DomainError
+from .states import (BUSY_BATCH_STATES, BUSY_JOB_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES,
+                     DERIVED_TABLES)
 
 # 한 번에 정리할 수 있는 묶음 수 상한과 묶음 ID 최대 길이(비정상 요청 방어선).
 MAX_CHANGE_IDS = 10000
 MAX_BATCH_ID_LENGTH = 128
 
-# 이 상태의 묶음·영상·렌더·목차/요약 요청이 있으면 그 묶음은 "진행 중"이다.
-BUSY_BATCH_STATES = ('running', 'stop_requested', 'resetting', 'reset_failed')
-BUSY_JOB_STATES = ('queued', 'processing', 'stop_requested')
-BUSY_RENDER_STATES = ('queued', 'rendering')
-BUSY_DERIVED_STATES = ('pending', 'queued', 'running')
-# 목차·요약 테이블. 각 서비스가 처음 실행될 때 만들어지므로 없을 수도 있다.
-DERIVED_TABLES = ('analysis_requests', 'analysis_runs', 'summary_runs')
+# 이 상태의 묶음·영상·렌더·목차/요약 요청이 있으면 그 묶음은 "진행 중"이다(값은 states.py).
+BUSY_DERIVED_STATES = DERIVED_PENDING_STATES
 
 
 # ---------------------------------------------------------------------------
@@ -129,8 +126,8 @@ class History:
         with self.store.connection() as db:
             db.execute('BEGIN')
             busy = self.busy(db, batches, jobs)
-            from .store import _waiting_batch_ids
-            waiting = _waiting_batch_ids(db)
+            from .store import waiting_batch_ids
+            waiting = waiting_batch_ids(db)
             rows = db.execute('''SELECT b.id,b.created,b.state,b.history_deleted_at,
                 (SELECT count(*) FROM jobs j WHERE j.batch_id=b.id) AS video_count,
                 (SELECT j.name FROM jobs j WHERE j.batch_id=b.id ORDER BY j.position LIMIT 1) AS first_name
@@ -180,15 +177,8 @@ def runtime_busy(app):
     """DB 에 남지 않는 진행 중 작업(일괄 ZIP 생성·전송, 구간 다시 인식)의 묶음·영상 ID.
 
     출력: {'batches': 묶음 ID 집합, 'jobs': 영상 ID 집합} → History.items/change 의 키워드 인자
-    주의: ClipRetries 는 공개 조회 메서드가 없어 lock·items 를 직접 읽는다(구간 재인식은 한 번에 하나라 짧다).
     """
-    batches = app.state.batch_downloads.busy_batch_ids()
-    jobs = set()
-    clips = app.state.clip_retries
-    with clips.lock:
-        jobs.update(item['job_id'] for item in clips.items.values()
-                    if item['status'] in ('queued', 'running'))
-    return dict(batches=batches, jobs=jobs)
+    return dict(batches=app.state.batch_downloads.busy_batch_ids(), jobs=app.state.clip_retries.busy_job_ids())
 
 
 def register_history_routes(app, *, control):

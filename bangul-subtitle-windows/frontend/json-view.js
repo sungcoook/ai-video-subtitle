@@ -27,7 +27,7 @@
   /** 선택 영상이 바뀌었거나 처리 상태가 바뀌었으면 그 영상의 JSON을 다시 받아 그린다. */
   async function sync() {
     // 자막만 생성한 작업에는 JSON이 없으므로 선택 영상이 없는 것처럼 칩을 끄고 패널을 닫는다.
-    const job = !state.batch?.subtitles_only && state.batch?.jobs.find(item => item.id === state.selected);
+    const job = !state.batch?.subtitles_only && selectedJob();
     $('json-toggle').disabled = !job;
     if (!job && active) setActive(false);
     if (!active || !job) return;

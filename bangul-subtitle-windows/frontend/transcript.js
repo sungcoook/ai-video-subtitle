@@ -146,7 +146,7 @@ function editableSegment(content, segment, index) {
  */
 function renderResult() {
   ReviewPlayer.sync();
-  const job = state.batch?.jobs.find(item => item.id === state.selected);
+  const job = selectedJob();
   state.reviewedJob = job ? {id: job.id, state: job.state} : null;
   $('file-name').textContent = job?.name || '선택된 영상 없음';
   $('file-name').title = job?.relative_path || '';

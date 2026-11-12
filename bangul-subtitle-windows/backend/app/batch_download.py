@@ -42,6 +42,7 @@ from .errors import DomainError
 from .file_safety import MIB
 from .history import ensure_batch_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
+from .states import RESETTING_BATCH_STATES
 from .subtitle_exports import EXPORT_FORMATS, export_text
 
 FORMATS = (*EXPORT_FORMATS, 'mp4', 'analysis')
@@ -143,7 +144,7 @@ class BatchDownloads:
         batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
         if not batch:
             raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
-        if batch['state'] in ('resetting', 'reset_failed'):
+        if batch['state'] in RESETTING_BATCH_STATES:
             raise DomainError('작업 초기화 중에는 ZIP을 준비할 수 없습니다.', 409)
         jobs = [dict(row) for row in db.execute('''SELECT j.id,j.name,j.relative_path,j.state,j.revision,j.duration,
             j.model,j.interval_seconds,j.segmentation_mode,b.created AS batch_created

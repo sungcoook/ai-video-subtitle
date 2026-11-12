@@ -50,9 +50,9 @@ import time
 from .diagnostics import describe
 from . import stage_times
 from .errors import DomainError, JobStopped
-from .history import BUSY_DERIVED_STATES, DERIVED_TABLES
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
+from .states import DERIVED_PENDING_STATES, DERIVED_TABLES
 
 # ---------------------------------------------------------------------------
 # 큐 항목 종류와 상수
@@ -617,7 +617,7 @@ class Worker:
             tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not tables.issuperset(DERIVED_TABLES):
                 return False
-            return not any(db.execute(f'SELECT 1 FROM {table} WHERE job_id=? AND state IN {BUSY_DERIVED_STATES} LIMIT 1',
+            return not any(db.execute(f'SELECT 1 FROM {table} WHERE job_id=? AND state IN {DERIVED_PENDING_STATES} LIMIT 1',
                                       (job_id,)).fetchone() for table in DERIVED_TABLES)
 
     # -----------------------------------------------------------------------
