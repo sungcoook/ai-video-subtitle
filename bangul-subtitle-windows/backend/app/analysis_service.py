@@ -37,48 +37,25 @@ from .analysis_requests import register_source
 from .analysis_schema import SourceContractError, ensure_request_schema, snapshot_hash, validate_source
 from .analysis_status import current, stored_json
 from .analysis_topics import PIPELINE_V2, analyze, fingerprint
+from .derived_runs import RUNNABLE_JOB, RunService, blocked_reason, metric_delta
 from .errors import DomainError
 from .history import ensure_job_visible
-from .states import UNRUNNABLE_BATCH_STATES
 
-# 실행 중 측정치 중 "이번 실행에서 늘어난 양"만 결과에 남길 항목
-METRIC_KEYS = ('calls', 'prompt_tokens', 'completion_tokens', 'generation_seconds', 'load_seconds')
-
-# 목차를 자동으로 진행해도 되는 영상인지 거르는 SQL 조건.
-#   - 초기화 중이거나 일시중지된 묶음은 제외한다.
-#   - 특정 영상(job_id)을 지정하지 않은 전체 스캔이면, 같은 묶음에서 아직 STT 중인 영상이 있을 때 미룬다
-#     (한 영상씩 STT→목차→요약을 끝까지 하는 순서를 지키기 위해서다).
-#   매개변수 순서: (job_id, job_id, job_id)
-_RUNNABLE_JOB = f"""
-    b.state NOT IN {UNRUNNABLE_BATCH_STATES} AND b.history_deleted_at IS NULL
-    AND (? IS NULL OR j.id=?)
-    AND (? IS NOT NULL OR NOT EXISTS (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
-                                      AND other.state IN ('queued','processing','stop_requested')))"""
-
-
-class Analyses:
+class Analyses(RunService):
     """영상별 목차 서비스. main.create_app 이 하나 만들어 app.state.analyses 와 worker.analyses 에 둔다.
 
     Attributes:
-        model:     제목을 만드는 LlamaTextModel(Qwen). Harrier 임베딩도 model.embedding 으로 가진다.
-        lock:      요청·실행 행을 바꾸는 동안 잡는 잠금(API 스레드와 Worker 스레드가 함께 쓴다)
-        events:    실행 ID → 취소 신호(threading.Event)
-        active:    지금 Worker 가 실행 중인 analysis_runs.id
-        notified:  이미 Worker 큐에 넣은 실행 ID(같은 실행을 두 번 넣지 않기 위해)
-        paused:    일시중지로 끊은 실행 ID(cancelled 가 아니라 queued 로 되돌린다)
-        stopping:  서버 종료 신호
+        model: 제목을 만드는 LlamaTextModel(Qwen). Harrier 임베딩도 model.embedding 으로 가진다.
+        잠금·취소 신호·큐 알림 상태(lock·events·active·notified·paused·stopping)는 RunService 설명 참고.
     """
+
+    RUN_TABLE = 'analysis_runs'
 
     def __init__(self, store, settings, worker, model_factory=None, auto_enabled=True):
         self.store, self.settings, self.worker = store, settings, worker
         self.model = model_factory(settings) if model_factory else LlamaTextModel(settings)
-        self.stopping = threading.Event()
-        self.events = {}
-        self.lock = threading.RLock()
-        self.active = None
         self.auto_enabled = auto_enabled
-        self.notified = set()
-        self.paused = set()
+        self._init_runs()
         with store.connection() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS analysis_runs (
@@ -204,15 +181,10 @@ class Analyses:
             pending = db.execute(f"""SELECT r.id,r.job_id,r.source_revision,r.input_hash,
                 r.config_fingerprint,r.parent_request_id,r.blocked_reason
                 FROM analysis_requests r JOIN jobs j ON j.id=r.job_id JOIN batches b ON b.id=j.batch_id
-                WHERE r.state='pending' AND {_RUNNABLE_JOB} ORDER BY r.created""",
+                WHERE r.state='pending' AND {RUNNABLE_JOB} ORDER BY r.created""",
                 (job_id, job_id, job_id)).fetchall()
             for request in pending:
-                if request['config_fingerprint'] != config:
-                    reason = 'CONFIG_CHANGED'
-                elif not available:
-                    reason = 'MODEL_MISSING'
-                else:
-                    reason = None
+                reason = blocked_reason(request['config_fingerprint'], config, available)
                 if reason != request['blocked_reason']:
                     db.execute('UPDATE analysis_requests SET blocked_reason=? WHERE id=?', (reason, request['id']))
                 if reason:
@@ -238,18 +210,15 @@ class Analyses:
                            (request['id'],))
             queued = [row['id'] for row in db.execute(f"""SELECT r.id FROM analysis_runs r
                 JOIN jobs j ON j.id=r.job_id JOIN batches b ON b.id=j.batch_id
-                WHERE r.state='queued' AND {_RUNNABLE_JOB} ORDER BY r.created""", (job_id, job_id, job_id))]
+                WHERE r.state='queued' AND {RUNNABLE_JOB} ORDER BY r.created""", (job_id, job_id, job_id))]
             notify = [run_id for run_id in queued if run_id not in self.notified]
             self.notified.update(notify)
         if enqueue:
-            for run_id in notify:
-                try:
-                    self.worker.submit_analysis(run_id)
-                except Exception:
-                    with self.lock:
-                        self.notified.discard(run_id)
-                    raise
+            self._enqueue(notify)
         return notify
+
+    def _submit(self, run_id):
+        self.worker.submit_analysis(run_id)
 
     def cancel(self, job_id):
         """POST .../analysis/cancel. 대기 요청과 실행을 취소하고, 실행 중이면 모델 프로세스를 멈춘다."""
@@ -270,24 +239,6 @@ class Analyses:
             self.model.close()  # 생성 중인 llama-server 를 멈춰 취소가 바로 반영되게 한다
         return self.status(job_id)
 
-    def pause(self, batch_id):
-        """일시중지 요청(POST .../stop) 때 이 묶음 영상의 목차를 실행 중이면 바로 멈춘다.
-
-        호출: upload_routes.stop_batch (Store.request_stop 직후)
-        왜: 제목 생성 요청 하나가 수십 초 걸려 일시중지가 그만큼 늦었다. cancel 처럼 llama-server 를 닫아
-            바로 끊되, 실행은 cancelled 가 아니라 queued 로 되돌려 재시작 때 체크포인트부터 이어 한다.
-        """
-        with self.lock, self.store.connection() as db:
-            run_id = self.active
-            owned = run_id and db.execute(
-                'SELECT 1 FROM analysis_runs r JOIN jobs j ON j.id=r.job_id WHERE r.id=? AND j.batch_id=?',
-                (run_id, batch_id)).fetchone()
-            if not owned:
-                return
-            self.paused.add(run_id)
-            self.events.setdefault(run_id, threading.Event()).set()
-        self.model.close()
-
     # ---------------------------------------------------------------------------
     # 실행 (Worker 스레드에서만 호출)
     # ---------------------------------------------------------------------------
@@ -295,18 +246,13 @@ class Analyses:
     def execute(self, run_id):
         """대기 중인 실행 하나를 끝까지 처리한다. 결과는 analysis_runs 행에만 기록된다.
 
-        주의: 일시중지·초기화 중인 묶음의 실행은 시작하지 않고 queued 로 둔다(recover 의 _RUNNABLE_JOB 과 같은 기준).
-              일시중지 직전에 큐에 들어간 실행이 처음부터 끝까지 도는 경합을 막는다.
+        주의: 일시중지·초기화 중인 묶음의 실행은 시작하지 않고 queued 로 둔다(RunService._claim).
         """
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute(f"""SELECT r.* FROM analysis_runs r JOIN jobs j ON j.id=r.job_id
-                JOIN batches b ON b.id=j.batch_id WHERE r.id=? AND r.state='queued'
-                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES}""", (run_id,)).fetchone()
-            if row is None:
-                self.notified.discard(run_id)
+            run = self._claim(db, run_id)
+            if run is None:
                 return
-            run = dict(row)
             # 시작값은 analyze 의 첫 단계와 같다. 'loading' 은 Qwen 준비라서 처리 현황이 '내용 요약'으로 튄다.
             db.execute("UPDATE analysis_runs SET state='running',phase='chunking',error=NULL,error_code=NULL "
                        "WHERE id=? AND state='queued'", (run_id,))
@@ -318,7 +264,7 @@ class Analyses:
 
         def check():
             """긴 계산 사이사이에 불러 취소·서버 종료를 확인한다."""
-            if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set():
+            if self._halted(event):
                 raise InterruptedError()
 
         try:
@@ -329,7 +275,7 @@ class Analyses:
         except InterruptedError:
             self._interrupted(run_id)
         except Exception as exc:
-            if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set():
+            if self._halted(event):
                 # 취소·일시중지·종료로 llama-server 를 닫아 생긴 연결 오류는 실패가 아니라 끊김이다.
                 self._interrupted(run_id)
             else:
@@ -339,17 +285,12 @@ class Analyses:
                              error=str(exc) if safe else '목차 생성에 실패했습니다. 다시 시도해주세요.',
                              error_code=getattr(exc, 'code', 'ANALYSIS_FAILED'))
         finally:
-            with self.lock:
-                self.active = None
-                self.events.pop(run_id, None)
-                self.notified.discard(run_id)
-                self.paused.discard(run_id)
-            stage_times.close_safely(self.store, run['job_id'])
+            self._release(run_id, run['job_id'])
 
     def _interrupted(self, run_id):
         """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 체크포인트부터 이어 함),
         사용자 취소면 cancelled."""
-        if run_id in self.paused or self.stopping.is_set() or self.worker.stop_event.is_set():
+        if self._resumable(run_id):
             self._update(run_id, state='queued', phase='waiting_worker', error=None)
         else:
             self._update(run_id, state='cancelled', phase='cancelled', error=None)
@@ -380,10 +321,7 @@ class Analyses:
             phase=lambda phase: self._update(run_id, phase=phase),
             save=lambda state, progress: self._update(run_id, checkpoint=stored_json(state),
                                                       progress=progress, phase='chapters'))
-        metrics = dict(getattr(self.model, 'metrics', {}))
-        for key in METRIC_KEYS:
-            if key in metrics:
-                metrics[key] -= before.get(key, 0)
+        metrics = metric_delta(self.model, before)
         self._update(run_id, phase='validating')
         return assemble(source, payload, run, self.model.identity, metrics)
 
@@ -425,7 +363,3 @@ class Analyses:
                        ('목차 상태 저장에 실패했습니다. 다시 시도해주세요.', run_id))
         with self.lock:
             self.notified.discard(run_id)
-
-    def close(self):
-        self.stopping.set()
-        self.model.close()

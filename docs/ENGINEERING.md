@@ -158,7 +158,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
-| 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
+| 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
@@ -904,9 +904,9 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - 시작 전 목차·요약 요청 취소는 `output_stage.cancel_unstarted` 하나다. 작업 초기화(`reset_jobs`)가 따로 갖고 있던 구현을 없앴다(초기화는 '자막만'으로 줄일 때와 같은 취소를 쓴다. 취소 행에 phase·finished도 함께 적힌다).
 - 다른 모듈의 비공개 이름을 직접 쓰던 곳을 공개 이름으로 바꿨다: `ClipRetries.busy_job_ids`, `store.waiting_batch_ids`, `Summaries.saved_is_current`, `Analyses.storage_failed`.
 - 화면: 선택 영상 찾기를 `app.js`의 `selectedJob()` 하나로 모았다.
+- 목차·요약 서비스의 공통 뼈대 `derived_runs.py`(사용자 지시 2026-11-12). `Analyses`·`Summaries`가 `RunService`를 상속한다. 한 번만 구현하는 것: 잠금·취소 신호·큐 알림 상태, 실행 가능 영상 조건(`RUNNABLE_JOB`), 공통 보류 사유(`blocked_reason`: CONFIG_CHANGED·MODEL_MISSING), 큐에 넣기와 실패 시 되돌리기(`_enqueue`), 일시중지(`pause`), 실행 claim(`_claim`), 끊김 판정(`_halted`·`_resumable`), 실행 뒤 정리(`_release`), 측정치 차이(`metric_delta`). 각 서비스에 남는 것: 표 스키마·마이그레이션, 요청 등록과 대체 규칙, 요약의 목차 의존(CHAPTERS_REQUIRED), 결과 조립·저장, 실패 문구와 진단 로그. 두 서비스에서 복사본 약 100줄이 사라졌다.
 
 단계 5에서 하지 않은 것(다음 구조 작업 후보):
-- 목차·요약 서비스(`Analyses`·`Summaries`)의 recover·pause·execute 공통 골격 추출. 두 서비스의 차이(요청 표 유무, claim 방식)가 테스트 400여 건에 걸쳐 있어 단계 3에서 어긋난 세부(F10~F12에 해당)만 맞췄다.
 - "요약이 최신인가" 판정 통일. 화면(`Summaries.saved_is_current`: 설정 지문·자막 구성·목차 해시)과 내보내기(`analysis_compat.current_summary`: 목차 해시만)의 기준이 다르다. 내보내기를 화면 기준에 맞추면 요약 설정이 바뀐 뒤 km101·CSV에서 요약이 빠지므로 사용자 결정이 필요하다.
 - 화면의 `json-view.js`·`result-table.js` 통합, 목차·요약 폴링 공통화, 메뉴·방향키 처리 통합, 상태 문자열 단일화(전역 이름이 Playwright 검사에 묶여 있다), CSS 덧칠 정리.
 - 내부 이름·호출 순서에 묶인 테스트의 정리와 중복 테스트 통합.

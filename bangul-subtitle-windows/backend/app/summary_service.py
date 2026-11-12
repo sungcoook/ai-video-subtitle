@@ -41,14 +41,13 @@ import uuid
 from . import stage_times
 from .analysis_schema import capture_source, layout_matches, snapshot_hash, validate_source, SourceContractError
 from .history import ensure_job_visible
-from .states import DERIVED_PENDING_STATES, UNRUNNABLE_BATCH_STATES
+from .states import DERIVED_PENDING_STATES
+from .derived_runs import RUNNABLE_JOB, RunService, blocked_reason, metric_delta
 from .errors import DomainError
 from .summary_generation import generate, fingerprint, PIPELINE
 from .summary_context import capture_chapters, chapter_digest, prepare_chapters
 from .diagnostics import ErrorLog, exception_frames
 
-# 실행 중 측정치 중 "이번 실행에서 늘어난 양"만 결과에 남길 항목
-METRIC_KEYS = ('calls', 'load_seconds', 'generation_seconds', 'prompt_tokens', 'completion_tokens')
 ACTIVE_STATES = DERIVED_PENDING_STATES
 # 진단 로그에 오류 문구(최대 240자)를 남기지 않는 코드(원문 내용이 문구에 섞일 수 있다)
 UNLOGGED_MESSAGE_CODES = ('UNSUPPORTED_CONDITION', 'SUMMARY_CHAPTER_OMITTED')
@@ -80,25 +79,21 @@ def register(db, job_id, token):
     return run_id
 
 
-class Summaries:
+class Summaries(RunService):
     """영상별 전체 요약 서비스. main.create_app 이 하나 만들어 app.state.summaries 와 worker.summaries 에 둔다.
 
     Attributes:
         model:          요약용 LlamaTextModel(Qwen, 목차와 같은 가중치)
         diagnostic_log: 실패 진단 JSONL(ErrorLog) 또는 None
-        lock:           실행 행을 바꾸는 동안 잡는 잠금(API 스레드와 Worker 스레드가 함께 쓴다)
-        events:         실행 ID → 취소 신호, active: 지금 실행 중인 summary_runs.id
-        notified:       이미 Worker 큐에 넣은 실행 ID, stopping: 서버 종료 신호
-        paused:         일시중지로 끊은 실행 ID(cancelled 가 아니라 queued 로 되돌린다)
+        잠금·취소 신호·큐 알림 상태(lock·events·active·notified·paused·stopping)는 RunService 설명 참고.
     """
+
+    RUN_TABLE = 'summary_runs'
 
     def __init__(self, store, worker, model, *, auto_enabled, diagnostic_path=None):
         self.store, self.worker, self.model = store, worker, model
         self.diagnostic_log = ErrorLog(diagnostic_path) if diagnostic_path else None
-        self.lock = threading.RLock()
-        self.events, self.notified, self.paused = {}, set(), set()
-        self.stopping = threading.Event()
-        self.active = None
+        self._init_runs()
         with store.connection() as db:
             db.executescript("""CREATE TABLE IF NOT EXISTS summary_runs (
                 id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -274,19 +269,10 @@ class Summaries:
             db.execute('BEGIN IMMEDIATE')
             rows = db.execute(f"""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.state IN ('pending','queued')
-                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES} AND b.history_deleted_at IS NULL
-                AND (? IS NULL OR j.id=?) AND (? IS NOT NULL OR NOT EXISTS
-                (SELECT 1 FROM jobs other WHERE other.batch_id=j.batch_id
-                    AND other.state IN ('queued','processing','stop_requested'))) ORDER BY s.created""",
-                (job_id, job_id, job_id)).fetchall()
+                AND {RUNNABLE_JOB} ORDER BY s.created""", (job_id, job_id, job_id)).fetchall()
             notify = []
             for row in rows:
-                if row['config_fingerprint'] != token:
-                    reason = 'CONFIG_CHANGED'
-                elif not available:
-                    reason = 'MODEL_MISSING'
-                else:
-                    reason = None
+                reason = blocked_reason(row['config_fingerprint'], token, available)
                 if reason is None:
                     try:
                         source = validate_source(row['source_snapshot'], require_text=True)
@@ -316,14 +302,11 @@ class Summaries:
                 self.notified.add(row['id'])
                 notify.append(row['id'])
         if enqueue:
-            for run_id in notify:
-                try:
-                    self.worker.submit_summary(run_id)
-                except Exception:
-                    with self.lock:
-                        self.notified.discard(run_id)
-                    raise
+            self._enqueue(notify)
         return notify
+
+    def _submit(self, run_id):
+        self.worker.submit_summary(run_id)
 
     def cancel(self, job_id):
         """POST .../summary/cancel. 활성 요약을 취소하고, 실행 중이면 모델 프로세스를 멈춘다."""
@@ -339,24 +322,6 @@ class Summaries:
         if active:
             self.model.close()  # 생성 중인 llama-server 를 멈춰 취소가 바로 반영되게 한다
         return self.status(job_id)
-
-    def pause(self, batch_id):
-        """일시중지 요청(POST .../stop) 때 이 묶음 영상의 요약을 실행 중이면 바로 멈춘다.
-
-        호출: upload_routes.stop_batch (Store.request_stop 직후)
-        왜: 요약 생성 요청 하나가 수십 초 걸려 일시중지가 2분 넘게 늦었다. cancel 처럼 llama-server 를
-            닫아 바로 끊되, 실행은 cancelled 가 아니라 queued 로 되돌려(_interrupted) 재시작 때 다시 실행한다.
-        """
-        with self.lock, self.store.connection() as db:
-            run_id = self.active
-            owned = run_id and db.execute(
-                'SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE s.id=? AND j.batch_id=?',
-                (run_id, batch_id)).fetchone()
-            if not owned:
-                return
-            self.paused.add(run_id)
-            self.events.setdefault(run_id, threading.Event()).set()
-        self.model.close()
 
     # ---------------------------------------------------------------------------
     # 상태 기록
@@ -386,7 +351,7 @@ class Summaries:
 
     def _interrupted(self, run_id):
         """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 이어 함), 아니면 cancelled."""
-        if run_id in self.paused or self.stopping.is_set() or self.worker.stop_event.is_set():
+        if self._resumable(run_id):
             self.update(run_id, state='queued', phase='waiting_worker')
         else:
             self.update(run_id, state='cancelled', phase='cancelled', finished=time.time())
@@ -400,19 +365,14 @@ class Summaries:
 
         실패 처리: 취소·일시중지·종료 → _interrupted, 그 밖의 예외 → 진단 기록(아직 안 남겼으면) 후 failed.
                    화면 문구는 DomainError·SourceContractError 만 그대로, 나머지는 일반 문구로 바꾼다.
-        주의: 일시중지·초기화 중인 묶음의 실행은 시작하지 않고 queued 로 둔다(recover 와 같은 기준).
-              일시중지 직전에 큐에 들어간 실행이 처음부터 끝까지 도는 경합을 막는다.
+        주의: 일시중지·초기화 중인 묶음의 실행은 시작하지 않고 queued 로 둔다(RunService._claim).
         """
         # ── 1. claim: queued 행을 running 으로 ──
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute(f"""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
-                JOIN batches b ON b.id=j.batch_id WHERE s.id=? AND s.state='queued'
-                AND b.state NOT IN {UNRUNNABLE_BATCH_STATES}""", (run_id,)).fetchone()
-            if row is None:
-                self.notified.discard(run_id)
+            run = self._claim(db, run_id)
+            if run is None:
                 return
-            run = dict(row)
             db.execute("UPDATE summary_runs SET state='running',phase='loading',error=NULL,error_code=NULL WHERE id=?",
                        (run_id,))
             stage_times.enter(db, run['job_id'], 'summary')
@@ -421,7 +381,7 @@ class Summaries:
 
         def check():
             """긴 계산 사이사이에 불러 취소·서버 종료를 확인한다."""
-            if event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set():
+            if self._halted(event):
                 raise InterruptedError()
 
         current_phase = 'loading'
@@ -466,10 +426,7 @@ class Summaries:
                 save=lambda value: self.update(run_id, checkpoint=json.dumps(value, ensure_ascii=False)),
                 phase=set_phase, chapters=chapters, progress=set_progress)
             check()
-            metrics = dict(getattr(self.model, 'metrics', {}))
-            for key in METRIC_KEYS:
-                if key in metrics:
-                    metrics[key] -= before.get(key, 0)
+            metrics = metric_delta(self.model, before)
             result = dict(schema_version=1, summary_id=run_id, summary_revision=run['summary_revision'],
                 source_revision=source.source_revision, snapshot_hash=run['snapshot_hash'],
                 pipeline=PIPELINE, model=self.model.identity, metrics=metrics, **payload)
@@ -485,18 +442,12 @@ class Summaries:
         except InterruptedError:
             self._interrupted(run_id)
         except Exception as exc:
-            shutdown = self.stopping.is_set() or self.worker.stop_event.is_set()
-            if shutdown or event.is_set():
+            if self._halted(event):
                 self._interrupted(run_id)
             else:
                 self._record_failure(run_id, exc, current_phase, write_diagnostic)
         finally:
-            with self.lock:
-                self.active = None
-                self.events.pop(run_id, None)
-                self.notified.discard(run_id)
-                self.paused.discard(run_id)
-            stage_times.close_safely(self.store, run['job_id'])
+            self._release(run_id, run['job_id'])
 
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
         """실패를 진단 로그와 summary_runs 에 기록한다."""
@@ -513,7 +464,3 @@ class Summaries:
             message = '전체 요약을 작성하지 못했습니다. 다시 시도해주세요.'
         self.update(run_id, state='failed', phase='failed', finished=time.time(),
                     error=message, error_code=code)
-
-    def close(self):
-        self.stopping.set()
-        self.model.close()
