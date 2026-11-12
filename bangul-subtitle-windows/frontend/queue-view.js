@@ -106,7 +106,7 @@ async function retryJob(id) {
     try {
       result = await api(`/api/videos/${id}/retry`, {method: 'POST'});
     } catch (error) {
-      if (!error.message.includes('처음부터') || !confirm(`${error.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`)) throw error;
+      if (error.code !== 'CHECKPOINT_RESTART_REQUIRED' || !confirm(`${error.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`)) throw error;
       result = await api(`/api/videos/${id}/retry`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
     }
     toast(result?.waiting_turn ? '앞 작업이 끝나면 이 영상을 다시 처리합니다. 그동안 대기로 표시됩니다.'

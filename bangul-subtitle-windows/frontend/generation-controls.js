@@ -425,7 +425,7 @@ async function restartGeneration() {
     try {
       result = await api(`/api/batches/${id}/restart`, {method: 'POST', body: '{}'});
     } catch (error) {
-      if (!error.message.includes('처음부터') || !confirm(error.message + '\n완료 영상은 보존합니다. 해당 영상만 처음부터 다시 추론할까요?')) throw error;
+      if (error.code !== 'CHECKPOINT_RESTART_REQUIRED' || !confirm(error.message + '\n완료 영상은 보존합니다. 해당 영상만 처음부터 다시 추론할까요?')) throw error;
       result = await api(`/api/batches/${id}/restart`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
     }
     if (state.batch?.id === id) {
@@ -473,10 +473,17 @@ async function controlGeneration() {
       }
     } else if (status === 'stopped' || status === 'reset_failed') {
       const plan = await api(`/api/batches/${id}/reset-plan`);
-      if (!confirm(plan.warning + '\n\n대상 영상:\n' + plan.names.join('\n'))) return;
+      // 초기화가 끝난 뒤에 초안을 물으면 취소해도 되돌릴 수 없다. 지우기 전에 함께 묻는다.
+      const unsaved = dirty() ? '\n\n저장되지 않은 변경사항도 함께 사라집니다.' : '';
+      if (!confirm(plan.warning + unsaved + '\n\n대상 영상:\n' + plan.names.join('\n'))) return;
       const result = await api(`/api/batches/${id}/reset`, {method: 'POST', body: JSON.stringify({plan_key: plan.plan_key, confirm: true})});
       if (result.reset_complete) {
         state.source?.close();
+        // 위에서 이미 확인받았으므로 openBatch가 다시 묻지 않게 초안을 비운다.
+        window.SegmentEditor?.cancel();
+        state.editing = false;
+        state.overviewDraft = null;
+        state.draft.clear();
         state.busy = false;  // openBatch는 busy이면 아무것도 하지 않으므로 먼저 푼다
         await openBatch('');
         await refreshHistory();

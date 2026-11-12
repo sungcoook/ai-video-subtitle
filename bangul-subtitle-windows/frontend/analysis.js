@@ -273,6 +273,8 @@ window.AnalysisUI = (() => {
     // 자막 사이 목차 제목과 곁 패널 목차 목록을 함께 표시한다.
     for (const button of document.querySelector('.review-main').querySelectorAll('.chapter-jump')) {
       button.classList.toggle('active', button.dataset.chapter === active);
+      // 목차 목록의 줄 전체 강조용(:has() 없이 고르도록 줄에도 표시한다).
+      button.closest('.chapter-item')?.classList.toggle('active', button.dataset.chapter === active);
       if (button.dataset.chapter === active) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
     }
@@ -464,6 +466,22 @@ window.AnalysisUI = (() => {
     requestVersion++;
     pending = null;
   });
+
+  /**
+   * 곁 패널에 지금 무엇이 열렸는지 .review-main[data-side]에 적는다('overview'·'json'·'table'·'').
+   * 왜: workspace-shell.css가 자막 칸·곁 패널 배치를 이 속성으로 고른다. Chrome 94는 :has()가 든 규칙을 통째로 버린다.
+   * 패널을 여닫는 곳(analysis.js·json-view.js·result-table.js)마다 부르지 않고 hidden 변화를 한곳에서 지켜본다.
+   */
+  function markSide() {
+    let side = '';
+    if (!$('result-table').hidden) side = 'table';
+    else if (!$('json-view').hidden) side = 'json';
+    else if (!$('analysis-panel').hidden && !$('overview').hidden) side = 'overview';
+    reviewMain.dataset.side = side;
+  }
+  const reviewMain = document.querySelector('.review-main');
+  new MutationObserver(markSide).observe(reviewMain, {subtree: true, attributes: true, attributeFilter: ['hidden']});
+  markSide();
 
   return {
     sync,

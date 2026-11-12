@@ -376,7 +376,10 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @app.exception_handler(DomainError)
     async def domain_handler(request, exc):
-        return JSONResponse({'detail': str(exc)}, status_code=exc.status)
+        body = {'detail': str(exc)}
+        if getattr(exc, 'code', None):
+            body['code'] = exc.code   # 화면이 문구가 아니라 코드로 분기한다(예: CHECKPOINT_RESTART_REQUIRED)
+        return JSONResponse(body, status_code=exc.status)
 
     @app.exception_handler(Exception)
     async def unexpected(request, exc):

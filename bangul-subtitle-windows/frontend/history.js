@@ -183,7 +183,8 @@
       });
       if (current) clearDeletedView();
       selected.clear();
-      await refreshHistory();
+      // 목록 새로고침이 실패해도 지운 작업의 화면은 닫는다.
+      await refreshHistory().catch(() => {});
       state.busy = false;
       if (current) await openBatch('');
       toast(`${result.changed}개 작업 기록을 ${purge ? '영구 삭제했습니다.' : trash ? '복원했습니다.' : '휴지통으로 이동했습니다.'}`);

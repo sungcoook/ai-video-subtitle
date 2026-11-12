@@ -431,9 +431,10 @@ dialog { border-radius: 20px; }
 .review-main > #subtitle-body { flex: 1; min-width: 0; }
 .review-side { flex: none; width: 50%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--color-divider); }
 /* 표는 열이 7개라 곁 패널 폭에서는 요약 열이 밀려난다. 켜 있는 동안만 자막 칸 자리까지 쓴다(자막 스크롤 위치는 result-table.js 가 되돌린다). */
-.review-side:has(#result-table:not([hidden])) { flex: 1; width: auto; border-left: 0; }
-.review-main:has(#result-table:not([hidden])) > #subtitle-body { display: none; }
-.review-side:not(:has(#analysis-panel:not([hidden]) .review-overview:not([hidden]), #json-view:not([hidden]), #result-table:not([hidden]))) { display: none; }
+/* 곁 패널 상태는 .review-main[data-side](analysis.js markSide)로 고른다. :has()는 Chrome 94에서 규칙째 무시된다. */
+.review-main[data-side=table] .review-side { flex: 1; width: auto; border-left: 0; }
+.review-main[data-side=table] > #subtitle-body { display: none; }
+.review-main:not([data-side=overview]):not([data-side=json]):not([data-side=table]) .review-side { display: none; }
 .review-side .review-overview { margin: 0; }
 .view-controls #overview-toggle::after { content: none; }
 .view-controls #player-toggle { margin-right: 8px; }
@@ -441,7 +442,7 @@ dialog { border-radius: 20px; }
    그래서 패널을 열면 그 자리를 패널이 모두 쓰고(자막은 잠시 숨김), 닫으면 자막이 돌아온다. */
 @media (max-width: 1100px) {
   .review-side { flex: 1; width: auto; border-left: 0; }
-  .review-main:has(#analysis-panel:not([hidden]) .review-overview:not([hidden]), #json-view:not([hidden])) > #subtitle-body { display: none; }
+  .review-main[data-side=overview] > #subtitle-body, .review-main[data-side=json] > #subtitle-body { display: none; }
 }
 /* 높이가 아주 낮은 창(예 1024×480)에서도 자막·곁 패널 칸이 최소 120px은 남도록, 펼친 영상 칸이 줄어들고 그 안에서 스크롤한다. */
 .review-main { min-height: 120px; }
@@ -506,4 +507,4 @@ dialog { border-radius: 20px; }
 }
 /* 자막만 생성하는 묶음에서 숨긴 단계 줄. style.css의 li{display:flex}가 hidden을 덮으므로 직접 끄고, 마지막으로 보이는 줄의 연결선도 지운다. */
 .setup .workflow-stages li[hidden] { display: none; }
-.setup .workflow-stages li:has(+ li[hidden])::after { display: none; }
+.setup .workflow-stages li[data-last-visible]::after { display: none; }

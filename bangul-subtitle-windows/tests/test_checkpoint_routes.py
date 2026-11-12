@@ -142,7 +142,7 @@ class CheckpointRouteTests(unittest.TestCase):
         before = self.database(), self.files()
         with self.reads() as (opened, hashed):
             response = self.post('/api/videos/target/retry')
-        self.assertEqual((response.status_code, response.json()), (409, {'detail':
+        self.assertEqual((response.status_code, response.json()), (409, {'code': 'CHECKPOINT_RESTART_REQUIRED', 'detail':
             '체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.'}))
         self.assertEqual(opened, ['target'])
         self.assertEqual(hashed.call_count, 1)
@@ -182,7 +182,7 @@ class CheckpointRouteTests(unittest.TestCase):
         before = self.database(), self.files()
         with self.reads() as (opened, _):
             response = self.post(f'/api/batches/{batch_id}/restart')
-        self.assertEqual((response.status_code, response.json()), (409, {'detail':
+        self.assertEqual((response.status_code, response.json()), (409, {'code': 'CHECKPOINT_RESTART_REQUIRED', 'detail':
             '이어하기 체크포인트가 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.'}))
         self.assertEqual(opened, ['target'])
         self.assertEqual((self.database(), self.files()), before)
@@ -207,7 +207,7 @@ class CheckpointRouteTests(unittest.TestCase):
         before = self.database(), self.files()
         with self.reads() as (opened, hashed):
             response = self.post(f'/api/batches/{batch_id}/restart')
-        self.assertEqual((response.status_code, response.json()), (409, {'detail':
+        self.assertEqual((response.status_code, response.json()), (409, {'code': 'CHECKPOINT_RESTART_REQUIRED', 'detail':
             '체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.'}))
         self.assertEqual(opened, ['bad'])
         self.assertEqual(hashed.call_count, 1)

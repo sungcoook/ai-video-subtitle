@@ -29,7 +29,7 @@
    재생 중인 목차는 줄 전체(제목·요약)를 선택 면으로 칠한다. 요약 왼쪽 여백 = 버튼 안쪽 6 + 시각 칸 52 + 간격 10. */
 #chapter-list {list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .chapter-item {padding:2px 0 8px;border-radius:var(--radius-small)}
-.chapter-item:has(> .chapter-jump.active) {background:var(--color-selected)}
+.chapter-item.active {background:var(--color-selected)}
 #chapter-list .chapter-jump {color:var(--color-ink);font-weight:600}
 #chapter-list .chapter-jump.active {background:transparent}
 #chapter-list .chapter-time {flex:0 0 52px;line-height:inherit}

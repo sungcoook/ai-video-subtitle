@@ -142,7 +142,7 @@ async function pollRender() {
       updateControls();
     }
   } catch (error) {
-    if (error.message.includes('찾을 수')) {
+    if (error.status === 404) {
       state.render = null;
       window.BangulStorage.removeItem('subtitle-render');
     }

@@ -61,6 +61,8 @@ RESET_PROMPT_TEMPERATURE = .5     # 이보다 높은 temperature 로 나온 창 
 MODEL_FILES = (*REQUIRED_MODEL_FILES, *VOCABULARY_FILES)
 TEMP_FILE = re.compile(r'[a-f0-9]{32}\.tmp')   # atomic_write_bytes 가 남길 수 있는 임시 파일
 
+# 이어 할 수 없어 '처음부터' 확인이 필요한 거절의 오류 코드. 화면(queue-view.js·generation-controls.js)이 이 코드로 확인 창을 띄운다.
+RESTART_REQUIRED = 'CHECKPOINT_RESTART_REQUIRED'
 CORRUPTED = '체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.'
 
 
@@ -158,7 +160,7 @@ class Checkpoints:
             return payload
         # W19: text 가 문자열이 아니면 AttributeError 가 난다 — 이것도 손상(409)이다
         except (ValueError, KeyError, TypeError, AttributeError, DomainError):
-            raise DomainError(CORRUPTED, 409) from None
+            raise DomainError(CORRUPTED, 409, RESTART_REQUIRED) from None
 
     def write(self, job_id, payload):
         """payload 를 저장한다. 작업이 처리 중(processing·stop_requested)일 때만 쓴다.
@@ -180,22 +182,22 @@ class Checkpoints:
         """체크포인트를 열어 payload 를 돌려준다. create=True 면 없을 때 새로 만든다.
 
         거부(409): 체크포인트 없음(create=False), identity 불일치, audio.npy 없음·링크·해시 불일치.
-                   화면은 이 문구로 '처음부터 재시작' 확인을 받는다.
+                   화면은 오류 코드 RESTART_REQUIRED 로 '처음부터 재시작' 확인을 받는다.
         """
         identity = self.identity(job, options)
         payload = self.read(job['id'])
         if payload is None:
             if not create:
-                raise DomainError('이어하기 체크포인트가 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
+                raise DomainError('이어하기 체크포인트가 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409, RESTART_REQUIRED)
             payload = dict(version=PAYLOAD_VERSION, identity=identity, status='initialized', cursor=0,
                            raw=[], prompt=[], original_boundary=0, chunks=[], audio_sha256=None)
             self.write(job['id'], payload)
         elif payload['identity'] != identity:
-            raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
+            raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409, RESTART_REQUIRED)
         if payload['status'] != 'initialized':
             path = safe_directory(self.root, job['id']) / AUDIO_FILE
             if is_link(path) or not path.is_file() or sha256_file(path) != payload['audio_sha256']:
-                raise DomainError('체크포인트 음성 파일이 손상되거나 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409)
+                raise DomainError('체크포인트 음성 파일이 손상되거나 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409, RESTART_REQUIRED)
         return payload
 
     # -----------------------------------------------------------------------

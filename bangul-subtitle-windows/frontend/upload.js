@@ -24,7 +24,8 @@
  *       끝나면 같은 파일을 다시 고를 수 있게 input 값을 비운다.
  */
 async function uploadFiles(items) {
-  if (state.busy || state.batch && state.batch.state !== 'draft') return;
+  // 설정을 받지 못한 화면(서버 연결 실패)에서는 한도·토큰이 없어 보내지 않는다.
+  if (state.busy || !state.config || state.batch && state.batch.state !== 'draft') return;
   const maxFiles = state.config.max_files;
   if (items.length > maxFiles) {
     toast(`한 번에 최대 ${maxFiles}개까지 등록할 수 있습니다.`, true);
@@ -46,7 +47,7 @@ async function uploadFiles(items) {
   const progress = status.querySelector('progress');
   progress.value = 0;
   try {
-    const result = await new Promise((resolve, reject) => {
+    const send = () => new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', appURL('/api/uploads'));
       xhr.setRequestHeader('X-Workspace-Token', state.config.token);
@@ -64,11 +65,19 @@ async function uploadFiles(items) {
           return reject(new Error('서버 응답을 확인할 수 없습니다.'));
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-        else reject(new Error(typeof data.detail === 'string' ? data.detail : '등록에 실패했습니다.'));
+        else reject(Object.assign(new Error(typeof data.detail === 'string' ? data.detail : '등록에 실패했습니다.'), {status: xhr.status}));
       };
       xhr.onerror = () => reject(new Error('전송 연결이 끊겼습니다. 작업 기록을 확인한 뒤 다시 등록해주세요.'));
       xhr.send(form);
     });
+    let result;
+    try {
+      result = await send();
+    } catch (error) {
+      // 서버를 다시 켜면 토큰이 바뀐다. api()처럼 새 토큰을 받아 한 번만 다시 보낸다(새로고침하면 초안이 사라진다).
+      if (error.status !== 403 || !await refreshToken()) throw error;
+      result = await send();
+    }
     const rejected = $('upload-rejections');
     rejected.hidden = !result.rejected.length;
     rejected.querySelector('summary').textContent = `등록 제외 ${result.rejected.length}개`;

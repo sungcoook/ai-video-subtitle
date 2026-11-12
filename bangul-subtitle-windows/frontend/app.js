@@ -79,6 +79,7 @@ const MANAGE_HISTORY = '__manage_history__';
 const TOAST_MS = 5000;         // 일반 알림 표시 시간
 const ERROR_TOAST_MS = 10000;  // 오류 알림은 읽을 시간을 더 준다
 const TICK_MS = 1000;          // 진행 표시 갱신·MP4 상태 확인 주기
+const SSE_RETRY_MS = 3000;     // 닫힌 실시간 연결을 다시 확인하는 간격(경험적 값)
 
 // 서버에 닿지 못했을 때(서버 꺼짐·연결 끊김) 보이는 문구. downloads.js 도 쓴다.
 const OFFLINE_MESSAGE = '서버에 연결하지 못했습니다. 서버 실행 상태를 확인해주세요.';
@@ -129,11 +130,13 @@ async function api(path, options = {}, retried = false) {
   if (!response.ok) {
     if (response.status === 403 && !retried && await refreshToken()) return api(path, options, true);
     let message = '요청에 실패했습니다.';
+    let code;   // 서버 DomainError.code(있을 때만). 문구가 아니라 이 값으로 분기한다.
     try {
       const data = await response.json();
       message = typeof data.detail === 'string' ? data.detail : '요청 형식을 확인해주세요.';
+      code = data.code;
     } catch {}
-    throw Object.assign(new Error(message), {status: response.status});
+    throw Object.assign(new Error(message), {status: response.status, code});
   }
   return response.json();
 }
@@ -329,8 +332,26 @@ function connectEvents() {
     }
     // 작업 기록 선택칸의 상태 문구(처리 중·대기 중 등)를 맞춘다.
     if (oldState !== state.batch.state || oldWaiting !== state.batch.waiting_turn) refreshHistory().catch(() => {});
+    // 열려 있는 JSON·표 패널이 목차·요약 완료를 따라가게 한다(상태 키가 같으면 아무것도 받지 않는다).
+    window.JsonView?.sync();
+    window.ResultTable?.sync();
   };
-  source.onerror = () => setConnected(false);
+  source.onerror = () => {
+    setConnected(false);
+    // 재연결 응답이 404·5xx면 EventSource는 닫힌 채 다시 붙지 않는다. 묶음이 남아 있으면 다시 연결하고, 없으면 화면을 닫는다.
+    if (source.readyState !== EventSource.CLOSED) return;
+    setTimeout(async () => {
+      if (state.source !== source || state.batch?.id !== batchId || window.ServerControl?.stoppingRequested()) return;
+      try {
+        await api(`/api/batches/${batchId}`);
+        connectEvents();
+      } catch (error) {
+        if (error.status !== 404 && error.status !== 410) return source.onerror();
+        refreshHistory().catch(() => {});
+        if (!dirty()) openBatch('').catch(failure => toast(failure.message, true));
+      }
+    }, SSE_RETRY_MS);
+  };
 }
 
 // ─── 작업 열기와 영상 선택 ───

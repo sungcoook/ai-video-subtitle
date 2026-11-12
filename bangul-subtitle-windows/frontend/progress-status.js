@@ -111,6 +111,11 @@
       el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
         // 자막만 생성하는 묶음에는 목차 구성·내용 요약 단계가, 목차까지만 만드는 묶음에는 내용 요약 단계가 없다.
         stageItem.hidden = (Boolean(batch?.subtitles_only) && i >= 2) || (skipSummary && i >= 3);
+        // 마지막으로 보이는 줄(다음 줄이 숨겨짐)의 연결선을 CSS가 지운다(:has() 없이 고르도록 표시).
+        let hiddenFrom = Infinity;
+        if (batch?.subtitles_only) hiddenFrom = 2;
+        else if (skipSummary) hiddenFrom = 3;
+        stageItem.toggleAttribute('data-last-visible', i === hiddenFrom - 1);
         const pausedBatch = PAUSED_STATES.includes(batch?.state);
         const status = idle ? 'waiting' : done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
         stageItem.dataset.state = status;

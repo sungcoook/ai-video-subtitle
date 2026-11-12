@@ -305,6 +305,7 @@ window.KoreanReview = (() => {
     running = true;
     const version = generation;
     let retries = 0;
+    let tokenRetried = false;
     try {
       while (key && version === generation) {
         // ── 1. 보낼 구간 고르기 ──
@@ -343,6 +344,11 @@ window.KoreanReview = (() => {
           if (error.name === 'AbortError') throw error;
           throw new Error('검토 불가 · 편집과 저장은 계속 가능합니다.');
         });
+        // 서버를 다시 켜면 토큰이 바뀐다. api()처럼 새 토큰을 받아 한 번만 다시 보낸다.
+        if (response.status === 403 && !tokenRetried && await refreshToken()) {
+          tokenRetried = true;
+          continue;
+        }
         if (response.status === 429 && retries++ < MAX_RETRIES) {
           await new Promise(resolve => setTimeout(resolve, RETRY_MS));
           continue;

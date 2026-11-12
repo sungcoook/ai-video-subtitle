@@ -862,6 +862,8 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | 1 | 중복 상수 단일화(확장자·내보내기 형식·모델 필수 파일 등), 죽은 코드·참조 없는 CSS 삭제, 틀린 주석 수정 | 765 통과(기준선과 같음) |
 | 2 | 로그에 발생 위치 기록(`diagnostics.describe`), 삼키던 예외 4곳 기록, 실행기·서버 로그 8MiB 상한 | 767 통과 |
 | 3 | 백엔드 운영 안전성(아래) | 772 통과 |
+| 4 | 프런트엔드 안전성(아래) | Playwright design·ui·whitebox·whitebox-frontend 98건 통과(수정 전에도 98건) |
+| 6 | 여러 명 접속 대비 문서 [MULTI_USER_READINESS](MULTI_USER_READINESS.md)(구현 없음) | - |
 
 단계 3에서 바꾼 동작(구현):
 - 서버 시작 때 `uploads/<묶음>/<작업 ID>/` 중 `jobs`에 없는 폴더를 지운다(`upload_storage.remove_orphan_uploads`). 받는 도중 프로세스가 죽으면 DB 행 없는 영상이 남던 것을 막는다. 앱이 만든 모양(32자 16진 폴더, 링크 아님, 일반 파일만)일 때만 지운다.
@@ -882,7 +884,19 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - 요약 체크포인트는 입력 해시만 담는다. 2단계 요약 도중 멈추면 처음부터 다시 만든다.
 - `/api/config`가 호출마다 FFmpeg 필터 목록을 확인하는 것, ZIP 작업 기록이 메모리에 남는 것(프로세스 수명 동안), 1초 미만 목차의 km101 내보내기 실패 가능성(재현하지 못함): 고치지 않았다.
 
-미검증: 단계 1의 CSS 삭제와 단계 3의 SSE·업로드 변경은 Playwright 브라우저 검사를 아직 돌리지 않았다(단계 4에서 실행 예정).
+단계 4에서 바꾼 동작(구현):
+- CSS `:has()` 6곳을 없앴다. Chrome 94는 `:has()`가 든 규칙을 통째로 버려, 곁 패널을 닫아도 자막 칸이 절반 폭으로 남고 결과 표·좁은 화면 배치·재생 중 목차 강조·마지막 단계 연결선이 어긋났다(정적 검토로 확인, 실기 미확인). 곁 패널 상태는 `.review-main[data-side]`(`analysis.js` `markSide`가 `hidden` 변화를 지켜보고 적는다), 목차 줄 강조는 `.chapter-item.active`, 마지막 단계는 `li[data-last-visible]`로 고른다.
+- 좁은 화면·낮은 창에서 CC 미리보기 오류 문구(`#cc-version`)를 숨기던 규칙을 지웠다.
+- 열어 둔 JSON·표 패널이 목차·요약 완료를 따라간다(SSE 수신 때 `sync`).
+- 실시간 연결(EventSource)이 닫힌 채 끝나면(재연결 응답이 404·5xx) 3초마다 묶음을 확인해 다시 연결하고, 묶음이 없어졌으면 화면을 닫는다.
+- 화면이 서버 문구 일부(`'처음부터'`·`'찾을 수'`)로 분기하던 것을 오류 코드와 상태 코드로 바꿨다. 서버는 `DomainError.code`가 있으면 응답에 `code`를 싣고, 이어 할 수 없는 체크포인트는 `CHECKPOINT_RESTART_REQUIRED`다. 없는 렌더는 404로 판단한다.
+- 서버를 다시 켠 뒤의 업로드·용어 검토도 `api()`처럼 새 토큰을 받아 한 번 다시 보낸다.
+- 작업 중단(초기화)은 지우기 전에 저장 안 한 변경도 함께 묻는다. 예전에는 초기화가 끝난 뒤에 물어, 취소해도 되돌릴 수 없었다.
+- 설정을 받지 못한 화면에서 파일을 고르면 조용히 무시한다(TypeError 방지). 기록 삭제 뒤 목록 새로고침이 실패해도 지운 작업의 화면은 닫는다.
+
+단계 4에서 하지 않은 것: 파형의 일시적 네트워크 실패 재시도(기존 계약 F4가 실패 문구 표시를 요구한다), 폴더 업로드 전 확장자 거르기(제외 목록 표시가 서버 응답에 묶여 있다), 긴 영상 수정 모드의 타이핑·그리기 성능(측정하지 않았다), 낡은 화면 문구("자막 탭을 다시 선택" 등, 사용자 확인 필요).
+
+미검증: Chrome 94 실기. `:has()` 대체는 Playwright의 최신 Chromium에서만 확인했다.
 
 ## 9. 예정 작업
 
@@ -915,4 +929,5 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - **자막 이후 단계 정독·reference 대조:** [BANGUL_AFTER_SUBTITLE_READING_GUIDE](BANGUL_AFTER_SUBTITLE_READING_GUIDE.md). 목차·요약·km101 흐름을 [EDO_STT_AI_CODE_READING_GUIDE](EDO_STT_AI_CODE_READING_GUIDE.md)(reference 정독 가이드)와 단계별로 맞춰 본다
 - **reference 사양·결과 형식:** [REFERENCE_PIPELINE_ANALYSIS_20261101](REFERENCE_PIPELINE_ANALYSIS_20261101.md), [RESULT_JSON_FORMAT_20261101](RESULT_JSON_FORMAT_20261101.md). 이식 전 구현 분석과 결정 목록(BANGUL_PIPELINE_ANALYSIS, PORT_GAP_ANALYSIS)은 history 에 있다
 - **보안·무결성:** [SECURITY_INTEGRITY](SECURITY_INTEGRITY.md)
+- **여러 명 접속 대비(제안):** [MULTI_USER_READINESS](MULTI_USER_READINESS.md). 지금 구조에서 막히는 지점과 권장 순서
 - **과거 문서:** [docs/history](history/INDEX.md)(릴리스 감사, 두 영상 E2E, 폐기 설계·UI 안 포함). 당시 상태의 기록이며 현재 사양이 아니다.

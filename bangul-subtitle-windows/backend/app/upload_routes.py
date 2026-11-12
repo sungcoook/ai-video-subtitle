@@ -273,7 +273,7 @@ def register_upload_routes(app, *, settings, control, model_factory):
             job = app.state.store.job(job_id)
             if not model_factory and not settings.model_path(job['model'], job['model_repo']):
                 raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
-            from .checkpoints import checkpoint_manager
+            from .checkpoints import RESTART_REQUIRED, checkpoint_manager
             discard = False
             with app.state.store.connection() as db:
                 checkpoint = db.execute('SELECT 1 FROM inference_checkpoints WHERE job_id=?',
@@ -284,7 +284,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
                         job, Worker.inference_options(job))
                 except DomainError:
                     if not body or not body.allow_from_beginning:
-                        raise DomainError('체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.', 409) from None
+                        raise DomainError('체크포인트를 사용할 수 없습니다. 처음부터 재시작하려면 확인이 필요합니다.', 409,
+                                          RESTART_REQUIRED) from None
                     discard = True
             job = app.state.store.retry(job_id, discard_checkpoint=discard)
             app.state.worker.submit_batch(job['batch_id'])

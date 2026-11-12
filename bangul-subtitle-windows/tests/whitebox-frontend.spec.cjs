@@ -1051,7 +1051,8 @@ for (const theme of ['light', 'dark']) {
         return bodies.length < 3 ? r.fulfill({
           status: 409,
           json: {
-            detail: '체크포인트가 없어 처음부터 처리해야 합니다.'
+            detail: '체크포인트가 없어 처음부터 처리해야 합니다.',
+            code: 'CHECKPOINT_RESTART_REQUIRED'
           }
         }) : r.fulfill({
           json: {
@@ -1099,7 +1100,8 @@ for (const theme of ['light', 'dark']) {
         return restarts.length === 1 ? r.fulfill({
           status: 409,
           json: {
-            detail: '처음부터 다시 추론해야 합니다.'
+            detail: '처음부터 다시 추론해야 합니다.',
+            code: 'CHECKPOINT_RESTART_REQUIRED'
           }
         }) : r.continue();
       });
