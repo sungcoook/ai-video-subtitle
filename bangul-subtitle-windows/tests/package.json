@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "design": "playwright test --project design",
-    "test": "node --test test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs"
+    "test": "node --test test_find_replace.cjs test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1"

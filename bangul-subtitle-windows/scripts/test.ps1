@@ -10,7 +10,7 @@ if ($LASTEXITCODE -ne 0) { throw 'unittest 실패' }
 
 Push-Location tests
 try {
-    node --test test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs
+    node --test test_find_replace.cjs test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs
     if ($LASTEXITCODE -ne 0) { throw 'node --test 실패' }
 } finally { Pop-Location }
 
