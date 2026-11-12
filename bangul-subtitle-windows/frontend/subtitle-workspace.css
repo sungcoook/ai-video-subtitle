@@ -61,6 +61,47 @@
 .empty-state > picture.processing-mascot img { display: block; width: 100%; height: auto; object-fit: contain; }
 .empty-state h3 { font-size: 16px; font-weight: 600; }
 .empty-state p { color: var(--color-muted); max-width: 46ch; }
+/* 처리 중 2단(live-typing.js): 왼쪽 실시간 미리보기는 자기만 스크롤하고, 오른쪽 방울이는 제자리에 둔다. */
+.subtitle-body.has-live-preview { overflow: hidden; }
+.subtitle-body.has-live-preview > #subtitle-rows { flex: 1 1 0; min-height: 0; padding-block: 8px; }
+.processing-live {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.processing-live > .empty-state { min-height: 0; }
+.live-transcript {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 18px;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+.live-caption { margin-bottom: 10px; font-size: 12px; color: var(--color-muted); }
+.live-lines { font-size: 15px; line-height: 1.8; color: var(--color-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-line { min-height: 1.8em; }
+.live-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 1px;
+  vertical-align: -0.18em;
+  background: var(--color-primary);
+  animation: live-caret 1s steps(1) infinite;
+}
+@keyframes live-caret { 50% { opacity: 0; } }
+@media (max-width: 640px) {
+  /* 좁은 화면: 방울이를 위에 작게, 미리보기를 아래에 쌓는다. */
+  .processing-live { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+  .processing-live > .empty-state { order: -1; padding: 4px 0 0; gap: 6px; }
+  .processing-live > .empty-state > .processing-mascot { width: 88px; margin-bottom: 0; }
+  .processing-live > .empty-state p { display: none; }
+}
 .dialog-header { background: var(--color-surface); padding: 16px 20px; }
 .diff-toolbar { padding: 10px 20px; gap: 12px; flex-wrap: wrap; }
 .diff-toolbar div { flex-wrap: wrap; }

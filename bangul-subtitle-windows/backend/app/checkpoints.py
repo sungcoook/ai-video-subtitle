@@ -254,7 +254,7 @@ class Checkpoints:
         """cursor 부터 압축 음성을 인식하고, 확정된 창마다 체크포인트를 저장한 뒤 전체 원본 결과를 돌려준다.
 
         입력: check - 정지·종료 확인(JobStopped·InterruptedError 를 던질 수 있음)
-              phase - Worker.set_phase(job_id, ...) 를 감싼 함수(화면 진행 표시)
+              phase - Worker.set_phase(job_id, ...) 를 감싼 함수(화면 진행 표시, heard= 실시간 미리보기 글)
               payload - 방금 open 한 체크포인트. 없으면 여기서 연다(원본 영상 전체 해시를 다시 계산).
         출력: [{'start': 초, 'end': 초, 'text', 'words'?}] (원본 영상 시각, 완료된 결과만)
         주의: 진행률(processed·progress)은 원본 영상 시각 기준이며 완료 전에는 0.99 를 넘지 않는다.
@@ -277,6 +277,8 @@ class Checkpoints:
             mapping = SpeechTimestampsMap(payload['chunks'], SAMPLE_RATE) if payload['chunks'] else None
             offset = cursor / SAMPLE_RATE      # 이번 디코딩 결과에 더할 압축 음성 시각(초)
             raw = copy.deepcopy(payload['raw'])
+            for old in raw[-60:]:              # 재개: 이미 확정된 글로 실시간 미리보기를 채운다(worker.HEARD_TAIL)
+                phase('transcription', heard=old['text'])
             prompt = list(payload['prompt'])
             pending, group_seek = [], None     # 아직 확정되지 않은 현재 창의 segment 들과 그 창의 seek
             native_options = {**options, 'vad_filter': False}   # 이미 VAD 로 압축한 음성이다
@@ -302,7 +304,9 @@ class Checkpoints:
                     self.store.update_job(
                         job['id'], processed=source_position,
                         progress=min(.99, source_position / job['duration']) if job['duration'] else 0)
-                    phase('transcription', progress=True)
+                    # 단어 없는 segment 는 창 경계에서 버려지고 다음 창이 다시 인식하므로 미리보기에 넣지 않는다.
+                    phase('transcription', progress=True,
+                          heard=segment.text.strip() if segment.words else None)
 
             # ── 3. 마지막 창까지 확정하고 eof 저장 ──
             for old in pending:

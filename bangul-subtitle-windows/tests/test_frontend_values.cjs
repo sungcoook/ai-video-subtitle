@@ -69,3 +69,36 @@ test('availability follows the selected Small Medium or Large model', () => {
     assert.equal(values.controlState(state).available, true);
   }
 });
+
+// ─── 처리 중 실시간 미리보기 타이핑 속도(live-typing.js typingRate) ───
+const typingRate = vm.runInNewContext(declaration('typingRate') + ';typingRate');
+
+test('typing speed follows recognition speed and keeps a floor', () => {
+  assert.equal(typingRate(0, 2, 0), 0);
+  // 같은 글자 수라도 묶음이 자주 오면(빠른 GPU) 더 빨리 적는다.
+  assert.ok(typingRate(120, 1, 0) > typingRate(120, 10, 0) * 5);
+  // 거의 다 적었으면 최소 초당 4자로 마무리한다.
+  assert.equal(typingRate(1, 30, 0), 4);
+});
+
+test('steady bursts are typed without a visible stop between them', () => {
+  // 2초마다 60자씩 오는 인식을 흉내 낸다. 첫 두 묶음 뒤에는 다음 묶음 전에 글자가 바닥나면 안 된다.
+  for (const interval of [0.8, 2, 12]) {
+    const step = 1 / 60;
+    let pending = 0;
+    let budget = 0;
+    let emptied = 0;
+    for (let burst = 0; burst < 20; burst++) {
+      pending += 60;
+      for (let since = 0; since < interval; since += step) {
+        budget += step * typingRate(pending, interval, since);
+        const typed = Math.min(pending, Math.floor(budget));
+        pending -= typed;
+        budget -= typed;
+        if (burst >= 2 && pending === 0) emptied += 1;
+      }
+    }
+    assert.equal(emptied, 0, `interval ${interval}s`);
+    assert.ok(pending < 60, `backlog stays under one burst at ${interval}s`);
+  }
+});

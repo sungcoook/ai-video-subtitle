@@ -323,6 +323,7 @@ function connectEvents() {
     const resultStale = selected && state.result && (state.result.job.state !== selected.state || state.result.job.revision !== selected.revision);
     const needsCompletedResult = selected?.state === 'completed' && (!state.result || resultStale);
     if (reviewStale && !state.editing && !needsCompletedResult) renderResult();
+    window.LiveTyping?.feed(selected);   // 처리 중이면 새로 인식된 글을 미리보기 대기열에 넣는다
     if (resultStale && !state.loading) {
       if (state.editing) {
         if (state.remoteRevision !== selected.revision) {

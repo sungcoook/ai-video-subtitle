@@ -163,13 +163,21 @@ function renderResult() {
   $('segment-count').title = quality ? `현재 저장본 · ${quality.fragmented_cues}개 구간의 과분할 징후 · 1초 미만 ${quality.short_under_1s}개 · 긴 구간 ${Math.max(quality.long_over_8s,quality.long_over_48chars)}개 · 읽기 부담 ${quality.high_reading_speed}개` : job?.segmentation_note || '';
   const emptyResult = !job || !state.result || job.state !== 'completed' || !segments.length;
   body.classList.toggle('has-empty-state', emptyResult);
+  body.classList.toggle('has-live-preview', Boolean(emptyResult && job?.state === 'processing' && window.LiveTyping));
   if (emptyResult) {
     const empty = node('div', 'empty-state');
     const {title, text} = emptyStateText(job);
     const mascot = emptyStateMascot(job);
     if (mascot) empty.append(mascot);
     empty.append(node('h3', '', title), node('p', '', text));
-    rows.append(empty);
+    if (job?.state === 'processing' && window.LiveTyping) {
+      // 처리 중: 왼쪽은 인식된 글이 한 글자씩 적히는 미리보기(live-typing.js), 오른쪽은 방울이.
+      const split = node('div', 'processing-live');
+      split.append(LiveTyping.panel(job), empty);
+      rows.append(split);
+    } else {
+      rows.append(empty);
+    }
   } else {
     const fragment = document.createDocumentFragment();
     if (state.editing) window.SegmentEditor?.toolbar(fragment);

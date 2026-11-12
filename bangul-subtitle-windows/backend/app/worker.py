@@ -46,6 +46,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 
 from .diagnostics import describe
 from . import stage_times
@@ -72,6 +73,8 @@ RENDER_TERMINATE_GRACE = 5        # terminate 후 kill 하기 전 기다리는 �
 WHISPER_WEIGHTS = 'model.bin'     # CTranslate2 변환 가중치 파일. 크기·수정 시각이 바뀌면 모델을 다시 연다
 
 # 처리 중이 아닌 영상의 화면 단계 표시(처리 현황 progress_snapshot)
+HEARD_TAIL = 60                     # SSE 로 보내는 실시간 미리보기 줄 수(1초에 이보다 많이 나오면 화면이 건너뛴다)
+HEARD_FIELDS = ('heard', 'heard_count', 'heard_epoch')
 PHASE_BY_JOB_STATE = {'completed': 'completed', 'failed': 'failed', 'waiting': 'queued', 'queued': 'queued'}
 
 # MP4 렌더 자막 필터. 파일 이름은 서버가 만든 ASCII 이름을 cwd 기준으로 써서 Windows 경로 이스케이프를 피한다.
@@ -177,11 +180,13 @@ class Worker:
             raise DomainError(self.health()['error'] or '작업 스레드가 준비되지 않았습니다. 서버 상태를 확인해주세요.',
                               503)
 
-    def set_phase(self, job_id, phase, progress=False):
+    def set_phase(self, job_id, phase, progress=False, heard=None):
         """영상의 화면용 처리 단계를 기록한다(메모리만, DB 저장 없음).
 
         phase_started 는 단계가 바뀔 때만 갱신한다. progress=True 면 '진행이 실제로 있었던 시각'을 남겨
-        화면이 멈춤 여부를 판단한다. 모델 로딩을 시작하면 이전 진행 시각을 지운다.
+        화면이 멈춤 여부를 판단한다. 모델 로딩을 시작하면 이전 진행 시각과 미리보기 글을 지운다.
+        heard - 방금 인식된 segment 글(처리 중 화면의 실시간 미리보기). 최근 HEARD_TAIL 줄만 남기고
+                heard_count 는 이번 실행에서 받은 전체 줄 수다. heard_epoch 가 바뀌면 화면은 처음부터 다시 그린다.
         """
         now = time.time()
         with self.activity_lock:
@@ -191,8 +196,13 @@ class Worker:
                 item.update(processing_phase=phase, phase_started=now)
             if phase == 'model_loading':
                 item.pop('progress_updated', None)
+                item.update(heard=deque(maxlen=HEARD_TAIL), heard_count=0, heard_epoch=now)
             if progress:
                 item['progress_updated'] = now
+            if heard:
+                item.setdefault('heard', deque(maxlen=HEARD_TAIL)).append(heard)
+                item['heard_count'] = item.get('heard_count', 0) + 1
+                item.setdefault('heard_epoch', now)
         if changed and phase in stage_times.STAGE_BY_WORKER_PHASE:
             stage_times.enter_safely(self.store, job_id, stage_times.STAGE_BY_WORKER_PHASE[phase])
 
@@ -205,11 +215,16 @@ class Worker:
         """
         with self.activity_lock:
             activity = {job['id']: dict(self.activity.get(job['id'], {})) for job in batch['jobs']}
+            for status in activity.values():
+                if 'heard' in status:
+                    status['heard'] = list(status['heard'])   # deque 는 worker 스레드가 계속 덧붙인다
         jobs = []
         for job in batch['jobs']:
             status = activity[job['id']]
             if job['state'] != 'processing':
                 status['processing_phase'] = PHASE_BY_JOB_STATE.get(job['state'], job['state'])
+                for key in HEARD_FIELDS:              # 미리보기 글은 인식 중일 때만 보낸다
+                    status.pop(key, None)
             jobs.append({**job, **status})
         from .workflow_status import snapshot   # 테스트가 workflow_status.snapshot 을 patch 한다
         try:
@@ -642,8 +657,8 @@ class Worker:
             if self.stop_event.is_set():
                 raise InterruptedError()
 
-        def report_phase(phase, progress=False):
-            self.set_phase(job['id'], phase, progress)
+        def report_phase(phase, progress=False, heard=None):
+            self.set_phase(job['id'], phase, progress, heard)
 
         try:
             # ── 1. 시작 전 검사와 체크포인트 ──
@@ -712,8 +727,8 @@ class Worker:
             processed = min(max(processed, segment.end), duration)
             self.store.update_job(job['id'], processed=processed,
                                   progress=min(.99, processed / duration) if duration > 0 else 0)
-            self.set_phase(job['id'], 'transcription', progress=True)
             text = segment.text.strip()
+            self.set_phase(job['id'], 'transcription', progress=True, heard=text)
             if text:
                 original = {'start': segment.start, 'end': segment.end, 'text': text}
                 words = getattr(segment, 'words', None)

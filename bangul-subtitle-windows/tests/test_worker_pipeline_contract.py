@@ -39,9 +39,9 @@ def trace_case(policy):
         worker = Worker(store, settings)
         original_set_phase = worker.set_phase
 
-        def set_phase(job_id, name, progress=False):
+        def set_phase(job_id, name, progress=False, heard=None):
             trace.append(['phase', job_id, name, progress])
-            return original_set_phase(job_id, name, progress)
+            return original_set_phase(job_id, name, progress, heard)
 
         def load(name, repo=None):
             trace.append(['load', name, repo])

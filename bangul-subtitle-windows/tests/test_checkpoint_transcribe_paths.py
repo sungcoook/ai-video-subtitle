@@ -84,14 +84,17 @@ class CheckpointTranscribePaths(unittest.TestCase):
         self.audio = np.zeros(48000, dtype=np.float32)
         self.writes = []
         self.phases = []
+        self.heard = []                 # 처리 중 화면 실시간 미리보기로 보낸 글
 
     def run_case(self, decoder, check=lambda: None):
         """저장된 체크포인트(self.payload)와 음성(self.audio)으로 transcribe 를 실행한다. write 는 복사해 기록한다."""
         def record(_job_id, payload):
             self.writes.append(deepcopy(payload))
 
-        def phase(name, progress=False):
+        def phase(name, progress=False, heard=None):
             self.phases.append((name, progress))
+            if heard:
+                self.heard.append(heard)
 
         with patch.object(self.manager, 'open', return_value=self.payload), \
              patch.object(self.manager, 'prepare', return_value=self.audio), \
@@ -238,6 +241,17 @@ class CheckpointTranscribePaths(unittest.TestCase):
         self.assertEqual(texts(result), ['말', '다음'])
         self.assertEqual((self.writes[0]['cursor'], texts(self.writes[0]['raw'])), (12800, ['말']))
         self.assertEqual(self.writes[0]['prompt'], [1, 2])
+
+    def test_live_preview_gets_worded_text_only_and_resume_preloads_raw(self):
+        """미리보기에는 단어가 있는 segment 글만 바로 보낸다. 창 경계에서 버려질 수 있는 단어 없는 조각은 빼서
+        다음 창이 다시 인식한 글과 겹치지 않게 한다. 재개하면 이미 확정된 raw 글이 먼저 들어간다."""
+        word = SimpleNamespace(start=.1, end=.8, word='말')
+        self.payload.update(cursor=8000, raw=[dict(start=.1, end=.4, text='이전')])
+        decoder = Decoder([segment(0, .1, .8, ' 말 ', tokens=(1,), words=[word]),
+                           segment(0, .9, 1.4, '...', tokens=(2,), words=[]),
+                           segment(80, .9, 1.6, '다음', tokens=(3,), words=[word])])
+        self.run_case(decoder)
+        self.assertEqual(self.heard, ['이전', '말', '다음'])
 
     def test_stop_after_window_saves_only_confirmed_prefix(self):
         decoder = Decoder([segment(0, .1, .8, '첫 창'), segment(100, 1.1, 1.8, '둘째 창')])

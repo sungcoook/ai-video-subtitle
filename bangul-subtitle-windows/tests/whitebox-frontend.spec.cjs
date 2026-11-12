@@ -1800,6 +1800,109 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`live preview types recognized text beside the mascot and follows the bottom (${theme})`, async () => {
+    const {
+      page,
+      errors,
+      context
+    } = await open('review', theme);
+    try {
+      let body = 'retry: 600000\n\n';
+      await page.route('**/api/batches/*/events', r => r.fulfill({
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache'
+        },
+        body
+      }));
+      const batch = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
+      const index = await page.evaluate(() => state.batch.jobs.findIndex(job => job.id === state.selected));
+      const heard = [];
+      // 서버 SSE 처럼 최근 60줄과 전체 줄 수를 싣는다.
+      const send = async (extra = {}) => {
+        const copy = JSON.parse(JSON.stringify(batch));
+        Object.assign(copy.jobs[index], {
+          state: 'processing',
+          heard: heard.slice(-60),
+          heard_count: heard.length,
+          heard_epoch: 1
+        }, extra);
+        body = 'retry: 600000\n\n' + `data: ${JSON.stringify(copy)}\n\n`;
+        await page.evaluate(() => connectEvents());
+      };
+      const lines = () => page.locator('.live-line').evaluateAll(items => items.map(item => item.textContent));
+      await send();
+      // 처리 중: 왼쪽 미리보기, 오른쪽 움직이는 방울이.
+      await expect(page.locator('.processing-live .live-transcript')).toBeVisible();
+      await expect.poll(() => page.locator('.processing-live .processing-mascot img').evaluate(image => image.currentSrc)).toMatch(/bangwooli-typing\.webp/);
+      const boxes = await page.evaluate(() => [document.querySelector('.live-transcript'), document.querySelector('.processing-live > .empty-state')].map(item => item.getBoundingClientRect().left));
+      expect(boxes[0]).toBeLessThan(boxes[1]);
+      // 묶음 하나가 오면 한 번에 붙지 않고 한 글자씩 적히다가 보낸 글과 같아진다.
+      heard.push('방울이가 첫 번째 문장을 듣고 적는 중입니다', '두 번째 문장도 이어서 적어요');
+      await send();
+      await expect.poll(async () => (await lines()).join('').length).toBeGreaterThan(0);
+      const partial = (await lines()).join('');
+      expect(partial.length).toBeLessThan(heard.join('').length);
+      await expect.poll(lines, {
+        timeout: 15000
+      }).toEqual(heard);
+      // 상태가 다시 와서 화면을 새로 그려도 같은 칸과 이미 적힌 글이 그대로다.
+      await page.evaluate(() => {
+        document.querySelector('.live-transcript').dataset.mark = 'same';
+        renderResult();
+      });
+      await expect(page.locator('.live-transcript')).toHaveAttribute('data-mark', 'same');
+      expect(await lines()).toEqual(heard);
+      // 글이 넘치면 칸이 맨 아래를 따라간다.
+      // 빠른 GPU처럼 묶음이 0.3초 간격으로 이어 오면 타이핑도 그 속도를 따라 빨라진다.
+      for (let burst = 0; burst < 4; burst++) {
+        for (let line = 0; line < 10; line++) heard.push(`${burst * 10 + line + 3}번째 줄은 화면을 아래로 밀어낼 만큼 충분히 긴 자막 문장입니다`);
+        await send();
+        await page.waitForTimeout(300);
+      }
+      await expect.poll(lines, {
+        timeout: 20000
+      }).toEqual(heard);
+      const gap = () => page.locator('.live-transcript').evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight);
+      expect(await page.locator('.live-transcript').evaluate(panel => panel.scrollHeight > panel.clientHeight)).toBe(true);
+      expect(await gap()).toBeLessThan(2);
+      // 위로 올려 읽는 중이면 새 글이 와도 끌어내리지 않는다.
+      await page.locator('.live-transcript').evaluate(panel => {
+        panel.scrollTop = 0;
+        panel.dispatchEvent(new Event('scroll'));
+      });
+      heard.push('위로 올린 동안 도착한 문장');
+      await send();
+      await expect.poll(lines).toEqual(heard);
+      expect(await page.locator('.live-transcript').evaluate(panel => panel.scrollTop)).toBe(0);
+      // 글자는 배경과 다른 색으로 보인다(라이트·다크).
+      const colors = await page.locator('.live-lines').evaluate(item => [getComputedStyle(item).color, getComputedStyle(item.closest('.live-transcript')).backgroundColor]);
+      expect(colors[0]).not.toBe(colors[1]);
+      // 좁은 화면: 방울이를 위에, 미리보기를 아래에 쌓는다.
+      await page.setViewportSize({
+        width: 375,
+        height: 812
+      });
+      await expect.poll(() => page.locator('.processing-live').evaluate(item => getComputedStyle(item).gridTemplateColumns.split(' ').length)).toBe(1);
+      const stacked = await page.evaluate(() => [document.querySelector('.processing-live > .empty-state'), document.querySelector('.live-transcript')].map(item => item.getBoundingClientRect().top));
+      expect(stacked[0]).toBeLessThan(stacked[1]);
+      await page.setViewportSize({
+        width: 1440,
+        height: 900
+      });
+      // 완료되면 미리보기 대신 최종 자막 행을 보인다.
+      await send({
+        state: 'completed',
+        revision: batch.jobs[index].revision
+      });
+      await expect(page.locator('#subtitle-rows .segment').first()).toBeVisible();
+      await expect(page.locator('.live-transcript')).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`storage denied keeps theme and workspace usable (${theme})`, async () => {
     const setup = async page => {
       await page.addInitScript(() => {

@@ -10,6 +10,7 @@ import queue
 import subprocess
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
@@ -118,6 +119,29 @@ class HealthAndRecoveryTests(WorkerFixture):
         failed = self.worker.progress_snapshot({**batch, 'storage_error': 'disk'})
         self.assertEqual(failed['storage_error'], 'disk')
         self.assertEqual({j['workflow_state'] for j in failed['jobs']}, {'unavailable'})
+
+    def test_live_preview_tail_is_sent_only_while_processing(self):
+        """처리 중 화면의 실시간 미리보기: 최근 HEARD_TAIL 줄과 전체 줄 수를 싣고, 새 실행이면 비운다."""
+        from backend.app.worker import HEARD_TAIL
+        bid = self.batch('a', 'b')
+        self.store.claim_job('a')
+        self.worker.set_phase('a', 'model_loading')
+        first_epoch = self.worker.activity['a']['heard_epoch']
+        self.worker.set_phase('a', 'transcription', progress=True, heard='')    # 빈 글은 세지 않는다
+        for index in range(HEARD_TAIL + 5):
+            self.worker.set_phase('a', 'transcription', progress=True, heard=f'줄{index}')
+        self.worker.set_phase('b', 'transcription', heard='대기 영상 글')
+        jobs = {j['id']: j for j in self.worker.progress_snapshot(self.store.batch(bid))['jobs']}
+        self.assertEqual(jobs['a']['heard_count'], HEARD_TAIL + 5)
+        self.assertEqual(jobs['a']['heard'][0], '줄5')
+        self.assertEqual(jobs['a']['heard'][-1], f'줄{HEARD_TAIL + 4}')
+        self.assertIsInstance(jobs['a']['heard'], list)                         # deque 를 그대로 내보내지 않는다
+        self.assertFalse({'heard', 'heard_count', 'heard_epoch'} & set(jobs['b']))   # 처리 중이 아니면 뺀다
+        time.sleep(.01)
+        self.worker.set_phase('a', 'model_loading')                              # 다시 시작: 비우고 epoch 를 바꾼다
+        jobs = {j['id']: j for j in self.worker.progress_snapshot(self.store.batch(bid))['jobs']}
+        self.assertEqual((jobs['a']['heard'], jobs['a']['heard_count']), ([], 0))
+        self.assertNotEqual(jobs['a']['heard_epoch'], first_epoch)
 
     def test_close_releases_services_and_process(self):
         self.worker.summaries, self.worker.analyses = MagicMock(), MagicMock()
@@ -424,6 +448,7 @@ class DirectTranscribeTests(WorkerFixture):
         result = self.store.result('job')
         self.assertEqual(result['recognition_original'][0]['words'], [dict(start=.1, end=.2, word='말')])
         self.assertEqual(len(result['recognition_original']), 1)
+        self.assertEqual(list(self.worker.activity['job']['heard']), ['말'])   # 가짜 모델 경로도 미리보기를 채운다
 
     def test_stop_requested_before_start_is_acknowledged(self):
         self.store.request_stop(self.bid)

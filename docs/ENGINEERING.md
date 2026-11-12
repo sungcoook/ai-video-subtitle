@@ -168,7 +168,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
-  - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
+  - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `live-typing.js`(처리 중 실시간 인식 미리보기), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
   - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기), `result-table.js`(결과 표 보기)
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 그림은 `frontend/images/`에 두고 `/assets/images/`로 낸다. 정적 파일 MIME은 OS 등록과 무관하게 `main.py` `STATIC_MIME_TYPES`가 정한다(`.css`·`.js`·`.woff2`·`.png`·`.svg`·`.webp`). 처리 중 빈 화면 방울이는 `transcript.js` `emptyStateMascot`이 `<picture>`로 그린다: 타이핑 애니메이션 `bangwooli-typing.webp`이고 동작 줄이기 설정에서도 같다(2026-11-11, 사용자 결정). WebP를 못 읽으면 `error` 수신기(`{once: true}`)가 정지 PNG `bangwooli-typing-still.png`로 한 번만 바꾼다. 그림 URL은 `appURL()`을 거쳐 프록시 접두사를 따르고, 파일이 바뀌면 SHA-256 앞 12자리를 `?v=`로 붙인다. 화면 기준은 [DESIGN](../DESIGN.md)의 '빈 화면 방울이'다.
@@ -262,6 +262,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - `jobs.state=completed`는 자막 저장 완료를 뜻한다.
 - 영상의 `완료` 표시와 완료 건수는 현재 저장 버전의 목차·제목·전체 요약이 모두 성공했을 때만 센다.
   - GET과 SSE 응답에 `workflow_state/phase/error/finished`를 제공한다.
+  - 처리 중(`processing`)인 영상에만 실시간 미리보기 글 `heard`(최근 60줄)·`heard_count`(이번 실행 전체 줄 수)·`heard_epoch`(실행 시작 시각)를 싣는다. worker 메모리(`Worker.activity`)에만 있고 DB·체크포인트 형식은 그대로다. 6장 '처리 중 실시간 미리보기'.
 
 일시중지와 실패:
 - 일시중지 요청 시점의 단계별 동작 (2026-10-31부터, 사용자 결정):
@@ -396,6 +397,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 근거: 클라우드 PC에서 테마가 '딱' 바뀌고 생성 범위 손잡이가 미끄러지지 않는다는 보고가 있었다. 처리 현황 빛은 그 PC에서도 깜빡였는데, 이 빛만 2026-11-02에 reduce 예외를 지웠기 때문이다. Playwright `reducedMotion: 'reduce'`로 재현하니 테마 전환 transition 0개, 손잡이 `cx`가 바로 끝 값이 되었다. Windows '애니메이션 효과' 끔은 Chrome에서 `prefers-reduced-motion: reduce`가 되므로 같은 원인으로 본다. 사용자가 처리 현황 빛처럼 어떤 환경에서도 같은 모션을 원해 예외 규칙 10곳(CSS 9블록·`file-waveforms.js` 1곳)을 지웠다.
   - 대안: 동작 줄이기에서는 위치 이동만 빼고 색 전환만 남기기(테마는 부드러워지나 슬라이더는 여전히 뛴다), 앱 안에 '모션 켜기' 설정 두기(설정이 늘어남). 사용자 요청이 '어떤 환경에서도'라 쓰지 않았다.
   - 한계: Windows에서 동작 줄이기를 켠 사용자도 이동·확대 모션을 본다. 전환은 모두 0.36초 이하이고, 반복하는 것은 단계 빛·점과 처리 중 방울이(2초 주기, 동작이 큼)다. GPU 없는 원격 데스크톱의 낮은 화면 갱신률은 CSS로 고칠 수 없어 끊겨 보일 수 있다.
+- **처리 중 실시간 미리보기(2026-11-12, 사용자 요청):**
+  - 화면: 처리 중 빈 화면을 2단(`.processing-live`)으로 나눈다. 왼쪽은 인식된 글이 한 글자씩 적히는 칸(`live-typing.js`), 오른쪽은 지금의 방울이 WebP와 문구다. 왼쪽 칸만 스크롤하고, 바닥에서 24px 안이면 새 글을 따라 내려가며, 위로 올려 읽는 중이면 따라가지 않는다. 640px 미만에서는 방울이(88px)를 위에, 미리보기를 아래에 쌓는다. 같은 영상이면 SSE로 화면을 다시 그려도 같은 칸을 다시 붙여 이미 적힌 글이 남는다. 완료되면 지금처럼 최종 자막 행으로 바뀐다.
+  - 서버: `checkpoints.transcribe`가 segment 를 받을 때마다 단어가 있는 segment 의 글을 `phase(..., heard=)`로 `Worker.set_phase`에 넘긴다. 단어 없는 segment 는 창 경계에서 버려지고 다음 창이 다시 인식할 수 있어 미리보기에 넣지 않는다(같은 글이 두 번 나오지 않게). 재개하면 체크포인트 `raw`의 마지막 60줄을 먼저 넣는다. `model_loading`에 들어가면 비우고 `heard_epoch`를 새로 정한다.
+  - 글자 단위인 척(사용자 지시): CTranslate2 4.8.3 `Whisper.generate`에는 토큰 콜백이 없고 faster-whisper 1.2.1은 디코딩 창(최대 30초 음성) 하나를 다 푼 뒤 그 창의 segment 를 한꺼번에 낸다. 토큰 단위로 받으려면 `beam_size=5`를 낮추고 디코딩 경로를 바꿔야 해서 인식 품질을 건드리지 않았다. 대신 브라우저가 받은 묶음을 글자로 쪼개 적는다. 속도 `typingRate(pending, interval, sinceArrival)`는 대기 글자를 다음 묶음 예상 도착(묶음 간격 이동평균 × 1.2, 첫 묶음은 칸을 연 뒤 첫 글까지 걸린 시간을 1~30초로 자른 값) 때까지 다 쓰는 값이라 보통은 다음 묶음이 먼저 와서 글이 멈추지 않는다. 묶음이 늦으면 남은 시간을 간격 × 0.5 아래로 줄이지 않아 대기 글자에 비례해 점점 느려지고, 초당 4자 아래로는 내려가지 않는다. 글자마다 ±30% 흔들고 띄어쓰기·문장부호 뒤에는 1.8배 쉰다. 대기 글자가 2,000자를 넘으면 넘친 만큼 바로 붙이고, 한 프레임에 0.25초 넘게 진행하지 않는다(가려졌던 탭). 그래서 GPU가 빠르면 묶음 간격이 짧아 빨리 적히고 CPU면 천천히 적힌다.
+  - 한계: 미리보기 글은 최종 자막과 다를 수 있다(완료 때 `readable_regroup`이 큐를 합치고 나누며, 창 경계의 단어 없는 조각이 빠진다). 그래서 칸 위에 '인식 중 미리보기 · 완료되면 정리된 자막으로 바뀝니다'를 둔다. 타이핑 글은 `aria-hidden`이라 화면 낭독기가 글자마다 읽지 않으며, 칸 이름은 '실시간 인식 미리보기'다. 1초 사이에 60줄 넘게 인식되면 빠진 줄은 건너뛴다. 처음 여는 화면은 그때까지 온 꼬리를 바로 보이고 그 뒤 글만 타이핑한다.
 - **파형:**
   - 검토 영역의 선택 영상에 실제 오디오 파형을 표시한다(2026-11-01, 사이드바 처리 현황에서 옮김).
     - 위치: 영상 오른쪽 도구 칸의 파형 카드(`#review-waveform`, 높이 112px, 2026-11-02에 머리 줄을 없애고 64px에서 키움). 사이드바 처리 현황에는 진행 막대·%·파형을 두지 않고 단계 목록만 둔다(사용자 지시).
@@ -529,6 +535,12 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-12, 처리 중 실시간 미리보기를 넣은 뒤):** 사용자 요청은 '인식되는 대로 한 글자씩 와다다 적히고, 아래로 넘치면 화면도 따라 내려가게, 글자 단위가 불가능하면 글자 단위인 척'이었다.
+  - 실제 실행: 이 PC(CPU, GPU 없음)에서 격리 서버(8769)를 띄우고 강의 영상(`KOCW_대구가톨릭대학교_마케팅의_정의`) 60초부터 4분 구간을 Large(turbo)로 인식했다. Chrome headless 관측 스크립트(저장소에 넣지 않음)가 100ms마다 적힌 글자 수를 쟀다. 묶음은 약 11~15초 간격으로 10번 왔고(첫 묶음 15초, 묶음당 약 150자), 완료까지 124~131초였다.
+  - 첫 버전(첫 간격 3초 가정): 평균 초당 13.0자로 적혔고, 0.5초 넘게 멈춘 구간은 첫 묶음 직후 한 번(2.2초)이었다. 첫 간격을 '칸을 연 뒤 첫 글까지 걸린 시간'으로 바꾼 뒤 다시 돌리니 평균 초당 13.3자, 첫 글(15.4초)부터 완료까지 0.5초 넘게 멈춘 구간이 없었다. 완료 때 적힌 글자는 받은 1,567자 중 약 1,456자로, 화면은 약 한 묶음 뒤를 따라간다(완료되면 최종 자막 행으로 바뀐다). 콘솔 오류 없음.
+  - 검사: Python `test_checkpoint_transcribe_paths`(단어 있는 글만 미리보기, 재개 시 raw 꼬리), `test_whitebox_core_worker`(최근 60줄·전체 줄 수·새 실행 초기화·처리 중일 때만 전송, 가짜 모델 경로). Node `test_frontend_values.cjs`(인식이 빠르면 빨리 적음, 최소 속도, 0.8·2·12초 간격 묶음 20개를 흉내 내도 묶음 사이에 바닥나지 않음). Playwright `live preview types recognized text…` 양 테마(한 글자씩 늘어나 보낸 글과 같아짐, 오른쪽 WebP, 다시 그려도 같은 칸·글 유지, 넘치면 바닥 따라감, 위로 올리면 멈춤, 375px에서 위아래 쌓기, 완료 시 자막 행), 3회 반복 6/6 통과.
+  - 전체 검사: ruff 통과, Python unittest 774개 통과(건너뜀 2), Node 단위 12개 통과, Playwright 전체 104개 통과.
+  - 한계: GPU PC에서의 속도는 측정하지 않았다(묶음 간격이 짧아 더 빨리 적히는 것은 Node 흉내 검사로만 확인). 미리보기는 최종 자막과 문장 나눔이 다를 수 있다.
 - **관측 (2026-11-11, FFmpeg 자동 설치를 넣은 뒤):** 사용자 지시는 '개발을 모르는 사람도 설치만으로 자막 삽입 MP4를 받을 수 있게, Rocky Linux에서도'였다.
   - 고정 빌드 확인: Windows 압축본 SHA256이 GitHub 공개값과 같다(`60f46726…`). Linux 압축본(`28268bf4…`)과 글꼴(`6bcb2a07…`)은 받은 파일로 고정했다. 두 실행 파일의 빌드 설정 문자열에 `--enable-libass --enable-fontconfig --enable-libx264`가 있고, Linux 실행 파일은 동적 링커 경로가 없는 정적 빌드다. OTF 안의 글꼴 이름은 `Noto Sans CJK KR`이다. 받은 Windows `ffmpeg.exe -filters`에 `subtitles`·`ass`(libass)가 있다(사용자 승인 후 실행).
   - 실제 받기: 이 PC의 `tools/ffmpeg`에 Windows용을 받는 데 13초(115MB)가 걸렸고, 다시 `--check`하면 0이다. 임시 폴더에서 `--platform linux`로 받은 결과는 `bin/ffmpeg` 78,714,496바이트와 글꼴 16,433,112바이트, `--check --platform linux`는 0이다.
