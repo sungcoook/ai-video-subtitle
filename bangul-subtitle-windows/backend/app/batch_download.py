@@ -452,7 +452,11 @@ class BatchDownloads:
                 continue
             if task_id is None:
                 return
-            task = self.tasks[task_id]
+            with self.lock:
+                task = self.tasks.get(task_id)
+            if task is None:   # 대기 중 취소된 뒤 초기화(forget_batch)가 기록을 지웠다
+                self.queue.task_done()
+                continue
             try:
                 self._check(task)
                 self._build(task)
@@ -538,7 +542,11 @@ class BatchDownloads:
         """
         for folder in self.root.iterdir():
             if OWNED_FOLDER_NAME.fullmatch(folder.name) and (folder / OWNED_MARKER).is_file():
-                self._delete_folder(folder)
+                try:
+                    self._delete_folder(folder)
+                except Exception as exc:
+                    # 탐색기·백신이 ZIP 을 잡고 있어도 서버는 떠야 한다. 남은 폴더는 다음 시작 때 다시 지운다.
+                    logging.error('Batch cleanup failed (%s)', describe(exc))
 
     def _delete_folder(self, folder):
         """batch_downloads 바로 아래의 UUID 폴더일 때만 재귀 삭제한다. 링크로 밖을 가리키면 ValueError."""
@@ -567,4 +575,7 @@ def _reusable(render):
     """진행 중인 렌더이거나, 완료됐고 MP4 파일이 실제로 남아 있으면 재사용한다."""
     if render['state'] != 'completed':
         return True
-    return bool(render['path'] and Path(render['path']).is_file() and Path(render['path']).stat().st_size)
+    try:
+        return bool(render['path'] and Path(render['path']).is_file() and Path(render['path']).stat().st_size)
+    except OSError:
+        return False

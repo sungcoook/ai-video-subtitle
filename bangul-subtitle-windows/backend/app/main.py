@@ -307,6 +307,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                    ├─ store.relocate_media()          작업 폴더를 옮겼으면 영상·렌더 경로를 새 위치로
                    ├─ ResetJobs(store) .recover()     중단된 작업 초기화를 먼저 마무리
                    ├─ store.recover()                 처리 중이던 작업을 stopped/failed 로 정리
+                   ├─ remove_orphan_uploads()         받다가 죽어 DB 행 없이 남은 업로드 폴더 삭제
                    └─ Worker(store)                   단일 처리 스레드(아직 시작 안 함)
                         ├─ ClipRetries(store, worker) 구간 다시 인식
                         ├─ Waveforms()                파형 계산(Worker 와 독립)
@@ -333,6 +334,8 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 resetter = ResetJobs(store, settings)
                 resetter.recover()
                 store.recover()
+                from .upload_storage import remove_orphan_uploads
+                remove_orphan_uploads(settings.uploads, {job['id'] for job in store.waveform_jobs()})
                 # ── 2. Worker 와 보조 서비스 ──
                 worker = Worker(store, settings, model_factory)
                 app.state.store, app.state.worker = store, worker

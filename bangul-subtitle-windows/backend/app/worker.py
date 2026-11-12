@@ -259,8 +259,9 @@ class Worker:
             self.summaries.close()
         if self.analyses:
             self.analyses.close()
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
+        process = self.process   # Worker 스레드가 렌더를 끝내며 None 으로 바꿀 수 있어 한 번만 읽는다
+        if process and process.poll() is None:
+            process.terminate()
         self.queue.put(None)
         if self.thread:
             # 스레드가 실제로 멈출 때까지 OS 인스턴스 잠금을 놓지 않기 위해 기다린다.
@@ -473,7 +474,7 @@ class Worker:
         if kind == JOB_CLIP_RETRY:
             self.clip_retries.failed(target)
         elif kind == JOB_ANALYSIS:
-            self.analyses._update(target, state='failed', error='목차 상태 저장에 실패했습니다. 다시 시도해주세요.')
+            self.analyses.storage_failed(target)
         elif kind == JOB_SUMMARY:
             self.summaries.storage_failed(target, cause=cause, recovery_attempt=recovery_attempt)
         elif kind == JOB_BATCH:

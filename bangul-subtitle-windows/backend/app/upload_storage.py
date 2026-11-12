@@ -22,13 +22,14 @@ from pathlib import Path
 
 from .diagnostics import describe
 from .errors import DomainError
-from .file_safety import safe_directory
+from .file_safety import is_link, safe_directory
 
 FORBIDDEN_NAME_CHARACTERS = '<>:"/\\|?*'   # Windows 파일명에 쓸 수 없는 문자
 DELETE_CHARACTER = 127
 # W5: 예전 Windows 는 첨자 포트(COM¹)·'CON .mp4'·CONIN$/CONOUT$ 도 장치로 해석한다.
 # 다운로드 이름 보정용 file_safety.WINDOWS_RESERVED_NAME 보다 넓게 거부한다.
 UPLOAD_RESERVED_NAME = re.compile(r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)', re.I)
+UPLOAD_FOLDER_NAME = re.compile(r'[a-f0-9]{32}')   # 묶음·영상 폴더 이름(uuid4().hex)
 NTFS_NAME_MAX_UTF16_BYTES = 510   # NTFS 이름 한도 255 UTF-16 단위
 POSIX_NAME_MAX_BYTES = 255        # Linux 파일시스템 이름 한도 255바이트
 
@@ -50,6 +51,42 @@ def validate_upload_name(name):
             or (os.name != 'nt' and len(name.encode('utf-8')) > POSIX_NAME_MAX_BYTES)):
         raise DomainError('원본 파일명을 안전하게 저장할 수 없습니다. 파일명을 확인해주세요.')
     return name
+
+
+def remove_orphan_uploads(root, known_job_ids):
+    """서버 시작 때 uploads/<묶음>/<작업 ID>/ 중 jobs 에 없는 영상 폴더를 지우고, 지운 폴더 수를 돌려준다.
+
+    호출: main.lifespan (복구 직후, 요청을 받기 전이라 진행 중인 업로드가 없다)
+    왜: 업로드는 최종 경로에 바로 쓰고 실패 정리는 요청의 finally 뿐이다. 받는 도중 프로세스가 죽으면
+        DB 행 없는 수 GB 파일이 남고, 작업 초기화는 DB 에 있는 영상만 지운다.
+    주의: 앱이 만든 모양(32자 16진 묶음 폴더 아래 32자 16진 영상 폴더, 링크 아님, 안에 일반 파일만)일 때만 지운다.
+          실패는 로그만 남긴다(정리 때문에 서버 시작을 막지 않는다).
+    """
+    root, removed = Path(root), 0
+    if not root.is_dir():
+        return 0
+    for batch in root.iterdir():
+        if not UPLOAD_FOLDER_NAME.fullmatch(batch.name) or is_link(batch) or not batch.is_dir():
+            continue
+        try:
+            for folder in batch.iterdir():
+                if (folder.name in known_job_ids or not UPLOAD_FOLDER_NAME.fullmatch(folder.name)
+                        or is_link(folder) or not folder.is_dir()):
+                    continue
+                files = list(folder.iterdir())
+                if any(is_link(file) or not file.is_file() for file in files):
+                    continue
+                for file in files:
+                    file.unlink()
+                folder.rmdir()
+                removed += 1
+            if not any(batch.iterdir()):
+                batch.rmdir()
+        except OSError as exc:
+            logging.error('Orphan upload cleanup failed (%s)', describe(exc))
+    if removed:
+        logging.info('Removed %s unregistered upload folders', removed)
+    return removed
 
 
 class UploadStorage:

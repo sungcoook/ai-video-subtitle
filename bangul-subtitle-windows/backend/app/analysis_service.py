@@ -89,8 +89,6 @@ class Analyses:
                   UNIQUE(job_id, analysis_revision));
                 CREATE INDEX IF NOT EXISTS analysis_job_state ON analysis_runs(job_id,state);
             ''')
-            # 서버가 실행 도중 꺼졌다면 그 실행은 다시 대기열로 돌린다(체크포인트부터 이어 한다).
-            db.execute("UPDATE analysis_runs SET state='queued' WHERE state='running'")
             ensure_request_schema(db)
             # 추가 전용 마이그레이션: 예전 DB에 없던 열만 더한다.
             columns = {row['name'] for row in db.execute('PRAGMA table_info(analysis_runs)')}
@@ -100,6 +98,9 @@ class Analyses:
                 if name not in columns:
                     db.execute(f'ALTER TABLE analysis_runs ADD COLUMN {name} {definition}')
             db.execute('CREATE UNIQUE INDEX IF NOT EXISTS analysis_run_request ON analysis_runs(request_id)')
+            # 서버가 실행 도중 꺼졌다면 그 실행은 다시 대기열로 돌린다(체크포인트부터 이어 한다).
+            # phase 도 되돌려야 화면이 대기 중인 실행을 '제목 생성 중'으로 보이지 않는다(phase 열을 더한 뒤라야 한다).
+            db.execute("UPDATE analysis_runs SET state='queued',phase='waiting_worker' WHERE state='running'")
         if self.auto_enabled:
             # Store.complete 가 STT 결과를 저장하는 트랜잭션 안에서 이 지문으로 목차 요청을 남긴다.
             self.store.analysis_registration = lambda: fingerprint(self.model)
@@ -148,7 +149,7 @@ class Analyses:
 
             previous = db.execute('SELECT * FROM analysis_requests WHERE job_id=? ORDER BY created DESC LIMIT 1',
                                   (job_id,)).fetchone()
-            parent = None
+            parent, waiting = None, False
             if previous:
                 same_input = previous['snapshot_hash'] == snapshot_hash(source) and previous['config_fingerprint'] == config
                 if previous['state'] == 'pending' and not same_input:
@@ -160,7 +161,11 @@ class Analyses:
                 # parent 를 남기면 recover() 가 실패한 이전 실행의 체크포인트를 이어 쓸 수 있다.
                 if previous['state'] != 'pending' or not same_input:
                     parent = previous['id']
-            register_source(db, job_id, config, parent=parent)
+                # 같은 입력의 요청이 이미 기다리고 있으면 또 만들지 않는다. parent 가 있는 대기 요청은 dedupe_key 가
+                # 달라 새 행이 생겼고, 그 영상의 목차를 두 번 만들었다.
+                waiting = previous['state'] == 'pending' and same_input
+            if not waiting:
+                register_source(db, job_id, config, parent=parent)
         self.recover()
         return self.status(job_id)
 
@@ -398,10 +403,7 @@ class Analyses:
     # ---------------------------------------------------------------------------
 
     def _update(self, run_id, **values):
-        """실행 중(running)인 행의 열만 바꾼다. 이미 취소된 행은 덮어쓰지 않는다.
-
-        Worker._recover_operation 도 상태 저장 실패 복구에 이 메서드를 부른다.
-        """
+        """실행 중(running)인 행의 열만 바꾼다. 이미 취소된 행은 덮어쓰지 않는다."""
         with self.store.connection() as db:
             fields = ','.join(f'{key}=?' for key in values)
             changed = db.execute(f"UPDATE analysis_runs SET {fields} WHERE id=? AND state='running'",
@@ -409,6 +411,19 @@ class Analyses:
             if changed and 'phase' in values and 'state' not in values:
                 job = db.execute('SELECT job_id FROM analysis_runs WHERE id=?', (run_id,)).fetchone()
                 stage_times.enter(db, job['job_id'], stage_times.chapter_stage(values['phase']))
+
+    def storage_failed(self, run_id):
+        """Worker 가 상태 저장 실패를 복구할 때 부른다. 아직 시작 전(queued)인 실행도 실패로 적는다.
+
+        왜: _update 는 running 행만 바꾼다. claim 전에 예외가 나면 행은 queued, notified 에는 ID 가 남아
+            서버를 다시 켤 때까지 그 실행을 다시 알리지 않았다(Summaries.storage_failed 와 같은 처리).
+        """
+        with self.store.connection() as db:
+            db.execute("UPDATE analysis_runs SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED' "
+                       "WHERE id=? AND state IN ('queued','running')",
+                       ('목차 상태 저장에 실패했습니다. 다시 시도해주세요.', run_id))
+        with self.lock:
+            self.notified.discard(run_id)
 
     def close(self):
         self.stopping.set()

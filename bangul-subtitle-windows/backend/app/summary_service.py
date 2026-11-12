@@ -305,8 +305,10 @@ class Summaries:
                                         time.time(), row['id']))
                             continue
                         reason = 'CHAPTERS_REQUIRED'
-                db.execute('UPDATE summary_runs SET blocked_reason=?,phase=? WHERE id=?',
-                           (reason, 'waiting_resource' if reason else 'waiting_worker', row['id']))
+                phase = 'waiting_resource' if reason else 'waiting_worker'
+                # 유휴 스캔(5초)마다 같은 값을 다시 쓰지 않는다(쓰기 잠금·WAL 증가 방지).
+                if (reason, phase) != (row['blocked_reason'], row['phase']):
+                    db.execute('UPDATE summary_runs SET blocked_reason=?,phase=? WHERE id=?', (reason, phase, row['id']))
                 if reason or row['id'] in self.notified:
                     continue
                 db.execute("UPDATE summary_runs SET state='queued' WHERE id=?", (row['id'],))
@@ -331,8 +333,8 @@ class Summaries:
             active = self.active in ids
             if active:
                 self.events[self.active].set()
-            db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',error=NULL,error_code=NULL "
-                       "WHERE job_id=? AND state IN ('pending','queued','running')", (job_id,))
+            db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',error=NULL,error_code=NULL,"
+                       "finished=? WHERE job_id=? AND state IN ('pending','queued','running')", (time.time(), job_id))
         if active:
             self.model.close()  # 생성 중인 llama-server 를 멈춰 취소가 바로 반영되게 한다
         return self.status(job_id)
@@ -375,9 +377,9 @@ class Summaries:
                 exception_frames=exception_frames(cause) if cause is not None else [],
                 retryable=False, retrying=False))
         with self.store.connection() as db:
-            db.execute("UPDATE summary_runs SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED' "
-                       "WHERE id=? AND state IN ('queued','running')",
-                       ('전체 요약 상태를 저장하지 못했습니다. 다시 시도해주세요.', run_id))
+            db.execute("UPDATE summary_runs SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED',"
+                       "finished=? WHERE id=? AND state IN ('queued','running')",
+                       ('전체 요약 상태를 저장하지 못했습니다. 다시 시도해주세요.', time.time(), run_id))
         with self.lock:
             self.notified.discard(run_id)
 
@@ -386,7 +388,7 @@ class Summaries:
         if run_id in self.paused or self.stopping.is_set() or self.worker.stop_event.is_set():
             self.update(run_id, state='queued', phase='waiting_worker')
         else:
-            self.update(run_id, state='cancelled', phase='cancelled')
+            self.update(run_id, state='cancelled', phase='cancelled', finished=time.time())
 
     # ---------------------------------------------------------------------------
     # 실행 (Worker 스레드에서만 호출)

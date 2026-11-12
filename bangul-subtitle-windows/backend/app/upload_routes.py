@@ -11,7 +11,8 @@ upload_routes.py - 영상 등록(업로드)과 자막 생성 시작·중지·재
 
 원칙:
   1. 상태를 바꾸는 요청은 모두 control 잠금 안에서 처리한다. 업로드 등록·시작·중지가 엇갈려
-     같은 묶음을 동시에 바꾸지 않게 하는 앱 전체 직렬화 지점이다.
+     같은 묶음을 동시에 바꾸지 않게 하는 앱 전체 직렬화 지점이다. 업로드의 파일 복사·해시만 잠금 밖에서 한다
+     (DB 는 바꾸지 않는다. 등록은 다시 잠금을 잡고 Store.register 가 묶음 상태를 재확인한다).
   2. 모델 파일이 없으면 다른 모델로 대체하지 않고 409 로 거절한다(사용자 확정 요구사항).
   3. 업로드는 "받은 파일만 남기고, 실패하면 남김없이 지운다". 영상마다 따로 거절하고,
      등록(DB 커밋)에 실패하면 이번 요청이 만든 파일을 모두 지운다(UploadStorage.cleanup).
@@ -97,40 +98,43 @@ def register_upload_routes(app, *, settings, control, model_factory):
                 storage = UploadStorage(settings.uploads, target_batch_id, existing_batch=bool(batch_id))
                 budget = UploadBudget(settings, check_space)
 
-                # ── 3. 파일마다 저장·해시·길이 확인 (실패한 파일만 거절) ──
-                for index, upload in enumerate(files):
-                    path = None
-                    display = upload.filename or '이름 없는 파일'
+            # ── 3. 파일마다 저장·해시·길이 확인 (실패한 파일만 거절) ──
+            # 잠금 밖에서 한다. 수 GB 복사·해시 동안 다른 묶음의 저장·일시중지가 기다리지 않게 한다.
+            # 동시 업로드는 UploadGuard 가 하나로 제한하고, 그사이 묶음이 시작·삭제됐으면 register 가 거절한다.
+            for index, upload in enumerate(files):
+                path = None
+                display = upload.filename or '이름 없는 파일'
+                try:
+                    relative = safe_relative(paths[index] if paths else display)
+                    name = display
+                    if PurePosixPath(relative).name != name:
+                        raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
+                    extension = PurePosixPath(name).suffix.lower()
+                    if extension not in EXTENSIONS:
+                        raise DomainError('지원하지 않는 파일 확장자입니다.')
+                    job_id = uuid.uuid4().hex
+                    path = storage.create(job_id, name)
+                    digest = hashlib.sha256()
+                    with path.open('xb') as output:
+                        budget.copy(upload.file, output, digest)
+                    duration = probe(path)
+                    entries.append({'id': job_id, 'name': name, 'relative_path': relative,
+                                    'path': path, 'duration': duration,
+                                    'digest': digest.hexdigest()})
+                except (DomainError, OSError) as exc:
+                    # W17: 한 파일의 OSError(경로 길이·백신 잠금·권한)는 그 파일만 거절하고 나머지는 받는다
+                    reason = (str(exc) if isinstance(exc, DomainError) else
+                              '파일을 저장하지 못했습니다. 경로 길이·접근 권한·보안 프로그램을 확인해주세요.')
+                    rejected.append({'name': display, 'reason': reason})
                     try:
-                        relative = safe_relative(paths[index] if paths else display)
-                        name = display
-                        if PurePosixPath(relative).name != name:
-                            raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
-                        extension = PurePosixPath(name).suffix.lower()
-                        if extension not in EXTENSIONS:
-                            raise DomainError('지원하지 않는 파일 확장자입니다.')
-                        job_id = uuid.uuid4().hex
-                        path = storage.create(job_id, name)
-                        digest = hashlib.sha256()
-                        with path.open('xb') as output:
-                            budget.copy(upload.file, output, digest)
-                        duration = probe(path)
-                        entries.append({'id': job_id, 'name': name, 'relative_path': relative,
-                                        'path': path, 'duration': duration,
-                                        'digest': digest.hexdigest()})
-                    except (DomainError, OSError) as exc:
-                        # W17: 한 파일의 OSError(경로 길이·백신 잠금·권한)는 그 파일만 거절하고 나머지는 받는다
-                        reason = (str(exc) if isinstance(exc, DomainError) else
-                                  '파일을 저장하지 못했습니다. 경로 길이·접근 권한·보안 프로그램을 확인해주세요.')
-                        rejected.append({'name': display, 'reason': reason})
-                        try:
-                            if path and path.is_file():
-                                storage.discard(path)
-                        except OSError:
-                            logging.error('Rejected upload cleanup failed')
-                    finally:
-                        upload.file.close()
+                        if path and path.is_file():
+                            storage.discard(path)
+                    except OSError:
+                        logging.error('Rejected upload cleanup failed')
+                finally:
+                    upload.file.close()
 
+            with control:
                 # ── 4. 받은 파일을 DB 에 한 번에 등록 ──
                 if not entries:
                     return {'batch': store.batch(batch_id) if batch_id else None,

@@ -40,7 +40,7 @@ from backend.app.main import create_app
 from backend.app.reset_jobs import ResetJobs
 from backend.app.store import Store
 from backend.app.upload_guard import UploadGuard, UploadLimit, check_space, route_path
-from backend.app.upload_storage import UploadStorage, validate_upload_name
+from backend.app.upload_storage import UploadStorage, remove_orphan_uploads, validate_upload_name
 from backend.app.upload_transfer import UploadBudget
 
 FFMPEG = os.getenv('SUBTITLE_FFMPEG', '')
@@ -295,6 +295,22 @@ class UploadStorageTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / 'uploads'
         self.root.mkdir()
+
+    def test_orphan_upload_folders_are_removed_at_startup(self):
+        """받다가 죽어 DB 행 없이 남은 영상 폴더만 지운다. 등록된 영상·앱이 만들지 않은 모양은 그대로 둔다."""
+        batch, known, orphan = self.root / ('a' * 32), 'b' * 32, 'c' * 32
+        for name in (known, orphan, 'd' * 32, 'not-a-job'):
+            (batch / name).mkdir(parents=True)
+            (batch / name / 'video.mp4').write_bytes(b'x')
+        (batch / ('d' * 32) / 'nested').mkdir()               # 일반 파일만 있는 폴더가 아니면 건드리지 않는다
+        only_orphans = self.root / ('e' * 32)
+        (only_orphans / ('f' * 32)).mkdir(parents=True)
+        (self.root / 'legacy.mp4').write_bytes(b'x')          # 옛 평면 업로드
+        self.assertEqual(remove_orphan_uploads(self.root, {known}), 2)
+        self.assertEqual(sorted(path.name for path in batch.iterdir()), sorted([known, 'd' * 32, 'not-a-job']))
+        self.assertFalse(only_orphans.exists())               # 비게 된 묶음 폴더도 지운다
+        self.assertTrue((self.root / 'legacy.mp4').is_file())
+        self.assertEqual(remove_orphan_uploads(self.root / 'missing', set()), 0)
 
     def test_new_batch_create_cleanup(self):
         storage = UploadStorage(self.root, 'b1')
@@ -888,6 +904,11 @@ class BatchDownloadTests(AppCase):
         (root / ('d' * 32)).write_bytes(b'file named like a task')
         self.manager._remove_orphans()
         self.assertFalse(orphan.exists())
+        orphan.mkdir()
+        (orphan / '.batch-export').touch()
+        with patch.object(self.manager, '_delete_folder', side_effect=PermissionError), self.assertLogs(level='ERROR'):
+            self.manager._remove_orphans()   # 잠긴 폴더가 있어도 서버 시작을 막지 않는다
+        self.manager._remove_orphans()
         self.assertTrue(all(folder.exists() for folder in keep))
         for bad in (self.root / ('e' * 32), root / 'not-ours', root / '..' / ('f' * 32)):
             with self.assertRaises(ValueError):

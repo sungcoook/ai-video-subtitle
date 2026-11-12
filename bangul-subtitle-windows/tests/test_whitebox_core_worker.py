@@ -64,7 +64,7 @@ class HealthAndRecoveryTests(WorkerFixture):
         self.worker._recover_operation(('clip_retry', 'c'))
         self.worker.clip_retries.failed.assert_called_once_with('c')
         self.worker._recover_operation(('analysis', 'a'))
-        self.assertEqual(self.worker.analyses._update.call_args.kwargs['state'], 'failed')
+        self.worker.analyses.storage_failed.assert_called_once_with('a')
         self.worker._recover_operation(('summary', 's'), cause='x', recovery_attempt=1)
         self.worker.summaries.storage_failed.assert_called_once_with('s', cause='x', recovery_attempt=1)
         self.completed()

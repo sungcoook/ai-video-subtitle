@@ -73,7 +73,8 @@ def register_batch_routes(app, *, shutdown_requested):
                         result['storage_error'] = '작업 상태를 읽지 못했습니다. 디스크 공간·DB 권한을 확인해주세요.'
                 else:
                     result['storage_error'] = '상태 조회가 반복 실패하여 조회를 중단했습니다. 디스크·DB 상태를 확인한 후 화면을 새로고침해주세요.'
-                result = app.state.worker.progress_snapshot(result)
+                # DB 조회·결과 JSON 파싱이 이벤트 루프(업로드 수신·ZIP 전송)를 막지 않게 스레드에서 한다.
+                result = await asyncio.to_thread(app.state.worker.progress_snapshot, result)
                 yield 'data: ' + json.dumps(result, ensure_ascii=False) + '\n\n'
                 await asyncio.sleep(EVENT_INTERVAL_SECONDS)
 

@@ -297,6 +297,8 @@ class ResetJobs:
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT state,history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
+            if not row:
+                raise DomainError('작업 기록을 찾을 수 없습니다.', 404)
             if (row['history_deleted_at'] is None) if trashed else (row['state'] != 'stopped'):
                 raise DomainError('작업 상태가 바뀌어 초기화를 취소했습니다.', 409)
             _reject_active_runs(db, batch_id)

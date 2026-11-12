@@ -106,6 +106,17 @@ class DownloadModelsTests(unittest.TestCase):
         self.assertFalse((self.root / 'big.bin.part').exists())
         self.assertFalse((self.root / 'big.bin.part.ranges').exists())
 
+    def test_corrupt_range_record_restarts_instead_of_failing_forever(self):
+        content = os.urandom(4096)
+        self.hub.files['/big.bin'] = content
+        target = self.root / 'big.bin'
+        (self.root / 'big.bin.part').write_bytes(bytes(len(content)))
+        (self.root / 'big.bin.part.ranges').write_bytes(b'0\n256\n\x00\x00')   # 정전으로 끝이 깨진 기록
+        with self.quiet():
+            download_models.fetch_verified(download_models.HUB + '/big.bin', target, len(content),
+                                           hashlib.sha256(content).hexdigest())
+        self.assertEqual(target.read_bytes(), content)
+
     def test_download_checks_every_file_against_the_manifest(self):
         files = {'model.bin': os.urandom(2048), 'config.json': b'{"real": true}'}
         manifest = {'models': {'tiny': {'repo_id': 'org/tiny', 'revision': 'r1', 'files': {

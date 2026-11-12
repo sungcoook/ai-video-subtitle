@@ -78,10 +78,14 @@ def transfer(url, partial, size):
     with urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=TIMEOUT_SECONDS) as response:
         resolved = response.url
     record = ranges_file(partial)
-    done = set()
+    done = None
     if partial.is_file() and partial.stat().st_size == size and record.is_file():
-        done = {int(line) for line in record.read_text(encoding='ascii').split()}
-    else:
+        try:
+            done = {int(line) for line in record.read_text(encoding='ascii').split()}
+        except ValueError:
+            done = None   # 기록이 깨졌다(정전 등). 매번 같은 줄에서 실패하지 않도록 처음부터 다시 받는다
+    if done is None:
+        done = set()
         with partial.open('wb') as output:
             output.truncate(size)  # 각 구간을 제자리에 쓸 수 있도록 파일 크기를 먼저 확보한다
         record.write_text('', encoding='ascii')
