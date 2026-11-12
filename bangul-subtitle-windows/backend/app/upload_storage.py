@@ -20,6 +20,7 @@ import os
 import re
 from pathlib import Path
 
+from .diagnostics import describe
 from .errors import DomainError
 from .file_safety import safe_directory
 
@@ -110,10 +111,10 @@ class UploadStorage:
                 try:
                     self.discard(path)
                 except OSError as exc:
-                    logging.error('Incomplete upload cleanup failed (%s)', type(exc).__name__)
+                    logging.error('Incomplete upload cleanup failed (%s)', describe(exc))
         for folder in reversed(self.directories):
             try:
                 folder.rmdir()
             except OSError as exc:
                 if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
-                    logging.error('Upload folder cleanup failed (%s)', type(exc).__name__)
+                    logging.error('Upload folder cleanup failed (%s)', describe(exc))

@@ -32,6 +32,7 @@ subtitle_reflow.py - 잘게 쪼개졌거나 너무 긴 자막을, 원문 문자�
     diagnostics           - exception_frames (후보 거부 위치 기록)
 """
 import bisect
+import logging
 import math
 import re
 from copy import deepcopy
@@ -39,7 +40,7 @@ from copy import deepcopy
 from . import sentence_segmentation as language
 from .adaptive_segmentation import (_dialogue_marker, _language, metrics, source_digest,
                                     validate_candidate, validate_timeline)
-from .diagnostics import exception_frames
+from .diagnostics import describe, exception_frames
 
 # ---------------------------------------------------------------------------
 # 정책과 한도 (근거: docs/SEGMENTATION_REPAIR_20261026.md)
@@ -341,6 +342,9 @@ def _repair_run(sources, indices, original, previous_output, next_source, durati
             raise ValueError('Long subtitle limits would worsen')
         return candidate, reason, None
     except Exception as exc:
+        if not isinstance(exc, ValueError):
+            # 후보 거부(ValueError)가 아닌 실패는 버그일 수 있다. 원본을 유지하되 흔적을 남긴다.
+            logging.warning('Subtitle reflow candidate failed (%s)', describe(exc))
         failure = dict(type=type(exc).__name__, code=FAILURE_CODES.get(str(exc), 'CANDIDATE_REJECTED'),
                        frames=exception_frames(exc))
         return None, 'kept_' + type(exc).__name__, failure

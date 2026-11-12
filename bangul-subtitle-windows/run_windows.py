@@ -47,6 +47,7 @@ STATE = ROOT / ".state"
 WORKSPACE = ROOT / "workspace"
 LOG_PATH = STATE / "launcher.log"
 SERVER_LOG_PATH = STATE / "server.log"
+LOG_MAX_BYTES = 8 * 1024 * 1024             # 실행기·서버 로그 하나의 상한(경험적 값). 넘으면 서버를 띄울 때 .1 로 돌린다
 SERVER_INFO_PATH = STATE / "server.json"
 HOST = "127.0.0.1"                          # 이 PC 안에서만 접속한다
 PORTS = range(8000, 8021)                   # 8000~8020 중 첫 빈 포트를 쓴다
@@ -66,6 +67,15 @@ def write_log(message: str) -> None:
     print(message, flush=True)
     with LOG_PATH.open("a", encoding="utf-8") as log:
         log.write(line + "\n")
+
+
+def rotate_log(path: Path) -> None:
+    """로그가 LOG_MAX_BYTES 를 넘으면 <이름>.1 로 돌린다(이전 .1 은 덮어쓴다). 실패는 무시한다(로그 때문에 실행을 막지 않는다)."""
+    try:
+        if path.stat().st_size > LOG_MAX_BYTES:
+            path.replace(path.with_name(path.name + ".1"))
+    except OSError:
+        pass
 
 
 def _valid_dictionary_seed(raw: bytes) -> bool:
@@ -357,6 +367,8 @@ def remove_own_server_info() -> None:
 def start_server(port: int) -> subprocess.Popen:
     """자식 프로세스 `run_windows.py --serve PORT` 를 새 프로세스 그룹으로 띄운다. 출력은 server.log."""
     env = os.environ.copy()
+    for path in (LOG_PATH, SERVER_LOG_PATH):
+        rotate_log(path)
     log = SERVER_LOG_PATH.open("ab")
     try:
         server = subprocess.Popen(

@@ -21,6 +21,7 @@ import logging
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 
+from .diagnostics import describe
 from .errors import DomainError
 
 # DB 읽기가 연달아 이만큼 실패하면 더 읽지 않고 마지막 상태와 안내만 보낸다. 경험적으로 정한 값이다.
@@ -68,7 +69,7 @@ def register_batch_routes(app, *, shutdown_requested):
                             yield 'event: history-deleted\ndata: {}\n\n'
                             return
                         read_failures += 1
-                        logging.error('Progress read failed (%s)', type(exc).__name__)
+                        logging.error('Progress read failed (%s)', describe(exc))
                         result['storage_error'] = '작업 상태를 읽지 못했습니다. 디스크 공간·DB 권한을 확인해주세요.'
                 else:
                     result['storage_error'] = '상태 조회가 반복 실패하여 조회를 중단했습니다. 디스크·DB 상태를 확인한 후 화면을 새로고침해주세요.'

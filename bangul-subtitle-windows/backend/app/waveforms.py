@@ -47,6 +47,7 @@ from pathlib import Path
 import av
 import numpy as np
 
+from .diagnostics import describe
 from .errors import DomainError
 from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link, regular_media_file, safe_directory
 from .media_probe import NO_AUDIO_MESSAGE
@@ -209,7 +210,7 @@ class Waveforms:
             try:
                 pending = [job for job in jobs() if job['id'] not in finished and not self._is_saved(job)]
             except Exception as exc:
-                logging.error('Waveform backfill scan failed (%s)', type(exc).__name__)
+                logging.error('Waveform backfill scan failed (%s)', describe(exc))
                 continue
             for job in pending:
                 if self.closing.is_set():
@@ -222,7 +223,7 @@ class Waveforms:
                     elif self.closing.wait(BACKFILL_RETRY_SECONDS):   # 화면 요청 중이다. 멈춘 영상은 다음 검사에서 다시 만든다
                         return
                 except Exception as exc:
-                    logging.error('Waveform backfill failed (%s)', type(exc).__name__)
+                    logging.error('Waveform backfill failed (%s)', describe(exc))
                     finished.add(job['id'])
                 else:
                     finished.add(job['id'])
@@ -308,7 +309,8 @@ class Waveforms:
             return None if background else self.remember(key, levels, duration)   # 미리 만들기가 메모리 캐시를 밀어내지 않게 한다
         except DomainError:
             raise
-        except Exception:
+        except Exception as exc:
+            logging.error('Waveform extraction failed (%s)', describe(exc))
             raise DomainError('이 파일의 파형을 만들 수 없어 기본 진행률을 표시합니다.', 422) from None
         finally:
             self.active = None   # _extract 가 자식 프로세스를 끝낸(파일을 닫은) 뒤다

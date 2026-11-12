@@ -17,6 +17,8 @@ import logging
 import sqlite3
 import time
 
+from .diagnostics import describe
+
 # 목차 실행 phase 중 '제목 생성'(화면의 내용 요약)으로 보여 줄 값. 나머지 running phase 는 '경계 계산'이다.
 CHAPTER_TITLE_PHASES = ('loading', 'chapters', 'validating')
 # Worker 의 화면 단계 → 시간 단계.
@@ -64,7 +66,7 @@ def enter_safely(store, job_id, stage):
         with store.connection() as db:
             enter(db, job_id, stage)
     except sqlite3.Error as exc:
-        logging.warning('Stage time write failed (%s)', type(exc).__name__)
+        logging.warning('Stage time write failed (%s)', describe(exc))
 
 
 def close_safely(store, job_id):
@@ -73,4 +75,4 @@ def close_safely(store, job_id):
         with store.connection() as db:
             close(db, job_id)
     except sqlite3.Error as exc:
-        logging.warning('Stage time write failed (%s)', type(exc).__name__)
+        logging.warning('Stage time write failed (%s)', describe(exc))

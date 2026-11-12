@@ -47,6 +47,7 @@ import subprocess
 import threading
 import time
 
+from .diagnostics import describe
 from . import stage_times
 from .errors import DomainError, JobStopped
 from .history import BUSY_DERIVED_STATES, DERIVED_TABLES
@@ -216,7 +217,7 @@ class Worker:
                 raise OSError('Snapshot unavailable')
             result = snapshot(self.store, {**batch, 'jobs': jobs}, self.analyses, self.summaries)
         except Exception as exc:
-            logging.error('Workflow progress read failed (%s)', type(exc).__name__)
+            logging.error('Workflow progress read failed (%s)', describe(exc))
             unavailable = [{**job, 'workflow_state': 'unavailable', 'workflow_phase': 'workflow_unavailable'}
                            for job in jobs]
             result = {**batch, 'jobs': unavailable, 'workflow_completed': 0,
@@ -248,7 +249,7 @@ class Worker:
                 self.store.request_stop(batch_id)
         except Exception as exc:
             # DB 를 못 써도 종료는 계속한다. 남은 상태는 다음 시작의 recover 가 정리한다.
-            logging.warning('Shutdown pause failed (%s)', type(exc).__name__)
+            logging.warning('Shutdown pause failed (%s)', describe(exc))
         self.stop_event.set()
 
     def close(self):
@@ -376,7 +377,7 @@ class Worker:
                 self._dispatch(item)
             except Exception as exc:
                 # 로그에 미디어 경로나 자막 내용을 남기지 않는다.
-                logging.error('Worker operation failed (%s)', type(exc).__name__)
+                logging.error('Worker operation failed (%s)', describe(exc))
                 if item:
                     self._recover_safely(item, exc)
             finally:
@@ -386,7 +387,7 @@ class Worker:
                     except Exception as cleanup:
                         # release_text_models 가 이미 fault 로 다음 추론을 막았다.
                         # 닫기에 실패해도 복구·큐 정리는 계속 돌아야 한다.
-                        logging.error('Text model cleanup failed (%s)', type(cleanup).__name__)
+                        logging.error('Text model cleanup failed (%s)', describe(cleanup))
                     # 마지막 영상이 음성 인식에서 실패하는 등 목차 단계로 가지 않으면 STT 모델이 다음 작업까지 남았다.
                     self._drop_speech_model()
                 if item and item[0] == JOB_BATCH:
@@ -436,7 +437,7 @@ class Worker:
             if self.summaries:
                 self.summaries.recover()
         except Exception as exc:
-            logging.error('Analysis request scan failed (%s)', type(exc).__name__)
+            logging.error('Analysis request scan failed (%s)', describe(exc))
 
     def _run_batches(self):
         """running 묶음을 시작한 순서(queued_at, 같으면 만든 순서)대로 처리한다. 큐의 묶음 항목과 유휴 재개가 같이 쓴다.
@@ -455,7 +456,7 @@ class Worker:
             try:
                 self.batch(batch['id'])
             except Exception as exc:
-                logging.error('Worker operation failed (%s)', type(exc).__name__)
+                logging.error('Worker operation failed (%s)', describe(exc))
                 self._recover_safely((JOB_BATCH, batch['id']), exc)
 
     # -----------------------------------------------------------------------
@@ -509,7 +510,7 @@ class Worker:
                 return
             except Exception as recovery:
                 logging.error('Worker recovery failed: operation=%s recovery=%s attempt=%s',
-                              type(original).__name__, type(recovery).__name__, attempt + 1)
+                              describe(original), describe(recovery), attempt + 1)
                 # 첫 실패는 잠깐 기다렸다 한 번 더 시도한다(종료 중이면 바로 fault).
                 if not attempt and not self.stop_event.wait(RECOVERY_RETRY_DELAY):
                     continue
@@ -681,7 +682,7 @@ class Worker:
             stopped = True
         except Exception as exc:
             self.set_phase(job['id'], 'failed')
-            logging.error('Inference failed (%s)', type(exc).__name__)
+            logging.error('Inference failed (%s)', describe(exc))
             self.store.fail_job(job['id'], self._failure_message(job, exc))
         finally:
             # 정지를 확인 처리하기 전에 지연 디코더·generator 를 닫는다.
@@ -803,7 +804,7 @@ class Worker:
             partial.replace(final)
             self.store.update_render(render_id, 'completed', path=final)
         except Exception as exc:
-            logging.error('Render failed (%s)', type(exc).__name__)
+            logging.error('Render failed (%s)', describe(exc))
             self._stop_ffmpeg()
             if partial.is_file():
                 partial.unlink()   # 이 작업이 만든 미완성 출력만 지운다.

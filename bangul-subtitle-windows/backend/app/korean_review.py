@@ -13,12 +13,14 @@ korean_review.py - 검토 화면의 '용어 확인 필요' 표시를 만든다. 
 
 의존: term_dictionary.TermDictionary, errors.DomainError
 """
+import logging
 import re
 import threading
 import unicodedata
 from collections import OrderedDict
 from contextlib import contextmanager
 
+from .diagnostics import describe
 from .errors import DomainError
 from .term_dictionary import TermDictionary
 
@@ -83,7 +85,8 @@ class KoreanReview:
                         'dictionary_version': version}
             except DomainError:
                 raise
-            except Exception:
+            except Exception as exc:
+                logging.error('Term review failed (%s)', describe(exc))
                 raise DomainError('용어 사전 검토를 사용할 수 없습니다. 편집·저장은 계속 가능합니다.', 503) from None
 
     def analyze(self, text):

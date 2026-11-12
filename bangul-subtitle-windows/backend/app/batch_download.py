@@ -35,6 +35,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from .diagnostics import describe
 from .batch_export_plan import build_plan
 from .download_names import download_filename
 from .errors import DomainError
@@ -459,7 +460,7 @@ class BatchDownloads:
                 with self.lock:
                     task.update(state='cancelled', current_name='')
             except Exception as exc:
-                logging.error('Batch download failed (%s)', type(exc).__name__)
+                logging.error('Batch download failed (%s)', describe(exc))
                 if isinstance(exc, DomainError):
                     message = str(exc)
                 else:
@@ -528,7 +529,7 @@ class BatchDownloads:
             task.pop('cleanup_error', None)
         except Exception as exc:
             task['cleanup_error'] = True
-            logging.error('Batch cleanup failed (%s)', type(exc).__name__)
+            logging.error('Batch cleanup failed (%s)', describe(exc))
 
     def _remove_orphans(self):
         """서버 시작 때 지난 실행이 남긴 작업 폴더를 지운다.

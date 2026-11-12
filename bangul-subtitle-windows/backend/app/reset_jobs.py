@@ -38,6 +38,7 @@ reset_jobs.py - 작업 묶음 하나를 영상·자막·체크포인트·렌더�
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -45,6 +46,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .diagnostics import describe
 from .errors import DomainError
 from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
 from .history import ensure_batch_visible
@@ -335,7 +337,8 @@ class ResetJobs:
             if self.downloads:
                 self.downloads.forget_batch(batch_id)
             return dict(reset_complete=True, batch_id=batch_id)
-        except Exception:
+        except Exception as exc:
+            logging.error('Batch reset failed (%s)', describe(exc))
             with self.store.connection() as db:
                 db.execute("UPDATE batches SET state='reset_failed' WHERE id=?", (batch_id,))
                 db.execute('UPDATE reset_intents SET error=? WHERE batch_id=?', (RETRY_MESSAGE, batch_id))

@@ -40,6 +40,18 @@ class LauncherPortTests(unittest.TestCase):
             run_windows.stop_server(server)
         self.assertEqual([call.args for call in killpg.call_args_list], [(4321, 9), (4321, 9)])
 
+    def test_oversized_log_is_rotated_once(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'server.log'
+            run_windows.rotate_log(log)   # 없는 파일은 무시
+            log.write_bytes(b'x' * 10)
+            with patch.object(run_windows, 'LOG_MAX_BYTES', 5):
+                run_windows.rotate_log(log)
+            self.assertFalse(log.exists())
+            self.assertEqual((Path(folder) / 'server.log.1').read_bytes(), b'x' * 10)
+
 
 if __name__ == '__main__':
     unittest.main()

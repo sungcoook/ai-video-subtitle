@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+import os
 import json
 import math
 import sqlite3
@@ -137,6 +138,17 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(Path(str(self.path) + '.1').read_text(encoding='utf-8'), 'current-0000')
         self.assertFalse(Path(str(self.path) + '.2').exists())
         self.assertEqual(json.loads(self.path.read_text(encoding='utf-8'))['code'], 'X')
+
+    def test_describe_names_type_and_location_without_message_or_path(self):
+        from backend.app.diagnostics import describe
+        try:
+            raise KeyError('비밀 자막 문구')
+        except KeyError as exc:
+            text = describe(exc)
+        self.assertRegex(text, r'^KeyError at test_whitebox_text\.py:\d+ test_describe')
+        self.assertNotIn('비밀', text)
+        self.assertNotIn(os.sep, text)
+        self.assertEqual(describe(ValueError('x')), 'ValueError')   # traceback 없는 예외
 
     def test_write_failures_are_logged_not_raised(self):
         from backend.app.diagnostics import ErrorLog

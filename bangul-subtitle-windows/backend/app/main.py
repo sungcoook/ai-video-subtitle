@@ -41,6 +41,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .diagnostics import describe
 from .batch_download import BatchDownloads
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
@@ -376,7 +377,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
 
     @app.exception_handler(Exception)
     async def unexpected(request, exc):
-        logging.error('API operation failed (%s)', type(exc).__name__)
+        logging.error('API operation failed (%s)', describe(exc))
         return JSONResponse({'detail': '요청을 처리하지 못했습니다. 디스크 공간·파일 권한·앱 상태를 확인해주세요.'}, status_code=500)
 
     # ── 앱 공통 라우트 ──

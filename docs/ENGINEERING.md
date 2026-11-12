@@ -127,6 +127,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   3. SSE와 ZIP 스트림을 닫는다.
   4. 열린 연결을 최대 5초 기다린 뒤, 다운로드·분석 모델·Worker를 정리하고 잠금을 해제한다.
 - 정상 종료 코드 0이면 `server.json`을 지우고, 오류 창을 띄우지 않는다.
+- 실행기·서버 로그(`.state/launcher.log`·`server.log`)는 8MiB를 넘으면 서버를 띄울 때 `.1`로 돌린다(`run_windows.rotate_log`, 2026-11-12).
 - 실행 중인 묶음은 일시중지(`request_stop`)로 바꾼 뒤 Worker를 멈춘다(`Worker.stop`, 2026-11-01). 지금 영상은 일시중지처럼 멈추고 묶음은 `stopped`로 남아 다음 실행에서 재시작·작업 초기화할 수 있다. Ctrl+C·창 닫기로 lifespan이 끝날 때(`Worker.close`)도 같다.
   - 예전에는 멈춤 신호만 켜서 지금 영상은 실패, 묶음은 `interrupted`가 됐고, 다음 시작의 복구가 대기 영상까지 실패로 바꿨다. 재시작·작업 초기화가 모두 409라 영상마다 재시도해야 했다.
 - 서버를 다시 켜면 작업 토큰이 바뀐다. 열린 화면의 `api()`는 403을 받으면 `/api/config`에서 새 토큰을 받아 한 번만 다시 보낸다(2026-11-01). 예전에는 '새로고침' 안내로 끝나, 새로고침하면 저장하지 않은 편집이 사라졌다. 토큰이 그대로인 403(다른 사이트 요청 등)은 다시 보내지 않는다.
@@ -154,7 +155,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 영역 | 모듈 |
 |---|---|
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
-| 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그) |
+| 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
