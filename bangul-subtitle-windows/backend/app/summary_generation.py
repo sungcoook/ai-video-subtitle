@@ -12,8 +12,8 @@ summary_generation.py - 목차별 제목·구간 요약 목록을 한 번에 넣
   summary 는 200~500자 한 문단, tags 는 5~10개 명사·키워드 목록이다. 영어 요약·영어 태그는 만들지 않는다.
   응답은 전송 형식(키·비지 않은 문자열·목록)만 검사한다. 내용 정규식으로 요약을 거부하지 않는다.
   목차가 많아(4시간 이상 영상 등) 한 번에 들어가지 않을 때만 2단계로 한다: 시간 순서 묶음마다 같은 INSTRUCTION 으로
-  부분 요약 → MERGE_INSTRUCTION 으로 합친다. 구간 요약을 잘라 넣지 않으려고(품질 유지) 호출을 나눈다(2026-11-02).
-  한 번에 들어가는 영상은 예전과 같은 1회 호출이라 결과·지문이 그대로다.
+  부분 요약 → MERGE_INSTRUCTION 으로 합친다. 구간 요약을 잘라 넣지 않으려고(품질 유지) 호출을 나눈다.
+  한 번에 들어가는 영상은 1회 호출이다.
 
 주의:
   - fingerprint 는 PIPELINE·모델 지문·SAMPLING·프롬프트·스키마를 해시한다. 바꾸면 저장된 모든 요약이 "갱신 필요"가 된다.
@@ -112,7 +112,7 @@ def generate(source, model, check, *, checkpoint=None, save=None, phase=None,
     호출: summary_service.Summaries.execute (Worker 스레드), 측정 스크립트
     입력: source   - 고정 입력(자막), model - LlamaTextModel(또는 같은 메서드를 가진 대역)
           check    - 취소 확인, chapters - 저장 목차(제목·구간 요약 포함; 없으면 "영상 전체" 한 목차)
-          phase(stage)/progress(dict) - 화면 진행 표시, checkpoint/save - 지문이 같은 이전 체크포인트 재사용·저장
+          phase(stage)/progress(dict) - 화면 진행 표시, checkpoint/save - 입력 해시(설정 지문·자막·목차) 확인·저장. 부분 결과는 담지 않는다
     출력: {'summary': 문단, 'tags': [키워드…], 'diagnostics': {...}}
     실패: 문맥 초과 SUMMARY_INPUT_TOO_LONG, 형식 OUTPUT_INVALID/OUTPUT_EMPTY, 모델 오류는 그대로.
     """

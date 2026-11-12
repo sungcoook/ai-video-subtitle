@@ -41,9 +41,9 @@ from .errors import DomainError
 from .file_safety import MIB
 from .history import ensure_batch_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
-from .subtitle_exports import export_text
+from .subtitle_exports import EXPORT_FORMATS, export_text
 
-FORMATS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'analysis')
+FORMATS = (*EXPORT_FORMATS, 'mp4', 'analysis')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')   # 생성 스레드가 더 손대지 않는 상태
 REASONS = {'waiting': '추론 시작 전', 'queued': '추론 대기 중',
            'processing': '추론 처리 중', 'failed': '추론 실패'}
@@ -145,13 +145,12 @@ class BatchDownloads:
         if batch['state'] in ('resetting', 'reset_failed'):
             raise DomainError('작업 초기화 중에는 ZIP을 준비할 수 없습니다.', 409)
         jobs = [dict(row) for row in db.execute('''SELECT j.id,j.name,j.relative_path,j.state,j.revision,j.duration,
-            j.model,j.interval_seconds,j.segmentation_mode,b.created AS batch_created,
-            (SELECT count(*) FROM segments s WHERE s.job_id=j.id) AS segment_count
+            j.model,j.interval_seconds,j.segmentation_mode,b.created AS batch_created
             FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE batch_id=? ORDER BY position''', (batch_id,))]
         available, excluded = [], []
         for job in jobs:
             from .segment_edits import current_segments
-            # 저장본 기준 자막 수로 덮어쓴다(병합·분할 수정이 반영된 수).
+            # 저장본 기준 자막 수(병합·분할 수정이 반영된 수).
             job['segment_count'] = len(current_segments(db, job['id']))
             if job['state'] != 'completed' or not job['segment_count']:
                 excluded.append(_excluded(job, REASONS.get(job['state'], '인식된 자막 결과 없음')))

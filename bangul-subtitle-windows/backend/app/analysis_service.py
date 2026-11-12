@@ -302,10 +302,8 @@ class Analyses:
                 return
             run = dict(row)
             # 시작값은 analyze 의 첫 단계와 같다. 'loading' 은 Qwen 준비라서 처리 현황이 '내용 요약'으로 튄다.
-            claimed = db.execute("UPDATE analysis_runs SET state='running',phase='chunking',error=NULL,error_code=NULL "
-                                 "WHERE id=? AND state='queued'", (run_id,)).rowcount
-            if claimed != 1:
-                return
+            db.execute("UPDATE analysis_runs SET state='running',phase='chunking',error=NULL,error_code=NULL "
+                       "WHERE id=? AND state='queued'", (run_id,))
             stage_times.enter(db, run['job_id'], stage_times.chapter_stage('chunking'))
             request = db.execute('SELECT * FROM analysis_requests WHERE id=?', (run['request_id'],)).fetchone()
             request = dict(request) if request else None

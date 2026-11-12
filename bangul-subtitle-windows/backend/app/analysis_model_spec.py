@@ -65,7 +65,6 @@ class AnalysisModelSpec:
 
 
 # 제목과 전체 요약이 함께 쓰는 고정 모델(사용자 결정, ENGINEERING 7.2 "4B 공용 채택 근거").
-# 0.6B·0.8B 비교 프로필은 2026-10-31에 삭제했다.
 DEFAULT_SPEC = AnalysisModelSpec(
     'qwen35-4b-q4', 'Qwen/Qwen3.5-4B', 'unsloth/Qwen3.5-4B-GGUF',
     'e87f176479d0855a907a41277aca2f8ee7a09523', 'Qwen3.5-4B-Q4_K_M.gguf', 2740937888,

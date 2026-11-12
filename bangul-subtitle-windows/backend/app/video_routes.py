@@ -22,7 +22,6 @@ video_routes.py - 영상 한 개의 검토 화면이 쓰는 API (파형·원본 
 의존: store, subtitle_exports(export_text·preview_labels), history(ensure_job_visible),
       file_safety·subtitle_reflow_preview(지연 import), korean_review, dictionary_learning
 """
-import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -33,27 +32,13 @@ from .api_models import (ClipRetryBody, DictionaryCandidatesBody, DictionaryRegi
                          ReflowBody, RenderBody, ReviewBody, SaveBody)
 from .errors import DomainError
 from .history import ensure_job_visible
+from .media_probe import MIME_BY_SUFFIX as VIDEO_MIME_TYPES
+from .segment_edits import DRAFT_ID
 from .subtitle_exports import export_text, preview_labels
 
-# 원본 영상 재생에 쓰는 MIME. 등록 확장자(upload_routes.EXTENSIONS)와 같은 목록이다.
-VIDEO_MIME_TYPES = {
-    '.mp4':  'video/mp4',
-    '.mov':  'video/quicktime',
-    '.mkv':  'video/x-matroska',
-    '.avi':  'video/x-msvideo',
-    '.webm': 'video/webm',
-    '.wmv':  'video/x-ms-wmv',    # Chrome 은 재생하지 못한다(화면이 재생 불가 안내를 띄움)
-    '.mp3':  'audio/mpeg',        # 음성 파일도 화면의 <video> 가 그대로 재생한다
-    '.m4a':  'audio/mp4',
-    '.wav':  'audio/wav',
-    '.flac': 'audio/flac',
-    '.ogg':  'audio/ogg',
-}
 # 한 번의 검토 요청에 담을 수 있는 전체 글자 수. ReviewBody 의 줄 수 상한 8과 함께,
 # 화면(korean-review.js)이 요청을 나누는 기준(8줄·2000자)과 같다.
 REVIEW_MAX_TOTAL_CHARS = 2000
-# 아직 저장하지 않은 새 자막 줄의 임시 ID (segment-editor.js 가 'draft:' + 32자 16진으로 만든다).
-DRAFT_SEGMENT_ID = re.compile(r'draft:[a-f0-9]{32}')
 
 
 def register_video_routes(app, *, settings, control, korean_review, dictionary_learning):
@@ -142,7 +127,7 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
         known_ids = {row['id'] for row in app.state.store.segments(job_id)}
         # 저장하지 않은 새 초안 줄은 텍스트만 있다. 검토는 그것을 저장하지 않으므로 허용한다.
         known_ids.update(segment.id for segment in body.segments
-                         if DRAFT_SEGMENT_ID.fullmatch(segment.id))
+                         if DRAFT_ID.fullmatch(segment.id))
         if (sum(len(segment.text) for segment in body.segments) > REVIEW_MAX_TOTAL_CHARS
                 or len({segment.id for segment in body.segments}) != len(body.segments)
                 or any(segment.id not in known_ids for segment in body.segments)):

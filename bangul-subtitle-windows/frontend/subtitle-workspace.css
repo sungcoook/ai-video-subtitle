@@ -9,15 +9,6 @@
 .file-title svg { color: var(--color-primary); }
 .file-title strong { color: var(--color-ink); }
 .file-navigation .icon-button { width: 32px; height: 32px; background: var(--color-surface); }
-.result-toolbar { gap: 8px; align-items: center; }
-.tabs { gap: 0; }
-.tabs button { min-width: 60px; height: 42px; padding: 0 16px; border-bottom: 3px solid transparent; background: transparent; }
-.tabs button[aria-selected=true] { background: transparent; border-bottom-color: var(--color-primary); color: var(--color-primary); }
-.tabs button:hover:not(:disabled) { background: var(--color-selected); }
-.tabs button:focus-visible { outline-offset: -4px; }
-.result-meta { padding: 0; margin: 0; gap: 10px; background: transparent; font-size: 12px; }
-#edit-state { padding: 3px 7px; background: var(--color-surface-subtle); border: 1px solid var(--color-divider); border-radius: 4px; white-space: nowrap; }
-#edit-state.dirty { color: var(--color-warning); border-color: var(--color-warning); background: var(--color-surface); }
 .subtitle-body { padding: 12px 20px; scrollbar-gutter: stable; }
 .segment { grid-template-columns: 36px minmax(0,1fr); gap: 12px; padding: 16px 0; }
 .segment-number { padding-top: 3px; text-align: center; color: var(--color-muted); }
@@ -37,26 +28,7 @@
 .segment textarea { min-height: 84px; padding: 10px 12px; background: var(--color-surface); border-color: var(--color-border); }
 .segment:focus-within .segment-number { color: var(--color-primary); font-weight: 600; }
 .segment textarea:focus { outline: 2px solid var(--color-selected); outline-offset: 0; border-color: var(--color-primary); }
-.format-file-header { display: inline-block; margin: 0 0 8px; padding: 3px 8px; border: 0; border-radius: 4px; }
-.file-preview { margin: 0 0 8px; border-color: var(--color-divider); background: var(--color-surface-subtle); }
-.file-preview summary { color: var(--color-label); padding: 9px 12px; }
-.file-preview summary:hover { color: var(--color-primary); }
-.file-preview pre { max-height: 220px; background: var(--color-surface); font-family: var(--font-code); }
 /* Peer accordions share one box/header and remain in the main scroll flow. */
-#subtitle-body .review-accordion {
-  box-sizing: border-box; display: block; position: static; inset: auto; z-index: auto;
-  width: 100%; min-width: 0; max-width: 100%; margin: 0 0 10px; padding: 0;
-  border: 1px solid var(--color-border); border-radius: 4px;
-  background: var(--color-surface-subtle); color: var(--color-label);
-}
-#subtitle-body .review-accordion > summary {
-  box-sizing: border-box; display: list-item; position: static; inset: auto;
-  height: 40px; min-height: 40px; margin: 0; padding: 10px 12px;
-  font-size: 12px; font-weight: 500; line-height: 20px; color: var(--color-label);
-  list-style-position: inside; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
-}
-#subtitle-body .review-accordion > summary strong { font-weight: inherit; }
-#subtitle-body .review-accordion > summary:hover { color: var(--color-primary); }
 .result-bottom { padding: 12px 20px; background: var(--color-surface); }
 .result-info { margin-bottom: 8px; flex-wrap: wrap; line-height: 18px; }
 .actions { flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -102,8 +74,6 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
 #toast { border-radius: 6px; background: var(--color-toast-surface); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
 #toast.error { background: var(--color-toast-error); }
 @media (max-width: 1100px) {
-  .result-toolbar { align-items: flex-start; }
-  .result-meta { padding-bottom: 6px; flex-wrap: wrap; }
   .actions { gap: 6px; }
 }
 @media (max-width: 900px) {
@@ -118,8 +88,6 @@ select:focus-visible, input:focus-visible { outline-offset: 1px; }
   .file-navigation { padding: 8px; gap: 6px; }
   .file-title { gap: 6px; }
   .file-title strong { font-size: 14px; }
-  .tabs button { min-width: 54px; padding: 0 12px; }
-  .result-meta { width: 100%; gap: 8px; }
   .subtitle-body { min-height: 120px; padding: 8px 12px; }
   .segment { grid-template-columns: 26px minmax(0,1fr); gap: 8px; }
   .result-bottom { padding: 10px 12px; }

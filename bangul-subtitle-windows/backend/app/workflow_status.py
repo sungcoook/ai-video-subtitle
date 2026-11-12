@@ -24,19 +24,19 @@ phase 이름 (화면이 단계 문구를 고르는 값):
 주의: tests/test_video_workflow.py 가 'backend.app.workflow_status.snapshot' 을 patch 한다.
       Worker 는 호출 시점에 지연 import 로 이 이름을 찾는다.
 
-의존: analysis_topics.fingerprint, summary_generation.fingerprint, summary_context.chapter_digest
+의존: analysis_topics.fingerprint, summary_generation.fingerprint, summary_context.chapter_digest,
+      analysis_schema.layout_matches, stage_times
 """
 import json
 
 from .analysis_schema import layout_matches
 from . import stage_times
-from .analysis_topics import fingerprint as chapter_fingerprint
+from .analysis_topics import SIGNAL_PROGRESS, fingerprint as chapter_fingerprint
 from .summary_context import chapter_digest
 from .summary_generation import fingerprint as summary_fingerprint
 
 # 목차 진행률이 이 값 이상이면 경계 계산을 마치고 제목 생성 단계에 들어간 것이다.
-# analysis_topics.analyze 가 경계 체크포인트를 저장할 때 progress=.25 를 기록한다.
-CHAPTER_TITLES_PROGRESS = .25
+CHAPTER_TITLES_PROGRESS = SIGNAL_PROGRESS   # analysis_topics.analyze 가 경계 체크포인트를 저장할 때 기록하는 값
 # 진행 중이 아니라 "기다리는" 상태로 묶어 보여 줄 상태.
 WAITING_STATES = ('pending', 'queued', 'unavailable')
 # 단계 상태 → 화면 phase 로 그대로 이어 붙이는 상태.

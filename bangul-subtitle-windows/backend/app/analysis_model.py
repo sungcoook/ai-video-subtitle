@@ -2,7 +2,7 @@
 analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp CPU 서버(llama-server)로 직접 띄워 쓴다.
 
 전체 흐름에서의 위치:
-  main.create_app → Analyses·Summaries 가 LlamaTextModel 을 하나씩 만든다(같은 가중치·같은 설정).
+  main.create_app → Analyses·Summaries 가 LlamaTextModel 하나를 함께 쓴다(main.build_services).
   analysis_anchor.plan_chapters / summary_generation.generate 가 token_count·prompt_tokens·
   generate(_summary) 를 부르고, 응답 JSON 은 각 모듈이 검증해 analysis_runs / summary_runs 에 저장된다.
   화면의 "모델 준비 필요" 안내는 readiness() 의 reason 문구다.
@@ -43,7 +43,7 @@ from .config import ROOT
 from .errors import DomainError
 from .analysis_model_spec import DEFAULT_SPEC
 from .analysis_schema import unique_object
-from .analysis_embedding import HarrierEmbedding
+from .analysis_embedding import HASH_BLOCK_BYTES, HarrierEmbedding
 
 TEXT_MODEL_ENV = 'SUBTITLE_TEXT_MODEL'   # 공용 GGUF 경로 환경변수
 SUMMARY_SYSTEM_PROMPT = ('한국어 영상 자막과 내부 요약을 분석한다. 영상 종류를 미리 가정하지 않는다. '
@@ -56,7 +56,6 @@ SUMMARY_SAMPLING = {'temperature': .2, 'top_p': .8, 'presence_penalty': .2}
 
 IDENTITY = DEFAULT_SPEC.identity
 
-HASH_BLOCK_BYTES = 8 * 1024 * 1024   # 가중치 SHA256 을 읽는 단위(사이마다 취소 확인)
 STARTUP_TIMEOUT_SECONDS = 180        # 모델 로딩 대기 한도
 HEALTH_POLL_SECONDS = .2
 GENERATION_TIMEOUT_SECONDS = 900     # 생성 요청 하나의 한도(CPU 에서 긴 요약도 끝나도록)

@@ -16,7 +16,7 @@ from .analysis_schema import (Km101Projection, capture_source, render_original_s
                               snapshot_hash, source_hash, validate_source)
 from .analysis_validation import closed, fail
 
-SCHEMA_VERSION = 5  # anchor 목차(제목·소제목·구간 요약) 결과 형식. analysis_status.CURRENT_SCHEMA 와 같아야 한다.
+SCHEMA_VERSION = 5  # anchor 목차(제목·소제목·구간 요약) 결과 형식. analysis_status.CURRENT_SCHEMA 가 이 값을 쓴다.
 USER_EDITED = 'user_edited'  # 사용자가 제목·소제목·구간 요약을 고친 결과의 review_status(생성 직후는 automatic_draft)
 
 

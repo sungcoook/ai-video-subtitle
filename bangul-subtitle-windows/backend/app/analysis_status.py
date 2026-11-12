@@ -19,10 +19,8 @@ analysis_status.py - 영상 하나의 목차 상태를 읽어 "지금 화면에 
 """
 import json
 
+from .analysis_compat import SCHEMA_VERSION as CURRENT_SCHEMA   # 화면에 보여 줄 수 있는 목차 결과 형식
 from .errors import DomainError
-
-# 화면에 보여 줄 수 있는 목차 결과 형식. v1~v3 읽기 호환은 2026-10-31에, v4(Harrier DP)는 2026-11-01에 끝났다.
-CURRENT_SCHEMA = 5
 
 
 def stored_json(value):

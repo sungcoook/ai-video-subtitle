@@ -146,8 +146,6 @@
 @media (max-height:760px) and (min-width:761px) { .setup .queue-section { min-height: 174px; } }
 @media (max-width:760px) { .setup-scroll { overflow: visible; } }
 
-.setup .processing-stage[data-active=true] .activity-pulse,
-.setup .processing-stage[data-error=true] .activity-pulse { background: currentColor; }
 
 /* Light sidebar: white card with gray fill chips; the chosen model is a light-blue chip, the primary action fills blue. */
 :root[data-theme=light] .panel.setup { border-color:var(--color-panel-border); }
@@ -181,7 +179,6 @@
 .setup .workflow-stages li,.setup .workflow-stages li small { font-size:12px; font-weight:400; }
 .setup .workflow-stages li { color:var(--color-sidebar-ink); background:transparent; }
 .setup .workflow-stages li small { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
-.setup .workflow-stages [data-pulsing=true] small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--color-stage-pulse); animation:processing-pulse 1.5s ease-in-out infinite; }
 
 /* Layout refinement, both themes: one label column, an inset list well, ink stage names and a 12/24px rhythm. */
 .setup .settings-section { padding: 20px 20px 16px; }

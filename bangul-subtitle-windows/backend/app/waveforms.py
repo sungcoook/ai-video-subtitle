@@ -18,8 +18,7 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
      같은 영상 요청은 돌고 있는 추출을 기다려 그 결과를 받는다(새로고침·두 번째 탭).
   3. 영상 길이 5시간 이하만 지원한다(2026-11-02 사용자 지시, 4시간 강의 대비). 디코딩한 샘플이 길이+60초를 넘으면 중단한다.
   4. 브라우저가 연결을 끊으면 response() 가 알아채고 추출(자식 프로세스)을 멈춘다(499).
-     2026-11-01 전까지는 main.py 의 보안 검사가 @app.middleware('http')(Starlette BaseHTTPMiddleware)라
-     request.is_disconnected() 가 끊김을 보지 못해 버려진 추출이 끝까지 돌았다. 지금은 순수 ASGI(main.SecurityGuard)다.
+     main.SecurityGuard 가 순수 ASGI 라서 끊김 신호가 여기까지 온다(BaseHTTPMiddleware 로 바꾸면 보지 못한다).
   5. 작업 초기화가 옮길 영상은 추출을 멈추고 새로 시작하지 않는다(release). 추출이 영상을 연 동안
      Windows 는 그 폴더를 옮기지 못해 '작업 중단' 첫 시도가 실패했다(WinError 5).
   6. 디코딩은 자식 프로세스에서 한다. 서버 스레드로 돌리면 같은 프로세스의 음성 인식 스레드와 GIL 을 다퉈

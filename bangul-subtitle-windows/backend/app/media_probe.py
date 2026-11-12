@@ -31,8 +31,23 @@ NO_AUDIO_MESSAGE = (
 
 LOCAL_FILE_ONLY = {'protocol_whitelist': 'file'}
 
+# 등록을 받는 확장자 → 원본 재생에 쓰는 MIME. 지원 확장자의 단일 출처다(upload_routes.EXTENSIONS,
+# reset_jobs.VIDEO_SUFFIXES, video_routes.VIDEO_MIME_TYPES 가 여기서 온다. 화면 accept 는 test_media_probe 가 맞춘다).
+MIME_BY_SUFFIX = {
+    '.mp4':  'video/mp4',
+    '.mov':  'video/quicktime',
+    '.mkv':  'video/x-matroska',
+    '.avi':  'video/x-msvideo',
+    '.webm': 'video/webm',
+    '.wmv':  'video/x-ms-wmv',    # Chrome 은 재생하지 못한다(화면이 재생 불가 안내를 띄움)
+    '.mp3':  'audio/mpeg',        # 음성 파일도 화면의 <video> 가 그대로 재생한다
+    '.m4a':  'audio/mp4',
+    '.wav':  'audio/wav',
+    '.flac': 'audio/flac',
+    '.ogg':  'audio/ogg',
+}
 # 영상 스트림 없이 받는 음성 파일 확장자. 화면이 없으므로 자막 입힌 MP4 는 만들지 않는다(store.public_job 의 audio_only).
-AUDIO_SUFFIXES = {'.mp3', '.m4a', '.wav', '.flac', '.ogg'}
+AUDIO_SUFFIXES = {suffix for suffix, mime in MIME_BY_SUFFIX.items() if mime.startswith('audio/')}
 # 확장자 → 여는 데 쓸 demuxer
 DEMUXER_BY_SUFFIX = {'.mp4': 'mov', '.mov': 'mov', '.mkv': 'matroska', '.webm': 'matroska', '.avi': 'avi',
                      '.wmv': 'asf', '.mp3': 'mp3', '.m4a': 'mov', '.wav': 'wav', '.flac': 'flac', '.ogg': 'ogg'}

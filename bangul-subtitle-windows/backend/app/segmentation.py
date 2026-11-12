@@ -1,5 +1,5 @@
 """
-segmentation.py - 자막 분할 방식(자동·가독성·문장·시간)을 골라 원본 인식 결과를 표시용 자막으로 바꾼다.
+segmentation.py - 자막 분할 방식(자동·가독성·시간)을 골라 원본 인식 결과를 표시용 자막으로 바꾼다.
 
 전체 흐름에서의 위치:
   store.complete → store.segment_subtitles → segment_subtitles() → segments 테이블(표시·편집용 자막)
@@ -11,11 +11,11 @@ segmentation.py - 자막 분할 방식(자동·가독성·문장·시간)을 골
   time     → regroup(seconds)                                N초 창 단위로 단어를 묶음
 
 주의:
-  세 재구성 함수는 호출 시점에 지연 import 한다. 테스트가 각 원래 모듈의 이름을 patch 하므로
+  두 재구성 함수(readable_regroup·adaptive_regroup)는 호출 시점에 지연 import 한다. 테스트가 각 원래 모듈의 이름을 patch 하므로
   (tests/test_basis_segmentation.py) 여기 모듈 수준에서 import 하면 patch 가 먹지 않는다.
 
 의존:
-    adaptive_segmentation, sentence_segmentation, subtitle_reflow (지연 import)
+    adaptive_segmentation, subtitle_reflow (지연 import)
 """
 import math
 import re

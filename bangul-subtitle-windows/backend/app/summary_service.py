@@ -6,16 +6,15 @@ summary_service.py - 영상별 전체 요약 요청을 저장하고, 단일 Work
      요약 실행 행(summary_runs, pending)을 남긴다(store.summary_registration 이 그 훅이다).
   2. Worker._finish_video 가 목차 단계 다음에 Summaries.recover(job_id, enqueue=False) 로 실행할 ID 를 받아
      바로 execute() 한다. 목차가 아직 없으면 CHAPTERS_REQUIRED 로 보류했다가 목차가 끝난 뒤 진행한다.
-  3. execute() → summary_generation.generate (목차별 내부 요약 → 계층 축약 → 최종 문단)
+  3. execute() → summary_generation.generate (목차 제목·구간 요약 → 최종 문단. 길면 묶음별 부분 요약 뒤 병합)
      → summary_runs.result 에 저장. 화면 위쪽 "전체 요약"은 status() 로 읽는다.
   사용자가 "요약 작성/갱신"을 누르면 POST /api/videos/{id}/summary → request().
 
 상태 전이 (summary_runs.state 하나로 요청과 실행을 함께 표현한다):
   pending ──(recover)──> queued → running → completed | failed | cancelled
   pending/queued ──(새 요청·설정 변경)──> cancelled  (새 pending 행이 대신한다)
-  running ──(서버 종료·일시중지 중단)──> queued  (다음 실행 때 체크포인트의 캐시부터 이어 한다)
-  phase(화면 단계): waiting_worker / waiting_resource → loading → chunking → chapter_summary
-                    → chapter_reducing / reducing → summary → saving → completed
+  running ──(서버 종료·일시중지 중단)──> queued  (다음 실행 때 처음부터 다시 만든다. 체크포인트에는 입력 해시만 있다)
+  phase(화면 단계): waiting_worker / waiting_resource → loading → summary → saving → completed
 
 목차 서비스(analysis_service.Analyses)와의 차이:
   - 요청 행이 따로 없다. analysis 는 analysis_requests(pending) → analysis_runs(queued…) 두 테이블이지만
@@ -218,7 +217,7 @@ class Summaries:
         - 아직 시작 전인 옛 요청(pending·queued)이 입력·설정이 다르면 취소하고 새로 만든다.
         - 같은 입력으로 진행 중이면 그대로 둔다. 다른 입력으로 진행 중이면 409(먼저 취소해야 한다).
         - 같은 입력·목차로 이미 완료됐으면 새로 만들지 않는다.
-        - 같은 입력·목차로 실패·취소됐던 실행의 체크포인트(캐시)는 새 행에 옮겨 이어 쓴다.
+        - 같은 입력·목차로 실패·취소됐던 실행의 체크포인트(입력 해시)는 새 행에 옮긴다.
         """
         self.worker.ensure_available()
         with self.lock, self.store.connection() as db:
@@ -343,7 +342,7 @@ class Summaries:
 
         호출: upload_routes.stop_batch (Store.request_stop 직후)
         왜: 요약 생성 요청 하나가 수십 초 걸려 일시중지가 2분 넘게 늦었다. cancel 처럼 llama-server 를
-            닫아 바로 끊되, 실행은 cancelled 가 아니라 queued 로 되돌려(_interrupted) 재시작 때 캐시부터 이어 한다.
+            닫아 바로 끊되, 실행은 cancelled 가 아니라 queued 로 되돌려(_interrupted) 재시작 때 다시 실행한다.
         """
         with self.lock, self.store.connection() as db:
             run_id = self.active

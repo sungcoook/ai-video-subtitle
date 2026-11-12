@@ -36,7 +36,6 @@ BUSY_RENDER_STATES = ('queued', 'rendering')
 BUSY_DERIVED_STATES = ('pending', 'queued', 'running')
 # 목차·요약 테이블. 각 서비스가 처음 실행될 때 만들어지므로 없을 수도 있다.
 DERIVED_TABLES = ('analysis_requests', 'analysis_runs', 'summary_runs')
-# BatchDownloads 작업 중 더 이상 진행하지 않는 상태(batch_download.TERMINAL 과 같은 값).
 
 
 # ---------------------------------------------------------------------------

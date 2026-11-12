@@ -5,16 +5,10 @@ sentence_segmentation.py - 자막 분할 모듈들이 함께 쓰는 한국어 �
   kiwi_lock·kiwi_analyzer - 형태소 분석기 Kiwi 하나를 앱 전체가 함께 쓴다(adaptive_segmentation, 테스트 픽스처)
   timed_units             - 원문을 실제 시각이 있는 단위로 나눈다(subtitle_reflow._atoms)
   is_protected_pair       - 사이를 끊으면 안 되는 두 조각인지(subtitle_reflow._boundaries)
-  MAX_CHARS·MAX_SECONDS·LONG_PAUSE·PUNCTUATION_TAGS - subtitle_reflow 가 쓰는 가독성 한도
 
 원칙:
   1. 원문 문자만 쓴다. Kiwi 토큰은 '여기서 끊어도 되는가'의 증거일 뿐, 토큰 모양으로 원문을 바꾸지 않는다.
   2. 시각은 실제 단어 시각이나 원본 구간 전체만 쓴다. 글자 수에 비례한 시각 추정은 하지 않는다.
-  3. 한도(64자·8초·휴지 1.2초)는 초기 가독성 경험값이며 측정으로 찾은 최적값이 아니다
-     (검증: tests/test_readable_cues.py, tests/test_basis_segmentation.py).
-
-'문장' 분할 방식(sentence_regroup)은 화면에서 고를 수 없게 된 뒤 2026-11-02 코드 다이어트 4단계에서 삭제했다.
-옛 작업의 segmentation_mode='sentence' 행은 Store 가 읽을 때 'auto' 로 본다.
 
 의존:
     kiwipiepy - Kiwi (지연 생성, 단일 작업자, 오타 교정 사전 없이)
@@ -22,17 +16,6 @@ sentence_segmentation.py - 자막 분할 모듈들이 함께 쓰는 한국어 �
 import math
 import re
 import threading
-
-# ---------------------------------------------------------------------------
-# 한도와 패턴 (경험값, 위 원칙 3 참고)
-# ---------------------------------------------------------------------------
-
-MAX_CHARS = 64                # 문장 자막 한 개의 목표 최대 글자 수
-MAX_SECONDS = 8.0             # 자막 한 개의 목표 최대 길이(초)
-LONG_PAUSE = 1.2              # 이 이상 쉬면 블록(분석 단위)을 나눈다(초)
-
-# 문장 부호·기호 태그. 경계 앞의 '마지막 어휘 토큰'을 찾을 때 건너뛴다.
-PUNCTUATION_TAGS = ('SF', 'SP', 'SS', 'SE', 'SO', 'SW', 'W_')
 
 # 예: "하나, 둘, 셋" — 숫자 세기 조각끼리는 끊지 않는다
 _COUNT = re.compile(r'^(?:하나|둘|셋|넷|다섯|여섯|일|이|삼|시작)[,~!?.…]*$')

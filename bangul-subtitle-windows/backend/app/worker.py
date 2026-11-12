@@ -309,8 +309,7 @@ class Worker:
 
     def prepare_text_model(self, service):
         """목차·요약 단계 직전에 STT 모델을 버리고, service 의 모델을 뺀 나머지 LLM 을 닫는다."""
-        self.model = self.model_name = self.model_key = None
-        gc.collect()
+        self._drop_speech_model()
         self.release_text_models(keep=service.model)
 
     def load_model(self, name, repo_id=None):
@@ -333,10 +332,7 @@ class Worker:
             return self.model
 
         # 새 모델을 만들기 전에 이전 모델을 먼저 놓아 두 모델이 겹쳐 메모리에 올라가지 않게 한다.
-        self.model = None
-        self.model_name = None
-        self.model_key = None
-        gc.collect()
+        self._drop_speech_model()
         if self.model_factory:
             self.model = self.model_factory(name)
         else:

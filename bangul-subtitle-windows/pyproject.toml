@@ -12,7 +12,7 @@ extend-exclude = [".venv", "tools", "models", "workspace", ".state", "tests/node
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
-ignore = ["E501"]   # 줄 길이는 포맷 단계(2026-11-03 이후)에서 따로 맞춘다
+ignore = ["E501"]   # 줄 길이는 검사하지 않는다
 
 [tool.ruff.lint.per-file-ignores]
 # 수동 실행 도구는 앱 폴더를 sys.path 에 넣은 뒤 import 한다

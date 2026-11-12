@@ -25,10 +25,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 
 from .file_safety import WINDOWS_RESERVED_NAME
+from .segmentation import MAX_INTERVAL, MIN_INTERVAL
+from .subtitle_exports import EXPORT_FORMATS
 
 KST = timezone(timedelta(hours=9))
-EXTENSIONS = ('txt', 'srt', 'vtt', 'smi', 'mp4', 'zip')
-SUBTITLE_EXTENSIONS = ('txt', 'srt', 'vtt', 'smi')
+SUBTITLE_EXTENSIONS = EXPORT_FORMATS
+EXTENSIONS = (*EXPORT_FORMATS, 'mp4', 'zip')
 UNSAFE_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 # 아래 두 값은 경험적으로 정한 상한이다(검증: tests/test_behavior_baseline.py 의 파일명 고정값).
 STEM_MAX_CHARACTERS = 90      # 원본 이름 줄기를 먼저 자르는 글자 수
@@ -39,7 +41,7 @@ FALLBACK_STEM = '영상'
 # 화면 표시는 Large 지만 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다.
 MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo'}
 SEGMENTATION_LABELS = {'auto': '자동', 'adaptive': '가독성최적화-실험'}
-INTERVAL_RANGE_SECONDS = (1, 60)  # 고정 간격 분할로 인정하는 범위(초)
+INTERVAL_RANGE_SECONDS = (MIN_INTERVAL, MAX_INTERVAL)  # 고정 간격 분할로 인정하는 범위(초)
 
 
 def download_filename(job, extension, number=1):

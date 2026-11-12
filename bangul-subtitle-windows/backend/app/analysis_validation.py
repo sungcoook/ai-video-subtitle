@@ -7,7 +7,7 @@ analysis_validation.py - 모델 출력과 목차 결과를 "기계적으로" 검
   - validate_coverage(): 목차들이 원문 자막을 빠짐없이, 순서대로, 한 번씩 소유하는지
   - korean(): 원문이 한국어면 생성 문구도 한국어인지(번역·새 문자 체계 금지)
 
-호출: analysis_topics(목차·제목), analysis_anchor(제목 검사), summary_context 등
+호출: analysis_topics(목차·제목 검사), summary_context 등
 """
 import json
 import re
@@ -27,7 +27,7 @@ def closed(model, value):
     """value 를 pydantic 모델 model 로 엄격하게 검증해 돌려준다.
 
     JSON 으로 한 번 바꿔 검증하므로 배열은 불변 tuple 로 받고, "1" → 1 같은 형 변환은 하지 않는다.
-    실패하면 OUTPUT_INVALID (제목 생성은 이 코드를 보고 한 번 재시도한다).
+    실패하면 OUTPUT_INVALID.
     """
     try:
         return model.model_validate_json(json.dumps(value, ensure_ascii=False, allow_nan=False), strict=True)
@@ -90,7 +90,7 @@ KANA_OR_CYRILLIC = re.compile('[぀-ヿЀ-ӿ]')   # 예: "ひらがな", "При
 def korean(text, rows):
     """원문이 한국어면 text 도 한국어여야 한다. 원문에 있던 영문 약어만 허용한다.
 
-    호출: analysis_topics.validate_new_chapters, analysis_anchor(제목 검사 → 실패 시 대체 제목)
+    호출: analysis_topics(validate_new_chapters, 제목 검사 → 실패 시 대체 제목)
     실패: LANGUAGE_INVALID (번역·새 문자 체계 도입)
     """
     source = ' '.join(segment.text for segment in rows)

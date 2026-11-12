@@ -42,7 +42,7 @@ MODEL_DESCRIPTIONS = {
     'medium': 'Whisper Medium · 처리 속도와 인식 정확도의 균형',
     'turbo':  'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
 }
-# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. download_models.missing() 과 같은 조건이다.
+# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. download_models.missing() 과 checkpoints.MODEL_FILES 도 이 값을 쓴다.
 REQUIRED_MODEL_FILES = ('model.bin', 'config.json', 'tokenizer.json')
 VOCABULARY_FILES = ('vocabulary.json', 'vocabulary.txt')   # 둘 중 하나만 있으면 된다
 

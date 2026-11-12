@@ -26,6 +26,7 @@ import time
 import uuid
 
 from .errors import DomainError, JobStopped
+from .worker import Worker
 
 CONTEXT_SECONDS = 15          # 앞뒤로 붙이는 문맥 길이(초)
 MAX_CUE_SECONDS = 30          # 다시 인식할 수 있는 자막 구간의 최대 길이(초). 문맥 포함 최대 60초
@@ -211,9 +212,7 @@ class ClipRetries:
             phase = 'model_loading'
             model = self.worker.load_model(job['model'], job.get('model_repo'))
             phase = 'transcription'
-            # Worker.inference_options 와 같은 설정(한국어·beam 5·VAD·단어 시각)
-            segments, _ = model.transcribe(audio, language='ko', task='transcribe', beam_size=5,
-                                           vad_filter=True, word_timestamps=True)
+            segments, _ = model.transcribe(audio, **Worker.inference_options(job))
             words, context = self._collect_words(segments, begin, row, check)
 
             # ── 3. 저장본 재확인과 후보 기록 ──

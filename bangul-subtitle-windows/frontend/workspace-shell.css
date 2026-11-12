@@ -260,7 +260,6 @@ dialog { border-radius: 20px; }
   50% { opacity: 1; box-shadow: 0 0 0 4px var(--color-step-glow), 0 0 12px 3px var(--color-step-halo); }
 }
 .setup .workflow-stages [data-pulsing=true]::before { animation: stage-glow 1.5s ease-in-out infinite; }
-.setup .workflow-stages [data-pulsing=true] small::before { content: none; }
 /* 동작 줄이기(Windows '애니메이션 효과' 끔)에서도 이 빛은 끄지 않는다(사용자 결정, 2026-11-02): '지금 작업 중' 신호이고,
    box-shadow라 노드의 크기·위치는 바뀌지 않는다. */
 

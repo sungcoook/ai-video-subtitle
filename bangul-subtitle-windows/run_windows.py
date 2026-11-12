@@ -138,7 +138,7 @@ def configure_environment() -> None:
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     os.environ["SUBTITLE_ALLOWED_HOSTS"] = "localhost,127.0.0.1,[::1]"
     for model in ("small", "medium", "turbo"):
-        env_name = "SUBTITLE_MODEL_" + model.upper().replace("-", "_")
+        env_name = "SUBTITLE_MODEL_" + model.upper()
         # 모델 없음 오류가 이 변수를 확인하라고 안내하므로 사용자 값을 덮어쓰지 않는다
         os.environ.setdefault(env_name, str(ROOT / "models" / model))
     os.environ.setdefault(

@@ -34,7 +34,7 @@ from fastapi import File, Form, UploadFile
 from .api_models import OutputStageBody, ResetBody, RestartBody, StartBody
 from .config import ACTIVE_MODELS, MODEL_REPOS
 from .errors import DomainError
-from .media_probe import probe
+from .media_probe import MIME_BY_SUFFIX, probe
 from .store import safe_relative
 from .upload_guard import UploadLimit, check_space
 from .upload_storage import UploadStorage
@@ -42,7 +42,7 @@ from .upload_transfer import UploadBudget
 from .worker import Worker
 
 # 등록을 받는 영상 확장자. /api/config 로 화면에도 알려 파일 선택 창을 거른다.
-EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm', '.wmv', '.mp3', '.m4a', '.wav', '.flac', '.ogg'}
+EXTENSIONS = frozenset(MIME_BY_SUFFIX)
 
 
 def register_upload_routes(app, *, settings, control, model_factory):

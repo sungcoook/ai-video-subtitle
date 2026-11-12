@@ -29,7 +29,6 @@ from .errors import DomainError
 HARRIER_REPO = 'microsoft/harrier-oss-v1-270m'
 HARRIER_REVISION = '31de22b673913c7d658c0f03f792d77c2dcf8ebd'
 HARRIER_BYTES = 536221640   # model.safetensors 크기(준비 여부 빠른 확인용)
-HARRIER_SHA = '90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a'
 HARRIER_HASHES = {
     'config.json': 'f77ed9972d4c5d69e58c4e1ee831d8e38bdbacfa358dfe0ce9a9d1885528976c',
     'tokenizer.json': '6852f8d561078cc0cebe70ca03c5bfdd0d60a45f9d2e0e1e4cc05b68e9ec329e',
@@ -37,8 +36,8 @@ HARRIER_HASHES = {
     'special_tokens_map.json': '2f7b0adf4fb469770bb1490e3e35df87b1dc578246c5e7e6fc76ecf33213a397',
     'model.safetensors': '90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a',
 }
-HARRIER_FILES = ('config.json', 'tokenizer.json', 'tokenizer_config.json',
-                 'special_tokens_map.json', 'model.safetensors')
+HARRIER_FILES = tuple(HARRIER_HASHES)
+HARRIER_SHA = HARRIER_HASHES['model.safetensors']
 
 DEFAULT_BATCH_SIZE = '4'         # SUBTITLE_EMBEDDING_BATCH_SIZE 기본값(허용 1~64)
 DEFAULT_MAX_TOKENS = '512'       # SUBTITLE_EMBEDDING_MAX_TOKENS 기본값(허용 32~32768)

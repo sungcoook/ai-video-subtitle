@@ -16,7 +16,7 @@ download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revis
     처음부터 다시 받아, 느린 네트워크에서는 1.6GB 파일이 끝나지 않을 수 있었다.
   - 앱 실행 중에는 모델을 내려받지 않는다. 이 스크립트는 설치 단계에서만 쓴다.
 
-의존: 표준 라이브러리만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
+의존: 표준 라이브러리와 backend.app.config(표준 라이브러리만 쓰는 모듈)만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
        prepare_analysis.py 가 이 파일의 fetch_verified()·sha256() 을 가져다 쓴다.
        테스트가 HUB·RANGE_*·RETRY_SECONDS·ROOT·MANIFEST 를 바꿔 로컬 서버로 받는다.
 """
@@ -27,6 +27,8 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from backend.app.config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / 'models' / 'MODEL_MANIFEST.json'   # 모델 폴더별 저장소·revision·파일 크기·SHA256
@@ -170,9 +172,9 @@ def missing(only='all'):
         if only not in ('all', directory):
             continue
         folder = ROOT / 'models' / directory
-        required = ('model.bin', 'config.json', 'tokenizer.json')
-        has_required = all((folder / name).is_file() and (folder / name).stat().st_size for name in required)
-        has_vocabulary = any((folder / name).is_file() for name in ('vocabulary.json', 'vocabulary.txt'))
+        has_required = all((folder / name).is_file() and (folder / name).stat().st_size
+                           for name in REQUIRED_MODEL_FILES)
+        has_vocabulary = any((folder / name).is_file() for name in VOCABULARY_FILES)
         if not (has_required and has_vocabulary):
             absent.append(directory)
     return absent

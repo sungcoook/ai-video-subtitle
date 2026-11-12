@@ -42,6 +42,7 @@ import math
 import re
 from importlib.metadata import version
 
+from .config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
 from .errors import DomainError
 # 테스트가 backend.app.checkpoints.safe_directory·sha256_file 을 patch 하므로 모듈 이름으로 조회한다.
 from .file_safety import atomic_write_bytes, is_link, safe_directory, sha256_file
@@ -57,7 +58,7 @@ AUDIO_FILE = 'audio.npy'          # VAD 로 압축한 음성(float32, 1차원)
 TIME_TOLERANCE = .001             # 시각 비교 허용 오차(초)
 RESET_PROMPT_TEMPERATURE = .5     # 이보다 높은 temperature 로 나온 창 뒤에는 prompt 를 버린다(faster-whisper 와 같은 규칙)
 # identity 에 크기·수정 시각을 넣는 모델 파일. 바뀌면 같은 모델이라도 재개하지 않는다.
-MODEL_FILES = ('model.bin', 'config.json', 'tokenizer.json', 'vocabulary.json', 'vocabulary.txt')
+MODEL_FILES = (*REQUIRED_MODEL_FILES, *VOCABULARY_FILES)
 TEMP_FILE = re.compile(r'[a-f0-9]{32}\.tmp')   # atomic_write_bytes 가 남길 수 있는 임시 파일
 
 CORRUPTED = '체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.'

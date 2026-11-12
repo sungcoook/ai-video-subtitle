@@ -442,8 +442,7 @@ def fallback_title(text, index):
     return first[:20].rstrip() + '...' if len(first) > 20 else first
 
 
-def plan_chapters(words, duration, model, check, *, signal, settings, target_count=None, validate_title=None,
-                  report=None):
+def plan_chapters(words, duration, model, check, *, signal, settings, validate_title=None, report=None):
     """단어 목록 → [{start, end, title, subtitle, summary}] (초 단위, 시간순).
 
     입력: signal - window_signal 결과(None 가능), validate_title(title, start, end) - 제목 검사(실패 시 예외 → 대체 제목)
@@ -465,8 +464,6 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
 
     chunks = split_chunks(words, duration, compressed, signal, settings, fits=plan_fits)
     targets = [target_range(tier, c['end'] - c['start']) for c in chunks]
-    if target_count:
-        targets = _distribute(chunks, max(1, min(target_count, int(duration / 60) or 1)))
 
     # ── 1. PLAN: 청크마다 anchor 인용 ──
     anchor_lists = []
@@ -536,7 +533,7 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
         plans = _refine(plans, chunks, words, caller, settings)
     # ── 4. REBALANCE: 길이 균형 ──
     if len(plans) >= 2:
-        plans = _rebalance(plans, words, signal, duration, settings, target_count)
+        plans = _rebalance(plans, signal, settings)
     # ── 5. 경계가 바뀐 구간만 다시 LABEL (캐시된 구간은 그대로) ──
     plans = labelled([plans[0]['start']] + [p['end'] for p in plans])
     if report is not None:
@@ -545,17 +542,6 @@ def plan_chapters(words, duration, model, check, *, signal, settings, target_cou
                       boundaries=len(bounds) - 1, window_points=len(signal['positions']) if signal else 0,
                       truncated_calls=caller.truncated)
     return plans
-
-
-def _distribute(chunks, target):
-    """사용자 지정 구간 수를 청크 길이에 비례해 배분한다(청크당 최소 1)."""
-    total = sum(c['end'] - c['start'] for c in chunks)
-    counts = [max(1, round((c['end'] - c['start']) / total * target)) for c in chunks]
-    while sum(counts) > target and max(counts) > 1:
-        counts[counts.index(max(counts))] -= 1
-    while sum(counts) < target:
-        counts[max(range(len(chunks)), key=lambda i: chunks[i]['end'] - chunks[i]['start'])] += 1
-    return [(n, n) for n in counts]
 
 
 def _refine(plans, chunks, words, caller, settings):
@@ -586,33 +572,23 @@ def _refine(plans, chunks, words, caller, settings):
     return plans
 
 
-def _rebalance(plans, words, signal, duration, settings, target_count):
+def _rebalance(plans, signal, settings):
     """짧은 구간은 인접 구간과 합치고 긴 구간은 신호가 센 곳에서 나눈다(reference _rebalance_by_duration)."""
-    iterations = settings.rebalance_max_iter
-    if target_count:
-        iterations = max(iterations, abs(len(plans) - target_count) + 2)
-    for _ in range(iterations):
+    for _ in range(settings.rebalance_max_iter):
         if len(plans) < 2:
             break
         lengths = [p['end'] - p['start'] for p in plans]
         avg = statistics.mean(lengths)
-        if target_count and len(plans) == target_count:
-            break
-        if target_count and len(plans) > target_count or not target_count and min(lengths) < avg * settings.rebalance_min_ratio:
+        if min(lengths) < avg * settings.rebalance_min_ratio:
             i = lengths.index(min(lengths))
             j = i - 1 if i > 0 and (i == len(plans) - 1 or lengths[i - 1] <= lengths[i + 1]) else i + 1
             lo, hi = min(i, j), max(i, j)
             plans[lo:hi + 1] = [dict(start=plans[lo]['start'], end=plans[hi]['end'], title='', subtitle=[], summary='')]
             continue
-        if target_count and len(plans) < target_count:
-            i, min_gap, min_abs = lengths.index(max(lengths)), 60.0, 120.0
-        elif not target_count and max(lengths) > avg * settings.rebalance_max_ratio and max(lengths) > settings.rebalance_min_abs_sec:
-            i, min_gap, min_abs = lengths.index(max(lengths)), settings.rebalance_min_gap_sec, settings.rebalance_min_abs_sec
-        else:
+        if max(lengths) <= avg * settings.rebalance_max_ratio or max(lengths) <= settings.rebalance_min_abs_sec:
             break
-        if lengths[i] < min_abs:
-            break
-        cut = _best_boundary_within(signal, plans[i]['start'], plans[i]['end'], [], min_gap)
+        i = lengths.index(max(lengths))
+        cut = _best_boundary_within(signal, plans[i]['start'], plans[i]['end'], [], settings.rebalance_min_gap_sec)
         if cut is None:
             break
         plans[i:i + 1] = [dict(start=plans[i]['start'], end=cut, title='', subtitle=[], summary=''),

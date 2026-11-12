@@ -305,7 +305,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 음성 파일 구분은 등록 이름의 확장자로 한다. `store.public_job`이 `audio_only`를 응답에 싣고(DB 칸 없음), 자막 입힌 MP4는 화면 버튼을 끄고 서버(`store.create_render`)가 409로 막는다. 일괄 MP4 ZIP 계획에서는 이유와 함께 제외해, 렌더 실패로 ZIP 전체가 깨지지 않게 한다.
   - 소리만 든 `.mp4`·`.mov` 등 영상 확장자는 지금처럼 "영상 스트림이 없는 파일입니다."로 거절하고 음성 확장자로 올리도록 안내한다. 같은 확장자로 영상·음성을 함께 받으면 확장자 기준 구분이 깨지기 때문이다. 원시 `.aac`(ADTS)는 받지 않는다.
   - 음성 파일 한계(2026-11-11 실제 Chrome 156 관측): ALAC(Apple 무손실) M4A는 Chrome이 재생하지 못해 재생 불가 안내가 뜬다. 자막 생성·편집·다운로드는 된다. Xing 헤더 없는 VBR MP3는 Chrome도 길이를 짧게 추정해, 재생해 실제 길이를 알기 전에는 추정 길이 뒤 자막으로 바로 이동하지 못한다(57초 이동이 54.45초에 멈춤). 재생용 변환은 하지 않는다. 이 변경 전에 등록된 음성 작업의 길이는 다시 재지 않는다.
-  - 확장자 목록은 등록(`upload_routes.EXTENSIONS`), 형식 확인(`media_probe`), 재생 MIME(`video_routes`), 초기화 소유 확인(`reset_jobs.VIDEO_SUFFIXES`), 파일 선택 창(`index.html` `accept`) 다섯 곳에 있다. `test_media_probe`의 `test_supported_extension_lists_agree`가 다섯 목록이 같은지 검사한다.
+  - 확장자 목록의 출처는 `media_probe.MIME_BY_SUFFIX` 하나다(2026-11-12). 등록(`upload_routes.EXTENSIONS`), 재생 MIME(`video_routes.VIDEO_MIME_TYPES`), 초기화 소유 확인(`reset_jobs.VIDEO_SUFFIXES`)이 거기서 온다. 따로 적는 곳은 `media_probe`의 demuxer·컨테이너 표와 파일 선택 창(`index.html` `accept`)뿐이며, `test_media_probe`의 `test_supported_extension_lists_agree`가 이들이 같은지 검사한다.
   - 한계: Chrome은 WMV(그리고 대부분의 AVI)를 재생하지 못해 검토 화면 영상 칸에 재생 불가 안내가 뜬다. 자막 생성·편집·파형·다운로드는 된다. 브라우저 재생용 변환은 하지 않는다. 자막 입힌 MP4 만들기는 FFmpeg가 WMV를 읽으므로 같은 경로를 쓰지만, 이 PC에 FFmpeg가 없어 WMV로는 확인하지 않았다.
 - **오디오 트랙 검사:**
   - 등록할 때 오디오 트랙이 없으면 거부하고, 여러 파일을 함께 올렸으면 해당 파일만 제외한다.
