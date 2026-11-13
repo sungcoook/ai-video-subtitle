@@ -773,12 +773,15 @@ for (const theme of ['light', 'dark']) {
       await level(4);
       await page.keyboard.press('ArrowRight');
       await level(4);
+      // 시작 전 처리 현황은 슬라이더 값만큼 보인다: 4단계면 문제 생성까지 5줄, 1단계면 2줄.
+      await expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/, /^문제 생성/]);
       await page.keyboard.press('ArrowLeft');
       await level(3);
       await page.keyboard.press('ArrowLeft');
       await level(2);
       await page.keyboard.press('Home');
       await level(1);
+      await expect(stages).toHaveCount(2);
       await page.keyboard.press('ArrowUp');
       await level(2);
       // 손잡이를 끌면 따라오고(끄는 중 표시), 놓으면 가장 가까운 단계로 맞춰진다.

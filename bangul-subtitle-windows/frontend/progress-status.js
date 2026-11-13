@@ -108,7 +108,9 @@
       const summaryPhase = phase.startsWith('summary') || (!skipSummary && phase.startsWith('chapter_titles'));
       if (current?.state === 'completed') index = phase.startsWith('question') ? 4 : summaryPhase ? 3 : 2;
       // 마지막으로 보이는 줄(다음 줄이 숨겨짐)의 연결선을 CSS가 지운다(:has() 없이 고르도록 표시).
-      const hiddenFrom = batch?.subtitles_only ? 2 : skipSummary ? 3 : batch?.make_questions ? Infinity : 4;
+      // 시작 전(새 작업·draft)에는 아직 저장된 범위가 없으므로 생성 범위 슬라이더 값만큼 보인다(4단계면 문제 생성까지).
+      const level = !batch || batch.state === 'draft' ? Number(el('output-stage')?.dataset.value) || 3 : 0;
+      const hiddenFrom = level ? level + 1 : batch?.subtitles_only ? 2 : skipSummary ? 3 : batch?.make_questions ? Infinity : 4;
       const timeKeys = skipSummary ? [...STAGE_TIME_KEYS.slice(0, 2), ['chapter', 'titles']] : STAGE_TIME_KEYS;
       el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
         // 자막만 생성하는 묶음에는 목차 구성부터, 목차까지만 만드는 묶음에는 내용 요약부터, 문제를 만들지 않는 묶음에는 문제 생성 단계가 없다.

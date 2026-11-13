@@ -54,10 +54,13 @@ const STAGE_DRAG_THRESHOLD_PX = 3; // 이보다 덜 움직인 누름은 끌기�
  */
 function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1)) {
   const slider = $('output-stage');
+  const changed = slider.dataset.value !== String(level);
   slider.dataset.value = String(level);
   slider.style.setProperty('--stage-ratio', String(ratio));
   slider.setAttribute('aria-valuenow', String(level));
   slider.setAttribute('aria-valuetext', `${OUTPUT_STAGE_NAMES[level - 1]}까지`);
+  // 시작 전 처리 현황은 슬라이더 값만큼 단계를 보이므로 단계가 바뀌면 다시 그린다.
+  if (changed && (!state.batch || state.batch.state === 'draft') && typeof renderProgress === 'function') renderProgress();
 }
 
 /** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. */
