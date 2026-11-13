@@ -466,6 +466,11 @@ async function init() {
   try {
     state.config = await api('/api/config');
     setConnected(true);
+    // 서버가 디스크의 코드보다 예전 것이면(켜 둔 채 업데이트) 새 화면 기능이 맞지 않는다. 실행기가 한가한 서버는 바꾸지만
+    // 처리 중이던 서버는 그대로 두므로 여기서 알린다. code_version 이 없으면 그 기능 이전의 서버다.
+    if (state.config.restart_required || !('code_version' in state.config)) {
+      toast('서버가 이전 버전으로 실행 중입니다. 처리가 끝난 뒤 서버 종료 후 방울자막을 다시 실행하면 새 기능이 적용됩니다.', true);
+    }
     await refreshHistory();
     let batchId = window.BangulStorage.getItem('subtitle-batch');
     if (!state.batches.some(batch => batch.id === batchId)) batchId = state.batches[0]?.id;

@@ -83,6 +83,8 @@
   background: var(--color-surface-subtle);
 }
 .live-caption { margin-bottom: 10px; font-size: 12px; color: var(--color-muted); }
+.live-waiting { margin-bottom: 6px; font-size: 14px; color: var(--color-muted); }
+.live-transcript.has-text .live-waiting { display: none; }
 .live-lines { font-size: 15px; line-height: 1.8; color: var(--color-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-line { min-height: 1.8em; }
 .live-cursor {

@@ -9,8 +9,11 @@ run_windows.py - 방울자막 Windows 실행기. 서버 프로세스를 띄우�
 실행기의 순서(main):
   1. configure_environment: .state·workspace 폴더, 용어 사전 시드, 오프라인 환경 변수, 모델 경로.
   2. launcher_lock: .state/launcher.lock 을 잡는다. 압축을 푼 폴더 하나에 실행기는 하나만 돈다.
-     못 잡으면 다른 실행기가 서버를 띄우는 중이다. 최대 30초 기다렸다가 그 서버를 Chrome 으로 연다.
+     못 잡으면 다른 실행기가 서버를 띄우는 중이거나 띄워 둔 서버가 돌고 있다. 최대 30초 기다렸다가 그 서버를
+     Chrome 으로 연다. 그 서버가 낡았으면(3번) 종료시키고, 그 실행기가 잠금을 놓으면 잡아서 새로 띄운다.
   3. 이미 떠 있는 방울자막(8000~8020 중 /api/config 가 응답하는 포트)이 있으면 그 주소를 연다. 빈 포트는 묻지 않는다.
+     단 이 폴더의 서버(server.json 의 포트)인데 코드 지문(code_version)이 디스크와 다르면(업데이트 뒤 다시 실행)
+     처리 중이 아닐 때 그 서버를 종료하고 새로 띄운다(replace_stale_app). 처리 중이면 그대로 열고 안내만 남긴다.
   4. 없으면 8000~8020 중 비어 있는 첫 포트로 자식 서버를 띄운다(서버 기록: .state/server.log).
   5. .state/server.json 에 {실행기 pid, 서버 pid, 포트}를 쓴다.
   6. /api/config 가 응답할 때까지 최대 120초 기다린 뒤 Chrome 을 연다.
@@ -53,6 +56,7 @@ HOST = "127.0.0.1"                          # 이 PC 안에서만 접속한다
 PORTS = range(8000, 8021)                   # 8000~8020 중 첫 빈 포트를 쓴다
 STARTUP_TIMEOUT = 120                       # 서버가 /api/config 에 응답할 때까지 기다리는 초
 OTHER_LAUNCHER_TIMEOUT = 30                 # 다른 실행기가 띄우는 서버를 기다리는 초
+REPLACE_TIMEOUT = 45                        # 낡은 서버가 끝나고 그 실행기가 잠금을 놓기까지(stop_server 최대 20초 + 여유)
 DICTIONARY_SEED_MAX_BYTES = 1024 * 1024     # term_dictionary 의 1MiB 제한과 같다
 
 
@@ -196,21 +200,28 @@ def launcher_lock():
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def app_json(port: int, path: str, timeout: float = 0.8, headers: dict | None = None,
+             method: str = "GET") -> object | None:
+    """port 의 path 에 요청해 200·202 JSON 이면 그 값, 아니면 None. 시스템 프록시를 거치지 않는다(ProxyHandler({}))."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(f"http://{HOST}:{port}{path}", headers=headers or {}, method=method)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            if response.status in (200, 202):
+                return json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    return None
+
+
 def app_config(port: int, timeout: float = 0.8) -> dict | None:
     """port 의 /api/config 가 방울자막 응답(capabilities·models 포함)이면 그 dict, 아니면 None.
 
-    시스템 프록시를 거치지 않는다(ProxyHandler({})). 같은 포트의 다른 프로그램과 구별하려고 내용을 본다.
+    같은 포트의 다른 프로그램과 구별하려고 내용을 본다.
     """
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(f"http://{HOST}:{port}/api/config", timeout=timeout) as response:
-            if response.status != 200:
-                return None
-            value = json.loads(response.read().decode("utf-8"))
-            if isinstance(value, dict) and "capabilities" in value and "models" in value:
-                return value
-    except (OSError, ValueError, urllib.error.URLError):
-        pass
+    value = app_json(port, "/api/config", timeout)
+    if isinstance(value, dict) and "capabilities" in value and "models" in value:
+        return value
     return None
 
 
@@ -450,6 +461,68 @@ def wait_until_ready(server: subprocess.Popen, port: int) -> None:
 # 실행 순서
 # ---------------------------------------------------------------------------
 
+def own_server_port() -> int | None:
+    """이 폴더의 실행기가 띄운 서버의 포트(.state/server.json). 없으면 None."""
+    try:
+        return json.loads(SERVER_INFO_PATH.read_text(encoding="utf-8")).get("port")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def stale_app(port: int, config: dict) -> bool:
+    """이 폴더의 서버인데 실행 중인 코드가 디스크와 다른가(지문이 없는 2026-11-13 이전 서버 포함).
+
+    다른 폴더의 서버는 낡았다고 보지 않는다(그 폴더의 작업을 끄지 않는다).
+    """
+    from backend.app.code_version import code_version
+
+    if own_server_port() != port:
+        return False
+    try:
+        return config.get("code_version") != code_version()
+    except OSError:
+        return False
+
+
+def app_busy(port: int, config: dict) -> bool:
+    """처리·생성·다운로드가 진행·대기 중인가. 알 수 없으면 True(끄지 않는다)."""
+    if "busy" in config:
+        return bool(config["busy"])
+    # busy 를 내지 않는 예전 서버: 작업 기록에서 지울 수 없는(진행·대기 중) 묶음이 있으면 처리 중이다.
+    history = app_json(port, "/api/history", timeout=10)
+    if not isinstance(history, dict) or not isinstance(history.get("items"), list):
+        return True
+    return any(not item.get("can_delete", False) for item in history["items"])
+
+
+def replace_stale_app(port: int, config: dict) -> bool:
+    """낡은 서버가 한가하면 화면의 서버 종료와 같은 요청으로 끄고, 응답이 멈출 때까지 기다린다.
+
+    출력: 껐으면 True(호출자가 새로 띄운다). 낡지 않았거나, 처리 중이거나, 끄지 못했으면 False(그대로 연다).
+    왜: 서버를 켠 채 git pull 하고 다시 실행하면 화면 파일만 새것이 되어, 새 화면이 예전 서버와 엇갈렸다
+        (실시간 미리보기 칸만 생기고 커서만 깜빡임, 2026-11-13).
+    """
+    if not stale_app(port, config):
+        return False
+    if app_busy(port, config):
+        write_log("업데이트된 코드가 있지만 처리 중이라 실행 중인 서버를 그대로 엽니다. "
+                  "처리가 끝난 뒤 화면의 '서버 종료' 후 다시 실행하면 새 버전이 적용됩니다.")
+        return False
+    write_log("업데이트된 코드가 있어 실행 중인 예전 서버를 종료하고 새로 시작합니다...")
+    stopping = app_json(port, "/api/server/shutdown", timeout=10, method="POST",
+                        headers={"X-Workspace-Token": str(config.get("token", ""))})
+    if not stopping:
+        write_log("예전 서버를 종료하지 못해 그대로 엽니다. 화면의 '서버 종료' 후 다시 실행해주세요.")
+        return False
+    deadline = time.monotonic() + REPLACE_TIMEOUT
+    while time.monotonic() < deadline:
+        if port_free(port) or app_config(port) is None:
+            return True
+        time.sleep(0.5)
+    write_log("예전 서버가 제때 종료되지 않아 그대로 엽니다.")
+    return False
+
+
 def use_existing_app(port: int) -> int:
     url = f"http://{HOST}:{port}/"
     write_log(f"방울자막 서버가 이미 실행 중입니다: {url}")
@@ -460,7 +533,7 @@ def use_existing_app(port: int) -> int:
 def run_locked() -> int:
     """잠금을 잡은 실행기의 본체: 기존 서버 재사용 또는 새 서버 → 준비 대기 → Chrome → 종료 대기."""
     existing = find_running_app()
-    if existing:
+    if existing and not replace_stale_app(*existing):
         return use_existing_app(existing[0])
 
     port = find_port()
@@ -514,16 +587,30 @@ def main() -> int:
             signal.signal(getattr(signal, name), _interrupt_once)
     configure_environment()
     try:
-        with launcher_lock() as acquired:
-            if acquired:
-                return run_locked()
-        existing = wait_for_existing_app()
-        if existing:
-            return use_existing_app(existing[0])
-        raise RuntimeError(
-            "다른 실행 창이 방울자막을 시작 중이지만 서버가 준비되지 않았습니다. "
-            f"잠시 후 다시 실행하고 {LOG_PATH}를 확인하세요."
-        )
+        replaced_until = None
+        while True:
+            with launcher_lock() as acquired:
+                if acquired:
+                    return run_locked()
+            if replaced_until is None:
+                existing = wait_for_existing_app()
+                if not existing:
+                    raise RuntimeError(
+                        "다른 실행 창이 방울자막을 시작 중이지만 서버가 준비되지 않았습니다. "
+                        f"잠시 후 다시 실행하고 {LOG_PATH}를 확인하세요."
+                    )
+                if not replace_stale_app(*existing):
+                    return use_existing_app(existing[0])
+                replaced_until = time.monotonic() + REPLACE_TIMEOUT
+                continue
+            # 낡은 서버를 껐다: 그 실행기가 정리를 마치고 잠금을 놓기를 기다린다.
+            # 그사이 다른 실행기가 새 서버를 먼저 띄웠으면 그것을 연다.
+            fresh = find_running_app()
+            if fresh and not stale_app(*fresh):
+                return use_existing_app(fresh[0])
+            if time.monotonic() > replaced_until:
+                raise RuntimeError(f"예전 서버의 실행 창이 끝나지 않았습니다. 그 창을 닫고 다시 실행하세요. {LOG_PATH}")
+            time.sleep(0.5)
     except Exception as exc:
         write_log(f"실행 오류: {exc}")
         write_log(f"자세한 서버 기록: {SERVER_LOG_PATH}")

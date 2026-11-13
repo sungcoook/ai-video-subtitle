@@ -48,7 +48,8 @@ from .batch_routes import register_batch_routes
 from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, Settings
 from .dictionary_learning import DictionaryLearning
 from .errors import DomainError
-from .history import register_history_routes
+from .code_version import code_version
+from .history import History, register_history_routes, runtime_busy
 from .instance_lock import instance_lock
 from .korean_review import KoreanReview
 from .store import Store
@@ -290,6 +291,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                                or any(part in ('.', '..') for part in settings.root_path.split('/'))):
         raise ValueError('SUBTITLE_ROOT_PATH must be a safe absolute URL prefix, e.g. /subtitle')
     token = secrets.token_urlsafe(32)
+    started_version = code_version()   # 이 서버가 실행 중인 코드의 지문(code_version.py)
     # 업로드·시작·중지·저장처럼 상태를 바꾸는 요청을 한 줄로 세우는 앱 전체 잠금.
     control = threading.Lock()
     shutdown_requested = threading.Event()
@@ -398,8 +400,22 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
         # 화면이 기능을 켜기 전에 확인하는 서버 기능 표시(1 = 지원).
         capabilities = {'structural_editing': 1, 'subtitle_reflow': 1, 'clip_retry': 1,
                         'batch_stop_restart': 1, 'checkpoint_control': 1, 'batch_reset': 1,
-                        'batch_history': 1, 'server_shutdown': int(shutdown_callback is not None)}
+                        'batch_history': 1, 'server_shutdown': int(shutdown_callback is not None),
+                        'live_preview': 1}
+        # 서버를 켠 뒤 코드가 바뀌었는가(git pull 등). 화면은 다시 실행 안내를, 실행기는 서버 교체를 판단한다.
+        try:
+            restart_required = code_version() != started_version
+        except OSError:
+            restart_required = False
+        # 진행 중 작업이 있는가(History.busy 와 같은 기준). 읽지 못하면 처리 중으로 보아 실행기가 서버를 끄지 않게 한다.
+        try:
+            with app.state.store.connection() as db:
+                busy = bool(History.busy(db, **runtime_busy(app)))
+        except Exception as exc:
+            logging.error('Busy check failed (%s)', describe(exc))
+            busy = True
         return {'token': token, 'capabilities': capabilities,
+                'code_version': started_version, 'restart_required': restart_required, 'busy': busy,
                 'shutdown_requested': shutdown_requested.is_set(),
                 'worker': app.state.worker.health(), 'models': models,
                 'default_model': DEFAULT_MODEL,

@@ -1838,12 +1838,15 @@ for (const theme of ['light', 'dark']) {
       await expect.poll(() => page.locator('.processing-live .processing-mascot img').evaluate(image => image.currentSrc)).toMatch(/bangwooli-typing\.webp/);
       const boxes = await page.evaluate(() => [document.querySelector('.live-transcript'), document.querySelector('.processing-live > .empty-state')].map(item => item.getBoundingClientRect().left));
       expect(boxes[0]).toBeLessThan(boxes[1]);
+      // 첫 글이 오기 전(모델 준비·말소리 없는 앞부분)에는 커서만 남지 않고 안내 문구가 보인다.
+      await expect(page.locator('.live-waiting')).toBeVisible();
       // 묶음 하나가 오면 한 번에 붙지 않고 한 글자씩 적히다가 보낸 글과 같아진다.
       heard.push('방울이가 첫 번째 문장을 듣고 적는 중입니다', '두 번째 문장도 이어서 적어요');
       await send();
       await expect.poll(async () => (await lines()).join('').length).toBeGreaterThan(0);
       const partial = (await lines()).join('');
       expect(partial.length).toBeLessThan(heard.join('').length);
+      await expect(page.locator('.live-waiting')).toBeHidden();
       await expect.poll(lines, {
         timeout: 15000
       }).toEqual(heard);
@@ -1867,6 +1870,20 @@ for (const theme of ['light', 'dark']) {
       const gap = () => page.locator('.live-transcript').evaluate(panel => panel.scrollHeight - panel.scrollTop - panel.clientHeight);
       expect(await page.locator('.live-transcript').evaluate(panel => panel.scrollHeight > panel.clientHeight)).toBe(true);
       expect(await gap()).toBeLessThan(2);
+      // 느린 CPU: 자동 스크롤의 scroll 이벤트가 글이 더 늘어난 뒤에 와도(바닥에서 멀어 보여도) 따라가기를 끄지 않는다.
+      await page.locator('.live-transcript').evaluate(panel => {
+        const pad = document.createElement('div');
+        pad.style.height = '400px';
+        panel.append(pad);
+        panel.dispatchEvent(new Event('scroll'));
+        pad.remove();
+      });
+      heard.push('글이 밀린 뒤 도착한 문장');
+      await send();
+      await expect.poll(lines, {
+        timeout: 15000
+      }).toEqual(heard);
+      expect(await gap()).toBeLessThan(2);
       // 위로 올려 읽는 중이면 새 글이 와도 끌어내리지 않는다.
       await page.locator('.live-transcript').evaluate(panel => {
         panel.scrollTop = 0;
@@ -1874,7 +1891,10 @@ for (const theme of ['light', 'dark']) {
       });
       heard.push('위로 올린 동안 도착한 문장');
       await send();
-      await expect.poll(lines).toEqual(heard);
+      // 앞 묶음과 간격이 길어 타이핑이 느려진 상태다(묶음 간격을 따라감).
+      await expect.poll(lines, {
+        timeout: 15000
+      }).toEqual(heard);
       expect(await page.locator('.live-transcript').evaluate(panel => panel.scrollTop)).toBe(0);
       // 글자는 배경과 다른 색으로 보인다(라이트·다크).
       const colors = await page.locator('.live-lines').evaluate(item => [getComputedStyle(item).color, getComputedStyle(item.closest('.live-transcript')).backgroundColor]);
@@ -1898,6 +1918,42 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('#subtitle-rows .segment').first()).toBeVisible();
       await expect(page.locator('.live-transcript')).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+  test(`server older than the screen files: no live panel and a restart notice (${theme})`, async () => {
+    // 서버를 켠 채 업데이트하면 화면 파일만 새것이 된다. 미리보기 글을 보내지 않는 서버에서 빈 칸(커서만 깜빡임)을
+    // 열지 않고, 다시 실행하라고 알린다(2026-11-13).
+    const {
+      page,
+      errors,
+      context
+    } = await open('review', theme);
+    try {
+      await page.route('**/api/config', async r => {
+        const res = await r.fetch(),
+          c = await res.json();
+        delete c.code_version;
+        delete c.capabilities.live_preview;
+        return r.fulfill({
+          response: res,
+          json: c
+        });
+      });
+      await page.reload();
+      await page.waitForFunction(() => state.batch?.jobs?.length && !state.busy);
+      await expect(page.locator('#toast')).toContainText('서버가 이전 버전으로 실행 중입니다');
+      await page.evaluate(() => {
+        state.source?.close();
+        Object.assign(selectedJob(), {
+          state: 'processing'
+        });
+        renderResult();
+      });
+      await expect(page.locator('#subtitle-rows .processing-mascot')).toBeVisible();
+      await expect(page.locator('.processing-live')).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

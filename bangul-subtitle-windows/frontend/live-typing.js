@@ -40,6 +40,7 @@ window.LiveTyping = (() => {
   function reset(job) {
     if (live?.jobId === job.id) {
       live.lines.replaceChildren();
+      live.panel.classList.remove('has-text');
       Object.assign(live, {seen: 0, pending: '', interval: FIRST_INTERVAL, arrived: 0, budget: 0, cost: 0,
                            started: performance.now()});
       newLine();
@@ -47,17 +48,22 @@ window.LiveTyping = (() => {
     }
     const panel = element('section', 'live-transcript');
     panel.setAttribute('aria-label', '실시간 인식 미리보기');
-    panel.append(element('p', 'live-caption', '인식 중 미리보기 · 완료되면 정리된 자막으로 바뀝니다'));
+    panel.append(element('p', 'live-caption', '인식 중 미리보기 · 완료되면 정리된 자막으로 바뀝니다'),
+                 // 첫 글이 오기 전(모델 준비·음성 분석·말소리 없는 앞부분)에도 고장 난 칸처럼 보이지 않게 한다
+                 element('p', 'live-waiting', '음성을 인식하는 대로 여기에 한 글자씩 적힙니다'));
     const lines = element('div', 'live-lines');
     lines.setAttribute('aria-hidden', 'true');   // 글자마다 화면 읽기기가 읽지 않게 한다. 진행은 처리 현황이 알린다
     const cursor = element('span', 'live-cursor');
     panel.append(lines);
     live = {jobId: job.id, epoch: job.heard_epoch ?? null, seen: 0, panel, lines, cursor, line: null,
-            pending: '', interval: FIRST_INTERVAL, arrived: 0, budget: 0, cost: 0, follow: true, last: 0,
+            pending: '', interval: FIRST_INTERVAL, arrived: 0, budget: 0, cost: 0, follow: true, autoTop: 0, last: 0,
             started: performance.now()};
     newLine();
     panel.addEventListener('scroll', () => {
-      live.follow = panel.scrollHeight - panel.scrollTop - panel.clientHeight < FOLLOW_GAP;
+      // 사용자가 위로 올렸을 때만 따라가기를 끈다. 자동 스크롤의 scroll 이벤트는 다음 프레임에 오므로 그사이 글이
+      // 늘면(느린 CPU에서 밀린 글을 한 번에 붙일 때) 바닥에서 멀어 보여도 사용자가 올린 것이 아니다.
+      const gap = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
+      live.follow = gap < FOLLOW_GAP || (live.follow && panel.scrollTop >= live.autoTop - 1);
     });
   }
 
@@ -69,6 +75,7 @@ window.LiveTyping = (() => {
   }
 
   function write(text) {
+    if (text.trim()) live.panel.classList.add('has-text');
     for (const part of text.split('\n').entries()) {
       if (part[0]) newLine();
       if (part[1]) live.line.firstChild.appendData(part[1]);
@@ -76,7 +83,9 @@ window.LiveTyping = (() => {
   }
 
   function stickToBottom() {
-    if (live.follow) live.panel.scrollTop = live.panel.scrollHeight;
+    if (!live.follow) return;
+    live.panel.scrollTop = live.panel.scrollHeight;
+    live.autoTop = live.panel.scrollTop;
   }
 
   /** 다음 글자 하나를 적는 데 드는 몫. 글자마다 ±30% 흔들고 띄어쓰기·문장부호 뒤에는 조금 더 쉰다. */
@@ -144,6 +153,7 @@ window.LiveTyping = (() => {
     if (live.pending.length > MAX_PENDING) {
       write(live.pending.slice(0, live.pending.length - MAX_PENDING));
       live.pending = live.pending.slice(-MAX_PENDING);
+      stickToBottom();
     }
     if (!live.cost) live.cost = costOf(live.pending[0]);
     schedule();
@@ -153,6 +163,7 @@ window.LiveTyping = (() => {
   function panel(job) {
     feed(job);
     if (!live || live.jobId !== job.id) reset(job);
+    live.autoTop = 0;   // 다시 붙인 칸은 scrollTop 이 0 으로 돌아간다. 그 scroll 이벤트로 따라가기를 끄지 않는다
     requestAnimationFrame(() => { stickToBottom(); schedule(); });
     return live.panel;
   }
