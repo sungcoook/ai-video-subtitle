@@ -13,7 +13,7 @@
 ## 2. 참고 자료 (관측, 2026-10-30)
 
 ### 2.1 AIHub「영상 교육자료 기반 문제 생성 데이터」(dataSetSn=71808)
-공개 페이지를 로그인 없이 읽어 확인한 내용이다. 샘플 JSON은 열어 보지 않았다.
+공개 페이지를 로그인 없이 읽어 확인한 내용이다. 샘플(초등 국어 3영상) 관측과 모델 방안 검토는 [QUESTION_MODEL_OPTIONS_20261113](QUESTION_MODEL_OPTIONS_20261113.md)에 있다. 요점: 영상마다 상·중·하 1문항씩이고, `question_script`는 원문 자막이 아니라 LLM이 다시 쓴 글이며, `fib_info`는 문자열이고 일부 틀린다.
 
 - **구축:** 2024년, 트위그팜(주관)·디피니션. 2025-06-30 v1.1 최종 개방. 전체 87.16GB.
 - **규모:** 초·중 국어·수학·사회·과학 강의 영상 3,900건, 자막 스크립트 3,900건, 문제-정답 12,078건. 영상당 최소 3문항.
@@ -144,7 +144,7 @@
   - `format=aihub`: AIHub 라벨의 `question_answer[]` 필드 이름에 맞춘 투영이다. 같은 도구로 AIHub 검수 문제와 비교하기 위해 둔다.
     - `question`, `answer_1`~`answer_5`, `answer`(정답 보기 번호 1부터 시작하는 배열), `fib_info`(`choose_incorrect`이면 `"true"`), `question_level`, `answer_level`(보기 수로 계산), `question_script`(근거 자막 원문), `audio_start_time`·`audio_end_time`(`H:MM:SS.s`)
     - `video`·`script` 메타데이터 중 앱에 없는 값(학교급, 과목, 학년, 단원)은 비워 두고 채우지 않는다.
-    - AIHub 샘플을 받아 실제 값 형식(시간 표기, `fib_info` 문자열 여부 등)을 확인한 뒤 확정한다.
+    - 샘플 관측(2026-11-13): 시간은 `HH:MM:SS.mmm`, `fib_info`는 `"true"`/`"false"` 문자열이다. `question_script`에는 근거 자막 원문을 넣는다(AIHub 값은 재작성문이라 형식만 맞춘다).
   - `format=txt`: 문제지와 정답지(근거 시간 포함)를 한 파일에 나눠 적는다.
 - 일괄 다운로드에 넣을지는 구현할 때 정한다.
 
