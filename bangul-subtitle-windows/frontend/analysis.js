@@ -72,6 +72,7 @@ window.AnalysisUI = (() => {
     if (document.activeElement?.matches('#subtitle-rows textarea')) editingInput = document.activeElement;
     window.JsonView?.close();
     window.ResultTable?.close();
+    window.QuestionView?.close();
     overview.hidden = false;
     overviewState();
   }
@@ -94,6 +95,7 @@ window.AnalysisUI = (() => {
       closeOverview();
       window.JsonView?.close();
       window.ResultTable?.close();
+      window.QuestionView?.close();
       return;
     }
     if (overview.hidden && !toggle.disabled) toggleOverview();
@@ -468,7 +470,7 @@ window.AnalysisUI = (() => {
   });
 
   /**
-   * 곁 패널에 지금 무엇이 열렸는지 .review-main[data-side]에 적는다('overview'·'json'·'table'·'').
+   * 곁 패널에 지금 무엇이 열렸는지 .review-main[data-side]에 적는다('overview'·'questions'·'json'·'table'·'').
    * 왜: workspace-shell.css가 자막 칸·곁 패널 배치를 이 속성으로 고른다. Chrome 94는 :has()가 든 규칙을 통째로 버린다.
    * 패널을 여닫는 곳(analysis.js·json-view.js·result-table.js)마다 부르지 않고 hidden 변화를 한곳에서 지켜본다.
    */
@@ -476,6 +478,7 @@ window.AnalysisUI = (() => {
     let side = '';
     if (!$('result-table').hidden) side = 'table';
     else if (!$('json-view').hidden) side = 'json';
+    else if (!$('question-view').hidden) side = 'questions';
     else if (!$('analysis-panel').hidden && !$('overview').hidden) side = 'overview';
     reviewMain.dataset.side = side;
   }

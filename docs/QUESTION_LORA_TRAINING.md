@@ -88,7 +88,7 @@
   - 창 길이는 앱 목차 범위(최소 600자)에 맞추고, `max_seq_length`에 들어가게 한다.
   - 창 안에 근거 구간(`audio_start_time`~`audio_end_time`)이 완전히 들어가는 문항만 정답으로 넣는다. 그런 문항이 없는 창은 버린다.
 - **단위:** AIHub 영상 하나를 앱 목차 하나로 보고, 그 영상의 하·중·상 문항을 한 샘플의 정답으로 쓴다. 영상이 `max_seq_length`보다 길면 위 창 방식으로 자른다. 하·중·상이 하나씩 갖춰지지 않은 영상은 학습에서 제외하고 개수를 기록한다.
-- **출력:** 설계 문서 §4의 `{"하","중","상"}` 객체 JSON. 문항 필드는 §5와 같다. `segment_ids`는 근거 시간과 겹치는 자막 id로 계산하고, `quote`는 그 자막 원문에서 만든다. `question_script`는 LLM이 다시 쓴 글이라 쓰지 않는다. `fib_info`가 문제 문장과 어긋나거나 생성 문구가 남은 문항은 뺀다([샘플 관측](QUESTION_MODEL_OPTIONS_20261113.md)). `start_ms`·`end_ms`는 서버가 계산하므로 넣지 않는다.
+- **출력:** 앱의 문제 응답 스키마(`question_generation.SCHEMA`: `{high, mid, low}` 각 질문·보기 5개·정답 번호·유형·근거 줄 번호, ENGINEERING 7.3)와 같은 JSON. 근거 줄 번호는 근거 시간과 겹치는 자막 줄로 계산한다. `question_script`는 LLM이 다시 쓴 글이라 쓰지 않는다. `fib_info`가 문제 문장과 어긋나거나 생성 문구가 남은 문항은 뺀다([샘플 관측](QUESTION_MODEL_OPTIONS_20261113.md)). `start_ms`·`end_ms`는 서버가 계산하므로 넣지 않는다.
 - **지시문:** 앱이 실제로 보낼 system/user 프롬프트와 **글자 하나까지 같은 것**을 쓴다. 프롬프트를 바꾸면 다시 학습한다.
 - **템플릿:** `tokenizer.apply_chat_template(..., enable_thinking=False)`로 만든다. 앱이 non-thinking으로 실행하기 때문이다. Unsloth `train_on_responses_only`로 응답 부분만 손실에 넣는다.
 - **한계:** AIHub 스크립트는 사람이 정제한 자막이고, 앱 입력은 정제 전 STT다. 차이가 크면 표본 영상을 앱 STT로 다시 전사해 입력으로 쓰는 변형을 추가로 검토한다.

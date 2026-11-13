@@ -61,14 +61,16 @@ def km101_clock(ms):
     return f'{hours:02}:{minutes:02}:{seconds:02}'
 
 
-def km101(result, source, summary=None, saved=None):
+def km101(result, source, summary=None, saved=None, questions=None):
     """결과와 고정 입력으로 km101 JSON 을 만든다.
 
     입력: summary - summary_runs 의 현재 결과 dict({'summary', 'tags', ...}) 또는 None
+          questions - question_runs 의 현재 결과 dict({'chapters': [{chapter_id, question_answer}]}) 또는 None
           saved   - 수정 대본(*_correction)을 만들 지금 저장본. None 이면 고정 입력(source)으로 만든다.
                     목차를 만든 뒤 문구만 고친 저장도 최종 JSON 에 들어가야 하기 때문이다.
     출력 local[0] 의 내용(순서는 km101.json 과 같다):
-      contents_text / timeline_text : 목차 제목·소제목·구간 요약과 시작·끝 시각(초)
+      contents_text / timeline_text : 목차 제목·소제목·구간 요약과 시작·끝 시각(초),
+                                      timeline_text[i].question_answer = 그 목차의 AIHub 형식 문항(없으면 [])
       input_key / input_name / tag_text / 대본 4종 / summary / ko2en 3종("")
     """
     if result.get('schema_version') != SCHEMA_VERSION:
@@ -78,13 +80,15 @@ def km101(result, source, summary=None, saved=None):
     saved_srt, saved_full = render_saved_scripts(saved or source)
     whole = str((summary or {}).get('summary', '') or '')
     tags = [str(tag) for tag in (summary or {}).get('tags', []) if str(tag).strip()]
+    asked = {item['chapter_id']: item['question_answer'] for item in (questions or {}).get('chapters', [])}
     contents, timeline = [], []
     for chapter in result['chapters']:
         subtitles = chapter['subtitle'] or [chapter['title']]
         contents.append(dict(main_title=chapter['title'], subtitle=subtitles))
         timeline.append(dict(timeline_start=km101_clock(chapter['start_ms']), timeline_end=km101_clock(chapter['end_ms']),
                              timeline_title=chapter['title'], timeline_subtitle=subtitles,
-                             timeline_summary=chapter['summary']))
+                             timeline_summary=chapter['summary'],
+                             question_answer=asked.get(chapter['id'], [])))
     local = dict(contents_text=contents, timeline_text=timeline, input_key=source.media.job_id,
                  input_name=PurePath(source.media.filename).stem, tag_text=tags,
                  timestamp_script=original_srt, timestamp_script_correction=saved_srt,
@@ -94,11 +98,13 @@ def km101(result, source, summary=None, saved=None):
     return closed(Km101Projection, value).model_dump(mode='json')
 
 
-def current_summary(db, result):
-    """이 목차를 기준으로 완료된 전체 요약 결과(없으면 None). 목차 해시가 같아야 현재 요약이다."""
+def current_summary(db, result, table='summary_runs', revision='summary_revision'):
+    """이 목차를 기준으로 완료된 전체 요약(또는 문제) 결과(없으면 None). 목차 해시가 같아야 현재 결과다."""
     from .summary_context import chapter_digest
-    row = db.execute("""SELECT s.result FROM summary_runs s JOIN analysis_requests r ON r.job_id=s.job_id
-        WHERE r.id=? AND s.state='completed' ORDER BY s.summary_revision DESC LIMIT 1""",
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+        return None
+    row = db.execute(f"""SELECT s.result FROM {table} s JOIN analysis_requests r ON r.job_id=s.job_id
+        WHERE r.id=? AND s.state='completed' ORDER BY s.{revision} DESC LIMIT 1""",
                      (result['request_id'],)).fetchone()
     if row is None:
         return None
@@ -120,4 +126,5 @@ def saved_km101(db, result):
     if row is None:
         fail('SNAPSHOT_INVALID', '분석 기준 입력을 찾을 수 없습니다. 다시 생성해주세요.')
     source = validate_source(row['source_snapshot'])
-    return km101(result, source, current_summary(db, result), capture_source(db, source.media.job_id))
+    return km101(result, source, current_summary(db, result), capture_source(db, source.media.job_id),
+                 current_summary(db, result, 'question_runs', 'question_revision'))

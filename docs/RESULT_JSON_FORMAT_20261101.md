@@ -71,6 +71,7 @@ Java는 모든 DTO에 `@JsonIgnoreProperties(ignoreUnknown=true)`라 두 변종�
 | `timeline_summary` | str | 53~100자 | ANCHOR_LABEL `summary`(150자 요청·300자 절단) | `TIME_LINE_SMY_CTNT`(:415) | **없음**(방울 요약의 목차별 메모는 체크포인트에만 있음, BANGUL 문서 4.3) |
 | `timeline_script` | str | **목표 파일에 없음** | `_extract_segment_srt`(js105 변종에만) | `TIME_LINE_SCRIPT`(:416), 없으면 null | 없음 |
 | `ko2en_timeline_*` | — | **목표 파일에 없음** | ANCHOR_LABEL ko2en 필드(js105 변종에만) | 있음, 없으면 null | 없음 |
+| `question_answer` | list[dict] | **목표 파일에 없음**(방울 추가, 2026-11-13) | — | 모르는 키라 무시(4절, timeline DTO 실코드 미확인) | 생성 범위 `문제 생성`이면 상·중·하 3문항, 아니면 `[]`. 항목은 AIHub `question_answer[]`와 같은 필드·순서: `question_script`(근거 자막 원문), `image_description`(""), `audio_start_time`·`audio_end_time`(`HH:MM:SS.mmm`), `question`, `answer_1`~`answer_5`, `answer`(1부터 세는 정수 배열), `fib_info`("true"/"false"), `answer_level`(5지선다=4), `question_level`(상/중/하). ENGINEERING 7.3 |
 
 ### 3.4 `contents_text[]` 항목
 

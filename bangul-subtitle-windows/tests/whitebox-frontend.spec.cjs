@@ -729,9 +729,9 @@ for (const theme of ['light', 'dark']) {
         bodies = [];
       const level = async value => {
         await expect(slider).toHaveAttribute('aria-valuenow', String(value));
-        await expect(slider).toHaveAttribute('aria-valuetext', ['자막 생성', '목차 구성', '내용 요약'][value - 1] + '까지');
+        await expect(slider).toHaveAttribute('aria-valuetext', ['자막 생성', '목차 구성', '내용 요약', '문제 생성'][value - 1] + '까지');
       };
-      // 손잡이 중심이 그 단계 점 위에 놓였는지(클릭·끌기 뒤 단계에 맞춰졌는지) 본다. 점은 data-stage 1~3이다.
+      // 손잡이 중심이 그 단계 점 위에 놓였는지(클릭·끌기 뒤 단계에 맞춰졌는지) 본다. 점은 data-stage 1~4이다.
       const thumbOnDot = async value => {
         const [a, b] = await Promise.all([thumb.boundingBox(), page.locator(`#output-stage .stage-slider-dot[data-stage="${value}"]`).boundingBox()]);
         expect(Math.abs((a.x + a.width / 2) - (b.x + b.width / 2))).toBeLessThan(1.5);
@@ -757,7 +757,7 @@ for (const theme of ['light', 'dark']) {
         const fill = getComputedStyle(document.querySelector('.stage-slider-fill')).fill;
         const knob = getComputedStyle(document.querySelector('.stage-slider-thumb'));
         return [stops, fill.includes('#stage-slider-gradient'), knob.fill, knob.r];
-      })).toEqual([[['0', blues[0]], ['.5', blues[1]], ['1', blues[2]]], true, 'rgb(255, 255, 255)', '10px']);
+      })).toEqual([[['0', blues[0]], ['.333', blues[1]], ['.667', blues[1]], ['1', blues[2]]], true, 'rgb(255, 255, 255)', '10px']);
       // '생성 범위' 이름은 자막 분할 방식처럼 왼쪽 이름 열에 같은 글자로 있고, 트랙은 그 오른쪽 같은 줄에 있다.
       const row = await page.evaluate(() => {
         const name = document.querySelector('#output-stage-label'), other = document.querySelector('.interval-field legend');
@@ -770,8 +770,10 @@ for (const theme of ['light', 'dark']) {
       // 키보드: End·Home·화살표. 범위 밖으로는 나가지 않는다.
       await expect(slider).toBeFocused();
       await page.keyboard.press('End');
-      await level(3);
+      await level(4);
       await page.keyboard.press('ArrowRight');
+      await level(4);
+      await page.keyboard.press('ArrowLeft');
       await level(3);
       await page.keyboard.press('ArrowLeft');
       await level(2);
@@ -783,7 +785,7 @@ for (const theme of ['light', 'dark']) {
       const knob = await thumb.boundingBox();
       await page.mouse.move(knob.x + knob.width / 2, knob.y + knob.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2, {steps: 5});
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2, {steps: 5});
       await expect(slider).toHaveAttribute('data-dragging', 'true');
       await level(3);
       await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, {steps: 5});
@@ -796,7 +798,7 @@ for (const theme of ['light', 'dark']) {
       // 단계 이름을 눌러도 그 단계로 간다. 고른 단계 이름만 굵게(파랗게) 강조한다.
       await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
       await level(1);
-      expect(await page.evaluate(() => [...document.querySelectorAll('.stage-slider-labels li')].map(li => getComputedStyle(li).fontWeight))).toEqual(['600', '400', '400']);
+      expect(await page.evaluate(() => [...document.querySelectorAll('.stage-slider-labels li')].map(li => getComputedStyle(li).fontWeight))).toEqual(['600', '400', '400', '400']);
       await page.locator('#start').click();
       await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
       expect(bodies[0].output_stage).toBe('subtitles');
@@ -879,15 +881,15 @@ for (const theme of ['light', 'dark']) {
         track = page.locator('#output-stage .stage-slider-track'),
         stages = page.locator('#workflow-stages li:visible'),
         bodies = [];
-      const names = ['자막 생성', '목차 구성', '내용 요약'];
+      const names = ['자막 생성', '목차 구성', '내용 요약', '문제 생성'];
       const level = async value => {
         await expect(slider).toHaveAttribute('aria-valuenow', String(value));
         await expect(slider).toHaveAttribute('aria-valuetext', names[value - 1] + '까지');
       };
-      // 처리 현황에 보이는 단계 이름이 범위와 같은지 본다(1단계 → 2개, 2단계 → 3개, 3단계 → 4개).
-      const shown = value => expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/].slice(0, value + 1));
-      // 서버 응답으로 받은 묶음의 두 열이 그 단계 값이 될 때까지 기다린다.
-      const saved = value => page.waitForFunction(v => !state.busy && state.batch.subtitles_only === Number(v === 1) && state.batch.skip_summary === Number(v === 2), value);
+      // 처리 현황에 보이는 단계 이름이 범위와 같은지 본다(1단계 → 2개, 2단계 → 3개, 3단계 → 4개, 4단계 → 5개).
+      const shown = value => expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/, /^문제 생성/].slice(0, value + 1));
+      // 서버 응답으로 받은 묶음의 세 열이 그 단계 값이 될 때까지 기다린다.
+      const saved = value => page.waitForFunction(v => !state.busy && state.batch.subtitles_only === Number(v === 1) && state.batch.skip_summary === Number(v === 2) && state.batch.make_questions === Number(v === 4), value);
       await page.route('**/api/batches/*/output-stage', r => {
         bodies.push(r.request().postDataJSON().output_stage);
         return r.continue();
@@ -923,13 +925,13 @@ for (const theme of ['light', 'dark']) {
       await expect(slider).toHaveAttribute('aria-disabled', 'false');
       await expect(slider).toHaveAttribute('tabindex', '0');
       await expect(slider).toHaveAttribute('title', '');
-      // 늘리기 2 → 3(트랙 오른쪽 끝 클릭): 저장되고 내용 요약 단계가 생긴다.
+      // 늘리기 2 → 4(트랙 오른쪽 끝 클릭): 저장되고 내용 요약·문제 생성 단계가 생긴다.
       await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
-      await saved(3);
-      await level(3);
-      await shown(3);
-      await toast(page, '생성 범위를 내용 요약까지로 바꿨습니다. 재시작하면');
-      // 줄이기 3 → 1(키보드 Home): 자막 생성만 남는다.
+      await saved(4);
+      await level(4);
+      await shown(4);
+      await toast(page, '생성 범위를 문제 생성까지로 바꿨습니다. 재시작하면');
+      // 줄이기 4 → 1(키보드 Home): 자막 생성만 남는다.
       await expect(slider).toBeFocused();
       await page.keyboard.press('Home');
       await saved(1);
@@ -952,16 +954,19 @@ for (const theme of ['light', 'dark']) {
       await saved(2);
       await level(2);
       await shown(2);
-      expect(bodies).toEqual(['summary', 'subtitles', 'chapters', 'subtitles', 'summary', 'chapters']);
+      expect(bodies).toEqual(['questions', 'subtitles', 'chapters', 'subtitles', 'summary', 'chapters']);
       // 값이 그대로인 조작(같은 단계 클릭, 끝에서 더 미는 키)은 요청하지 않는다.
       await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
       await page.locator('.stage-slider-labels li', {hasText: '내용 요약'}).click();
       await saved(3);
       await page.keyboard.press('End');
+      await saved(4);
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowLeft');
+      await saved(3);
+      await page.keyboard.press('ArrowLeft');
       await saved(2);
-      expect(bodies.slice(6)).toEqual(['summary', 'chapters']);
+      expect(bodies.slice(6)).toEqual(['summary', 'questions', 'summary', 'chapters']);
       // 서버가 거절하면(이미 시작한 단계를 빼는 경우 409) 알림을 띄우고 묶음 값으로 되돌린다.
       await page.route('**/api/batches/*/output-stage', r => r.fulfill({
         status: 409,
@@ -978,7 +983,7 @@ for (const theme of ['light', 'dark']) {
       // 줄인 결과 남은 일이 없어 서버가 묶음을 마치면 그 사실을 알리고 잠근다(응답만 흉내 내며 저장하지 않는다).
       await page.route('**/api/batches/*/output-stage', async r => {
         const batch = await page.evaluate(() => state.batch);
-        return r.fulfill({json: {...batch, state: 'completed', subtitles_only: 1, skip_summary: 0}});
+        return r.fulfill({json: {...batch, state: 'completed', subtitles_only: 1, skip_summary: 0, make_questions: 0}});
       });
       await page.keyboard.press('Home');
       await toast(page, '남은 단계가 없어 작업을 마쳤습니다');
@@ -4408,17 +4413,18 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#elapsed')).toHaveText('앞 작업이 끝나면 시작');
       await expect(page.locator('#workflow-stages li[data-state="active"]')).toHaveCount(0);
       // 4단계 판정(2026-11-01): 음성 추출 → 자막 생성 → 목차 구성 → 내용 요약.
-      await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/]);
+      await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/, /^문제 생성/]);
       // 단계별 소요 시간: 시간·분·초 표기, 내용 요약은 제목+요약 합, 도달하지 않은 단계는 비움.
       await render({ ...base, state: 'running', jobs: [job({ state: 'completed', workflow_state: 'processing', workflow_phase: 'chapter_titles', stage_times: {
         audio: { seconds: 5.9, started: null }, subtitle: { seconds: 3723, started: null }, chapter: { seconds: 125, started: null },
         titles: { seconds: 60, started: null }, summary: { seconds: 30, started: null } } })] });
-      await expect(page.locator('#workflow-stages .stage-time')).toHaveText(['5초', '1시간 2분 3초', '2분 5초', '1분 30초']);
+      await expect(page.locator('#workflow-stages .stage-time')).toHaveText(['5초', '1시간 2분 3초', '2분 5초', '1분 30초', '']);
       await render({ ...base, state: 'running', jobs: [job({ state: 'processing', workflow_state: 'processing', processing_phase: 'audio_analysis', progress: 0, stage_times: {
         audio: { seconds: 2, started: Date.now() / 1000 - 10 }, summary: { seconds: 30, started: null } } })] });
       await expect(page.locator('#workflow-stages .stage-time').first()).toHaveText(/^1[23]초$/);
       await expect(page.locator('#workflow-stages .stage-time').nth(3)).toHaveText('');
-      const stageStates = () => page.locator('#workflow-stages li').evaluateAll(items => items.map(item => item.dataset.state));
+      // 보이는 단계만 센다(문제 생성 줄은 생성 범위가 '문제 생성'인 묶음에서만 보인다).
+      const stageStates = () => page.locator('#workflow-stages li:not([hidden])').evaluateAll(items => items.map(item => item.dataset.state));
       for (const [batchState, over, expected] of [
         ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'model_loading', progress: 0}, ['active', 'waiting', 'waiting', 'waiting']],
         ['running', {state: 'processing', workflow_state: 'processing', processing_phase: 'audio_analysis', progress: 0}, ['active', 'waiting', 'waiting', 'waiting']],
@@ -4433,6 +4439,9 @@ for (const theme of ['light', 'dark']) {
         await render({...base, state: batchState, jobs: [job(over), {...base.jobs[1], state: 'queued'}]});
         expect(await stageStates(), JSON.stringify(over)).toEqual(expected);
       }
+      // 생성 범위가 '문제 생성'이면 다섯 번째 줄이 보이고, 문제 생성 중에는 그 줄이 진행 중이다.
+      await render({...base, state: 'running', make_questions: 1, jobs: [job({state: 'completed', workflow_state: 'processing', workflow_phase: 'question_generation', progress: 1}), {...base.jobs[1], state: 'queued'}]});
+      expect(await stageStates()).toEqual(['done', 'done', 'done', 'done', 'active']);
       // 처리 현황은 영상 목록에서 고른 영상 기준이다(2026-11-02). 다른 영상을 처리 중이어도 고른 완료 영상은 완료로 보인다.
       const pick = (b, id) => page.evaluate(([b, id]) => {
         state.batch = b;
@@ -4618,7 +4627,7 @@ for (const theme of ['light', 'dark']) {
         const noProgress = !section.querySelector('progress, .file-waveform, #current-percent');
         const extra = [];
         for (let i = 0; i < 14; i++) {
-          const item = list.lastElementChild.cloneNode(true);
+          const item = list.firstElementChild.cloneNode(true);   // 마지막 줄(문제 생성)은 숨겨져 있을 수 있다
           list.append(item);
           extra.push(item);
         }

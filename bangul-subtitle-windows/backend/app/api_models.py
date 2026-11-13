@@ -38,7 +38,8 @@ SHA256_HEX_LENGTH = 64
 #   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
 #   interval_seconds: '시간 간격'(time) 분할의 간격(초).
 #   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다.
-#   output_stage: 어디까지 만들지(subtitles=자막만, chapters=자막·목차, summary=요약까지). 화면 슬라이더 값이다.
+#   output_stage: 어디까지 만들지(subtitles=자막만, chapters=자막·목차, summary=요약까지, questions=문제까지).
+#     화면 슬라이더 값이다.
 #     None 이면 옛 화면·호출의 subtitles_only 로 정한다. 둘이 어긋나면 422 다.
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -46,7 +47,7 @@ class StartBody(BaseModel):
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'auto', 'time'] | None = None
     subtitles_only: bool = Field(default=False, strict=True)  # 참이면 자막만 생성하고 목차·요약을 만들지 않는다
-    output_stage: Literal['subtitles', 'chapters', 'summary'] | None = None
+    output_stage: Literal['subtitles', 'chapters', 'summary', 'questions'] | None = None
 
     @model_validator(mode='after')
     def _settle_output_stage(self):
@@ -62,7 +63,7 @@ class StartBody(BaseModel):
 #   output_stage: 일시중지된 묶음의 새 생성 범위(Store.change_output_stage). 옛 subtitles_only 형식은 받지 않는다.
 class OutputStageBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    output_stage: Literal['subtitles', 'chapters', 'summary']
+    output_stage: Literal['subtitles', 'chapters', 'summary', 'questions']
 
 
 # POST /api/batches/{id}/restart, /api/videos/{id}/retry

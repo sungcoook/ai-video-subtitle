@@ -369,7 +369,7 @@ class BatchTests(WorkerFixture):
         self.worker.analyses.recover.return_value = []
         self.worker.analyses.status.return_value = {'status': 'completed'}
         with self.store.connection() as db:
-            for table in ('analysis_requests', 'analysis_runs', 'summary_runs'):
+            for table in ('analysis_requests', 'analysis_runs', 'summary_runs', 'question_runs'):
                 db.execute(f'CREATE TABLE {table} (id TEXT, job_id TEXT, state TEXT)')
             db.execute("INSERT INTO analysis_runs VALUES ('old','a','completed')")
         self.assertTrue(self.worker._finish_video('a', bid))

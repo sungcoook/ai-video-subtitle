@@ -213,7 +213,7 @@ test('blue workspace visual and interaction contracts', async () => {
       check(width + ': download menu remains inside viewport', menu.x >= 0 && menu.x + menu.width <= width + 1 && menu.y >= 0 && menu.y + menu.height <= height + 1);
       await page.keyboard.press('Escape');
       if (width === 1440) {
-        check('video, chapters/summary, table and JSON share the ordered view group', await page.locator('.view-controls button').evaluateAll(elements => elements.map(e => e.id).join(',') === 'player-toggle,overview-toggle,table-toggle,json-toggle'));
+        check('video, chapters/summary, questions, table and JSON share the ordered view group', await page.locator('.view-controls button').evaluateAll(elements => elements.map(e => e.id).join(',') === 'player-toggle,overview-toggle,question-toggle,table-toggle,json-toggle'));
         check('collapsed video consumes no separate header space', !(await page.locator('#review-player').isVisible()));
         await page.locator('#player-toggle').click();
         check('grouped video control expands media', (await page.locator('#review-player').isVisible()) && (await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true');

@@ -338,13 +338,43 @@ def clock_ms(value):
     return ((int(hour) * 60 + int(minute)) * 60 + int(second)) * 1000
 
 
+AihubClock = Annotated[str, Field(pattern=r'^\d{2,}:[0-5]\d:[0-5]\d\.\d{3}$')]  # AIHub 시각. 예: "00:01:07.220"
+
+
+class QuestionAnswerEntry(FrozenContract):
+    """목차의 문항 하나. AIHub「영상 교육자료 기반 문제 생성 데이터」 question_answer[] 항목과 필드·순서·값 형식이 같다.
+
+    answer 는 1부터 세는 정답 번호 배열, fib_info 는 '옳지 않은 것 고르기' 여부 문자열("true"/"false"),
+    answer_level 은 보기 수에 따른 난이도(5지선다 = 4), question_level 은 상·중·하다.
+    question_script 는 근거 자막 원문이고 image_description 은 늘 빈 문자열이다(영상 화면은 분석하지 않는다).
+    """
+    question_script: Nonempty
+    image_description: str
+    audio_start_time: AihubClock
+    audio_end_time: AihubClock
+    question: Nonempty
+    answer_1: Nonempty
+    answer_2: Nonempty
+    answer_3: str
+    answer_4: str
+    answer_5: str
+    answer: Annotated[tuple[Annotated[int, Field(ge=1, le=5)], ...], Field(min_length=1)]
+    fib_info: Literal['true', 'false']
+    answer_level: Annotated[int, Field(ge=1, le=4)]
+    question_level: Literal['상', '중', '하']
+
+
 class TimelineEntry(FrozenContract):
-    """KM101 시간표 항목(timeline_text). 시작 < 끝. 시각은 reference 처럼 초 단위다."""
+    """KM101 시간표 항목(timeline_text). 시작 < 끝. 시각은 reference 처럼 초 단위다.
+
+    question_answer 는 이 목차의 문항(상·중·하 순서)이다. 문제를 만들지 않았거나 낡았으면 빈 목록이다.
+    """
     timeline_start: Clock
     timeline_end: Clock
     timeline_title: Nonempty
     timeline_subtitle: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
     timeline_summary: str
+    question_answer: tuple[QuestionAnswerEntry, ...] = ()
 
     @model_validator(mode='after')
     def positive_range(self):

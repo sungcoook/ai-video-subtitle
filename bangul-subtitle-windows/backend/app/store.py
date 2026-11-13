@@ -127,13 +127,14 @@ class Store:
 
     트랜잭션: connection() 은 요청마다 새 연결을 연다. `with db:` 가 끝나면 커밋, 예외면 롤백한다.
     속성:
-      analysis_registration, summary_registration - 목차·요약 서비스가 넣는 훅.
-        complete() 가 자막을 저장하는 같은 트랜잭션에서 목차·요약 요청(pending)을 남긴다.
+      analysis_registration, summary_registration, question_registration - 목차·요약·문제 서비스가 넣는 훅.
+        complete() 가 자막을 저장하는 같은 트랜잭션에서 목차·요약·문제 요청(pending)을 남긴다.
     """
 
     def __init__(self, path):
         self.analysis_registration = None
         self.summary_registration = None
+        self.question_registration = None
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -464,7 +465,7 @@ class Store:
     # -----------------------------------------------------------------------
 
     def start(self, batch_id, model, interval_seconds=None, model_identity=None, segmentation_mode=None,
-              *, subtitles_only=False, skip_summary=False):
+              *, subtitles_only=False, skip_summary=False, make_questions=False):
         """draft 묶음을 running 으로, 영상들을 queued 로 바꾼다.
 
         다른 묶음이 처리 중이어도 거절하지 않는다(사용자 지시 2026-11-09). 단일 Worker 가 시작한 순서대로
@@ -475,6 +476,7 @@ class Store:
               저장소 이름을 쓰고, 묶음·영상마다 outputs/model_metadata/<ID>.json 에 이력을 남긴다.
               subtitles_only - 참이면 complete() 가 목차·요약 요청을 남기지 않는다.
               skip_summary - 참이면 complete() 가 목차 요청만 남기고 요약 요청은 남기지 않는다.
+              make_questions - 참이면 complete() 가 요약 다음 문제 요청도 남긴다.
         실패: draft 가 아니면 409, 영상이 없으면 400.
         """
         try:
@@ -501,9 +503,9 @@ class Store:
             db.execute("UPDATE jobs SET model=?,interval_seconds=?,segmentation_mode=?,state='queued' "
                        'WHERE batch_id=?', (stored_model, interval_seconds, segmentation_mode, batch_id))
             db.execute("UPDATE batches SET model=?,interval_seconds=?,segmentation_mode=?,subtitles_only=?,"
-                       "skip_summary=?,state='running',queued_at=? WHERE id=?",
+                       "skip_summary=?,make_questions=?,state='running',queued_at=? WHERE id=?",
                        (stored_model, interval_seconds, segmentation_mode, int(subtitles_only), int(skip_summary),
-                        time.time(), batch_id))
+                        int(make_questions), time.time(), batch_id))
 
     def _write_model_metadata(self, db, batch_id, model_identity):
         """묶음과 그 영상마다 모델 이력 JSON 을 쓴다(atomic_write_bytes: 임시 파일에 쓰고 fsync 뒤 바꿔치기).
@@ -599,7 +601,7 @@ class Store:
         """일시중지된(stopped) 묶음의 생성 범위를 바꾼다(늘리기는 언제나, 줄이기는 빠지는 단계를 아무도 시작하지 않았을 때).
 
         호출: POST /api/batches/{id}/output-stage (upload_routes, control 잠금 안)
-        입력: output_stage - 'subtitles' | 'chapters' | 'summary' (output_stage.OUTPUT_STAGE_LEVELS)
+        입력: output_stage - 'subtitles' | 'chapters' | 'summary' | 'questions' (output_stage.OUTPUT_STAGE_LEVELS)
         처리: 한 BEGIN IMMEDIATE 트랜잭션에서 상태 확인 → 줄이기 검사·시작 전 요청 취소 → 늘리기 요청 등록 →
               범위 열 저장 → 남은 일(멈춘 영상·대기 요청)이 없으면 묶음을 끝난 상태로 바꾼다. 실패하면 전부 되돌린다.
         왜 stopped 만: Worker 와 목차·요약 서비스는 stopped 묶음을 실행하지 않는다(_RUNNABLE_JOB·execute 의 claim).
@@ -615,7 +617,8 @@ class Store:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             ensure_batch_visible(db, batch_id)
-            batch = db.execute('SELECT state,subtitles_only,skip_summary FROM batches WHERE id=?', (batch_id,)).fetchone()
+            batch = db.execute('SELECT state,subtitles_only,skip_summary,make_questions FROM batches WHERE id=?',
+                               (batch_id,)).fetchone()
             if batch['state'] != 'stopped':
                 raise DomainError('생성 범위는 일시중지된 작업에서만 바꿀 수 있습니다. 일시중지가 끝난 뒤 다시 시도해주세요.', 409)
             current = level_of(batch)
@@ -629,9 +632,10 @@ class Store:
             cancel_unstarted(db, batch_id, current, target, tables)
             analysis_token = self.analysis_registration() if self.analysis_registration else None
             summary_token = self.summary_registration() if self.summary_registration else None
-            register_added(db, batch_id, current, target, tables, analysis_token, summary_token)
-            db.execute('UPDATE batches SET subtitles_only=?,skip_summary=? WHERE id=?',
-                       (int(target == 1), int(target == 2), batch_id))
+            question_token = self.question_registration() if self.question_registration else None
+            register_added(db, batch_id, current, target, tables, analysis_token, summary_token, question_token)
+            db.execute('UPDATE batches SET subtitles_only=?,skip_summary=?,make_questions=? WHERE id=?',
+                       (int(target == 1), int(target == 2), int(target == 4), batch_id))
             states = [row['state'] for row in db.execute('SELECT state FROM jobs WHERE batch_id=?', (batch_id,))]
             unfinished = PAUSED_JOB_STATES + UNFINISHED_JOB_STATES
             if not any(state in unfinished for state in states) and not self._derived_pending(db, batch_id):
@@ -767,7 +771,7 @@ class Store:
                        'segmentation_timing=?,segmentation_note=? WHERE id=?',
                        (time.time(), timing, note, job_id))
             # ── 5. 목차·요약 요청 등록(자막만 생성하면 둘 다, 목차까지만이면 요약을 건너뜀), 체크포인트 삭제 ──
-            scope = db.execute('SELECT subtitles_only,skip_summary FROM batches WHERE id=?',
+            scope = db.execute('SELECT subtitles_only,skip_summary,make_questions FROM batches WHERE id=?',
                                (job['batch_id'],)).fetchone()
             if self.analysis_registration and not scope['subtitles_only']:
                 from .analysis_requests import register_source
@@ -775,6 +779,9 @@ class Store:
             if self.summary_registration and not scope['subtitles_only'] and not scope['skip_summary']:
                 from .summary_service import register
                 register(db, job_id, self.summary_registration())
+            if self.question_registration and scope['make_questions']:
+                from .question_service import register as register_questions
+                register_questions(db, job_id, self.question_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
 
     def finish_batch(self, batch_id, keep_queued=False):

@@ -118,7 +118,7 @@ for (const [name, width, height, scale] of ENVIRONMENTS) {
         // 테마 전환 색 전환(유한한 애니메이션)이 끝난 뒤 찍는다. 끝나기 전에 찍으면 다른 색이 섞인다.
         await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || !Number.isFinite(animation.effect.getTiming().iterations)));
         for (const dragging of [false, true]) {
-          for (const level of [1, 2, 3]) {
+          for (const level of [1, 2, 3, 4]) {
             // 색만 바꾸고(자리·크기에는 손대지 않음) 전환을 끈다. CSP는 CSSOM으로 바꾼 style을 막지 않는다.
             const layout = await page.evaluate(([value, drag]) => {
               const slider = document.querySelector('#output-stage');
@@ -155,7 +155,7 @@ for (const [name, width, height, scale] of ENVIRONMENTS) {
             expect(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(getComputedStyle(document.querySelector('.stage-slider-thumb')).transform)))))).toBe(dragging ? 'matrix(1.2, 0, 0, 1.2, 0, 0)' : 'none');
             // 레이아웃 좌표: 세로 가운데, 가로 단계 자리.
             const edge = layout.track.height / 2;
-            const expectX = layout.track.x + edge + (level - 1) / 2 * (layout.track.width - edge * 2);
+            const expectX = layout.track.x + edge + (level - 1) / 3 * (layout.track.width - edge * 2);
             expect(Math.abs(layout.thumb.cy - (layout.track.y + edge)), `${theme} level ${level} drag ${dragging}: layout vertical`).toBeLessThan(.01);
             expect(Math.abs(layout.thumb.cx - expectX), `${theme} level ${level} drag ${dragging}: layout horizontal`).toBeLessThan(.01);
             // 그려진 픽셀: 트랙 바깥 4px까지(그 둘레는 검은 바탕) 잘라 찍는다.
@@ -167,7 +167,7 @@ for (const [name, width, height, scale] of ENVIRONMENTS) {
             expect(shot.foreign, `${theme} level ${level} drag ${dragging}: only measuring colours in the shot`).toBe(0);
             const trackCenterY = shot.trackTop + shot.trackHeight / 2;
             const drawnEdge = shot.trackHeight / 2;
-            const drawnExpectX = shot.trackLeft + drawnEdge + (level - 1) / 2 * (shot.trackWidth - drawnEdge * 2);
+            const drawnExpectX = shot.trackLeft + drawnEdge + (level - 1) / 3 * (shot.trackWidth - drawnEdge * 2);
             const dy = shot.thumbY - trackCenterY;
             const dx = shot.thumbX - drawnExpectX;
             report.push(`${theme} L${level}${dragging ? ' drag' : ''}: dx ${dx.toFixed(3)} dy ${dy.toFixed(3)} track ${shot.trackWidth.toFixed(2)}x${shot.trackHeight.toFixed(2)} thumb⌀ ${(2 * Math.sqrt(shot.thumbArea / Math.PI)).toFixed(2)}`);

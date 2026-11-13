@@ -62,6 +62,7 @@ from .states import DERIVED_PENDING_STATES, DERIVED_TABLES
 JOB_BATCH = 'batch'               # 묶음(여러 영상) 처리
 JOB_ANALYSIS = 'analysis'         # 목차 생성 요청 하나
 JOB_SUMMARY = 'summary'           # 전체 요약 요청 하나
+JOB_QUESTION = 'question'         # 문제 생성 요청 하나
 JOB_CLIP_RETRY = 'clip_retry'     # 구간 다시 인식 요청 하나
 JOB_RENDER = 'render'             # 자막 입힌 MP4 렌더 하나
 
@@ -124,6 +125,7 @@ class Worker:
         self.queue = queue.Queue()
         self.analyses = None
         self.summaries = None
+        self.questions = None
         self.clip_retries = None
         self.stop_event = threading.Event()
         self.thread = None
@@ -234,7 +236,8 @@ class Worker:
         try:
             if batch.get('storage_error'):
                 raise OSError('Snapshot unavailable')
-            result = snapshot(self.store, {**batch, 'jobs': jobs}, self.analyses, self.summaries)
+            result = snapshot(self.store, {**batch, 'jobs': jobs}, self.analyses, self.summaries,
+                              self.questions)
         except Exception as exc:
             logging.error('Workflow progress read failed (%s)', describe(exc))
             unavailable = [{**job, 'workflow_state': 'unavailable', 'workflow_phase': 'workflow_unavailable'}
@@ -274,6 +277,8 @@ class Worker:
     def close(self):
         """서버 종료(lifespan)에서 부른다. 텍스트 모델·FFmpeg 를 닫고 스레드가 끝날 때까지 기다린다."""
         self.stop()
+        if self.questions:
+            self.questions.close()
         if self.summaries:
             self.summaries.close()
         if self.analyses:
@@ -298,6 +303,10 @@ class Worker:
         self.ensure_available()
         self.queue.put((JOB_SUMMARY, run_id))
 
+    def submit_question(self, run_id):
+        self.ensure_available()
+        self.queue.put((JOB_QUESTION, run_id))
+
     def submit_clip_retry(self, run_id):
         self.ensure_available()
         self.queue.put((JOB_CLIP_RETRY, run_id))
@@ -318,7 +327,7 @@ class Worker:
         주의: 닫기에 실패하면 메모리 상태를 믿을 수 없으므로 fault 로 새 추론을 막고 503 을 던진다.
         """
         seen = set()
-        for service in (self.analyses, self.summaries):
+        for service in (self.analyses, self.summaries, self.questions):
             if service and service.model is not keep and id(service.model) not in seen:
                 seen.add(id(service.model))
                 try:
@@ -471,8 +480,8 @@ class Worker:
     def _dispatch(self, item):
         """큐 항목 종류별 실행. 각 종류에 맞게 모델을 먼저 정리한 뒤 실행한다."""
         kind = item[0]
-        if kind in (JOB_ANALYSIS, JOB_SUMMARY):
-            service = self.analyses if kind == JOB_ANALYSIS else self.summaries
+        if kind in (JOB_ANALYSIS, JOB_SUMMARY, JOB_QUESTION):
+            service = {JOB_ANALYSIS: self.analyses, JOB_SUMMARY: self.summaries, JOB_QUESTION: self.questions}[kind]
             self.prepare_text_model(service)
             service.execute(item[1])
             # 큐로 들어온 단독 실행 중에 일시중지됐으면 그 묶음을 처리하는 루프가 없으므로 여기서 stopped 로 확정한다.
@@ -508,6 +517,8 @@ class Worker:
             self.analyses.recover()
             if self.summaries:
                 self.summaries.recover()
+            if self.questions:
+                self.questions.recover()
         except Exception as exc:
             logging.error('Analysis request scan failed (%s)', describe(exc))
 
@@ -548,6 +559,8 @@ class Worker:
             self.analyses.storage_failed(target)
         elif kind == JOB_SUMMARY:
             self.summaries.storage_failed(target, cause=cause, recovery_attempt=recovery_attempt)
+        elif kind == JOB_QUESTION:
+            self.questions.storage_failed(target, cause=cause, recovery_attempt=recovery_attempt)
         elif kind == JOB_BATCH:
             if self.inline_operation:
                 self._recover_operation(self.inline_operation, cause=cause,
@@ -646,7 +659,7 @@ class Worker:
             return bool(row and row['state'] == 'running')
 
     def _finish_video(self, job_id, batch_id):
-        """STT 가 끝난 영상의 목차·요약 단계를 이 스레드에서 바로 실행한다.
+        """STT 가 끝난 영상의 목차·요약·문제 단계를 이 스레드에서 바로 실행한다.
 
         왜 큐에 넣지 않는가: 이 Worker 가 자기 큐를 기다리면 지금 실행 중인 batch 항목이 끝나지 않아
             교착된다. 그래서 recover(enqueue=False) 로 요청 ID 만 받아 그 자리에서 execute 한다.
@@ -655,13 +668,13 @@ class Worker:
         """
         if self._derived_done(job_id):
             return True
-        for service in (self.analyses, self.summaries):
+        for service in (self.analyses, self.summaries, self.questions):
             if not service or self.stop_event.is_set():
                 continue
             # 일시중지는 지금 네이티브 단계가 끝나기를 기다린 뒤, 시작 전 단계와 뒤 영상을 그대로 둔다.
             if not self._batch_running(batch_id):
                 return True
-            kind = JOB_ANALYSIS if service is self.analyses else JOB_SUMMARY
+            kind = {id(self.analyses): JOB_ANALYSIS, id(self.summaries): JOB_SUMMARY}.get(id(service), JOB_QUESTION)
             for run_id in service.recover(job_id, enqueue=False) or []:
                 self.inline_operation = (kind, run_id)
                 self.prepare_text_model(service)

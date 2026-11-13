@@ -177,13 +177,14 @@ def register_upload_routes(app, *, settings, control, model_factory):
             app.state.store.start(batch_id, body.model, body.interval_seconds,
                                   settings.model_identity(body.model), _segmentation_mode(body),
                                   subtitles_only=body.output_stage == 'subtitles',
-                                  skip_summary=body.output_stage == 'chapters')
+                                  skip_summary=body.output_stage == 'chapters',
+                                  make_questions=body.output_stage == 'questions')
             app.state.worker.submit_batch(batch_id)
         return app.state.store.batch(batch_id)
 
     @app.post('/api/batches/{batch_id}/output-stage')
     def change_output_stage(batch_id: str, body: OutputStageBody):
-        """일시중지된 묶음의 생성 범위(자막 생성·목차 구성·내용 요약)를 바꾼다(Store.change_output_stage).
+        """일시중지된 묶음의 생성 범위(자막 생성·목차 구성·내용 요약·문제 생성)를 바꾼다(Store.change_output_stage).
 
         출력: 묶음 상세 → 화면 처리 현황의 단계 수·전체 요약 칸·목차 메뉴가 새 범위로 바뀐다.
               늘린 단계는 재시작하면 처리된다(stopped 묶음은 Worker 가 실행하지 않는다).
@@ -202,6 +203,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
             if app.state.store.request_stop(batch_id):
                 app.state.analyses.pause(batch_id)
                 app.state.summaries.pause(batch_id)
+                if getattr(app.state, 'questions', None):
+                    app.state.questions.pause(batch_id)
         return app.state.worker.progress_snapshot(app.state.store.batch(batch_id))
 
     # -----------------------------------------------------------------------

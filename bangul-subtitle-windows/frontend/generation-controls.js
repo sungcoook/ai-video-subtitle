@@ -41,14 +41,14 @@ function updateModelControls(draft) {
   }
 }
 
-// ─── 생성 범위(3단계 슬라이더 #output-stage) ───
+// ─── 생성 범위(4단계 슬라이더 #output-stage) ───
 
-const OUTPUT_STAGES = ['subtitles', 'chapters', 'summary']; // 1·2·3단계가 서버 StartBody.output_stage 로 가는 값
-const OUTPUT_STAGE_NAMES = ['자막 생성', '목차 구성', '내용 요약']; // 처리 현황(#workflow-stages)의 단계 이름과 같다
+const OUTPUT_STAGES = ['subtitles', 'chapters', 'summary', 'questions']; // 1~4단계가 서버 StartBody.output_stage 로 가는 값
+const OUTPUT_STAGE_NAMES = ['자막 생성', '목차 구성', '내용 요약', '문제 생성']; // 처리 현황(#workflow-stages)의 단계 이름과 같다
 const STAGE_DRAG_THRESHOLD_PX = 3; // 이보다 덜 움직인 누름은 끌기가 아니라 클릭으로 본다(경험적 값)
 
 /**
- * 슬라이더를 level(1~3) 단계에 둔다.
+ * 슬라이더를 level(1~4) 단계에 둔다.
  * 입력: ratio - 손잡이 위치(0~1). 끄는 중에만 주고, 생략하면 단계 자리에 맞춘다(CSS가 탄성 있게 옮긴다).
  * 주의: 끄는 중에도 data-value·aria 값은 가장 가까운 단계로 바꿔 단계 이름 강조가 손잡이를 따라간다.
  */
@@ -60,14 +60,15 @@ function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1))
   slider.setAttribute('aria-valuetext', `${OUTPUT_STAGE_NAMES[level - 1]}까지`);
 }
 
-/** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary'. */
+/** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. */
 function outputStage() {
   return OUTPUT_STAGES[Number($('output-stage').dataset.value) - 1];
 }
 
-/** 묶음에 저장된 범위(subtitles_only·skip_summary)를 슬라이더 단계(1~3)로 바꾼다. 묶음이 없으면 3(요약까지). */
+/** 묶음에 저장된 범위(subtitles_only·skip_summary·make_questions)를 슬라이더 단계(1~4)로 바꾼다. 묶음이 없으면 3(요약까지). */
 function batchOutputLevel(batch) {
   if (batch?.subtitles_only) return 1;
+  if (batch?.make_questions) return 4;
   return batch?.skip_summary ? 2 : 3;
 }
 

@@ -52,7 +52,7 @@ from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
 from .history import ensure_batch_visible
 from .json_text import canonical_json
 from .media_probe import MIME_BY_SUFFIX
-from .output_stage import SUBTITLES_LEVEL, SUMMARY_LEVEL, cancel_unstarted
+from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted
 from .states import BUSY_JOB_STATES
 from .upload_storage import validate_upload_name
 
@@ -435,10 +435,15 @@ def _reject_active_runs(db, batch_id, renders=()):
                             "WHERE j.batch_id=? AND s.state='running'", (batch_id,)).fetchone()
         if active:
             raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
+    if _table_exists(db, 'question_runs'):
+        active = db.execute("SELECT 1 FROM question_runs q JOIN jobs j ON j.id=q.job_id "
+                            "WHERE j.batch_id=? AND q.state='running'", (batch_id,)).fetchone()
+        if active:
+            raise DomainError('문제 생성을 일시중지하고 정리가 끝난 뒤 초기화해주세요.', 409)
 
 
 def _cancel_waiting_runs(db, batch_id):
-    """묶음의 시작 전 목차·요약 요청(pending·queued)을 cancelled 로 바꾼다.
+    """묶음의 시작 전 목차·요약·문제 요청(pending·queued)을 cancelled 로 바꾼다.
 
     호출: reset(intent 를 쓰는 같은 BEGIN IMMEDIATE 트랜잭션 안)
     왜: Worker 큐에 이미 들어간 queued 실행은 묶음 상태를 보지 않고 claim 한다. 파일을 옮기는 동안
@@ -446,7 +451,7 @@ def _cancel_waiting_runs(db, batch_id):
     방법: 생성 범위를 '자막만'으로 줄일 때와 같은 취소다(output_stage.cancel_unstarted 하나로 한다).
     """
     tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    cancel_unstarted(db, batch_id, SUMMARY_LEVEL, SUBTITLES_LEVEL, tables)
+    cancel_unstarted(db, batch_id, QUESTION_LEVEL, SUBTITLES_LEVEL, tables)
 
 
 def _rename_retrying(source, target):

@@ -340,6 +340,7 @@ function connectEvents() {
     if (oldState !== state.batch.state || oldWaiting !== state.batch.waiting_turn) refreshHistory().catch(() => {});
     // 열려 있는 JSON·표 패널이 목차·요약 완료를 따라가게 한다(상태 키가 같으면 아무것도 받지 않는다).
     window.JsonView?.sync();
+    window.QuestionView?.sync();
     window.ResultTable?.sync();
   };
   source.onerror = () => {

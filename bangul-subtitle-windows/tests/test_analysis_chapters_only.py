@@ -18,7 +18,8 @@ KM101_TOP = ['tag_all_text', 'summary_all_text', 'error_message', 'local']
 KM101_LOCAL = ['contents_text', 'timeline_text', 'input_key', 'input_name', 'tag_text', 'timestamp_script',
                'timestamp_script_correction', 'full_script', 'full_script_correction', 'summary',
                'ko2en_timestamp_script', 'ko2en_full_script', 'ko2en_summary']
-KM101_TIMELINE = ['timeline_start', 'timeline_end', 'timeline_title', 'timeline_subtitle', 'timeline_summary']
+KM101_TIMELINE = ['timeline_start', 'timeline_end', 'timeline_title', 'timeline_subtitle', 'timeline_summary',
+                  'question_answer']
 
 
 class ChaptersOnlyTests(unittest.TestCase):

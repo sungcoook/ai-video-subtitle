@@ -204,6 +204,7 @@ function renderResult() {
   updateControls();
   window.AnalysisUI?.rendered();
   window.JsonView?.sync();
+  window.QuestionView?.sync();
   window.ResultTable?.sync();
   body.scrollTop = scroll;
   ReviewPlayer.rendered();

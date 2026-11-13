@@ -135,7 +135,7 @@ def build_services(app, settings, worker, *, model_factory, analysis_factory, su
 
     호출: lifespan (Store·ResetJobs·Worker 를 만든 직후, Worker 시작 전)
     입력: *_factory - 테스트가 넘기는 가짜 모델 생성기. None 이면 실제 llama.cpp 모델을 쓴다.
-    출력: app.state.clip_retries·waveforms·analyses·summaries (Worker 에도 같은 객체를 연결)
+    출력: app.state.clip_retries·waveforms·analyses·summaries·questions (Worker 에도 같은 객체를 연결)
 
     텍스트 모델 공유 규칙:
       - 목차·요약 생성기를 둘 다 주지 않았으면(실제 실행) 하나의 LlamaTextModel 을 함께 쓴다.
@@ -186,6 +186,12 @@ def build_services(app, settings, worker, *, model_factory, analysis_factory, su
     app.state.summaries = worker.summaries = Summaries(
         store, worker, summary_model, auto_enabled=summary_auto,
         diagnostic_path=settings.summary_error_log)
+
+    # ── 문제(요약과 같은 Qwen 을 그대로 쓴다. 생성 범위가 '문제 생성'인 묶음만 요청을 남긴다) ──
+    from .question_service import Questions
+    app.state.questions = worker.questions = Questions(
+        store, worker, summary_model, auto_enabled=summary_auto,
+        diagnostic_path=settings.summary_error_log.with_name('question-errors.jsonl'))
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +355,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 worker.start()
                 app.state.analyses.recover()
                 worker.summaries.recover()
+                worker.questions.recover()
                 downloads = BatchDownloads(store, settings, worker)
                 app.state.batch_downloads = downloads
                 resetter.downloads = downloads

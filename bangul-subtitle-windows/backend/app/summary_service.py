@@ -53,12 +53,12 @@ ACTIVE_STATES = DERIVED_PENDING_STATES
 UNLOGGED_MESSAGE_CODES = ('UNSUPPORTED_CONDITION', 'SUMMARY_CHAPTER_OMITTED')
 ERROR_MESSAGE_LOG_CHARS = 240
 
-_INSERT_RUN = """INSERT INTO summary_runs(id,job_id,summary_revision,source_revision,snapshot_hash,
+_INSERT_RUN = """INSERT INTO {table}(id,job_id,{revision},source_revision,snapshot_hash,
     source_snapshot,config_fingerprint,chapter_snapshot,state,phase,created)
     VALUES (?,?,?,?,?,?,?,?,'pending','waiting_worker',?)"""
 
 
-def register(db, job_id, token):
+def register(db, job_id, token, table='summary_runs', revision='summary_revision'):
     """지금 저장된 자막으로 pending 요약 행을 하나 만들고 그 ID 를 돌려준다.
 
     호출: Store.complete (STT 결과를 저장하는 BEGIN IMMEDIATE 트랜잭션 안), Summaries.request
@@ -72,10 +72,11 @@ def register(db, job_id, token):
     except (DomainError, SourceContractError):
         chapters = None
     run_id = uuid.uuid4().hex
-    revision = db.execute('SELECT coalesce(max(summary_revision),0)+1 FROM summary_runs WHERE job_id=?',
-                          (job_id,)).fetchone()[0]
-    db.execute(_INSERT_RUN, (run_id, job_id, revision, source.source_revision, snapshot_hash(source),
-                             source.model_dump_json(), token, chapters, time.time()))
+    number = db.execute(f'SELECT coalesce(max({revision}),0)+1 FROM {table} WHERE job_id=?',
+                        (job_id,)).fetchone()[0]
+    db.execute(_INSERT_RUN.format(table=table, revision=revision),
+               (run_id, job_id, number, source.source_revision, snapshot_hash(source),
+                source.model_dump_json(), token, chapters, time.time()))
     return run_id
 
 
@@ -88,47 +89,56 @@ class Summaries(RunService):
         잠금·취소 신호·큐 알림 상태(lock·events·active·notified·paused·stopping)는 RunService 설명 참고.
     """
 
+    # 문제 서비스(question_service.Questions)가 같은 흐름을 표 이름·생성 함수만 바꿔 쓴다.
     RUN_TABLE = 'summary_runs'
+    REVISION = 'summary_revision'
+    KIND = 'summary'          # 인덱스 이름·단계 시간·진단 이벤트 접두
+    LABEL = '전체 요약'       # 화면·오류 문구
+    STAGE = 'summary'         # stage_times 단계 이름
+    GENERATE = staticmethod(generate)
+    FINGERPRINT = staticmethod(fingerprint)
+    PIPELINE = PIPELINE
 
     def __init__(self, store, worker, model, *, auto_enabled, diagnostic_path=None):
         self.store, self.worker, self.model = store, worker, model
         self.diagnostic_log = ErrorLog(diagnostic_path) if diagnostic_path else None
         self._init_runs()
         with store.connection() as db:
-            db.executescript("""CREATE TABLE IF NOT EXISTS summary_runs (
+            db.executescript(f"""CREATE TABLE IF NOT EXISTS {self.RUN_TABLE} (
                 id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-                summary_revision INTEGER NOT NULL, source_revision INTEGER NOT NULL,
+                {self.REVISION} INTEGER NOT NULL, source_revision INTEGER NOT NULL,
                 snapshot_hash TEXT NOT NULL, source_snapshot TEXT NOT NULL, config_fingerprint TEXT NOT NULL,
                 state TEXT NOT NULL, phase TEXT NOT NULL, blocked_reason TEXT,
-                checkpoint TEXT NOT NULL DEFAULT '{}', result TEXT, error TEXT, error_code TEXT,
-                created REAL NOT NULL, finished REAL, UNIQUE(job_id,summary_revision));
-                CREATE INDEX IF NOT EXISTS summary_pending ON summary_runs(state,created);
-                CREATE UNIQUE INDEX IF NOT EXISTS summary_active_video ON summary_runs(job_id)
+                checkpoint TEXT NOT NULL DEFAULT '{{}}', result TEXT, error TEXT, error_code TEXT,
+                created REAL NOT NULL, finished REAL, UNIQUE(job_id,{self.REVISION}));
+                CREATE INDEX IF NOT EXISTS {self.KIND}_pending ON {self.RUN_TABLE}(state,created);
+                CREATE UNIQUE INDEX IF NOT EXISTS {self.KIND}_active_video ON {self.RUN_TABLE}(job_id)
                     WHERE state IN ('pending','queued','running');""")
             # 추가 전용 마이그레이션: 예전 DB에 없던 열만 더한다.
-            columns = {row['name'] for row in db.execute('PRAGMA table_info(summary_runs)')}
+            columns = {row['name'] for row in db.execute(f'PRAGMA table_info({self.RUN_TABLE})')}
             for name, definition in (('chapter_snapshot', 'TEXT'), ('progress', "TEXT NOT NULL DEFAULT '{}'")):
                 if name not in columns:
-                    db.execute(f'ALTER TABLE summary_runs ADD COLUMN {name} {definition}')
+                    db.execute(f'ALTER TABLE {self.RUN_TABLE} ADD COLUMN {name} {definition}')
             db.execute('BEGIN IMMEDIATE')
             # 서버가 실행 도중 꺼졌다면 그 실행은 다시 대기열로 돌린다.
-            db.execute("UPDATE summary_runs SET state='queued',phase='waiting_worker' WHERE state='running'")
+            db.execute(f"UPDATE {self.RUN_TABLE} SET state='queued',phase='waiting_worker' WHERE state='running'")
             # 아직 시작하지 않은 요청만 현재 설정으로 갈아 끼운다. 고정 입력과 옛 행은 남기고,
             # 다른 모델·프롬프트의 체크포인트는 재사용하지 않는다(새 행의 checkpoint 는 비어 있다).
-            token = fingerprint(model)
-            old = db.execute("SELECT * FROM summary_runs WHERE state IN ('pending','queued') "
+            token = self.FINGERPRINT(model)
+            old = db.execute(f"SELECT * FROM {self.RUN_TABLE} WHERE state IN ('pending','queued') "
                              "AND config_fingerprint<>?", (token,)).fetchall()
             for row in old:
-                db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',finished=? WHERE id=?",
+                db.execute(f"UPDATE {self.RUN_TABLE} SET state='cancelled',phase='cancelled',finished=? WHERE id=?",
                            (time.time(), row['id']))
-                revision = db.execute('SELECT max(summary_revision)+1 FROM summary_runs WHERE job_id=?',
+                revision = db.execute(f'SELECT max({self.REVISION})+1 FROM {self.RUN_TABLE} WHERE job_id=?',
                                       (row['job_id'],)).fetchone()[0]
-                db.execute(_INSERT_RUN, (uuid.uuid4().hex, row['job_id'], revision, row['source_revision'],
-                                         row['snapshot_hash'], row['source_snapshot'], token,
-                                         row['chapter_snapshot'], time.time()))
+                db.execute(_INSERT_RUN.format(table=self.RUN_TABLE, revision=self.REVISION),
+                           (uuid.uuid4().hex, row['job_id'], revision, row['source_revision'],
+                            row['snapshot_hash'], row['source_snapshot'], token,
+                            row['chapter_snapshot'], time.time()))
         if auto_enabled:
             # Store.complete 가 STT 결과를 저장하는 트랜잭션 안에서 이 지문으로 요약 요청을 남긴다.
-            store.summary_registration = lambda: fingerprint(model)
+            self._install_registration(store, lambda: self.FINGERPRINT(model))
 
     # ---------------------------------------------------------------------------
     # 조회
@@ -142,16 +152,16 @@ class Summaries(RunService):
         available: 저장된 요약이 지금 자막·설정·목차와 모두 맞을 때만 True → result 를 함께 준다
         freshness: current | stale(낡은 요약이 있거나 옛 자막용 요청) | none
         """
-        token = fingerprint(self.model)
+        token = self.FINGERPRINT(self.model)
         with self.store.connection() as db:
             db.execute('BEGIN')
             job = db.execute('SELECT revision FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job:
                 raise DomainError('영상을 찾을 수 없습니다.', 404)
-            latest = db.execute('SELECT * FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1',
+            latest = db.execute(f'SELECT * FROM {self.RUN_TABLE} WHERE job_id=? ORDER BY {self.REVISION} DESC LIMIT 1',
                                 (job_id,)).fetchone()
-            saved = db.execute("SELECT * FROM summary_runs WHERE job_id=? AND state='completed' "
-                               "ORDER BY summary_revision DESC LIMIT 1", (job_id,)).fetchone()
+            saved = db.execute(f"SELECT * FROM {self.RUN_TABLE} WHERE job_id=? AND state='completed' "
+                               f"ORDER BY {self.REVISION} DESC LIMIT 1", (job_id,)).fetchone()
             ready = self.saved_is_current(db, job_id, job, saved, token)
 
             # ── 화면 상태 ──
@@ -174,7 +184,7 @@ class Summaries(RunService):
             visible = latest and not outdated
             return dict(
                 status='queued' if status == 'pending' else status,
-                pipeline=PIPELINE, model=self.model.identity,
+                pipeline=self.PIPELINE, model=self.model.identity,
                 request_config_current=bool(latest and latest['config_fingerprint'] == token),
                 available=ready, source_revision=job['revision'],
                 requested_source_revision=latest['source_revision'] if latest else None,
@@ -223,31 +233,31 @@ class Summaries(RunService):
                 source = capture_source(db, job_id)
             except SourceContractError as exc:
                 raise DomainError(str(exc), exc.status) from None
-            digest, token = snapshot_hash(source), fingerprint(self.model)
+            digest, token = snapshot_hash(source), self.FINGERPRINT(self.model)
             try:
                 binding = chapter_digest(capture_chapters(db, source))
             except (DomainError, SourceContractError):
                 binding = None
-            previous = db.execute('SELECT * FROM summary_runs WHERE job_id=? ORDER BY summary_revision DESC LIMIT 1',
+            previous = db.execute(f'SELECT * FROM {self.RUN_TABLE} WHERE job_id=? ORDER BY {self.REVISION} DESC LIMIT 1',
                                   (job_id,)).fetchone()
             if previous:
                 same = previous['snapshot_hash'] == digest and previous['config_fingerprint'] == token
                 if previous['state'] in ('pending', 'queued') and not same:
                     # 아직 시작 전: 옛 요청을 현재 저장본 요청으로 대체한다.
-                    db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',finished=? WHERE id=?",
+                    db.execute(f"UPDATE {self.RUN_TABLE} SET state='cancelled',phase='cancelled',finished=? WHERE id=?",
                                (time.time(), previous['id']))
                     self.notified.discard(previous['id'])
                 elif previous['state'] in ACTIVE_STATES:
                     if not same:
-                        raise DomainError('진행 중인 전체 요약을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409)
+                        raise DomainError(f'진행 중인 {self.LABEL}을 취소한 뒤 최신 저장본으로 갱신해주세요.', 409)
                     return self.status(job_id)
                 if (same and previous['state'] == 'completed'
                         and binding == json.loads(previous['result']).get('diagnostics', {}).get('chapter_hash')):
                     return self.status(job_id)
-            run_id = register(db, job_id, token)
+            run_id = register(db, job_id, token, self.RUN_TABLE, self.REVISION)
             if (previous and previous['state'] in ('failed', 'cancelled') and same
                     and binding == json.loads(previous['checkpoint']).get('chapter_hash')):
-                db.execute('UPDATE summary_runs SET checkpoint=? WHERE id=?', (previous['checkpoint'], run_id))
+                db.execute(f'UPDATE {self.RUN_TABLE} SET checkpoint=? WHERE id=?', (previous['checkpoint'], run_id))
         self.recover()
         return self.status(job_id)
 
@@ -264,10 +274,10 @@ class Summaries(RunService):
         """
         if self.stopping.is_set() or self.worker.stop_event.is_set():
             return
-        available, token = self.model.readiness()['available'], fingerprint(self.model)
+        available, token = self.model.readiness()['available'], self.FINGERPRINT(self.model)
         with self.lock, self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            rows = db.execute(f"""SELECT s.* FROM summary_runs s JOIN jobs j ON j.id=s.job_id
+            rows = db.execute(f"""SELECT s.* FROM {self.RUN_TABLE} s JOIN jobs j ON j.id=s.job_id
                 JOIN batches b ON b.id=j.batch_id WHERE s.state IN ('pending','queued')
                 AND {RUNNABLE_JOB} ORDER BY s.created""", (job_id, job_id, job_id)).fetchall()
             notify = []
@@ -286,19 +296,19 @@ class Summaries(RunService):
                             "UNION ALL SELECT 1 FROM analysis_requests WHERE job_id=? AND state='pending'",
                             (row['job_id'], row['job_id'])).fetchone()
                         if not chapter_work:
-                            db.execute("UPDATE summary_runs SET state='failed',phase='failed',blocked_reason=NULL,"
+                            db.execute(f"UPDATE {self.RUN_TABLE} SET state='failed',phase='failed',blocked_reason=NULL,"
                                        "error_code='SUMMARY_CHAPTERS_REQUIRED',error=?,finished=? WHERE id=?",
-                                       ('현재 자막과 대응하는 목차·제목을 먼저 준비한 뒤 전체 요약을 다시 요청해주세요.',
+                                       (f'현재 자막과 대응하는 목차·제목을 먼저 준비한 뒤 {self.LABEL}을 다시 요청해주세요.',
                                         time.time(), row['id']))
                             continue
                         reason = 'CHAPTERS_REQUIRED'
                 phase = 'waiting_resource' if reason else 'waiting_worker'
                 # 유휴 스캔(5초)마다 같은 값을 다시 쓰지 않는다(쓰기 잠금·WAL 증가 방지).
                 if (reason, phase) != (row['blocked_reason'], row['phase']):
-                    db.execute('UPDATE summary_runs SET blocked_reason=?,phase=? WHERE id=?', (reason, phase, row['id']))
+                    db.execute(f'UPDATE {self.RUN_TABLE} SET blocked_reason=?,phase=? WHERE id=?', (reason, phase, row['id']))
                 if reason or row['id'] in self.notified:
                     continue
-                db.execute("UPDATE summary_runs SET state='queued' WHERE id=?", (row['id'],))
+                db.execute(f"UPDATE {self.RUN_TABLE} SET state='queued' WHERE id=?", (row['id'],))
                 self.notified.add(row['id'])
                 notify.append(row['id'])
         if enqueue:
@@ -308,16 +318,21 @@ class Summaries(RunService):
     def _submit(self, run_id):
         self.worker.submit_summary(run_id)
 
+    @staticmethod
+    def _install_registration(store, token):
+        """Store.complete 가 STT 결과 저장 트랜잭션 안에서 이 지문으로 요약 요청을 남기게 한다."""
+        store.summary_registration = token
+
     def cancel(self, job_id):
         """POST .../summary/cancel. 활성 요약을 취소하고, 실행 중이면 모델 프로세스를 멈춘다."""
         self.store.job(job_id)
         with self.lock, self.store.connection() as db:
             ids = [row['id'] for row in db.execute(
-                "SELECT id FROM summary_runs WHERE job_id=? AND state IN ('pending','queued','running')", (job_id,))]
+                f"SELECT id FROM {self.RUN_TABLE} WHERE job_id=? AND state IN ('pending','queued','running')", (job_id,))]
             active = self.active in ids
             if active:
                 self.events[self.active].set()
-            db.execute("UPDATE summary_runs SET state='cancelled',phase='cancelled',error=NULL,error_code=NULL,"
+            db.execute(f"UPDATE {self.RUN_TABLE} SET state='cancelled',phase='cancelled',error=NULL,error_code=NULL,"
                        "finished=? WHERE job_id=? AND state IN ('pending','queued','running')", (time.time(), job_id))
         if active:
             self.model.close()  # 생성 중인 llama-server 를 멈춰 취소가 바로 반영되게 한다
@@ -331,21 +346,21 @@ class Summaries(RunService):
         """실행 중(running)인 행의 열만 바꾼다. 이미 취소된 행은 덮어쓰지 않는다."""
         with self.store.connection() as db:
             columns = ','.join(f'{key}=?' for key in values)
-            db.execute(f"UPDATE summary_runs SET {columns} WHERE id=? AND state='running'", (*values.values(), run_id))
+            db.execute(f"UPDATE {self.RUN_TABLE} SET {columns} WHERE id=? AND state='running'", (*values.values(), run_id))
 
     def storage_failed(self, run_id, *, cause=None, recovery_attempt=None):
         """상태 저장이 실패했을 때 Worker._recover_operation 이 부른다. 진단을 남기고 실패로 닫는다."""
         if self.diagnostic_log:
-            self.diagnostic_log.write(dict(event='summary_failed', run_id=run_id,
+            self.diagnostic_log.write(dict(event=f'{self.KIND}_failed', run_id=run_id,
                 stage='state_persistence', attempt=recovery_attempt, code='STORAGE_FAILED',
                 cause_type=type(cause).__name__ if cause is not None else None,
                 cause_code=getattr(cause, 'code', None),
                 exception_frames=exception_frames(cause) if cause is not None else [],
                 retryable=False, retrying=False))
         with self.store.connection() as db:
-            db.execute("UPDATE summary_runs SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED',"
+            db.execute(f"UPDATE {self.RUN_TABLE} SET state='failed',phase='failed',error=?,error_code='STORAGE_FAILED',"
                        "finished=? WHERE id=? AND state IN ('queued','running')",
-                       ('전체 요약 상태를 저장하지 못했습니다. 다시 시도해주세요.', time.time(), run_id))
+                       (f'{self.LABEL} 상태를 저장하지 못했습니다. 다시 시도해주세요.', time.time(), run_id))
         with self.lock:
             self.notified.discard(run_id)
 
@@ -373,9 +388,9 @@ class Summaries(RunService):
             run = self._claim(db, run_id)
             if run is None:
                 return
-            db.execute("UPDATE summary_runs SET state='running',phase='loading',error=NULL,error_code=NULL WHERE id=?",
+            db.execute(f"UPDATE {self.RUN_TABLE} SET state='running',phase='loading',error=NULL,error_code=NULL WHERE id=?",
                        (run_id,))
-            stage_times.enter(db, run['job_id'], 'summary')
+            stage_times.enter(db, run['job_id'], self.STAGE)
             self.active = run_id
             event = self.events.setdefault(run_id, threading.Event())
 
@@ -401,7 +416,7 @@ class Summaries(RunService):
             """실행 식별 정보 + 마지막 진행 위치 + details 를 진단 로그에 남긴다."""
             if self.diagnostic_log is None:
                 return
-            record = dict(run_id=run_id, job_id=run['job_id'], summary_revision=run['summary_revision'],
+            record = dict(run_id=run_id, job_id=run['job_id'], **{self.REVISION: run[self.REVISION]},
                           source_revision=run['source_revision'], snapshot_hash=run['snapshot_hash'])
             record.update(current_progress)
             record.update(details)
@@ -410,26 +425,26 @@ class Summaries(RunService):
         try:
             # ── 2. 고정 입력·설정 확인과 목차 고정 ──
             source = validate_source(run['source_snapshot'], require_text=True)
-            if snapshot_hash(source) != run['snapshot_hash'] or fingerprint(self.model) != run['config_fingerprint']:
-                raise DomainError('전체 요약의 고정 입력이나 모델 설정이 변경됐습니다. 다시 요청해주세요.', 409)
+            if snapshot_hash(source) != run['snapshot_hash'] or self.FINGERPRINT(self.model) != run['config_fingerprint']:
+                raise DomainError(f'{self.LABEL}의 고정 입력이나 모델 설정이 변경됐습니다. 다시 요청해주세요.', 409)
             with self.store.connection() as db:
                 if run['chapter_snapshot']:
                     chapters = prepare_chapters(source, json.loads(run['chapter_snapshot']))
                 else:
                     chapters = capture_chapters(db, source)
-                    db.execute("UPDATE summary_runs SET chapter_snapshot=? WHERE id=? AND state='running'",
+                    db.execute(f"UPDATE {self.RUN_TABLE} SET chapter_snapshot=? WHERE id=? AND state='running'",
                                (json.dumps(chapters, ensure_ascii=False), run_id))
 
             # ── 3. 생성 ──
             before = dict(getattr(self.model, 'metrics', {}))
-            payload = generate(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
+            payload = self.GENERATE(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
                 save=lambda value: self.update(run_id, checkpoint=json.dumps(value, ensure_ascii=False)),
                 phase=set_phase, chapters=chapters, progress=set_progress)
             check()
             metrics = metric_delta(self.model, before)
-            result = dict(schema_version=1, summary_id=run_id, summary_revision=run['summary_revision'],
+            result = dict(schema_version=1, **{f'{self.KIND}_id': run_id, self.REVISION: run[self.REVISION]},
                 source_revision=source.source_revision, snapshot_hash=run['snapshot_hash'],
-                pipeline=PIPELINE, model=self.model.identity, metrics=metrics, **payload)
+                pipeline=self.PIPELINE, model=self.model.identity, metrics=metrics, **payload)
 
             # ── 4. 저장 ──
             set_phase('saving')
@@ -451,9 +466,9 @@ class Summaries(RunService):
 
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
         """실패를 진단 로그와 summary_runs 에 기록한다."""
-        code = getattr(exc, 'code', 'SUMMARY_FAILED')
+        code = getattr(exc, 'code', f'{self.KIND.upper()}_FAILED')
         log_message = isinstance(exc, DomainError) and code not in UNLOGGED_MESSAGE_CODES
-        write_diagnostic(dict(event='summary_failed', stage=stage, attempt=None,
+        write_diagnostic(dict(event=f'{self.KIND}_failed', stage=stage, attempt=None,
             code=code, exception_type=type(exc).__name__, retryable=False, retrying=False,
             exception_frames=exception_frames(exc),
             error_message=str(exc)[:ERROR_MESSAGE_LOG_CHARS] if log_message else None,
@@ -461,6 +476,6 @@ class Summaries(RunService):
         if isinstance(exc, (DomainError, SourceContractError)):
             message = str(exc)
         else:
-            message = '전체 요약을 작성하지 못했습니다. 다시 시도해주세요.'
+            message = f'{self.LABEL}을 작성하지 못했습니다. 다시 시도해주세요.'
         self.update(run_id, state='failed', phase='failed', finished=time.time(),
                     error=message, error_code=code)

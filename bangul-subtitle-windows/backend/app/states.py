@@ -55,10 +55,10 @@ BUSY_RENDER_STATES = ('queued', 'rendering')
 REUSABLE_RENDER_STATES = BUSY_RENDER_STATES + ('completed',)
 
 # ---------------------------------------------------------------------------
-# 목차·요약(analysis_requests, analysis_runs, summary_runs)
+# 목차·요약·문제(analysis_requests, analysis_runs, summary_runs, question_runs)
 # ---------------------------------------------------------------------------
 
-# 목차·요약 요청 중 아직 끝나지 않은 상태.
+# 목차·요약·문제 요청 중 아직 끝나지 않은 상태.
 DERIVED_PENDING_STATES = ('pending', 'queued', 'running')
-# 목차·요약 테이블. 각 서비스가 처음 실행될 때 만들어지므로 없을 수도 있다.
-DERIVED_TABLES = ('analysis_requests', 'analysis_runs', 'summary_runs')
+# 목차·요약·문제 테이블. 각 서비스가 처음 실행될 때 만들어지므로 없을 수도 있다.
+DERIVED_TABLES = ('analysis_requests', 'analysis_runs', 'summary_runs', 'question_runs')

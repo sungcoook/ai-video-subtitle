@@ -169,7 +169,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 |---|---|
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
-| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs |
+| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
@@ -181,7 +181,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
   - 핵심 로직(classic `defer` 스크립트, 전역 공유): `app.js`(전역 state·API 도구·SSE·초기화), `queue-view.js`(처리 현황 목록), `generation-controls.js`(모델·분할 설정과 버튼 상태), `upload.js`(업로드·끌어다 놓기), `transcript.js`(자막 목록·편집·저장·비교), `live-typing.js`(처리 중 실시간 인식 미리보기), `downloads.js`(자막·MP4 다운로드, 마지막에 `init()` 호출)
-  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기), `result-table.js`(결과 표 보기)
+  - 화면 단위: `segment-editor.js`, `video-review.js`, `analysis.js`, `whole-summary.js`, `history.js`, `batch-download.js`, `korean-review.js`, `dictionary-learning.js`, `file-waveforms.js`, `progress-status.js`, `server-control.js`, `theme.js`, `quality-analysis.js`, `subtitle-input-size.js`, `json-view.js`(결과 JSON 보기), `result-table.js`(결과 표 보기), `question-view.js`(목차별 문제 보기)
 - 외부 라이브러리는 로컬에 번들한다. WaveSurfer 7.12.12는 SHA512 integrity와 라이선스를 함께 보관한다. Pretendard 글꼴도 로컬에 둔다. CDN은 쓰지 않는다.
 - 그림은 `frontend/images/`에 두고 `/assets/images/`로 낸다. 정적 파일 MIME은 OS 등록과 무관하게 `main.py` `STATIC_MIME_TYPES`가 정한다(`.css`·`.js`·`.woff2`·`.png`·`.svg`·`.webp`). 처리 중 빈 화면 방울이는 `transcript.js` `emptyStateMascot`이 `<picture>`로 그린다: 타이핑 애니메이션 `bangwooli-typing.webp`이고 동작 줄이기 설정에서도 같다(2026-11-11, 사용자 결정). WebP를 못 읽으면 `error` 수신기(`{once: true}`)가 정지 PNG `bangwooli-typing-still.png`로 한 번만 바꾼다. 그림 URL은 `appURL()`을 거쳐 프록시 접두사를 따르고, 파일이 바뀌면 SHA-256 앞 12자리를 `?v=`로 붙인다. 화면 기준은 [DESIGN](../DESIGN.md)의 '빈 화면 방울이'다.
 - 디자인 기준은 [DESIGN.md](../DESIGN.md)와 [토큰](UI_THEME_TOKENS_20261029.json)이다.
@@ -223,10 +223,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 2. 목차 창 신호(Harrier)
 3. 목차 계획·제목·소제목·구간 요약(Qwen anchor)
 4. 전체 요약·키워드(Qwen)
+5. 목차별 객관식 문제(Qwen, 생성 범위가 `문제 생성`인 묶음만. 7.3)
 
 모델 자원 관리:
 - STT 모델은 목차 단계 전에 해제한다. 큐가 비어 쉴 때도 텍스트 모델과 함께 해제한다(2026-11-03). 예전에는 마지막 영상이 음성 인식에서 실패하는 등 목차 단계를 거치지 않으면 다음 작업까지 메모리에 남았다.
-- Qwen은 한 영상의 제목과 요약에서 같은 프로세스를 함께 쓰고, 다음 STT 전에 종료한다.
+- Qwen은 한 영상의 제목·요약·문제에서 같은 프로세스를 함께 쓰고, 다음 STT 전에 종료한다.
 - MP4 렌더와 구간 다시 인식도 같은 큐를 쓴다.
 
 작업 대기열(2026-11-09, 사용자 지시):
@@ -248,16 +249,17 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 자막 생성: 인식 창 진행과 저장(`transcription`·`saving`). 멈추거나 실패한 영상은 `progress>0`이면 이 단계로 본다.
   - 목차 구성: 창 신호 계산(`chapter_*`, Qwen 단계 제외). 목차 작업을 집어 든 직후의 단계값도 `chunking`이라 여기에 든다(`loading`으로 시작하면 자막 완료 직후 '내용 요약'으로 잠깐 튀었다가 돌아왔다).
   - 내용 요약: Qwen 목차 계획·제목·소제목·구간 요약과 영상 전체 요약(`chapter_titles*`, `summary_*`). 이전의 '목차별 제목 생성'·'영상 전체 요약 생성' 두 단계를 합쳤다.
-- **생성 범위(2026-11-11, 사용자 지시. 2026-11-04의 '자막만 생성' 체크박스를 바꿈):** 작업 설정의 `자막 분할 방식` 아래 행에서, 다른 설정처럼 왼쪽 이름 `생성 범위` 오른쪽의 3단계 슬라이더 `#output-stage`로 고른다. 왼쪽부터 **자막 생성 · 목차 구성 · 내용 요약**이고(처리 현황 단계 이름과 같다), 기본은 내용 요약(전체 처리)이다. 작업 시작 전과 일시중지된 작업에서 바꿀 수 있다(아래 '일시중지 후 변경').
-  - 저장: `POST /api/batches/{id}/start`의 `output_stage`(`subtitles`·`chapters`·`summary`)를 묶음의 두 열로 남긴다. `subtitles` → `batches.subtitles_only=1`, `chapters` → `batches.skip_summary=1`, `summary` → 둘 다 0. 기존 작업은 열 기본값 0이라 바뀌지 않는다. 옛 호출의 `subtitles_only`(불리언)도 계속 받으며, `output_stage`가 없으면 그 값으로 정하고 둘이 어긋나면(`subtitles_only=true`인데 `output_stage`가 `subtitles`가 아님) 422다. 두 열은 묶음 응답에 그대로 실린다. 자막 결과와 무관하므로 체크포인트 지문에는 넣지 않는다.
+  - 문제 생성(2026-11-13, 사용자 지시): 목차별 문제 생성(`question_*`). 생성 범위가 `문제 생성`인 묶음에서만 다섯 번째 줄로 보이고, 그 밖에는 숨긴다. 단계 시간 키는 `questions`다.
+- **생성 범위(2026-11-11, 사용자 지시. 2026-11-04의 '자막만 생성' 체크박스를 바꿈):** 작업 설정의 `자막 분할 방식` 아래 행에서, 다른 설정처럼 왼쪽 이름 `생성 범위` 오른쪽의 4단계 슬라이더 `#output-stage`로 고른다. 왼쪽부터 **자막 생성 · 목차 구성 · 내용 요약 · 문제 생성**이고(처리 현황 단계 이름과 같다. 4단계는 2026-11-13 사용자 지시로 더함), 기본은 내용 요약이다(문제 생성은 사용자가 끝까지 옮긴 묶음만, 사용자 확정). 작업 시작 전과 일시중지된 작업에서 바꿀 수 있다(아래 '일시중지 후 변경').
+  - 저장: `POST /api/batches/{id}/start`의 `output_stage`(`subtitles`·`chapters`·`summary`·`questions`)를 묶음의 세 열로 남긴다. `subtitles` → `batches.subtitles_only=1`, `chapters` → `batches.skip_summary=1`, `summary` → 모두 0, `questions` → `batches.make_questions=1`(2026-11-13 추가 열, 기본 0). 기존 작업은 열 기본값 0이라 바뀌지 않는다. 옛 호출의 `subtitles_only`(불리언)도 계속 받으며, `output_stage`가 없으면 그 값으로 정하고 둘이 어긋나면(`subtitles_only=true`인데 `output_stage`가 `subtitles`가 아님) 422다. 두 열은 묶음 응답에 그대로 실린다. 자막 결과와 무관하므로 체크포인트 지문에는 넣지 않는다.
     - 판단: 세 상태를 열 하나(`output_stage TEXT`)로 두는 안은 옛 DB의 `subtitles_only`를 옮겨 적는 마이그레이션과 이 열을 읽는 화면 6곳의 변경이 필요했다. 추가 전용 열 `skip_summary` 하나로 기존 열·화면을 그대로 두었다.
-  - 처리: `Store.complete`는 `subtitles_only` 묶음이면 목차·요약 요청을, `skip_summary` 묶음이면 요약 요청만 등록하지 않는다. Worker는 요청 행만 보고 움직이므로 `subtitles_only`는 영상마다 STT만, `skip_summary`는 STT·목차 창 신호·목차 계획·제목·소제목·구간 요약까지 돌고 다음 영상으로 넘어간다. 일시중지 후 재시작·재시도·체크포인트 복구도 모두 `complete()`를 거치므로 같은 범위를 따른다. `workflow_status.snapshot`은 `subtitles_only`면 자막 완료를, `skip_summary`면 목차 단계 완료를 영상 완료로 본다(`skip_summary` 영상의 `workflow_finished`는 목차 실행 행에 끝난 시각이 없어 비어 있다. 화면은 이 값을 쓰지 않는다). `POST /api/videos/{id}/analysis`는 `subtitles_only`에서, `/summary`는 두 범위 모두에서 409로 거부한다.
+  - 처리: `Store.complete`는 `subtitles_only` 묶음이면 목차·요약 요청을, `skip_summary` 묶음이면 요약 요청만 등록하지 않는다. `make_questions` 묶음이면 요약 요청과 함께 문제 요청(`question_runs`)도 등록한다. Worker는 요청 행만 보고 움직이므로 `subtitles_only`는 영상마다 STT만, `skip_summary`는 STT·목차 창 신호·목차 계획·제목·소제목·구간 요약까지 돌고 다음 영상으로 넘어간다. 일시중지 후 재시작·재시도·체크포인트 복구도 모두 `complete()`를 거치므로 같은 범위를 따른다. `workflow_status.snapshot`은 `subtitles_only`면 자막 완료를, `skip_summary`면 목차 단계 완료를, `make_questions`면 문제 단계 완료까지를 영상 완료로 본다(`len(stages)`가 범위가 요구하는 단계 수와 같을 때. `skip_summary` 영상의 `workflow_finished`는 목차 실행 행에 끝난 시각이 없어 비어 있다. 화면은 이 값을 쓰지 않는다). `POST /api/videos/{id}/analysis`는 `subtitles_only`에서, `/summary`는 두 범위 모두에서 409로 거부한다.
   - 화면: 처리 현황은 `subtitles_only`면 음성 추출·자막 생성 2단계, `skip_summary`면 목차 구성까지 3단계만 보인다(시작 전 draft는 4단계). `skip_summary`에서는 목차별 제목 진행(`chapter_titles*`)과 그 시간(`titles`)을 '목차 구성'에 넣고, 목차/요약 패널의 전체 요약 칸(`#whole-summary`)을 숨기며 요약 상태를 폴링하지 않는다. `subtitles_only`에서는 `목차/요약`·`CSV`·`JSON` 칩이 꺼지고, 영상별 다운로드는 TXT·SRT·VTT·SMI·MP4만, 일괄 다운로드는 목차 항목만 빠진다(MP4는 사용자 확정으로 유지, 기존처럼 FFmpeg가 있을 때만 켜진다). `skip_summary`의 목차 다운로드는 전체 요약·태그가 빈 값으로 나간다(`analysis_compat.km101`의 기존 동작).
   - 조작(`generation-controls.js`): 트랙·단계 이름을 누르면 그 단계로 옮겨 가고, 손잡이를 끌면 따라오다가 놓으면 가장 가까운 단계에 맞춰진다(3px 미만으로 움직인 누름은 클릭). 키보드는 왼쪽·아래 화살표(한 단계 낮춤), 오른쪽·위 화살표(높임), Home·End. 접근성은 `role="slider"`, `aria-valuemin/max/now`, `aria-valuetext`(예: `목차 구성까지`), 잠금은 `aria-disabled="true"`와 `tabindex=-1`이다. 시작 전(draft)과 일시중지된 묶음(`stopped`)에서만 풀리고, 처리 중·일시중지 요청 중(`running`·`stop_requested`)에는 잠긴 채 `일시중지하면 생성 범위를 바꿀 수 있습니다.` 툴팁을 단다. 모양은 `DESIGN.md`의 생성 범위 슬라이더 항목을 따른다.
   - 일시중지 후 변경(2026-11-11, 사용자 지시 '모든 단계에 대해 바꿀 수 있는 시점이면 바꿀 수 있게'): 일시중지된 묶음에서 슬라이더를 놓거나 키를 누르면 `commitOutputStage`가 `POST /api/batches/{id}/output-stage` `{output_stage}`로 바로 저장한다(값이 그대로면 보내지 않는다). 서버(`Store.change_output_stage`, `output_stage.py`)는 한 `BEGIN IMMEDIATE` 트랜잭션에서 다음을 한다.
     - 조건: 묶음이 `stopped`일 때만 된다. 그 밖은 409, 없는 묶음 404, 휴지통 410. Worker와 목차·요약 서비스는 `stopped` 묶음을 실행하지 않으므로 변경과 경합하지 않는다.
-    - 늘리기(1→2, 1→3, 2→3)는 언제나 된다. 자막이 끝난 영상 중 더해진 단계의 요청·실행·결과가 하나도 없는 영상에 `Store.complete`와 같은 목차·요약 요청을 영상 순서대로 남긴다. 취소됐던 목차 요청과 입력이 같으면 dedupe 키가 겹치므로 직전 요청을 부모로 새 요청을 만든다. 자막이 아직 없는 영상은 재시작 뒤 `complete()`가 새 범위로 등록한다. 재시작하면 `Worker.batch`가 영상 순서대로 남은 요청을 처리하므로 앞 영상의 더해진 단계가 먼저 돈다.
-    - 줄이기(3→2, 3→1, 2→1)는 빠지는 단계를 아직 어느 영상도 시작하지 않았을 때만 된다. 그 단계 실행이 완료·실행 중이거나, 대기 상태라도 체크포인트·진행률이 남아 있으면(일시중지로 중간에 멈춤) 409 `이미 {단계} 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. 범위를 늘리는 것은 가능합니다.`다. 만든 결과나 일부 진행을 숨기거나 버리지 않기 위해서다. 실패한 실행은 보여 줄 결과가 없어 막지 않는다. 통과하면 빠지는 단계의 시작 전 요청·실행(목차 pending·queued, 요약 pending·queued)을 `cancelled`로 바꾼다(행은 지우지 않는다).
+    - 늘리기(1→2, 1→3, 2→3, ○→4)는 언제나 된다. 자막이 끝난 영상 중 더해진 단계의 요청·실행·결과가 하나도 없는 영상에 `Store.complete`와 같은 목차·요약 요청을 영상 순서대로 남긴다. 취소됐던 목차 요청과 입력이 같으면 dedupe 키가 겹치므로 직전 요청을 부모로 새 요청을 만든다. 자막이 아직 없는 영상은 재시작 뒤 `complete()`가 새 범위로 등록한다. 재시작하면 `Worker.batch`가 영상 순서대로 남은 요청을 처리하므로 앞 영상의 더해진 단계가 먼저 돈다.
+    - 줄이기(3→2, 3→1, 2→1)는 빠지는 단계를 아직 어느 영상도 시작하지 않았을 때만 된다. 그 단계 실행이 완료·실행 중이거나, 대기 상태라도 체크포인트·진행률이 남아 있으면(일시중지로 중간에 멈춤) 409 `이미 {단계} 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. 범위를 늘리는 것은 가능합니다.`다. 만든 결과나 일부 진행을 숨기거나 버리지 않기 위해서다. 실패한 실행은 보여 줄 결과가 없어 막지 않는다. 통과하면 빠지는 단계의 시작 전 요청·실행(목차 pending·queued, 요약·문제 pending·queued)을 `cancelled`로 바꾼다(행은 지우지 않는다). 4단계에서 줄일 때 빠지는 단계 이름은 `문제 생성`이다.
     - 줄인 결과 멈춘 영상도 남은 목차·요약 요청도 없으면 묶음을 그 자리에서 끝난 상태(`completed` 등)로 확정한다. 그대로 `stopped`로 두면 재시작할 영상이 없어 묶음이 멈춘 채 남기 때문이다. 화면은 이때 `남은 단계가 없어 작업을 마쳤습니다` 알림을 띄운다.
     - 화면: 성공하면 응답 묶음으로 영상 목록·처리 현황·검토 화면·목차/요약 패널을 다시 그린다(처리 현황 단계 수가 곧바로 바뀐다). 실패하면 오류 알림을 띄우고 슬라이더를 묶음 값으로 되돌린다.
   - 한계: 처리 중에는 바꿀 수 없다(먼저 일시중지). 이미 시작한 단계는 뺄 수 없다. 자막만 생성한 묶음이 끝나면 Whisper가 다음 작업이나 서버 종료 때까지 메모리에 남는다(다음 일반 작업은 기존 `prepare_text_model`이 내린다).
@@ -578,6 +580,20 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **검증(2026-11-01, 실제 Qwen3.5-4B, 이 PC 16스레드):** 위 7.1 스모크의 목차 3개(제목·구간 요약 포함)를 넣어 요청 1회, 33~38초(생성 28초), prompt 477·completion 230 토큰, peak RSS 4.72GB. 결과는 4문장 한 문단(세 단계를 순서대로 서술)과 태그 10개('안전 장비', '보호구', '비상 정지', '사고 대응', …). `tests/run_summary_cpu.py --case short`처럼 구간 요약이 비어 있는 합성 목차("영상 전체" 하나)만 주면 모델이 "정보 부족"이라고 답하므로, 이 요약은 목차 LABEL 결과가 있어야 의미가 있다.
 - **실영상 실측(2026-11-01, 7.1 의 두 영상 목차를 입력):** 20분 영상 — 요청 1회 50.6초(모델 로드 4.6초 별도), prompt 945·completion 298 토큰, peak RSS 4.66GB, 요약 443자 4문장 + 태그 10개('자살 예방', '인식 개선', '정신 건강', '사고 대응', …). 33분 영상 — 1회 53.7초, prompt 550·completion 324 토큰, 요약 379자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '대각행렬', …). 두 요약 모두 목차 순서대로 내용을 서술했고 "정보 부족" 응답은 없었다. 병합 한도 적용 뒤(v8) 33분 영상 4구간 입력으로 다시 돌리자 1회 98.7초(다른 실행과 CPU 를 나눠 써 느렸다), 요약 497자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '트레이스', '여인수', …)였다. 사람 품질 평가는 하지 않았다. 첫 실행에서 요약이 0.2초 만에 실패한 것은 측정 스크립트가 `generate` 를 세 인자 함수로 바꿔 끼워 `generate_summary` 의 키워드 인자를 받지 못한 것이며 제품 코드 문제가 아니다(수정 뒤 재실행).
 - **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](history/QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](history/QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
+
+### 7.3 목차별 객관식 문제 (구현 2026-11-13, 기본 Qwen 프롬프트, 품질 확인 전)
+- **사용자 확정(2026-11-13):** 생성 범위 4번째 칸 `문제 생성`에서만 만든다(기본은 내용 요약). 목차마다 난이도 상·중·하 한 문항씩 3문항이고 모두 5지선다다. 문항은 km101 JSON 의 목차(`timeline_text[i].question_answer`) 안에 AIHub「영상 교육자료 기반 문제 생성 데이터」 `question_answer[]` 항목과 같은 필드 이름·순서·값 형식으로 넣는다. 결과 단위는 영상 한 개다. 품질은 사용자가 직접 보고, 부족하면 LoRA 로 간다(9절).
+- **처리(`question_generation.py`, `question_service.py`):** 요약 다음에 같은 Qwen 프로세스로 목차마다 요청 1회. 프롬프트는 목차 제목과 그 목차가 소유한 자막을 `[n] 문장`으로 번호 붙여 넣고, JSON 스키마로 `{high, mid, low}` 각 `{question, choices[5], answer 1~5, kind correct|incorrect, evidence_start, evidence_end}`를 강제한다. 요약 결과는 입력에 쓰지 않으므로 요약이 실패해도 문제는 만든다. 샘플링은 요약과 같다(temperature 0.2).
+  - 서버 변환: `kind=incorrect` → `fib_info:"true"`, 근거 줄 번호 → `audio_start_time`·`audio_end_time`(`HH:MM:SS.mmm`)과 `question_script`(근거 줄 **원문 자막**, AIHub 값은 LLM 재작성문이라 따르지 않음), `answer=[정답 번호]`, `answer_level=4`(5지선다), `image_description=""`(화면 분석 없음). 배열 순서는 AIHub 샘플처럼 상 → 중 → 하다.
+  - 검사는 형식만 한다: 질문·보기 비어 있지 않음, 보기 5개가 서로 다름(앞의 자기 번호를 뗀 뒤), 정답 1~5, 근거 줄 1 ≤ 시작 ≤ 끝 ≤ 줄 수. 틀리면 그 목차만 1회 다시 요청하고, 그래도 틀리면 그 목차는 `[]`·`OUTPUT_INVALID`로 남긴다. 모든 목차가 비면 `QUESTION_ALL_FAILED` 실패다. 프롬프트가 문맥 한도를 넘는 목차는 요청하지 않고 `QUESTION_INPUT_TOO_LONG`으로 비운다(shortcut, 실측에서 생기면 창 분할).
+  - 실행 관리는 `Summaries`를 그대로 물려받은 `Questions`(표 `question_runs`, revision `question_revision`)다. 신선도·취소·일시중지·재시작 복구·진단 로그(`question-errors.jsonl`)가 요약과 같다. 목차별 결과를 체크포인트에 남겨 일시중지 뒤 끝난 목차는 다시 만들지 않고, 지문·자막·목차 해시가 다르면 처음부터 만든다.
+- **km101:** `timeline_text[i]`에 `question_answer` 키를 늘 둔다. 문제를 만들지 않았거나 목차가 바뀌어 낡았거나 그 목차가 실패하면 `[]`다. 영상 전체 문항은 모든 목차의 배열을 이어 붙이면 AIHub 와 같은 모양이다. 스키마는 `analysis_schema.QuestionAnswerEntry`(extra 금지)다. CSV·일괄 ZIP 은 km101 을 그대로 쓰며 CSV 에 문항 열은 없다.
+- **화면:** 검토 머리 `목차/요약` 옆 `문제` 버튼(`#question-toggle`)이 자막 오른쪽 곁 패널 `#question-view`를 연다(목차/요약·표·JSON 과 번갈아 하나만). 생성 범위가 `문제 생성`인 작업에서만 켜진다. 목차마다 번호·시각·제목 아래 상·중·하 카드를 두고, 카드에는 난이도 배지(`옳지 않은 것 고르기`면 배지 하나 더), `Q1` 질문, 번호 원이 붙은 보기 5개(정답 줄은 선택색 배경과 `정답` 배지), 근거 시각(마우스를 올리면 근거 자막)을 둔다. 디자인은 toss.md 토큰(카드 16px 둥근 모서리·1px 테두리, 본문 15px, 파랑 강조 하나, 해요체)을 따른다. 데이터는 `JSON 다운로드`와 같은 km101 응답이다.
+- **관측 (2026-11-13, 실제 Qwen3.5-4B, 이 PC CPU 16스레드, 다른 작업 없음):** 운영 DB 의 20분 강의(1,212초, 목차 5개)의 완료된 요약 행에 고정된 자막·목차를 읽기 전용으로 꺼내 `question_generation.generate`를 직접 불렀다(일회성 스크립트, 저장소에 넣지 않음). 요청 5회 모두 형식 검사를 통과해 15문항(실패 목차 0)이 나왔다. 전체 849초(모델 로드 12초), 목차당 147~216초, prompt 6,004·completion 3,010 토큰, peak RSS 5.44GB. 같은 영상의 요약 1회(약 50초)보다 훨씬 길어, 문제 생성은 영상 길이의 약 0.7배를 더한다(1건 기준).
+  - 눈으로 본 문제점과 조치: (1) 모델이 보기 앞에 `1. `·`1번: ` 번호를 붙였다. (2) 한 목차의 '중' 문항은 번호만 다르고 내용이 같은 보기 5개였는데, 번호 때문에 '보기 5개가 서로 다름' 검사를 통과했다. → 서버가 자리 번호와 같은 접두 번호를 뗀 뒤 중복을 검사하고(`strip_number`), 프롬프트에 '보기 앞에 번호를 붙이지 않는다'를 더했다. (3) 금지어 '자막에 따르면'과 '강의에서…'로 시작하는 문항이 여러 개 있었다 → 금지 목록에 '강의에서'를 더했다(프롬프트 지시라 보장은 없다). (4) `fib_info:"true"`(옳지 않은 것 고르기)는 15문항 중 1개였다. 정답이 맞는지는 사람이 판정하지 않았다.
+  - 조치 뒤 같은 입력 재실행(2026-11-13, 그동안 Playwright 를 함께 돌려 시간은 비교용이 아님): 15문항, 실패 목차 0, 940초, peak RSS 5.37GB. 보기 앞 번호는 0개가 됐다. 금지어('강의에서'·'자막에 따르면')로 시작하는 문항은 여전히 15개 중 8개다(프롬프트로는 막지 못함). 정답 위치는 1~3번에만 있었고(4·5번 0개), `fib_info:"true"`는 0개였다. 이 두 치우침과 금지어는 사용자 품질 판단 대상이며, LoRA 를 할 때 학습 데이터로 바로잡을 후보다.
+- **검사 (2026-11-13):** 새 `test_questions` 8개(AIHub 변환·필드 순서, 형식 오류 1회 재시도 뒤 빈 목차, 번호만 다른 보기 거부, 문맥 초과, 체크포인트 이어 하기, 전부 실패, 4단계 묶음 km101 상·중·하 3문항, 낮은 범위는 `[]`) 통과. 전체 unittest 는 이 작업 도중 815개 중 3개 실패(기준 fixture enum·km101 키 목록·Worker 표 목록)였고 고친 뒤 해당 묶음(worker·chapters_only·baseline·summary·questions 88개)만 다시 돌려 통과했다. ruff·Node 단위 4개 통과. Playwright design·whitebox-frontend 82개 중 78 통과, 실패 4개(보기 그룹 순서, 처리 현황 단계 수 2, 넘침 검사용 복제 줄)를 고친 뒤 그 테스트를 다시 돌려 통과했고 MP4 렌더 폴링 1개는 재실행에서 통과했다(간헐). 합성 서버로 문제 패널을 1440px 라이트·다크에서 눈으로 확인했다. **미실행:** 수정 뒤 전체 unittest·전체 Playwright 재실행, whitebox·ui·whitebox-batch 프로젝트, `integration_real.cjs`, 앱을 통한 실제 모델 4단계 처리(스모크는 생성 함수를 직접 부름), 좁은 화면에서 문제 패널 보기.
+- **한계:** 문항 내용 검증기는 없다(정답이 실제로 맞는지, 오답이 정말 틀린지, `fib_info`와 질문 문구가 맞는지 확인하지 않는다). 문제만 다시 만드는 버튼·API 는 없다(범위를 다시 늘리거나 작업을 재시작). 추가 시간 실측은 영상 1건뿐이다.
 
 ## 8. 검증 상태
 
@@ -1013,10 +1029,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
     - 전사문 공유 멀티턴: 20분 영상에서 PLAN 출력이 길이 제한에 닿아 실패했고, 31분 영상에서 이웃 구간 섞임이 늘었다.
     - EcoQoS 해제: 효과가 없었다.
     - 같은 설정끼리의 시간 차이가 최대 1.7배로, PC 전력 상태가 방법 효과보다 크다.
-- **영상별 객관식 문제 생성 (제안, 구현 전):**
-  - 저장된 자막과 목차로 목차마다 난이도 하·중·상 문항을 하나씩 만들고(확정, 2026-10-30), 문항마다 근거 자막 구간을 붙인다. 결과 단위는 영상 한 개다.
-  - 모델은 기존 Qwen3.5-4B를 재사용한다. AIHub「영상 교육자료 기반 문제 생성 데이터」의 KoBART는 가중치가 없고 입력이 512 토큰으로 제한되어 쓰지 않는다. 이 데이터는 평가셋으로 쓴다. 기본 Qwen이 기준에 못 미칠 때만 문제 요청 전용 LoRA 어댑터 학습에 쓴다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), 예정).
-  - 시작 방식, 문항 수, 유형 등 사용자 확정이 필요한 결정과 평가 기준은 [QUESTION_GENERATION_DESIGN](QUESTION_GENERATION_DESIGN.md)에 있다.
+- **문제 품질 판단과 LoRA (예정):** 7.3의 기본 Qwen 문제를 사용자가 직접 보고, 부족하면 AIHub 데이터로 문제 요청 전용 LoRA 어댑터를 학습한다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), [QUESTION_MODEL_OPTIONS_20261113](QUESTION_MODEL_OPTIONS_20261113.md)).
 - **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 보기 모드의 소제목·태그 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).

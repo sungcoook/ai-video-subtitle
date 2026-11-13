@@ -549,7 +549,8 @@
               "enum": [
                 "subtitles",
                 "chapters",
-                "summary"
+                "summary",
+                "questions"
               ],
               "type": "string"
             },

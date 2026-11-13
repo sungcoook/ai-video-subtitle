@@ -392,7 +392,7 @@ dialog { border-radius: 20px; }
 
 /* 결과 JSON 보기: 보기 칩 줄 끝의 { } JSON 칩(누름 상태는 다른 보기 칩의 펼침 상태와 같은 색, 화살표 없음).
    켜면 곁 패널에 선택 영상의 AI 분석 JSON을 고정폭 글꼴 카드로 보인다. */
-.view-controls #json-toggle::after, .view-controls #table-toggle::after { content: none; }
+.view-controls #json-toggle::after, .view-controls #table-toggle::after, .view-controls #question-toggle::after { content: none; }
 .view-controls button[aria-pressed=true] { color: var(--color-primary-active); background: var(--color-tab-active); border-color: var(--color-view-active-border); }
 :root[data-theme=light] .view-controls button[aria-pressed=true] { color: var(--color-on-selected); }
 .json-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -400,6 +400,32 @@ dialog { border-radius: 20px; }
 .json-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
 .json-code { flex: 1; min-height: 0; margin: 0; padding: 16px; overflow: auto; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-surface-subtle); color: var(--color-ink); font-family: var(--font-code); font-size: 12px; line-height: 1.6; tab-size: 2; white-space: pre; }
 .json-code:empty { display: none; }
+/* 문제 보기(question-view.js, toss.md): 목차마다 제목 아래 상·중·하 문항 카드. 카드는 radius-xl(16)·1px 헤어라인의 평면이고,
+   질문은 15px·600, 보기는 body-2(15px/1.5)다. 강조색은 정답 보기 하나에만 쓴다(blue-50 면 + blue-500 번호·배지).
+   난이도·유형 배지는 TDS badge(22px·radius 6)의 무채색 변형이다. 그림자·그라데이션·좌측 색띠는 쓰지 않는다. */
+.question-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.question-view[hidden] { display: none; }
+.question-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.question-list { display: flex; flex-direction: column; gap: 24px; }
+.question-list:empty { display: none; }
+.question-chapter { display: flex; flex-direction: column; gap: 12px; }
+.question-chapter-head { display: flex; flex-direction: column; gap: 4px; }
+.question-chapter-time { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.question-chapter-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; letter-spacing: -.01em; color: var(--color-ink); word-break: keep-all; }
+.question-empty { margin: 0; padding: 16px; border-radius: 16px; background: var(--color-surface-subtle); font-size: 13px; line-height: 1.5; color: var(--color-muted); }
+.question-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--color-panel-border); border-radius: 16px; background: var(--color-surface); }
+.question-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.question-level, .question-kind { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-label); }
+.question-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; letter-spacing: -.005em; color: var(--color-ink); word-break: keep-all; }
+.question-number { margin-right: 6px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.question-choices { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.question-choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--color-surface-subtle); font-size: 15px; line-height: 1.5; color: var(--color-ink); }
+.question-choice-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--color-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-label); font-variant-numeric: tabular-nums; }
+.question-choice-text { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.question-choice[data-answer=true] { background: var(--color-selected); }
+.question-choice[data-answer=true] .question-choice-number { background: var(--color-progress); border-color: var(--color-progress); color: #ffffff; }
+.question-answer-badge { flex: none; align-self: center; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
+.question-evidence { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 /* 결과 표 보기: 표 칩을 켜면 선택 영상의 결과 표를 보인다. 첫 행(영상 전체)은 면색으로 구분하고, 폭이 모자라면 칸 안에서 가로로 스크롤한다. */
 .result-table { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .result-table[hidden] { display: none; }
@@ -434,7 +460,7 @@ dialog { border-radius: 20px; }
 /* 곁 패널 상태는 .review-main[data-side](analysis.js markSide)로 고른다. :has()는 Chrome 94에서 규칙째 무시된다. */
 .review-main[data-side=table] .review-side { flex: 1; width: auto; border-left: 0; }
 .review-main[data-side=table] > #subtitle-body { display: none; }
-.review-main:not([data-side=overview]):not([data-side=json]):not([data-side=table]) .review-side { display: none; }
+.review-main:not([data-side=overview]):not([data-side=questions]):not([data-side=json]):not([data-side=table]) .review-side { display: none; }
 .review-side .review-overview { margin: 0; }
 .view-controls #overview-toggle::after { content: none; }
 .view-controls #player-toggle { margin-right: 8px; }
@@ -442,15 +468,15 @@ dialog { border-radius: 20px; }
    그래서 패널을 열면 그 자리를 패널이 모두 쓰고(자막은 잠시 숨김), 닫으면 자막이 돌아온다. */
 @media (max-width: 1100px) {
   .review-side { flex: 1; width: auto; border-left: 0; }
-  .review-main[data-side=overview] > #subtitle-body, .review-main[data-side=json] > #subtitle-body { display: none; }
+  .review-main[data-side=overview] > #subtitle-body, .review-main[data-side=questions] > #subtitle-body, .review-main[data-side=json] > #subtitle-body { display: none; }
 }
 /* 높이가 아주 낮은 창(예 1024×480)에서도 자막·곁 패널 칸이 최소 120px은 남도록, 펼친 영상 칸이 줄어들고 그 안에서 스크롤한다. */
 .review-main { min-height: 120px; }
 .results > #review-player { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-/* 생성 범위 슬라이더(작업 설정, 자막 분할 방식 아래): 자막 생성 → 목차 구성 → 내용 요약 3단계.
+/* 생성 범위 슬라이더(작업 설정, 자막 분할 방식 아래): 자막 생성 → 목차 구성 → 내용 요약 → 문제 생성 4단계.
    TDS slider(grey-200 트랙·blue-500 채움·흰 원 손잡이)를 바탕으로, 사용자 지시(2026-11-11)에 따라 손잡이 이동에만 약한 탄성을 준다.
    --stage-ratio(0~1)는 generation-controls.js가 정한다. 손잡이 중심은 트랙 양 끝에서 --stage-edge(트랙 높이의 절반)만큼 안쪽을 오간다.
-   :has()는 쓰지 않는다(Chrome 94 호환). 상태는 data-value(1~3)·data-dragging·aria-disabled로 고른다. */
+   :has()는 쓰지 않는다(Chrome 94 호환). 상태는 data-value(1~4)·data-dragging·aria-disabled로 고른다. */
 /* 트랙은 TDS grey-200(#e5e8eb, 다크 #333333)인 --color-control-hover다. 사이드바의 --color-border는 입력칸 대비용 #8b95a1이라 트랙에 쓰면 무겁다. */
 /* 행 배치는 모델 선택·자막 분할 방식과 같은 84px 이름 열 + 조작 열이다. 이름은 트랙(26px) 높이 가운데에 맞추고, 단계 이름은 트랙 아래에 둔다.
    글자(13px·500·--color-label)는 아래 '.setup .batch-row .field-label, …' 규칙을 함께 쓴다. */
@@ -463,7 +489,7 @@ dialog { border-radius: 20px; }
    채움은 트랙 전체에 걸친 파란 그라데이션(왼쪽 TDS blue-400 #64A8FF → 가운데 blue-500 → 오른쪽 주요 버튼 blue-600 --color-action)이고
    TDS의 pressed 그라데이션처럼 같은 계열 안에서 오른쪽으로 진해진다. 그라데이션은 SVG 폭 기준(userSpaceOnUse)이라 단계마다 늘거나 줄지 않고,
    채움 사각형은 손잡이 중심 + edge 까지만 그린다(끝 둥근 모서리가 손잡이와 같은 중심). 탄성으로 넘치는 부분은 트랙 모양 clipPath로 자른다. */
-.stage-slider { --stage-ratio: 1; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage-slider { --stage-ratio: .6667; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .setup .stage-slider:focus-visible { outline: none; }
 .setup .stage-slider:focus-visible .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; }
@@ -472,25 +498,27 @@ dialog { border-radius: 20px; }
 .stage-slider-shape { width: 100%; height: 100%; rx: var(--stage-edge); }
 .stage-slider-rail { fill: var(--color-control-hover); }
 .stage-slider-stop:nth-child(1) { stop-color: #64a8ff; }
-.stage-slider-stop:nth-child(2) { stop-color: var(--color-progress); }
-.stage-slider-stop:nth-child(3) { stop-color: var(--color-action); }
+.stage-slider-stop:nth-child(2), .stage-slider-stop:nth-child(3) { stop-color: var(--color-progress); }
+.stage-slider-stop:nth-child(4) { stop-color: var(--color-action); }
 .stage-slider-fill { width: calc(var(--stage-edge) * 2 + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); height: 100%; rx: var(--stage-edge); fill: url(#stage-slider-gradient); transition: width var(--stage-move), filter 200ms var(--ease-interface); }
 .stage-slider-dot { cy: 50%; r: 2px; fill: var(--color-sidebar-muted); opacity: .45; transition: fill 200ms var(--ease-interface), opacity 200ms var(--ease-interface); }
 .stage-slider-dot[data-stage="1"] { cx: var(--stage-edge); }
-.stage-slider-dot[data-stage="2"] { cx: 50%; }
-.stage-slider-dot[data-stage="3"] { cx: calc(100% - var(--stage-edge)); }
+.stage-slider-dot[data-stage="2"] { cx: calc(var(--stage-edge) + (100% - var(--stage-edge) * 2) / 3); }
+.stage-slider-dot[data-stage="3"] { cx: calc(var(--stage-edge) + (100% - var(--stage-edge) * 2) * 2 / 3); }
+.stage-slider-dot[data-stage="4"] { cx: calc(100% - var(--stage-edge)); }
 /* 파란 채움 안에 든 단계 점은 흰색으로 바꾼다. */
-.stage-slider[data-value="2"] .stage-slider-dot:not([data-stage="3"]), .stage-slider[data-value="3"] .stage-slider-dot { fill: #ffffff; opacity: .75; }
+.stage-slider[data-value="2"] .stage-slider-dot:is([data-stage="1"], [data-stage="2"]), .stage-slider[data-value="3"] .stage-slider-dot:not([data-stage="4"]), .stage-slider[data-value="4"] .stage-slider-dot { fill: #ffffff; opacity: .75; }
 /* 손잡이: 흰 원(트랙 안쪽 3px 여백)과 그림자. 확대는 원 중심 기준(fill-box)이라 커져도 중심이 그대로다.
    끄는 중의 파란 고리는 바깥쪽 절반만 보이는 테두리(paint-order: stroke)로 그린다. */
 .stage-slider-thumb { cx: calc(var(--stage-edge) + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); cy: 50%; r: calc(var(--stage-edge) - 3px); fill: #ffffff; stroke: rgb(49 130 246 / 22%); stroke-width: 0; paint-order: stroke; transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 1px 1.5px rgb(1 10 37 / 18%)) drop-shadow(0 1px .5px rgb(1 10 37 / 8%)); transition: cx var(--stage-move), transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface); }
-.stage-slider-labels { display: grid; grid-template-columns: repeat(3, 1fr); margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--color-sidebar-muted); }
+/* 이름 열은 1:2:2:1 이라 가운데 두 열의 중심이 단계 점(1/3·2/3)과 맞는다. 양 끝 이름은 트랙 끝에 붙인다. */
+.stage-slider-labels { display: grid; grid-template-columns: 1fr 2fr 2fr 1fr; white-space: nowrap; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--color-sidebar-muted); }
 .stage-slider-labels li { transition: color 200ms var(--ease-interface), transform 260ms var(--stage-spring); }
-.stage-slider-labels li:nth-child(2) { text-align: center; }
-.stage-slider-labels li:nth-child(3) { text-align: right; }
+.stage-slider-labels li:nth-child(2), .stage-slider-labels li:nth-child(3) { text-align: center; }
+.stage-slider-labels li:nth-child(4) { text-align: right; }
 /* 고른 단계까지 포함되는 단계 이름은 진하게, 고른 단계 이름은 파랗게 살짝 떠오른다. */
-.stage-slider[data-value="2"] .stage-slider-labels li:nth-child(-n+2), .stage-slider[data-value="3"] .stage-slider-labels li { color: var(--color-sidebar-ink); }
-.stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1), .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3) { color: var(--color-progress); font-weight: var(--weight-semibold); transform: translateY(-1px); }
+.stage-slider[data-value="2"] .stage-slider-labels li:nth-child(-n+2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(-n+3), .stage-slider[data-value="4"] .stage-slider-labels li { color: var(--color-sidebar-ink); }
+.stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1), .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3), .stage-slider[data-value="4"] .stage-slider-labels li:nth-child(4) { color: var(--color-progress); font-weight: var(--weight-semibold); transform: translateY(-1px); }
 /* 마우스를 올리면 손잡이가 커지고 그림자가 깊어지며 채움이 한 톤 진해진다. 끄는 중에는 더 커지고 파란 고리가 생긴다. */
 .stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb { transform: scale(1.12); filter: drop-shadow(0 3px 5px rgb(1 10 37 / 22%)) drop-shadow(0 1px 1px rgb(1 10 37 / 10%)); }
 .stage-slider:not([aria-disabled="true"]):hover .stage-slider-fill { filter: brightness(.92); }
