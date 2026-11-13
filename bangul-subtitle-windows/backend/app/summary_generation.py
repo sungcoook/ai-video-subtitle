@@ -40,7 +40,7 @@ from .summary_style import tidy
 # 지문에 들어가는 고정 문자열 (한 글자라도 바꾸면 모든 저장 요약이 낡은 것으로 표시된다)
 # ---------------------------------------------------------------------------
 
-PIPELINE = 'qwen35-4b-reference-cascade-v9'   # v9: 요약 문체 보정(summary_style.tidy, 2026-11-13)
+PIPELINE = 'qwen35-4b-reference-cascade-v10'   # v9: 요약 문체 보정(summary_style.tidy, 2026-11-13), v10: 강사 주어 제거
 SAMPLING = dict(temperature=.2, top_p=.8, presence_penalty=.2)
 INSTRUCTION = (
     '당신은 강의·발표·회의 콘텐츠 요약 전문가입니다. 구간별 분석 결과(제목 + 요약)를 바탕으로 전체 내용을 요약하고 '

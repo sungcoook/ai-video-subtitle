@@ -34,6 +34,22 @@ class SummaryStyleTests(unittest.TestCase):
         self.assertEqual(tidy('영상에서 본 장면을 정리한다.'), '영상에서 본 장면을 정리한다.')
         self.assertEqual(tidy('  '), '')
 
+    def test_instructor_subjects_are_removed_but_content_people_stay(self):
+        """'홍길동 교수는' 같은 강사 주어는 뗀다(2026-11-13 사용자 지시). 내용 속 인물·꾸미는 말이 이어지는 주어는 둔다."""
+        cases = {
+            '홍일성 교수는 학습 목표를 설정합니다.': '학습 목표를 설정한다.',
+            '김보혜 강사가 과목을 소개한다. 교수님은 상태를 나눈다.': '과목을 소개한다. 상태를 나눈다.',
+            '강의자는 방식을 강조한다.': '방식을 강조한다.',
+            '강의는 수질 관리를 설명한다.': '수질 관리를 설명한다.',
+            '본 강의에서 김 교수는 시장을 정의한다.': '시장을 정의한다.',
+            '칸트가 딜레마를 제시한다.': '칸트가 딜레마를 제시한다.',
+            '학생들은 한 명 쪽을 고른다.': '학생들은 한 명 쪽을 고른다.',
+            '이도상 차장이 진행한 과정을 다룬다.': '이도상 차장이 진행한 과정을 다룬다.',
+            '강사는 중요한 점을 강조한다.': '강사는 중요한 점을 강조한다.',
+        }
+        for text, expected in cases.items():
+            self.assertEqual(tidy(text), expected, text)
+
 
 if __name__ == '__main__':
     unittest.main()
