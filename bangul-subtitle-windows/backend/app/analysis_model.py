@@ -1,5 +1,5 @@
 """
-analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp CPU 서버(llama-server)로 직접 띄워 쓴다.
+analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp 서버(llama-server)로 직접 띄워 쓴다.
 
 전체 흐름에서의 위치:
   main.create_app → Analyses·Summaries 가 LlamaTextModel 하나를 함께 쓴다(main.build_services).
@@ -11,6 +11,8 @@ analysis_model.py - 목차 제목·전체 요약용 Qwen 을 llama.cpp CPU 서�
   1. readiness: GGUF 크기와 실행기 파일이 있는지 본다(추론 중 다운로드는 하지 않는다).
   2. start: 처음 한 번 GGUF 전체 SHA256 을 확인(파일 서명이 같으면 다시 하지 않음) → 빈 포트를 얻어
      127.0.0.1 에만 묶은 llama-server 를 임의 API 키로 띄운다 → /health 가 응답할 때까지 최대 180초 기다린다.
+     NVIDIA GPU 를 쓸 수 있으면(compute_device) tools/llama-cuda 의 실행기를 `-ngl auto` 로 먼저 띄우고,
+     뜨지 못하면 tools/llama 의 CPU 실행기(`-ngl 0`)로 띄운다(ENGINEERING 5.5).
   3. token_count(/tokenize), prompt_tokens(/apply-template 로 실제 채팅 템플릿을 적용한 길이)
   4. generate: 입력 + 출력 예약 + 여유가 문맥(8192)을 넘으면 요청 전에 거절한다 →
      /v1/chat/completions 에 JSON 스키마 제약(response_format)으로 요청 → 응답·사용량을 검증하고
@@ -39,6 +41,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import compute_device
 from .config import ROOT
 from .errors import DomainError
 from .analysis_model_spec import DEFAULT_SPEC
@@ -56,6 +59,8 @@ SUMMARY_SAMPLING = {'temperature': .2, 'top_p': .8, 'presence_penalty': .2}
 
 IDENTITY = DEFAULT_SPEC.identity
 
+CPU_LAYERS = '0'                     # -ngl: GPU 에 올리는 층 수. CPU 실행기는 0
+GPU_LAYERS = 'auto'                  # -ngl: GPU 실행기는 VRAM 에 들어가는 만큼(llama-server --help, b11789)
 STARTUP_TIMEOUT_SECONDS = 180        # 모델 로딩 대기 한도
 HEALTH_POLL_SECONDS = .2
 GENERATION_TIMEOUT_SECONDS = 900     # 생성 요청 하나의 한도(CPU 에서 긴 요약도 끝나도록)
@@ -101,10 +106,12 @@ class LlamaTextModel:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.verified = None
         self.deadline = None
+        self.device = 'cpu'   # 지금(또는 마지막으로) 띄운 서버의 장치('cuda'·'cpu'). metrics['device'] 로 결과에도 남는다
         self.embedding = HarrierEmbedding(settings)
         self.metrics = {'calls': 0, 'prompt_tokens': 0, 'completion_tokens': 0,
                         'generation_seconds': 0.0, 'load_seconds': 0.0, 'peak_rss_bytes': 0,
-                        'threads': max(1, settings.cpu_threads), 'context_tokens': spec.context_tokens}
+                        'threads': max(1, settings.cpu_threads), 'context_tokens': spec.context_tokens,
+                        'device': 'cpu'}
 
     @property
     def fingerprint(self):
@@ -199,6 +206,7 @@ class LlamaTextModel:
         """서버가 없으면 검증 후 띄우고 준비될 때까지 기다린다. 실패·취소하면 프로세스를 정리한다.
 
         호출: generate, analysis_topics.analyze, summary_generation.generate
+        장치: compute_device 가 GPU 실행기를 주면 그것으로 먼저 띄우고, 뜨지 못하면 GPU 를 끄고 CPU 실행기로 띄운다.
         실패: 모델 없음·해시 불일치 409, 시작 실패·로딩 시간 초과 503
         """
         if self.process and self.process.poll() is None:
@@ -207,27 +215,46 @@ class LlamaTextModel:
         if not self.readiness()['available']:
             raise DomainError(self.readiness()['reason'], 409)
         self._verify_weights(check)
+        gpu_binary = compute_device.runtime()
+        if gpu_binary is not None:
+            try:
+                self._launch(gpu_binary, GPU_LAYERS, check)
+            except DomainError as exc:
+                # 취소·일시중지는 이벤트를 먼저 세우고 서버를 닫는다. 그래서 여기서 check 를 먼저 부르면
+                # 사용자가 멈춘 것을 GPU 실패로 잘못 알아 GPU 를 끄는 일이 없다.
+                check()
+                compute_device.disable('llama', str(exc))
+        if self.process is None:
+            self._launch(self.binary, CPU_LAYERS, check)
+        self.metrics['load_seconds'] += time.perf_counter() - began
+        self._record_memory()
+
+    def _launch(self, binary, gpu_layers, check):
+        """binary 로 llama-server 를 띄우고 준비될 때까지 기다린다. 실패·취소하면 프로세스를 정리하고 다시 던진다.
+
+        입력: gpu_layers - `-ngl` 값. CPU_LAYERS('0') 또는 GPU_LAYERS('auto': VRAM 에 들어가는 만큼 GPU 에 올린다)
+        주의: 문맥 크기(-c)를 항상 명시한다. llama-server 의 --fit 은 지정하지 않은 인자만 VRAM 에 맞춰 줄인다.
+        """
         # 빈 포트를 운영체제에게 받아 둔다(바로 닫고 llama-server 가 그 포트를 쓴다).
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
         threads = max(1, self.settings.cpu_threads)
-        command = [str(self.binary), '-m', str(self.model), '--host', '127.0.0.1', '--port', str(self.port),
-                   '-ngl', '0', '-c', str(self.spec.context_tokens), '-t', str(threads), '-tb', str(threads),
+        command = [str(binary), '-m', str(self.model), '--host', '127.0.0.1', '--port', str(self.port),
+                   '-ngl', gpu_layers, '-c', str(self.spec.context_tokens), '-t', str(threads), '-tb', str(threads),
                    '--parallel', '1', '--api-key', self.key, '--no-webui', '--no-warmup',
                    '--reasoning', 'off', '--reasoning-budget', '0',
                    '--jinja', '--chat-template-kwargs', '{"enable_thinking":false}', '--log-disable']
         try:
             self.process = subprocess.Popen(
-                command, cwd=self.binary.parent,
+                command, cwd=binary.parent,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self._await_server(check)
-            self.metrics['load_seconds'] += time.perf_counter() - began
-            self._record_memory()
         except BaseException:
             self.close()
             raise
+        self.device = self.metrics['device'] = 'cpu' if gpu_layers == CPU_LAYERS else 'cuda'
 
     def _await_server(self, check):
         """/health 가 응답할 때까지 기다린다. 프로세스가 죽거나 180초가 지나면 503."""
@@ -326,7 +353,22 @@ class LlamaTextModel:
           - 입력 + 출력 예약 + 여유 > 문맥 → 409 '…문맥 한도를 초과했습니다…' (code 없음)
           - 통신 실패 503, 측정 시간 초과 409 INFERENCE_TIMEOUT
           - 응답 구조·사용량 이상 503, 길이 제한 도달 409 OUTPUT_TRUNCATED, JSON 이상 409 OUTPUT_INVALID_JSON
+        GPU: GPU 서버가 도중에 스스로 종료됐으면(VRAM 부족·드라이버 오류) GPU 를 끄고 CPU 서버로 한 번만 다시 한다.
+             close() 는 self.process 를 None 으로 만들므로, 취소·일시중지로 닫힌 서버는 이 조건에 걸리지 않는다.
         """
+        try:
+            return self._generate_once(prompt, schema, check, sampling, system_prompt)
+        except DomainError:
+            process = self.process
+            if self.device != 'cuda' or process is None or process.poll() is None:
+                raise
+            check()
+            compute_device.disable('llama', f'llama-server exited with code {process.returncode}')
+            self.close()
+            return self._generate_once(prompt, schema, check, sampling, system_prompt)
+
+    def _generate_once(self, prompt, schema, check, sampling, system_prompt):
+        """generate 의 본체: 서버 준비 → 요청 → 응답 검증·측정 → JSON 해석."""
         # ── 1. 서버 준비와 요청 본문 ──
         self.start(check)
         body = self._completion_body(prompt, schema, sampling, system_prompt)

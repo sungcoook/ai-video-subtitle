@@ -56,6 +56,20 @@ def fetch(url, target, size, expected_sha):
     fetch_verified(url, target, size, expected_sha)
 
 
+def extract_runtime(archive, folder):
+    """런타임 ZIP 을 folder 에 푼다. 풀기 전에 모든 항목이 folder 안에 있고 상한 이하인지 확인한다.
+
+    호출: prepare(CPU 런타임), prepare_gpu.install_runtime(CUDA 런타임)
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as bundle:
+        for item in bundle.infolist():
+            target = (folder / item.filename).resolve()
+            if not target.is_relative_to(folder.resolve()) or item.file_size > MAX_RUNTIME_ENTRY_BYTES:
+                raise RuntimeError('Invalid runtime archive entry.')
+        bundle.extractall(folder)
+
+
 def prepare_embedding():
     """Harrier 임베딩 파일을 고정 revision 으로 받아 SHA256 을 확인하고 resource.json 을 쓴다."""
     from huggingface_hub import hf_hub_download
@@ -87,13 +101,7 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
     if os.name == 'nt':
         fetch(f'https://github.com/ggml-org/llama.cpp/releases/download/{RUNTIME_TAG}/{RUNTIME_FILE}',
               archive, RUNTIME_BYTES, RUNTIME_SHA)
-        runtime.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(archive) as bundle:
-            for item in bundle.infolist():
-                target = (runtime / item.filename).resolve()
-                if not target.is_relative_to(runtime.resolve()) or item.file_size > MAX_RUNTIME_ENTRY_BYTES:
-                    raise RuntimeError('Invalid runtime archive entry.')
-            bundle.extractall(runtime)
+        extract_runtime(archive, runtime)
     elif not Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(runtime / 'llama-server'))).is_file():
         # 공식 ubuntu-x64 빌드는 Ubuntu 22.04 glibc 용이라 Rocky 에서는 소스에서 빌드한다
         raise RuntimeError('Linux: build llama.cpp b11789 llama-server from source into tools/llama/llama-server '

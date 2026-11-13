@@ -1,0 +1,155 @@
+"""
+run_gpu_check.py - NVIDIA GPU PC 에서 세 모델이 실제로 GPU 로 도는지 확인하고 CPU 와 속도·결과를 비교한다. 다운로드하지 않는다.
+
+전체 흐름에서의 위치:
+  사람이 GPU PC 에서 직접 실행하는 수동 검증 도구다(자동 테스트가 부르지 않는다). ENGINEERING 5.5·8.4 의
+  "GPU 실측 미실행" 항목을 채우는 근거가 된다. 방울자막 실행.bat 을 한 번 실행해 모델과 GPU 구성 요소를 받은 뒤 쓴다.
+
+처리 순서:
+  1. compute_device.detect() 결과(GPU 이름·VRAM·드라이버, 엔진별 GPU 여부와 CPU 인 이유)를 기록한다.
+  2. 엔진마다 앱과 같은 코드(Worker.load_model, HarrierEmbedding, LlamaTextModel)로 한 번 실행한다.
+  3. compute_device.reset() 으로 전부 CPU 로 돌린 뒤 같은 입력을 다시 실행해 시간·결과를 비교한다.
+  보고서: 엔진별 실제 장치, 로딩·실행 시간(초), 실행 직후 여유 VRAM(MiB), 결과 비교(글 일치·코사인 유사도).
+종료 코드: detect 가 GPU 로 정한 엔진이 모두 실제로 GPU 에서 끝났으면 0, 하나라도 CPU 로 넘어갔으면 1.
+
+명령줄:
+  --audio PATH    비교에 쓸 한국어 음성·영상 파일(없으면 무음 3초로 로딩·실행만 확인한다. 글 비교는 의미가 없다)
+  --model NAME    small | medium | turbo (기본 small)
+  --output PATH   보고서 경로(기본 .state/gpu-check.json)
+
+의존: backend.app.compute_device, worker(Worker), analysis_embedding(HarrierEmbedding), analysis_model(LlamaTextModel)
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from backend.app import compute_device  # noqa: E402
+from backend.app.analysis_embedding import HarrierEmbedding  # noqa: E402
+from backend.app.analysis_model import LlamaTextModel  # noqa: E402
+from backend.app.config import Settings  # noqa: E402
+from backend.app.worker import Worker  # noqa: E402
+
+SILENCE_SECONDS = 3
+SAMPLE_RATE = 16000
+TEXTS = ['작업 전에는 전원을 끄고 장비가 멈췄는지 확인합니다.',
+         '보호구를 착용하고 두 사람이 함께 장비 상태를 점검합니다.',
+         '오늘 강의에서는 마케팅의 정의와 시장 세분화를 다룹니다.',
+         '이상이 발견되면 작업을 중단하고 담당자에게 알립니다.']
+PROMPT = '다음 자막을 한 문장으로 요약한다.\n' + ' '.join(TEXTS)
+SCHEMA = {'type': 'object', 'properties': {'summary': {'type': 'string'}},
+          'required': ['summary'], 'additionalProperties': False}
+
+
+def free_vram():
+    info = compute_device.gpu_info()
+    return info['free_mib'] if info else None
+
+
+def run_whisper(settings, name, audio):
+    worker = Worker(None, settings)
+    began = time.perf_counter()
+    model = worker.load_model(name)
+    loaded = time.perf_counter()
+    segments, _ = model.transcribe(audio, language='ko', beam_size=5, vad_filter=True)
+    text = ' '.join(segment.text.strip() for segment in segments)
+    report = dict(device=worker.model_device, load_seconds=loaded - began, run_seconds=time.perf_counter() - loaded,
+                  free_vram_mib=free_vram(), text=text)
+    worker._drop_speech_model()
+    return report
+
+
+def run_embedding(settings):
+    embedding = HarrierEmbedding(settings)
+    began = time.perf_counter()
+    embedding.start(lambda: None)
+    loaded = time.perf_counter()
+    vectors = embedding.encode(TEXTS, lambda: None)
+    report = dict(device=embedding.device, load_seconds=loaded - began, run_seconds=time.perf_counter() - loaded,
+                  free_vram_mib=free_vram(), vectors=vectors)
+    embedding.close()
+    return report
+
+
+def run_llama(settings):
+    model = LlamaTextModel(settings)
+    try:
+        began = time.perf_counter()
+        model.start(lambda: None)
+        loaded = time.perf_counter()
+        result = model.generate(PROMPT, SCHEMA, lambda: None)
+        return dict(device=model.device, load_seconds=loaded - began, run_seconds=time.perf_counter() - loaded,
+                    free_vram_mib=free_vram(), completion_tokens=model.metrics['completion_tokens'],
+                    text=result.get('summary'))
+    finally:
+        model.close()
+
+
+def run_all(settings, name, audio):
+    """세 엔진을 차례로 실행한다. 한 엔진이 실패해도 나머지는 실행하고 오류를 보고서에 남긴다."""
+    report = {}
+    for engine, run in (('whisper', lambda: run_whisper(settings, name, audio)),
+                        ('embedding', lambda: run_embedding(settings)), ('llama', lambda: run_llama(settings))):
+        try:
+            report[engine] = run()
+        except Exception as exc:
+            report[engine] = dict(error=f'{type(exc).__name__}: {exc}')
+        print(f'  {engine}: ' + json.dumps({key: value for key, value in report[engine].items() if key != 'vectors'},
+                                           ensure_ascii=False), flush=True)
+    return report
+
+
+def cosine_minimum(first, second):
+    """같은 문장끼리의 코사인 유사도 중 최솟값(벡터는 이미 L2 정규화되어 있어 내적이 곧 유사도다)."""
+    return min(sum(a * b for a, b in zip(left, right)) for left, right in zip(first, second))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--audio')
+    parser.add_argument('--model', default='small', choices=('small', 'medium', 'turbo'))
+    parser.add_argument('--output', default=str(ROOT / '.state/gpu-check.json'))
+    args = parser.parse_args(argv)
+    settings = Settings()
+    audio = args.audio
+    if audio is None:
+        import numpy
+        audio = numpy.zeros(SILENCE_SECONDS * SAMPLE_RATE, dtype=numpy.float32)
+
+    planned = compute_device.detect()
+    print('탐지 결과: ' + json.dumps(planned, ensure_ascii=False), flush=True)
+    print('GPU 실행:', flush=True)
+    gpu = run_all(settings, args.model, audio)
+    after = compute_device.state()
+    compute_device.reset('비교용 CPU 실행')
+    print('CPU 실행:', flush=True)
+    cpu = run_all(settings, args.model, audio)
+
+    comparison = {}
+    if 'text' in gpu['whisper'] and 'text' in cpu['whisper']:
+        comparison['whisper_text_equal'] = gpu['whisper']['text'] == cpu['whisper']['text']
+    if 'vectors' in gpu['embedding'] and 'vectors' in cpu['embedding']:
+        comparison['embedding_cosine_min'] = cosine_minimum(gpu['embedding'].pop('vectors'), cpu['embedding'].pop('vectors'))
+    if 'text' in gpu['llama'] and 'text' in cpu['llama']:
+        comparison['llama_text_equal'] = gpu['llama']['text'] == cpu['llama']['text']
+    for report in (gpu, cpu):
+        report['embedding'].pop('vectors', None)
+    # detect 가 GPU 로 정한 엔진이 실제로도 GPU 에서 끝났는가(도중에 CPU 로 넘어가면 after 에 이유가 남는다).
+    passed = all(gpu[engine].get('device') == 'cuda' for engine, item in planned['engines'].items()
+                 if item['device'] == 'cuda')
+    report = dict(planned=planned, after_gpu_run=after, gpu=gpu, cpu=cpu, comparison=comparison,
+                  model=args.model, audio=args.audio, passed=passed)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    print('비교: ' + json.dumps(comparison, ensure_ascii=False), flush=True)
+    print(f'보고서: {output}  판정: {"통과" if passed else "GPU 로 끝나지 않은 엔진이 있음"}', flush=True)
+    return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,5 +1,5 @@
 """
-analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) CPU 임베딩. 로컬 파일만 쓴다.
+analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) 임베딩. 로컬 파일만 쓴다.
 
 전체 흐름에서의 위치:
   LlamaTextModel.embedding 으로 하나 만들어지고, analysis_topics.analyze 가 경계 계산 동안만 연다.
@@ -12,18 +12,24 @@ analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) 
   3. 긴 문맥은 자르지 않는다. 토큰 한도(기본 512)를 넘으면 반으로 나눠 따로 인코딩하고,
      조각 벡터를 토큰 수로 가중 합한 뒤 다시 L2 정규화한다.
   4. 설정(batch 4, 토큰 512, 스레드 수)은 fingerprint 에 들어가 목차 지문을 바꾼다.
+  5. 장치: compute_device 가 허용하면 GPU 로 옮겨 계산하고, 옮기기·계산이 실패하면 CPU 로 다시 한다(ENGINEERING 5.5).
+     dtype 은 GPU 에서도 float32 이고 장치는 fingerprint 에 넣지 않는다(장치가 바뀌어도 기존 목차가 그대로 유효하다).
 
 의존:
     torch, transformers (지연 import: 앱 시작을 무겁게 하지 않는다)
+    compute_device      - use('embedding')·disable
 """
 import gc
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import time
 
+from . import compute_device
 from .config import ROOT
+from .diagnostics import describe
 from .errors import DomainError
 
 HARRIER_REPO = 'microsoft/harrier-oss-v1-270m'
@@ -71,6 +77,7 @@ class HarrierEmbedding:
         if not 1 <= self.batch_size <= 64 or not 32 <= self.max_tokens <= 32768:
             raise ValueError('invalid Harrier batch/token limit')
         self.model = self.tokenizer = None
+        self.device = 'cpu'   # 지금 모델이 올라간 장치('cuda'·'cpu')
         self.verified = None
         self.metrics = dict(load_seconds=0., embedding_seconds=0., batches=0, texts=0)
 
@@ -126,6 +133,8 @@ class HarrierEmbedding:
             self.tokenizer = AutoTokenizer.from_pretrained(self.path, local_files_only=True, trust_remote_code=False)
             self.model = AutoModel.from_pretrained(self.path, local_files_only=True,
                 trust_remote_code=False, dtype=torch.float32, attn_implementation='eager').eval()
+            if compute_device.use('embedding'):
+                self._move_to_gpu(torch)
         except (InterruptedError, KeyboardInterrupt):
             self.close()
             raise
@@ -134,6 +143,20 @@ class HarrierEmbedding:
             raise DomainError('Harrier 임베딩 모델을 불러오지 못했습니다. 모델 준비와 메모리를 확인해주세요.', 503) from None
         check()
         self.metrics['load_seconds'] += time.perf_counter() - began
+
+    def _move_to_gpu(self, torch):
+        """CPU 에 올린 모델을 GPU 로 옮긴다. 못 옮기면 GPU 임베딩을 끄고 CPU 에 그대로 둔다.
+
+        주의: .to('cuda') 가 도중에 실패하면(VRAM 부족 등) 일부 가중치만 GPU 에 남으므로 CPU 로 되돌린다.
+        """
+        try:
+            if not torch.cuda.is_available():
+                raise RuntimeError('torch.cuda.is_available() is False')
+            self.model = self.model.to('cuda')
+            self.device = 'cuda'
+        except Exception as exc:
+            compute_device.disable('embedding', describe(exc))
+            self.model = self.model.to('cpu')
 
     def _token_count(self, text):
         return len(self.tokenizer(text, truncation=False)['input_ids'])
@@ -171,34 +194,53 @@ class HarrierEmbedding:
             chunks.extend(pieces)
             owners.extend([index] * len(pieces))
         # ── 2. batch 단위 인코딩 → 원래 문맥별 토큰 수 가중 합 → 다시 정규화 ──
-        sums = [None] * len(texts)
-        try:
-            with torch.inference_mode():
-                for at in range(0, len(chunks), self.batch_size):
-                    check()
-                    batch = self.tokenizer(chunks[at:at + self.batch_size], padding=True,
-                                           truncation=False, return_tensors='pt')
-                    output = self.model(**batch, use_cache=False)
-                    vectors = F.normalize(last_token_pool(output.last_hidden_state, batch['attention_mask']),
-                                          p=2, dim=1)
-                    for offset, vector in enumerate(vectors):
-                        owner = owners[at + offset]
-                        weight = int(batch['attention_mask'][offset].sum())
-                        if sums[owner] is None:
-                            sums[owner] = vector * weight
-                        else:
-                            sums[owner] = sums[owner] + vector * weight
-                    self.metrics['batches'] += 1
-            result = [F.normalize(value, p=2, dim=0).tolist() for value in sums]
-        except InterruptedError:
-            raise
-        except Exception:
-            raise DomainError('Harrier 의미 분석에 실패했습니다. 원본 자막은 보존됩니다.', 503) from None
+        #    GPU 계산이 실패하면 GPU 임베딩을 끄고 CPU 로 처음부터 한 번만 다시 계산한다(취소가 먼저다).
+        for attempt in (0, 1):
+            sums = [None] * len(texts)
+            try:
+                with torch.inference_mode():
+                    for at in range(0, len(chunks), self.batch_size):
+                        check()
+                        batch = self.tokenizer(chunks[at:at + self.batch_size], padding=True,
+                                               truncation=False, return_tensors='pt')
+                        if self.device == 'cuda':
+                            batch = {name: tensor.to('cuda') for name, tensor in batch.items()}
+                        output = self.model(**batch, use_cache=False)
+                        vectors = F.normalize(last_token_pool(output.last_hidden_state, batch['attention_mask']),
+                                              p=2, dim=1)
+                        for offset, vector in enumerate(vectors):
+                            owner = owners[at + offset]
+                            weight = int(batch['attention_mask'][offset].sum())
+                            if sums[owner] is None:
+                                sums[owner] = vector * weight
+                            else:
+                                sums[owner] = sums[owner] + vector * weight
+                        self.metrics['batches'] += 1
+                result = [F.normalize(value, p=2, dim=0).tolist() for value in sums]
+                break
+            except InterruptedError:
+                raise
+            except Exception as exc:
+                if attempt or self.device != 'cuda':
+                    raise DomainError('Harrier 의미 분석에 실패했습니다. 원본 자막은 보존됩니다.', 503) from None
+                check()
+                compute_device.disable('embedding', describe(exc))
+                self.close()
+                self.start(check)
         self.metrics['texts'] += len(texts)
         self.metrics['embedding_seconds'] += time.perf_counter() - began
         return result
 
     def close(self):
-        """모델·토크나이저를 놓고 GC 로 메모리를 돌려준다(Qwen 을 올리기 전에 부른다)."""
+        """모델·토크나이저를 놓고 GC 로 메모리를 돌려준다(Qwen 을 올리기 전에 부른다). 여러 번 불러도 된다."""
+        used_gpu = self.device == 'cuda'
         self.model = self.tokenizer = None
+        self.device = 'cpu'
         gc.collect()
+        if used_gpu:
+            # torch 가 붙잡아 둔 VRAM 을 돌려준다. 실패해도 닫기 자체는 성공으로 둔다(Worker 가 닫기 실패를 장애로 본다).
+            try:
+                import torch
+                torch.cuda.empty_cache()
+            except Exception as exc:
+                logging.warning('GPU embedding cache release failed (%s)', describe(exc))

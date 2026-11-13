@@ -1,4 +1,4 @@
-Speech recognition: Faster Whisper, CTranslate2 int8, Korean, CPU
+Speech recognition: Faster Whisper, CTranslate2, Korean (CPU int8; NVIDIA GPU float16 when available)
 The user picks Small / Medium / Large before starting a job. Large (internal ID turbo) is the default.
   Small : Systran/faster-whisper-small @ 536b0662742c02347bc0e980a01041f333bce120 -> models/small/model.bin (483546902 bytes)
   Medium: Systran/faster-whisper-medium @ 08e178d48790749d25932bbc082711ddcfdfbc4f -> models/medium/model.bin (1527906378 bytes)
@@ -9,7 +9,7 @@ Semantic boundaries: microsoft/harrier-oss-v1-270m (MIT)
 Revision: 31de22b673913c7d658c0f03f792d77c2dcf8ebd
 Weights: models/harrier/model.safetensors (536221640 bytes)
 SHA256: 90933b6826b61afd9331e0ebe3c0598b421a32eda5fb301a114fe36f306cb51a
-Pooling: last token, L2 normalized, CPU float32 Transformers
+Pooling: last token, L2 normalized, float32 Transformers (CPU, or NVIDIA GPU when available)
 
 Chapter titles and whole-video summary: shared Qwen3.5-4B Q4_K_M (Apache-2.0)
 Repository: unsloth/Qwen3.5-4B-GGUF
@@ -17,9 +17,12 @@ Revision: e87f176479d0855a907a41277aca2f8ee7a09523
 Weights: models/text-analysis/Qwen3.5-4B-Q4_K_M.gguf (2740937888 bytes)
 SHA256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
 Runtime: official llama.cpp b11789 Windows CPU x64 (tools/llama), embedded Qwen3.5 Jinja non-thinking
+GPU runtime (NVIDIA GPU PCs only): official llama.cpp b11789 Windows CUDA 13.4 x64 + cudart (tools/llama-cuda)
 
 Preparation on a new PC: run "방울자막 실행.bat" once with internet access.
 It creates the Python 3.12 environment, downloads any missing Small/Medium/Large checkpoint
 (download_models.py, pinned revision + size/SHA256 check), then prepares Harrier, Qwen and llama.cpp
 (prepare_analysis.py). download_models.bat / prepare_analysis.bat do the same steps manually.
+On a PC with an NVIDIA GPU it also installs torch 2.8.0+cu128 and the CUDA llama.cpp runtime (prepare_gpu.py, about 4GB).
+If that step fails the app still runs on CPU. GPU execution has not been verified on real hardware yet.
 After preparation the app runs offline. Weights, runtimes, videos, results and dictionaries are excluded from Git.

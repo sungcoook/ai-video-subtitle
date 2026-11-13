@@ -14,7 +14,7 @@
 |---|---|
 | Python | `python3.12` (Rocky 8.10·9.4 이상 AppStream). 시스템 기본 `python3`(3.6/3.9)는 사용할 수 없습니다 |
 | Python 패키지 | `requirements-windows.txt`의 고정 버전. 모든 패키지에 manylinux 2.28 이하 x86_64 휠이 있습니다. `kiwipiepy_model`만 소스 배포(sdist)입니다 |
-| torch | Linux에서는 CPU 전용 `2.8.0+cpu`를 `https://download.pytorch.org/whl/cpu`에서 설치합니다(PyPI 기본 빌드는 약 3GB의 CUDA 패키지를 함께 받음). 설치기가 자동으로 이 색인을 추가합니다 |
+| torch | Linux에서는 CPU 전용 `2.8.0+cpu`를 `https://download.pytorch.org/whl/cpu`에서 설치합니다(PyPI 기본 빌드는 약 3GB의 CUDA 패키지를 함께 받음). 설치기가 자동으로 이 색인을 추가합니다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계(`prepare_gpu.py`)가 `2.8.0+cu128`로 바꿉니다(아래 "NVIDIA GPU" 절, 미검증) |
 | llama.cpp | b11789 `llama-server`를 **소스에서 빌드**해 `tools/llama/`에 둡니다. 공식 `ubuntu-x64` 빌드는 Ubuntu 22.04(glibc 2.35)용이라 Rocky에서 실행을 보장하지 않습니다 |
 | 모델 | Windows와 같은 파일입니다. 준비된 PC의 `models/` 폴더를 그대로 복사해도 됩니다 |
 | Chrome | `google-chrome`, `google-chrome-stable`, `chromium-browser`, `chromium` 순서로 PATH에서 찾습니다. `BANGUL_CHROME_BIN`으로 직접 지정할 수 있습니다. 그래픽 세션에서 일반 사용자로 실행하세요(root는 Chrome 샌드박스 때문에 열리지 않음) |
@@ -45,6 +45,15 @@ install -m 755 build/bin/llama-server <앱 폴더>/tools/llama/llama-server
 ```
 
 다른 PC에서 빌드해 복사할 때는 `GGML_NATIVE=ON` 대신 공식 배포와 같은 `-DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`으로 전체를 빌드하고(`--target` 생략) `build/bin/`의 모든 파일을 `tools/llama/`에 복사합니다. 다른 위치의 실행 파일은 `SUBTITLE_ANALYSIS_RUNTIME`으로 지정합니다.
+
+## NVIDIA GPU (미검증)
+
+**이 절은 실제 장비에서 한 번도 실행하지 않았습니다.** 코드는 Windows와 같습니다: 서버가 뜰 때 `nvidia-smi`, CUDA 빌드 torch, GPU용 `llama-server`를 확인해 되는 엔진만 GPU로 돌리고, 실패하면 CPU로 넘어갑니다. 끄려면 `SUBTITLE_DEVICE=cpu`를 지정합니다.
+
+- NVIDIA 드라이버와 `nvidia-smi`가 있어야 합니다.
+- torch: `start_linux.sh`가 `torch==2.8.0+cu128`을 `https://download.pytorch.org/whl/cu128`에서 설치합니다. 음성 인식(CTranslate2)은 이때 함께 설치되는 `nvidia-cublas-cu12`의 `libcublas.so.12`를 씁니다. 폐쇄망은 휠을 모을 때 `--extra-index-url https://download.pytorch.org/whl/cu128 torch==2.8.0+cu128`을 더해 wheelhouse에 넣습니다.
+- llama.cpp: 받지 않습니다. CUDA 툴킷이 있는 곳에서 위 빌드 명령에 `-DGGML_CUDA=ON`을 더해 빌드하고, 결과를 `tools/llama-cuda/llama-server`에 두거나 `SUBTITLE_ANALYSIS_GPU_RUNTIME`으로 지정합니다. `llama-server --list-devices`가 장치를 보여야 GPU로 씁니다. CPU용 `tools/llama/llama-server`는 그대로 둡니다(GPU 실패 때 씁니다).
+- 확인: `python tests/run_gpu_check.py --audio <한국어 영상>`이 엔진별 실제 장치와 CPU 대비 시간·결과를 `.state/gpu-check.json`에 남깁니다.
 
 ## 폐쇄망 설치
 

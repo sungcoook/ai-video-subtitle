@@ -7,8 +7,9 @@ REM 순서: 1. 배너 출력(/banner-only 이면 여기서 끝, 검사용)
 REM       2. 패키지까지 갖춘 Python 찾기, 없으면 setup_windows.bat /auto 로 .venv 설치
 REM       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
 REM       4. 요약과 목차 모델 확인, 없으면 prepare_analysis.bat /auto 로 받기
-REM       5. 자막 입힌 MP4용 FFmpeg 확인, 없으면 prepare_ffmpeg.py 로 받기(약 115MB, 실패해도 계속)
-REM       6. run_windows.py 실행(서버 시작 후 Chrome 열기)
+REM       5. NVIDIA GPU 가 있으면 GPU 가속 구성 요소 확인, 없으면 prepare_gpu.py 로 받기(약 4GB, 실패해도 계속)
+REM       6. 자막 입힌 MP4용 FFmpeg 확인, 없으면 prepare_ffmpeg.py 로 받기(약 115MB, 실패해도 계속)
+REM       7. run_windows.py 실행(서버 시작 후 Chrome 열기)
 REM 처음 한 번은 인터넷이 필요하고, 그 뒤로는 확인만 하고 바로 시작한다.
 REM =====================================================================
 set "PYTHONIOENCODING=utf-8"
@@ -64,14 +65,22 @@ if errorlevel 2 goto :failed
 if errorlevel 1 set "BANGUL_PREPARE_ANALYSIS=1"
 if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
 if errorlevel 1 goto :failed
-REM -- 5. 자막 입힌 MP4용 FFmpeg. 받지 못해도 앱은 시작한다(MP4 내보내기만 꺼지고 다음 실행 때 이어 받음) --
+REM -- 5. GPU 가속. NVIDIA GPU 가 있을 때만 받는다. 받지 못해도 앱은 CPU 로 시작한다(다음 실행 때 다시 시도) --
+REM prepare_gpu.py --check 종료 코드: 0 할 일 없음(GPU 없음 포함), 1 받아야 함. 끄려면 SUBTITLE_DEVICE=cpu
+"%BANGUL_PYTHON%" -B prepare_gpu.py --check
+if errorlevel 1 (
+  echo NVIDIA GPU를 찾았습니다. GPU 가속 구성 요소를 준비합니다. 처음 한 번 약 4GB를 내려받으며 시간이 걸립니다...
+  "%BANGUL_PYTHON%" -u -B prepare_gpu.py
+  if errorlevel 1 echo GPU 가속 구성 요소를 다 준비하지 못했습니다. 준비되지 않은 부분은 CPU로 실행합니다. 인터넷 연결과 디스크 여유를 확인한 뒤 다시 실행하면 다시 시도합니다.
+)
+REM -- 6. 자막 입힌 MP4용 FFmpeg. 받지 못해도 앱은 시작한다(MP4 내보내기만 꺼지고 다음 실행 때 이어 받음) --
 "%BANGUL_PYTHON%" -B prepare_ffmpeg.py --check
 if errorlevel 1 (
   echo 자막을 입힌 MP4를 만드는 FFmpeg를 준비합니다. 처음 한 번 약 115MB를 내려받습니다...
   "%BANGUL_PYTHON%" -u -B prepare_ffmpeg.py
   if errorlevel 1 echo FFmpeg를 받지 못했습니다. 자막 삽입 MP4만 빼고 시작합니다. 인터넷 연결을 확인한 뒤 다시 실행하면 이어서 받습니다.
 )
-REM -- 6. 서버 시작과 Chrome. 창을 닫거나 Ctrl+C 로 끝낼 때까지 여기서 기다린다 --
+REM -- 7. 서버 시작과 Chrome. 창을 닫거나 Ctrl+C 로 끝낼 때까지 여기서 기다린다 --
 "%BANGUL_PYTHON%" -B run_windows.py
 if errorlevel 1 goto :failed
 exit /b 0

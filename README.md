@@ -1,6 +1,6 @@
 # 방울자막
 
-영상을 올리면 한국어 자막을 만들고(Faster Whisper), 자막을 검토·편집한 뒤 영상별 목차·전체 요약·키워드를 로컬 CPU 모델(Qwen3.5-4B, llama.cpp)로 만들어 TXT·SRT·VTT·SMI·MP4·JSON(km101)으로 내려받는 Windows 데스크톱 웹앱이다. 모든 처리는 로컬에서 돌고, 인터넷은 첫 모델 준비 때만 쓴다.
+영상을 올리면 한국어 자막을 만들고(Faster Whisper), 자막을 검토·편집한 뒤 영상별 목차·전체 요약·키워드를 로컬 모델(Qwen3.5-4B, llama.cpp)로 만들어 TXT·SRT·VTT·SMI·MP4·JSON(km101)으로 내려받는 Windows 데스크톱 웹앱이다. 모든 처리는 로컬에서 돌고, 인터넷은 첫 모델 준비 때만 쓴다. NVIDIA GPU가 있으면 GPU로, 없으면 CPU로 실행한다(GPU 실행은 실제 GPU 검증 전).
 
 공식 앱 폴더는 [`bangul-subtitle-windows/`](bangul-subtitle-windows/)다. 저장소 루트의 나머지는 문서와 실행 진입점이다.
 

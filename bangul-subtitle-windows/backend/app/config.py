@@ -179,8 +179,12 @@ class Settings:
                 revision = lines[0] if lines else None
             elif path.parent.name == 'snapshots':
                 revision = path.name
+        # 작업을 등록하는 시점에 음성 인식이 쓰려는 장치다. 인식 중 GPU 가 실패해 CPU 로 넘어가면 실제와 다를 수 있다.
+        from . import compute_device
+        gpu = compute_device.use('whisper')
         return {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
-                'language': 'ko', 'task': 'transcribe', 'device': 'cpu', 'compute_type': 'int8'}
+                'language': 'ko', 'task': 'transcribe', 'device': 'cuda' if gpu else 'cpu',
+                'compute_type': compute_device.WHISPER_COMPUTE_TYPE if gpu else 'int8'}
 
     def ffmpeg(self):
         """MP4 렌더에 쓸 FFmpeg 경로. 없으면 None (화면의 MP4 다운로드만 비활성화된다).

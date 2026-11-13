@@ -49,7 +49,7 @@ import time
 from collections import deque
 
 from .diagnostics import describe
-from . import stage_times
+from . import compute_device, stage_times
 from .errors import DomainError, JobStopped
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
@@ -71,6 +71,7 @@ RECOVERY_RETRY_DELAY = .1         # 재시도 사이 대기(초)
 RENDER_POLL_SECONDS = .25         # FFmpeg 진행 중 취소·용량·디스크 검사 간격(초)
 RENDER_TERMINATE_GRACE = 5        # terminate 후 kill 하기 전 기다리는 시간(초)
 WHISPER_WEIGHTS = 'model.bin'     # CTranslate2 변환 가중치 파일. 크기·수정 시각이 바뀌면 모델을 다시 연다
+GPU_WARMUP_SAMPLES = 16000        # GPU 로드 직후 시험 인식할 무음 길이(16kHz 1초). 경험적 값(GPU PC 검증 스크립트)
 
 # 처리 중이 아닌 영상의 화면 단계 표시(처리 현황 progress_snapshot)
 HEARD_TAIL = 60                     # SSE 로 보내는 실시간 미리보기 줄 수(1초에 이보다 많이 나오면 화면이 건너뛴다)
@@ -131,6 +132,7 @@ class Worker:
         self.model_name = None
         self.model_key = None
         self.model_cpu_threads = None
+        self.model_device = None             # 지금 STT 모델이 올라간 장치('cuda'·'cpu'). 모델이 없으면 None
         self.process = None                  # 실행 중인 FFmpeg 프로세스
         self.activity_lock = threading.Lock()
         self.activity = {}                   # job_id → 화면용 처리 단계·시각(DB 에 저장하지 않음)
@@ -172,6 +174,8 @@ class Worker:
                 'configured_threads': self.settings.cpu_threads,
                 'loaded_model_threads': self.model_cpu_threads if self.model is not None else None,
             },
+            # 엔진별 GPU 사용 여부와 CPU 로 도는 이유(compute_device). 화면은 쓰지 않고 진단용이다.
+            'device': compute_device.state(),
         }
 
     def ensure_available(self):
@@ -330,9 +334,10 @@ class Worker:
         self.release_text_models(keep=service.model)
 
     def load_model(self, name, repo_id=None):
-        """작업에 저장된 STT 모델을 불러온다. 같은 모델·파일·스레드 수면 이미 있는 것을 다시 쓴다.
+        """작업에 저장된 STT 모델을 불러온다. 같은 모델·파일·스레드 수·장치면 이미 있는 것을 다시 쓴다.
 
         입력: name - 'small'·'medium'·'turbo' (config.ACTIVE_MODELS), repo_id - 작업에 저장된 저장소 ID
+        장치: compute_device 가 GPU 를 허용하면 GPU 로 올려 보고, 실패하면 CPU int8 로 올린다(ENGINEERING 5.5).
         주의: 로컬 파일이 없으면 다른 모델로 대체하지 않고 실패시킨다(사용자 확정 요구).
         """
         from .config import ACTIVE_MODELS, MODEL_REPOS
@@ -345,30 +350,81 @@ class Worker:
             weights = (path / WHISPER_WEIGHTS).stat()
             signature = (weights.st_size, weights.st_mtime_ns)
         key = (name, repo_id, str(path), signature, self.settings.cpu_threads)
-        if self.model_key == key and self.model is not None:
+        # 장치를 키에 넣는다. 없으면 GPU 실패로 끈 뒤에도 깨진 GPU 모델을 그대로 다시 쓴다.
+        wanted = 'cuda' if compute_device.use('whisper') and not self.model_factory else 'cpu'
+        if self.model_key == (*key, wanted) and self.model is not None:
             return self.model
 
         # 새 모델을 만들기 전에 이전 모델을 먼저 놓아 두 모델이 겹쳐 메모리에 올라가지 않게 한다.
         self._drop_speech_model()
+        device = 'cpu'
         if self.model_factory:
             self.model = self.model_factory(name)
         else:
             if not path:
                 raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
             from .recognition_model import create_whisper_model
-            self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
-                                              local_files_only=True, cpu_threads=self.settings.cpu_threads)
+            if wanted == 'cuda':
+                self.model = self._load_on_gpu(create_whisper_model, path)
+            if self.model is None:
+                self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
+                                                  local_files_only=True, cpu_threads=self.settings.cpu_threads)
+            else:
+                device = 'cuda'
         self.model_name = name
-        self.model_key = key
+        self.model_key = (*key, device)
         self.model_cpu_threads = self.settings.cpu_threads
-        logging.getLogger('uvicorn.error').info(
-            'CPU inference: model=%s threads=%s logical_processors=%s',
-            name, self.model_cpu_threads, os.cpu_count() or 1)
+        self.model_device = device
+        if device == 'cuda':
+            logging.getLogger('uvicorn.error').info(
+                'GPU inference: model=%s compute_type=%s', name, compute_device.WHISPER_COMPUTE_TYPE)
+        else:
+            logging.getLogger('uvicorn.error').info(
+                'CPU inference: model=%s threads=%s logical_processors=%s',
+                name, self.model_cpu_threads, os.cpu_count() or 1)
         return self.model
 
+    def _load_on_gpu(self, create_whisper_model, path):
+        """모델을 GPU 에 올리고 무음 1초를 시험 인식한다. 실패하면 GPU 음성 인식을 끄고 None 을 돌려준다.
+
+        왜 시험 인식: 모델 객체는 만들어져도 cuBLAS 를 못 찾거나 GPU 가 지원되지 않으면 첫 연산에서야 오류가 난다.
+            영상을 인식하기 전에 여기서 걸러 CPU 로 넘긴다. generator 를 끝까지 돌려야 실제 연산이 일어난다.
+        """
+        try:
+            model = create_whisper_model(str(path), device='cuda', compute_type=compute_device.WHISPER_COMPUTE_TYPE,
+                                         local_files_only=True, cpu_threads=self.settings.cpu_threads)
+            import numpy
+            segments, _ = model.transcribe(numpy.zeros(GPU_WARMUP_SAMPLES, dtype=numpy.float32),
+                                           language='ko', beam_size=1, vad_filter=False)
+            list(segments)
+            return model
+        except Exception as exc:
+            compute_device.disable('whisper', describe(exc))
+            gc.collect()
+            return None
+
+    def speech_gpu_failed(self, exc):
+        """GPU 로 인식하다 난 오류(exc)면 GPU 음성 인식을 끄고 모델을 버린 뒤 True 를 돌려준다.
+
+        호출: _process_job, ClipRetries (True 면 load_model 을 다시 불러 CPU 로 한 번만 다시 한다)
+        주의: 정지·종료·검증 오류(JobStopped·InterruptedError·DomainError)는 호출한 쪽이 먼저 걸러 여기로 넘기지 않는다.
+        """
+        if self.model_device != 'cuda':
+            return False
+        compute_device.disable('whisper', describe(exc))
+        self._drop_speech_model()
+        return True
+
     def _drop_speech_model(self):
+        if self.model_device == 'cuda':
+            # GC 를 기다리지 않고 VRAM 을 바로 돌려준다(곧 임베딩·Qwen 이 같은 GPU 를 쓴다).
+            try:
+                self.model.model.unload_model()
+            except Exception as exc:
+                logging.warning('GPU speech model unload failed (%s)', describe(exc))
         self.model = self.model_name = self.model_key = None
         self.model_cpu_threads = None
+        self.model_device = None
         gc.collect()
 
     # -----------------------------------------------------------------------
@@ -678,7 +734,21 @@ class Worker:
             if hasattr(model, 'feature_extractor'):
                 # 실제 faster-whisper 모델: 확정 디코딩 창 단위로 체크포인트를 남기며 인식한다.
                 # 연 payload 를 넘긴다. 다시 열면 원본 영상(수 GB) 전체 SHA-256 을 한 번 더 계산한다.
-                segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase, payload)
+                try:
+                    segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase, payload)
+                except (JobStopped, InterruptedError, DomainError):
+                    raise
+                except Exception as exc:
+                    # GPU 연산 오류일 수 있다. 정지 요청이 먼저이고, GPU 로 돌던 중이 아니면 그대로 실패시킨다.
+                    checkpoint()
+                    if not self.speech_gpu_failed(exc):
+                        raise
+                    # GPU 를 끄고, 마지막으로 저장한 창부터 CPU 로 이어 한다(메모리의 payload 는 믿지 않고 다시 읽는다).
+                    self.set_phase(job['id'], 'model_loading')
+                    model = self.load_model(job['model'], job.get('model_repo'))
+                    self.set_phase(job['id'], 'audio_analysis')
+                    segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase,
+                                                      checkpoints.read(job['id']))
             else:
                 # 테스트가 주입한 가짜 모델용 경로. 디코더 seek 가 없어 재개 위치를 남기지 않는다.
                 generator, info = model.transcribe(job['path'], **options)

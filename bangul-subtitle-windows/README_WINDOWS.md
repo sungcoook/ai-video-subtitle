@@ -10,6 +10,8 @@ WaveSurfer.js 7.12.12는 `frontend/vendor/wavesurfer/`에 출처·BSD-3-Clause �
 
 ## 실행
 
+NVIDIA GPU가 있으면 첫 실행 때 GPU 가속 구성 요소(약 4GB, NVIDIA 드라이버 580 이상 필요)를 자동으로 받아 음성 인식·목차·요약을 GPU로 실행하고, GPU가 없거나 실패하면 자동으로 CPU로 실행합니다. GPU 실행은 아직 실제 GPU PC에서 검증하지 않았습니다. 끄려면 환경 변수 `SUBTITLE_DEVICE=cpu`를 지정합니다. 엔진별 사용 장치와 CPU로 도는 이유는 `/api/config`의 `worker.device`에서 확인합니다.
+
 CPU 추론 스레드는 기본적으로 전체 논리 프로세서 수를 사용합니다. `SUBTITLE_CPU_THREADS`를 별도로 지정하면 그 값을 사용합니다. 실행 중인 모델의 스레드 수는 서버 재시작 후 새 모델을 로딩할 때 반영됩니다. `/api/config`의 `worker.cpu`에서 설정값과 로드된 모델의 값을 확인할 수 있습니다. 영상은 순차 처리하며, 각 영상의 모델 연산을 여러 스레드로 실행합니다. CPU 사용률 100%가 항상 가장 빠른 처리를 뜻하지는 않습니다.
 
 대상 폴더 최상위의 `방울자막 실행.bat` 또는 이 폴더의 `start_windows.bat`을 더블클릭하세요. Windows CMD 창에서 Python 환경을 확인한 뒤 서버가 준비되면 Chrome으로 방울자막을 엽니다. 이미 실행 중인 서버가 있으면 새 서버를 만들지 않고 해당 화면을 엽니다.
@@ -35,7 +37,7 @@ Python이 없다면 Python 3.12 x64를 설치하세요. Chrome을 찾지 못한 
 
 ## 모델과 기능
 
-작업 기록과 자막 분할 방식 사이의 **모델 선택**에서 왼쪽부터 **Small · Medium · Large**를 선택합니다. 기본값은 **Large**이며, 현재의 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 내부 ID `turbo`)를 사용합니다. 원래 Large-v3는 새 작업에서 선택하거나 실행하지 않습니다. Small은 `Systran/faster-whisper-small`, Medium은 `Systran/faster-whisper-medium`입니다. 세 모델 모두 한국어·CPU/CTranslate2 int8로 실행합니다.
+작업 기록과 자막 분할 방식 사이의 **모델 선택**에서 왼쪽부터 **Small · Medium · Large**를 선택합니다. 기본값은 **Large**이며, 현재의 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 내부 ID `turbo`)를 사용합니다. 원래 Large-v3는 새 작업에서 선택하거나 실행하지 않습니다. Small은 `Systran/faster-whisper-small`, Medium은 `Systran/faster-whisper-medium`입니다. 세 모델 모두 한국어·CTranslate2로 실행합니다(CPU는 int8, NVIDIA GPU는 float16).
 
 `모델 선택` 옆 빨간 별표에 마우스를 올리거나 키보드 초점을 두면 속도와 정확도 안내가 살짝 둥근 상자에 짧고 부드러운 전환으로 표시됩니다. 일반적으로 작은 모델은 적은 자원과 빠른 처리에 유리하지만 어려운 음성의 인식 정확도가 낮아질 수 있습니다. Large는 Turbo 최적화 모델이므로 실제 속도 순서는 모델 크기와 다를 수 있으며, 영상과 PC 환경에 따라 달라집니다. 생성 시작 전 모델을 선택하며, 시작한 작업·일시중지 후 재개·실패 재시도는 해당 작업에 저장된 모델을 유지합니다. 새 작업은 Large가 기본입니다. 과거 자막은 기존대로 조회·편집·다운로드합니다.
 
@@ -67,7 +69,7 @@ GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 Python 
 
 자막 검토 상단에서 전체 요약을 펼치고 목차로 해당 시점에 이동합니다. 재생 상태와 검토 초안을 유지하며 요약은 기본 접힘입니다. 저장 자막·목차·모델 설정이 바뀌면 이전 결과는 갱신 필요로 표시합니다. 자막을 고쳐 저장했다면 목차를 갱신해야 고친 문구가 제목·요약에 반영됩니다. 이전 방식(Harrier DP, 계층 요약)으로 만든 결과는 삭제하지 않으며 갱신 필요로 보입니다. 소제목·구간 요약은 아직 화면에 그리지 않고 TXT·km101 JSON으로만 내려받습니다. 불완전 자막과 생성문에는 사실 관계의 과도한 일반화가 남을 수 있으므로 자동 생성 초안은 원문과 대조해주세요.
 
-첫 실행은 Harrier·공용 4B 모델과 기존 llama.cpp b11789를 자동 준비합니다. Qwen3.5-4B 가중치는 2,740,937,888바이트이며 최초 준비에 다운로드 캐시 포함 약8GB의 디스크 여유가 필요합니다. 이 모델은 CPU 모드로 실행하며, 이전 측정에서 프로세스 최대 RSS는 입력에 따라 약4.4~6.9GiB였습니다. 메모리 여유가 적으면 처리 중 다른 메모리 사용 앱을 닫아주세요. 새 Python 패키지는 추가하지 않습니다(anchor 매칭은 표준 라이브러리 difflib). 분석 중에는 로컬 파일만 사용하고 모델이 없으면 요청을 보존해 대기합니다. `SUBTITLE_TEXT_MODEL`로 공용 가중치 경로를 지정할 수 있습니다. 기존 `SUBTITLE_ANALYSIS_MODEL`과 `SUBTITLE_SUMMARY_MODEL`도 같은 경로를 가리키는 경우 별칭으로 사용할 수 있으며, 서로 다른 경로를 지정하면 모델 경로 설정 오류를 출력하고 자동 다운로드 없이 시작을 중단합니다. 목차 native JSON은 schema_version=5(analysis_kind=anchor_chapters), 전체 요약은 별도 API·저장(schema_version=1)입니다. 이전 형식(v1~v4)은 읽지 않습니다.
+첫 실행은 Harrier·공용 4B 모델과 기존 llama.cpp b11789를 자동 준비합니다. Qwen3.5-4B 가중치는 2,740,937,888바이트이며 최초 준비에 다운로드 캐시 포함 약8GB의 디스크 여유가 필요합니다. 이 모델은 NVIDIA GPU가 없으면 CPU 모드로 실행하며, 이전 CPU 측정에서 프로세스 최대 RSS는 입력에 따라 약4.4~6.9GiB였습니다. 메모리 여유가 적으면 처리 중 다른 메모리 사용 앱을 닫아주세요. 새 Python 패키지는 추가하지 않습니다(anchor 매칭은 표준 라이브러리 difflib). 분석 중에는 로컬 파일만 사용하고 모델이 없으면 요청을 보존해 대기합니다. `SUBTITLE_TEXT_MODEL`로 공용 가중치 경로를 지정할 수 있습니다. 기존 `SUBTITLE_ANALYSIS_MODEL`과 `SUBTITLE_SUMMARY_MODEL`도 같은 경로를 가리키는 경우 별칭으로 사용할 수 있으며, 서로 다른 경로를 지정하면 모델 경로 설정 오류를 출력하고 자동 다운로드 없이 시작을 중단합니다. 목차 native JSON은 schema_version=5(analysis_kind=anchor_chapters), 전체 요약은 별도 API·저장(schema_version=1)입니다. 이전 형식(v1~v4)은 읽지 않습니다.
 
 자막 파일(TXT·SRT·VTT·SMI)은 일괄 ZIP 안에서도 `<영상 제목>_ko.srt` 형식의 이름으로 받습니다. 폴더 하나로 올린 작업의 일괄 ZIP은 `<폴더 이름>.zip`으로 받습니다. 목차 TXT·VTT·JSON·CSV·ZIP·영상별 일괄 ZIP은 같은 저장 결과를 내보냅니다. `format=km101` JSON(파일 이름 `<영상 이름>.json`)은 reference 결과 파일(`reference_project/요약 결과파일/km101.json`)과 같은 키·순서·형식(UTF-8 BOM, 들여쓰기 4, 초 단위 시각)이며 전체 요약·키워드가 준비된 뒤 받으면 함께 들어갑니다(준비 전이면 빈 값).
 

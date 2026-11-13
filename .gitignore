@@ -4,6 +4,8 @@
 /bangul-subtitle-windows/workspace/
 /bangul-subtitle-windows/tools/llama/
 /bangul-subtitle-windows/tools/llama-*.zip
+/bangul-subtitle-windows/tools/llama-cuda/
+/bangul-subtitle-windows/tools/cudart-*.zip
 /bangul-subtitle-windows/tools/ffmpeg/
 /bangul-subtitle-windows/models/**/*.bin
 /bangul-subtitle-windows/models/**/*.safetensors

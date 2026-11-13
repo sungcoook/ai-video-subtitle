@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install ruff==0.17.3   # 고정: 새 버전이 규칙을 더하면 코드를 안 바꿔도 CI 가 실패한다
-      - run: ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
+      - run: ruff check backend tests run_windows.py prepare_analysis.py prepare_gpu.py download_models.py windows_environment.py
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

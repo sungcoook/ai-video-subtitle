@@ -217,8 +217,19 @@ class ClipRetries:
             phase = 'model_loading'
             model = self.worker.load_model(job['model'], job.get('model_repo'))
             phase = 'transcription'
-            segments, _ = model.transcribe(audio, **Worker.inference_options(job))
-            words, context = self._collect_words(segments, begin, row, check)
+            try:
+                segments, _ = model.transcribe(audio, **Worker.inference_options(job))
+                words, context = self._collect_words(segments, begin, row, check)
+            except (JobStopped, InterruptedError, DomainError):
+                raise
+            except Exception as exc:
+                # GPU 연산 오류면 GPU 를 끄고 CPU 로 한 번만 다시 인식한다(취소가 먼저다).
+                check()
+                if not self.worker.speech_gpu_failed(exc):
+                    raise
+                model = self.worker.load_model(job['model'], job.get('model_repo'))
+                segments, _ = model.transcribe(audio, **Worker.inference_options(job))
+                words, context = self._collect_words(segments, begin, row, check)
 
             # ── 3. 저장본 재확인과 후보 기록 ──
             phase = 'source_recheck'

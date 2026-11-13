@@ -14,7 +14,7 @@ web — 로컬 Python 서버를 브라우저에서 조작한다.
 
 ## Confirmed capabilities and constraints
 
-- CPU 로컬 추론, Small·Medium·Large 선택, 기본 Large는 Faster Whisper Large-v3 Turbo(`turbo`).
+- 로컬 추론(NVIDIA GPU가 있으면 GPU, 없거나 실패하면 CPU), Small·Medium·Large 선택, 기본 Large는 Faster Whisper Large-v3 Turbo(`turbo`).
 - 영상 등록 → 영상별 자막·목차·제목·전체 요약의 순차 처리 → 검토·편집·다운로드.
 - 폴더는 여러 영상을 등록하는 수단이며 결과의 소유 단위는 영상 한 개다.
 - 저장본·미저장 수정·갱신 필요 상태, 자막 시간 탐색과 기본 펼친 영상 재생(업로드 직후부터, 2026-11-01)을 유지한다.

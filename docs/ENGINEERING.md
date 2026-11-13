@@ -22,7 +22,7 @@
 |---|---|
 | Windows 실행본 `bangul-subtitle-windows/` | 유일한 공식 소스. 운영과 개발 모두 이 소스로 한다 |
 | 목차·목차 제목·전체 요약 | 구현됨. 다양한 실제 영상에 대한 사람 품질 평가는 예정 |
-| 텍스트 분석 모델 | Harrier 270M(경계) + 공용 Qwen3.5-4B Q4_K_M(제목·요약). Windows CPU에서 실행 확인 |
+| 텍스트 분석 모델 | Harrier 270M(경계) + 공용 Qwen3.5-4B Q4_K_M(제목·요약). Windows CPU에서 실행 확인. NVIDIA GPU 실행은 구현만 하고 실행 전(5.5) |
 | km101 호환 JSON | reference `km101.json`과 같은 키·순서·형식으로 구현(7.1). 현재 목차(v5 anchor)·전체 요약과 지금 저장본 자막으로 만들고, 사용자가 고친 값이 그대로 나간다. v4 이하 목차는 '갱신 필요'로 표시하고 다시 생성한다 |
 | 다른 운영체제(Rocky Linux, Chrome 94, 폐쇄망) | 실행 경로 구현(`start_linux.sh`, 2026-10-31). 실제 Rocky 기기 실행 검증 전 |
 
@@ -44,7 +44,7 @@
 
 | ID | 요구사항 | 상태 |
 |---|---|---|
-| R-01 | GPU 없이 CPU에서 실행한다. 배포한 뒤에는 로컬에서만 처리한다. | 구현 |
+| R-01 | NVIDIA GPU를 쓸 수 있으면 모든 AI 모델을 GPU로 실행하고, 없거나 실패하면 자동으로 CPU로 실행한다(2026-11-13 개정). 배포한 뒤에는 로컬에서만 처리한다. | CPU 실행 구현·확인. GPU 실행은 구현만 하고 실제 GPU 실행 전(5.5) |
 | R-02 | 음성 인식 모델은 Small·Medium·Large 중에서 고른다. 기본 Large는 Faster Whisper Large-v3 Turbo(`turbo`)이며, 원래 Large-v3는 새 추론에 쓰지 않는다. | 구현 |
 | R-03 | 영상별 자막 텍스트로 전체 요약을 만든다. | 구현. 요약은 독립된 상태·실패·재시도·저장 버전을 가진다 |
 | R-04 | 영상별 원문을 시간순 주제 구간으로 나눠 목차를 만든다. | 구현 |
@@ -82,17 +82,24 @@
 3. **분석 모델 확인**
    - `prepare_analysis.py --check`가 Harrier, Qwen3.5-4B GGUF, llama.cpp b11789 CPU 실행 파일을 확인한다. 종료 코드는 0 준비됨·1 받아야 함·2 설정 오류이며, 검사 중 예외는 2라 bat가 받지 않고 멈춘다(2026-11-03).
    - 빠진 것이 있으면 `prepare_analysis.bat /auto`로 준비하고, 과정은 `.state/analysis-setup.log`에 남긴다.
-4. **FFmpeg 확인** (`prepare_ffmpeg.py`, 2026-11-11, 사용자 지시: 개발을 모르는 사람도 설치만으로 자막 삽입 MP4를 받을 수 있게, Rocky에서도)
+4. **GPU 가속 확인** (`prepare_gpu.py`, 2026-11-13, 5.5)
+   - `prepare_gpu.py --check`는 NVIDIA GPU가 없거나(`nvidia-smi` 응답 없음) `SUBTITLE_DEVICE=cpu`면 0으로 끝나고 아무것도 받지 않는다.
+   - GPU가 있으면 두 가지를 준비한다. 처음 한 번 약 4.05GB를 받는다.
+     - CUDA 빌드 torch: `pip install torch==2.8.0+cu128`(색인 `https://download.pytorch.org/whl/cu128`, Windows 휠 3.46GB). 디스크 여유가 12GB보다 적으면 받지 않는다. 설치 뒤 `import torch`가 안 되면 CPU 빌드로 되돌리고 `.state/environment-verified`를 지워 다음 실행이 환경을 다시 검사하게 한다.
+     - CUDA llama.cpp 실행기(Windows): b11789의 `llama-b11789-bin-win-cuda-13.4-x64.zip`(160MB)과 `cudart-llama-bin-win-cuda-13.4-x64.zip`(424MB)을 크기·SHA256 확인 뒤 `tools/llama-cuda`에 풀고 압축본은 지운다. 고정 값은 `analysis_model_spec.CUDA_RUNTIME_FILES`에 있다(2026-11-13에 직접 받아 계산, GitHub 공개 값과 같음). 가장 큰 항목(`cublasLt64_13.dll`, 470MiB)이 압축 항목 상한 500MiB 안이라 CPU 런타임과 같은 검사를 쓴다.
+   - 실패해도 앱은 시작한다. 준비되지 않은 엔진만 CPU로 돌고 다음 실행 때 다시 시도한다. 과정은 `.state/gpu-setup.log`에 남는다.
+   - 필수 설치 흐름(1~3단계의 판정)은 바꾸지 않았다. GPU 준비가 어떻게 실패해도 CPU 실행은 그대로 된다.
+5. **FFmpeg 확인** (`prepare_ffmpeg.py`, 2026-11-11, 사용자 지시: 개발을 모르는 사람도 설치만으로 자막 삽입 MP4를 받을 수 있게, Rocky에서도)
    - `prepare_ffmpeg.py --check`가 `tools/ffmpeg/bin/ffmpeg(.exe)`와 `resource-<os>.json`(받은 압축본 SHA256·꺼낸 실행 파일 크기)을 본다. 해시는 계산하지 않아 즉시 끝난다. `SUBTITLE_FFMPEG`로 직접 지정했으면 받지 않는다.
    - 없으면 고정 빌드를 `fetch_verified`(크기·SHA256 확인, 이어 받기, 재시도)로 받아 실행 파일과 라이선스만 꺼내고 압축본은 지운다. Windows는 Gyan.dev FFmpeg 9.0.2 essentials(115MB 압축, 실행 파일 105MB), Linux x86_64는 John Van Sickle FFmpeg 6.0.1 정적 빌드(41MB 압축, 79MB)와 한국어 글꼴 Noto Sans CJK KR(notofonts/noto-cjk Sans2.004, 16MB)이다.
    - 받기에 실패해도 앱은 시작한다(MP4 내보내기만 꺼지고 다음 실행 때 이어 받는다). 화면 안내는 "자막 삽입 MP4를 만드는 FFmpeg가 아직 없습니다. 인터넷에 연결된 상태에서 방울자막을 다시 실행하면 자동으로 받습니다."이다.
    - 빌드 선택 근거: 앱에 든 PyAV 18.1의 FFmpeg에는 `subtitles`·`ass` 필터가 없어(`av.filter.filters_available`로 확인) 자막을 영상에 그릴 수 없다. 두 빌드는 모두 `--enable-libass --enable-fontconfig --enable-libx264`로 빌드되었다(실행 파일 안의 빌드 설정 문자열로 확인). Windows 빌드는 날짜 빌드 대신 버전 태그(9.0.2)를 고정했고 GitHub가 공개한 SHA256과 받은 파일이 같다. Linux는 버전별 고정 주소가 있는 old-releases의 최신(6.0.1)이며, 동적 링크가 없어 Rocky 8(glibc 2.28)·9에서 따로 설치할 라이브러리가 없다.
    - Linux 글꼴: 렌더 때 `worker.render_environment`가 렌더 폴더에 fontconfig 설정(`fonts.conf`: 시스템 `/etc/fonts/fonts.conf` 포함 + `tools/ffmpeg/fonts`)을 쓰고 `FONTCONFIG_FILE`로 넘긴다. 자막 필터의 `fontsdir`에 절대 경로를 넣으면 `:`·작은따옴표 이스케이프가 필요해 쓰지 않았다. 설정을 렌더 때 쓰므로 Windows에서 준비한 폴더를 Rocky로 옮겨도 경로가 맞다.
    - 라이선스: 두 FFmpeg 빌드는 GPL이라 함께 받은 라이선스를 `tools/ffmpeg/LICENSE-<os>.txt`로 둔다. 글꼴은 SIL OFL이다. 앱을 외부에 배포할 때는 FFmpeg 출처를 함께 밝힌다.
-5. **서버 실행** (`run_windows.py`)
+6. **서버 실행** (`run_windows.py`)
    - 실행기 잠금을 잡고, 이미 떠 있는 방울자막이 있으면 그 주소를 연다. 이때 bind 할 수 있는 빈 포트는 묻지 않는다(2026-11-03). Windows는 듣는 쪽이 없는 포트 연결을 약 2초 기다려, 예전에는 서버가 없을 때 21개 포트를 묻는 데만 약 17초가 걸렸다.
    - 없으면 8000~8020 중 빈 포트를 고른다.
-   - 자식 프로세스 `--serve PORT`로 Uvicorn과 FastAPI를 띄운다.
+   - 자식 프로세스 `--serve PORT`로 Uvicorn과 FastAPI를 띄운다. 띄우기 전에 GPU 사용 여부를 한 번 정한다(`compute_device.detect`, 5.5).
    - 서버가 준비되면 전용 Chrome 프로필(`.state/chrome-profile`)로 창을 연다.
    - 서버가 이미 떠 있으면 그 서버를 연다. 단 이 폴더의 서버(`.state/server.json`의 포트)인데 코드 지문이 디스크와 다르면(서버를 켠 채 `git pull` 하고 다시 실행) 처리 중이 아닐 때 그 서버를 화면의 서버 종료와 같은 요청으로 끄고 새로 띄운다(2026-11-13, `replace_stale_app`).
      - 지문: `backend/app/code_version.py`가 `backend/app`의 `.py` 경로·내용(줄바꿈 CRLF·LF는 같게 봄)으로 만든 16자리 값. 서버는 시작할 때의 값을 `/api/config`의 `code_version`으로 낸다. 지문이 없으면 이 기능 이전의 서버라 낡은 서버로 본다.
@@ -106,7 +113,7 @@
 - Python 3.12 x64는 미리 설치되어 있어야 한다.
 - 인터넷은 첫 준비 때만 필요하다. 준비가 끝나면 오프라인으로 실행된다.
 - 실행 중에는 모델을 내려받지 않는다. 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내한다.
-- FFmpeg는 Git에 넣지 않고 첫 실행 때 받는다(위 4단계). 받지 못했으면 자막을 입힌 MP4 내보내기만 쓸 수 없다. 찾는 순서는 `SUBTITLE_FFMPEG` → `tools/ffmpeg/bin` → PATH다.
+- FFmpeg는 Git에 넣지 않고 첫 실행 때 받는다(위 5단계). 받지 못했으면 자막을 입힌 MP4 내보내기만 쓸 수 없다. 찾는 순서는 `SUBTITLE_FFMPEG` → `tools/ffmpeg/bin` → PATH다.
 - 실패한 단계만 원인과 로그 위치를 보여 주고 창을 유지한다. 성공하면 키 입력 없이 진행한다.
 - `start_windows.bat /banner-only`는 ASCII 배너만 출력하고 종료한다.
 - 작업 폴더(`workspace/`)를 다른 위치로 옮겨도 된다. DB의 영상·MP4 경로는 절대 경로라, 서버 시작 때 `Store.relocate_media`가 옛 위치를 가리키는 경로를 새 위치로 고친다.
@@ -119,7 +126,7 @@
 Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)의 Rocky Linux 절에 있다.
 - 실행: `bash start_linux.sh`. Python 3.12(`dnf install python3.12`)가 필요하다. 시스템 Python(3.6/3.9)은 `av`가 지원하지 않는다.
 - llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
-- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
+- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계가 torch만 `2.8.0+cu128`로 바꾼다. llama.cpp CUDA 실행기는 받지 않으므로 직접 빌드해 `SUBTITLE_ANALYSIS_GPU_RUNTIME`으로 지정한다(미검증). 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
 - 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. 폐쇄망 Rocky는 인터넷이 되는 PC(Windows도 됨)에서 `python prepare_ffmpeg.py --platform linux`로 받은 `tools/ffmpeg`를 반입한다. `start_linux.sh`는 없으면 받기를 시도하고, `PIP_NO_INDEX`가 있으면(폐쇄망 설치) 시도하지 않는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(함께 받은 글꼴 또는 시스템 글꼴)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
@@ -149,8 +156,8 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 음성 인식 Small | `Systran/faster-whisper-small` | `models/small` |
 | 음성 인식 Medium | `Systran/faster-whisper-medium` | `models/medium` |
 | 음성 인식 Large (기본) | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | `models/turbo` |
-| 목차 경계 | `microsoft/harrier-oss-v1-270m`, CPU float32 | `models/harrier` |
-| 제목·전체 요약 | `unsloth/Qwen3.5-4B-GGUF` Q4_K_M, llama.cpp b11789 | `models/text-analysis`, `tools/llama` |
+| 목차 경계 | `microsoft/harrier-oss-v1-270m`, float32 | `models/harrier` |
+| 제목·전체 요약 | `unsloth/Qwen3.5-4B-GGUF` Q4_K_M, llama.cpp b11789 | `models/text-analysis`, `tools/llama`(CPU), `tools/llama-cuda`(NVIDIA GPU PC만) |
 
 - 지원을 끝낸 음성 인식 모델(qwen3-asr·komix-medium·large-v3)의 코드는 2026-10-31에 삭제했다. 그 모델로 만든 과거 기록은 목록·결과 보기·수정 저장이 되고 모델은 `unsupported`로 표시되며, 재시도·재시작은 409로 막힌다.
 
@@ -291,7 +298,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
 
 ### 5.2 음성 인식 (구현)
-- **설정:** faster-whisper/CTranslate2, int8, 한국어, beam 5, VAD, 단어 시각.
+- **설정:** faster-whisper/CTranslate2, 한국어, beam 5, VAD, 단어 시각. CPU는 int8, NVIDIA GPU는 float16이다(5.5). VAD는 장치와 무관하게 CPU로 돈다(faster-whisper가 onnxruntime CPU로 고정).
 - **모델 선택:** 생성을 시작하기 전에 고르고, 시작한 작업에서는 잠근다. 재개와 재시도는 그 작업에 저장된 모델을 그대로 쓴다.
 - **어댑터 `text-context-v2`:** 앞 창에서 넘겨받는 prompt에서 timestamp token과 쉼표가 들어간 token(어휘 30개)을 뺀다. 마침표·낱말 문맥은 그대로 넘긴다.
   - timestamp 제거(v1, 2026-10-26)는 앞 구간의 시각 패턴이 뒤로 번지는 것을 줄인다.
@@ -348,6 +355,45 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - **제한:** 한 번에 하나만 실행한다. 완료 항목은 30분 뒤 정리하고 최대 10개만 둔다. 서버를 재시작하면 대기·결과가 사라진다.
 - **오류 기록:** `.state/clip-retry-errors.jsonl`에 단계·예외 종류·코드만 남긴다. 자막과 모델 응답 본문은 기록하지 않으며, 4MiB에서 회전하고 이전 3개를 보존한다.
 - **의심 문자 표시:** `�`, 히브리·아랍·키릴 문자가 연이어 나오면 검토 단서로 표시한다. 오류로 단정하거나 삭제하지는 않는다.
+
+### 5.5 연산 장치 선택: GPU 자동 사용과 CPU 폴백 (구현, 2026-11-13. 실제 GPU 실행 전)
+사용자 확정(2026-11-13): NVIDIA GPU를 쓸 수 있으면 모든 AI 모델을 GPU로 돌리고, 없거나 실패하면 자동으로 CPU로 돌린다. 대상 GPU는 RTX 50 계열이다.
+
+- **탐지 (`backend/app/compute_device.py`):** 서버 프로세스가 뜰 때 `run_windows.serve`가 `detect()`를 한 번 부른다. 엔진마다 필요한 것이 달라 따로 정한다.
+  - 공통: `nvidia-smi`가 GPU를 보여야 한다. 없으면 전부 CPU다. `SUBTITLE_DEVICE=cpu`면 찾아보지 않고 전부 CPU다(기본 `auto`).
+  - 음성 인식: 설치된 torch가 CUDA 빌드이고, 그 안의 cuBLAS 12 라이브러리를 열 수 있어야 한다.
+  - 임베딩: 설치된 torch가 CUDA 빌드여야 한다. `torch.cuda.is_available()`은 모델을 올릴 때 확인한다.
+  - 목차·요약: `tools/llama-cuda`(또는 `SUBTITLE_ANALYSIS_GPU_RUNTIME`)의 llama-server가 `--list-devices`로 장치를 보여야 한다.
+  - `detect()`를 부르지 않은 실행(단위 테스트, 측정 스크립트)은 전부 CPU다. 그래서 테스트 결과가 실행 PC의 GPU 유무에 좌우되지 않는다.
+  - 결과와 CPU로 도는 이유는 `/api/config`의 `worker.device`와 `server.log`에 남는다. 화면에는 표시하지 않는다.
+- **엔진별 실행과 폴백:** GPU가 없는 PC의 명령·인자는 이전과 같다(`device='cpu'`·`int8`, `-ngl 0`).
+  - 음성 인식(`worker.py`): `device='cuda'`, `compute_type='float16'`로 올리고 무음 1초를 시험 인식한다. 올리기나 시험 인식이 실패하면 CPU int8로 올린다. 인식 도중 오류가 나면 모델을 버리고 CPU로 다시 올려, 저장된 체크포인트의 마지막 창부터 이어 한다. 구간 다시 인식도 CPU로 한 번 다시 한다.
+  - 임베딩(`analysis_embedding.py`): CPU에 올린 뒤 GPU로 옮긴다(float32 유지). 옮기기에 실패하면 CPU에 둔다. 계산 도중 오류가 나면 CPU로 다시 올려 처음부터 다시 계산한다.
+  - 목차·요약(`analysis_model.py`): GPU 실행기를 `-ngl auto`로 띄운다. 뜨지 못하면 CPU 실행기(`-ngl 0`)로 띄운다. 생성 도중 GPU 서버가 스스로 종료되면 CPU 서버로 한 번 다시 요청한다. 문맥 크기(`-c 8192`)는 항상 명시한다.
+  - 한 번 실패한 엔진은 서버를 다시 시작할 때까지 CPU로 고정한다. 같은 오류를 영상마다 되풀이하지 않기 위해서다.
+  - 폴백 직전에 항상 정지·취소를 먼저 확인한다. 취소는 이벤트를 세운 뒤 서버를 닫으므로, 사용자가 멈춘 것을 GPU 실패로 잘못 알아 GPU를 끄는 일이 없다.
+  - 모델을 바꿀 때 VRAM을 바로 돌려준다: 음성 인식 `unload_model()`, 임베딩 `torch.cuda.empty_cache()`, llama-server는 프로세스 종료.
+- **판단 근거:**
+  - `torch.cuda.is_available()` 하나로 정하지 않는다. 음성 인식은 CTranslate2, 목차·요약은 llama.cpp라 torch의 결과가 그 엔진을 보장하지 않는다. 설치된 CPU 빌드 torch에서는 이 함수가 항상 False이기도 하다.
+  - 설치된 `ctranslate2.dll`(4.8.3)이 참조하는 GPU 라이브러리는 `cublas64_12.dll`과 드라이버(`nvcuda.dll`)뿐이다(DLL 안의 문자열로 확인, cuDNN 참조 없음). cuBLAS 12는 CUDA torch 휠(`torch/lib`)에 들어 있어 따로 받지 않는다. CTranslate2는 이 파일을 이름만으로 열므로, 서버 시작 때 전체 경로로 미리 열어 둔다(`preload_cublas`).
+  - 장치는 결과 지문·신원에 넣지 않는다. 목차 신원(`identity`), 요약·임베딩 지문, 체크포인트 지문 모두 그대로다. 넣으면 기존 결과가 전부 '갱신 필요'가 되고, 폴백이 날 때마다 결과가 낡은 것으로 뒤집힌다. 체크포인트 지문에 장치가 없어야 GPU 실패 뒤 CPU로 이어 할 수 있다. 실제 장치는 결과의 `execution`·`metrics`의 `device`(목차·요약)와 로그에 남긴다.
+  - torch는 `2.8.0+cu128`이다. RTX 50 계열은 CUDA 12.8 이상 빌드가 필요하다(PyTorch 2.8.0 릴리스 노트). `requirements-windows.txt`의 `torch==2.8.0` 고정은 그대로 두며 `+cu128`은 이 고정을 만족한다.
+  - llama.cpp는 같은 b11789 릴리스의 CUDA 13.4 빌드다(RTX 50 계열 지원이 분명함). CPU 실행기(`tools/llama`)는 그대로 두고 `tools/llama-cuda`에 따로 둔다. NVIDIA 드라이버 580 이상이 필요하다(CUDA 13.x 앱의 최소 드라이버, NVIDIA CUDA 호환 문서).
+- **대안:**
+  - 별도 프로세스에서 GPU를 먼저 시험하는 방식: cuDNN이 없을 때 프로세스가 통째로 죽는 것을 막으려던 안이다. 이 빌드는 cuDNN을 쓰지 않아 넣지 않았다. GPU PC에서 프로세스가 죽는 일이 관측되면 넣는다.
+  - `nvidia-cublas-cu12`·`nvidia-cudnn-cu12` 패키지 추가: 새 패키지가 늘고 torch와 같은 라이브러리를 두 벌 갖게 된다.
+  - torch 전체를 먼저 import 해 DLL을 올리는 방식: 음성 인식만 하는 작업에도 수 GB의 torch를 올린다.
+  - llama.cpp CUDA 12.4 빌드: 구형 카드·구형 드라이버에 유리하나 RTX 50 계열 지원이 불확실하다. `analysis_model_spec.CUDA_RUNTIME_FILES`만 바꾸면 교체된다.
+  - 여유 VRAM을 미리 재서 장치를 고르는 방식: 기준값을 정할 측정이 없다. 부족하면 오류로 드러나 CPU로 넘어가고, llama-server는 `-ngl auto`로 들어가는 만큼만 올린다.
+- **검증:** `tests/test_compute_device.py`(탐지 분기, 세 엔진의 GPU 인자·실패 뒤 CPU·취소 우선·체크포인트에서 이어 하기), `tests/test_prepare_gpu.py`(설치 단계). GPU PC에서는 `tests/run_gpu_check.py`가 세 엔진을 앱과 같은 코드로 GPU·CPU에서 한 번씩 돌려 실제 장치, 시간, 여유 VRAM, 결과 차이를 `.state/gpu-check.json`에 남긴다. 결과는 8.2에 있다.
+- **한계:**
+  - 실제 NVIDIA GPU에서는 아직 한 번도 실행하지 않았다(8.4). 개발 PC에 NVIDIA GPU가 없다. GPU 경로의 동작·속도·결과는 모두 미확인이다.
+  - GPU와 CPU는 계산 정밀도(float16·int8)와 반올림이 달라 자막·경계·문장이 조금 다를 수 있다. 같은 지문으로 보므로 장치가 달라도 '갱신 필요'가 되지 않는다. 폴백이 난 영상은 창마다 장치가 섞인다.
+  - 작업을 등록할 때 적는 모델 메타데이터의 `device`·`compute_type`은 그 시점에 쓰려던 장치다. 인식 도중 CPU로 넘어가면 실제와 다르다.
+  - 프로세스가 통째로 죽는 오류는 막지 못한다. 그런 PC에서는 `SUBTITLE_DEVICE=cpu`로 끈다.
+  - VRAM이 부족할 때 Windows 드라이버가 오류 대신 공유 메모리로 넘기면 조용히 느려질 수 있다.
+  - GPU는 첫 번째 것(0번)만 쓴다. `nvidia-smi`가 없는 NVIDIA PC, AMD·Intel GPU는 CPU로 돈다.
+  - Linux는 같은 코드가 돌지만 llama.cpp CUDA 실행기를 직접 빌드해야 하고 검증하지 않았다(3.1 Rocky Linux).
 
 ## 6. 검토 화면 (구현)
 
@@ -541,7 +587,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs tests/test_find_replace.cjs` |
-| 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
+| 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py prepare_gpu.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
 | 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 | 실제 모델 통합(수동) | `tests`에서 `BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>`. 실제 진입점(`run_windows.py --serve`)과 Whisper·Harrier·Qwen으로 전체 처리, 자막만 생성, 일시중지·재시작, 구간 다시 인식, Small·Medium, 파형 미리 만들기, 작업 중단을 확인한다. 약 15~20분이고, 도는 동안 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다 |
 
@@ -553,6 +599,11 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-13, NVIDIA GPU 자동 사용·CPU 폴백 추가, 5.5):** 사용자 지시로 R-01을 바꿨다. 개발 PC에는 NVIDIA GPU가 없어(Intel Iris Xe, `nvidia-smi` 없음) CPU 경로와 분기만 확인했다.
+  - 확인한 사실: 설치된 `ctranslate2.dll`의 GPU 라이브러리 참조는 `cublas64_12.dll`·`nvcuda.dll`뿐이다. llama.cpp b11789 CPU 빌드의 `--list-devices`는 `(none)`을 찍고 `-ngl`은 `auto`를 받는다. CUDA 압축본 2개의 크기·SHA256은 직접 받아 계산한 값이 GitHub 공개 값과 같다. `torch-2.8.0+cu128` Windows 휠은 3,461,384,651바이트다.
+  - 실제 실행(이 PC, CPU): `tests/run_gpu_check.py`가 Small 음성 인식·Harrier 임베딩·Qwen 생성을 앱과 같은 코드로 끝까지 돌렸다(세 엔진 모두 `device=cpu`, 종료 코드 0). `prepare_gpu.py --check`는 0이고 아무것도 받지 않았다.
+  - 검사: Python unittest 815건 통과(건너뜀 2. 새 `tests/test_compute_device.py` 21건·`tests/test_prepare_gpu.py` 10건 포함), ruff 통과. `start_windows.bat`을 서버 실행만 뺀 사본으로 돌려, GPU 단계가 GPU 없는 PC에서 아무 출력 없이 지나가는 것과 준비 실패(모의)에도 안내만 하고 서버 실행까지 가는 것을 확인했다. 실제 진입점(`run_windows.py --serve`)으로 띄운 서버의 `/api/config`에 `worker.device`가 세 엔진 모두 CPU와 이유(NVIDIA GPU 없음)로 나왔다.
+  - 미실행: NVIDIA GPU에서의 모든 동작(8.4). GPU 설치 단계의 실제 내려받기·pip 설치, 빈 PC에서의 `방울자막 실행.bat` 전체 흐름, 브라우저 검사.
 - **관측 (2026-11-12, 처리 중 실시간 미리보기를 넣은 뒤):** 사용자 요청은 '인식되는 대로 한 글자씩 와다다 적히고, 아래로 넘치면 화면도 따라 내려가게, 글자 단위가 불가능하면 글자 단위인 척'이었다.
 - **관측 (2026-11-13, '자막 생성 타이핑이 안 되고 커서만 깜빡임' 수정):** 사용자 보고: 클라우드 PC에서 `git pull` 뒤 `KOCW_대구가톨릭대학교_마케팅의_정의` 영상을 돌리니 타이핑 칸에 커서만 깜빡였다.
   - 원인: 이 PC의 8000 서버(2026-11-11 시작)의 `/api/batches/{id}` 응답에 `heard_count`·`heard_epoch`가 없었다. 실행기가 떠 있는 서버를 다시 쓰므로 `git pull` 뒤 다시 실행해도 예전 서버가 그대로였고, 화면 파일만 디스크의 새것이라 미리보기 칸만 열렸다. 같은 순서(서버를 켠 채 업데이트 → 다시 실행)면 어느 PC에서나 생긴다.
@@ -833,6 +884,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 원인, 수정 내용, 검증은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절에 있다.
 
 ### 8.4 미검증 항목
+- **NVIDIA GPU 실행 전체(5.5):** GPU PC에서 `방울자막 실행.bat`이 GPU 구성 요소를 받아 설치하는지, 세 엔진이 실제로 GPU에서 도는지, cuBLAS 미리 열기가 통하는지, RTX 50 계열에서 CTranslate2 4.8.3이 동작하는지, 속도와 CPU 대비 결과 차이, 실패 시 CPU 전환의 실제 동작. 확인 방법: `tests/run_gpu_check.py --audio <한국어 영상>`과 영상 1개 전체 처리.
 - reference 방식 목차·요약(7.1·7.2)의 실제 Qwen 실행은 20분·33분 영상 각 1건만 돌렸다. 다른 주제·10분 미만(T1)·60분 이상 영상, REFINE 병합 한도의 다른 영상 검증은 아직이다.
 - 다양한 실제 한국어 영상에서 목차 경계·제목·요약을 사람이 평가하는 작업
 - 세 Whisper 모델의 속도·메모리·품질 비교

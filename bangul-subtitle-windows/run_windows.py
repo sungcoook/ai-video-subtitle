@@ -663,7 +663,12 @@ def serve(port: int) -> int:
     """자식 프로세스: uvicorn 으로 앱을 띄운다. 화면의 서버 종료는 shutdown_callback 으로 should_exit 를 켠다."""
     kill_children_with_server()
     import uvicorn
+    from backend.app import compute_device
     from backend.app.main import create_app
+
+    # 어떤 모델도 올리기 전에 GPU 사용 여부를 한 번 정한다. 부르지 않으면 전부 CPU 다(compute_device 원칙 1).
+    # uvicorn 이 로그를 설정하기 전이라 print 로 server.log 에 남긴다(엔진별 장치와 CPU 로 도는 이유).
+    print(f'Compute device: {compute_device.detect()}', flush=True)
 
     def shutdown():
         server.should_exit = True

@@ -20,6 +20,18 @@ RUNTIME_FILE = f'llama-{RUNTIME_TAG}-bin-win-cpu-x64.zip'
 RUNTIME_BYTES = 24015741
 RUNTIME_SHA = 'b99906dca1bbbb8cb2a6ea328583e135a85335794d8f82b5cc43839417bed8f0'
 
+# llama.cpp CUDA 실행기(Windows x64, 같은 릴리스): (파일 이름, 크기, SHA256). 실행기 본체와 CUDA 런타임 DLL 묶음이다.
+# NVIDIA GPU 가 있는 PC 에서만 prepare_gpu.py 가 tools/llama-cuda 에 받는다.
+# CUDA 13.4 를 고른 이유: 대상 GPU 가 RTX 50 계열이다(ENGINEERING 5.5). NVIDIA 드라이버 580 이상이 필요하다.
+# 크기·해시는 2026-11-13 에 직접 받아 계산했고 GitHub 이 공개한 값과 같다.
+# fingerprint 에는 넣지 않는다. 장치가 바뀌거나 CPU 로 넘어가도 기존 목차·요약이 "갱신 필요"가 되지 않게 한다.
+CUDA_RUNTIME_FILES = (
+    (f'llama-{RUNTIME_TAG}-bin-win-cuda-13.4-x64.zip', 159665876,
+     '06cf8c8e34fff3261f80f467fb92a74e8df21989845bacc0ac93bca5028c3f70'),
+    ('cudart-llama-bin-win-cuda-13.4-x64.zip', 423535356,
+     '738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668'),
+)
+
 
 @dataclass(frozen=True)
 class AnalysisModelSpec:
