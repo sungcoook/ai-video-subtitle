@@ -1,0 +1,71 @@
+"""
+summary_style.py - 목차 구간 요약과 전체 요약의 문체를 맞춘다: 해라체(~한다) 통일, '본 영상은' 같은 지칭어 시작 제거.
+
+전체 흐름에서의 위치:
+  analysis_anchor.plan_chapters 의 LABEL(구간 요약)과 summary_generation.generate(전체 요약)가 모델 답을 받은 뒤
+  tidy 로 넘긴다. 생성 프롬프트는 바꾸지 않았다: 전체 요약 지시문에 문체 규칙을 넣자 실제 4B 실행에서 요약이
+  목차 요약 문장을 그대로 이어 붙여 890자가 됐다(규칙 없는 지시문은 같은 목차로 428자, 그대로 옮긴 문장 0개).
+
+왜(2026-11-13 사용자 지시): 같은 영상 안에서도 요약이 '~합니다'와 '~한다'로 섞였고, 구간 요약 대부분이
+    '본 구간은'·'본 영상은'·'이 구간은'으로 시작했다(사용자 DB 의 구간 요약 85개 중 36개가 지칭어로 시작,
+    문장 끝은 '~합니다'류가 '~한다'류만큼 많았다).
+
+방법: 문장 끝 존댓말 어미(ㅂ니다·습니다·어요 등)를 Kiwi 형태소 분석으로 바꾼다. 앞 형태소가 동사(VV·XSV·VX)면 'ㄴ다/는다',
+    형용사·지정사(VA·XSA·VCP·VCN)·선어말 어미(었·겠)·있다/없다 뒤면 '다'를 붙이고 Kiwi join 으로 활용형을 만든다
+    ('설명합니다→설명한다', '중요합니다→중요하다', '먹습니다→먹는다', '과정입니다→과정이다'). 모르는 형태(명령·의문 등)는 그대로 둔다.
+    지칭어 시작은 규칙으로 뗀다(떼어도 문장이 성립한다).
+    처음에는 모델에게 문체만 고쳐 쓰게 다시 물었는데, 실제 4B 실행에서 구간 9개 모두 다시 묻느라 약 7분이 늘고
+    문장이 잘게 쪼개지며 한 구간은 고친 뒤에도 '~합니다'가 남아 이 방식으로 바꿨다(ENGINEERING 7.1).
+의존: sentence_segmentation.kiwi_analyzer (Kiwi, 이미 쓰는 의존성)
+"""
+import re
+
+from .sentence_segmentation import kiwi_analyzer
+
+# 해라체로 바꾸는 문장 끝 존댓말 어미(Kiwi 형태). ㅂ니까(의문)·ㅂ시다(청유)·세요(높임 명령)는 바꾸지 않는다.
+POLITE = {'ᆸ니다', '습니다', '읍니다', '어요', '아요', '여요', '에요', '예요'}
+VERB_TAGS = ('VV', 'XSV', 'VX')                 # 'VV-I'(불규칙)도 VV 로 시작한다
+PLAIN_TAGS = ('VA', 'XSA', 'VCP', 'VCN', 'EP')  # 형용사·지정사·선어말 어미 뒤는 '다'
+EXISTENCE = {'있', '없', '계시'}                 # 동사로 분석돼도 '있는다'가 아니라 '있다'
+# 문장 첫머리의 지칭어. 예: "본 영상은 ", "이 구간에서는 ", "해당 목차는 ", "영상은 "
+# 지시어 없는 "영상"은 은·는·에서는만 뗀다("영상에서 본 장면을…"의 '영상에서'는 내용이다).
+LEAD = re.compile(r'(?:(?:본|이|해당|이번)\s*(?:영상|동영상|구간|목차|강의|강좌|교육|자료|교재|부분|챕터)'
+                  r'(?:에서는|에서|은|는)|동?영상(?:에서는|은|는))\s+')
+
+
+def plain_endings(text):
+    """문장 끝 존댓말 어미를 해라체로 바꾼다. 어미와 그 앞 용언 줄기만 바꾸고 나머지 글자는 그대로 둔다."""
+    kiwi = kiwi_analyzer()
+    tokens = kiwi.tokenize(text)
+    edits = []
+    for index, token in enumerate(tokens):
+        if token.tag != 'EF' or token.form not in POLITE or index == 0:
+            continue
+        stem = index - 1
+        while stem > 0 and tokens[stem].tag == 'EP' and tokens[stem].form != '시':
+            stem -= 1
+        if tokens[index - 1].tag == 'EP' and tokens[index - 1].form == '시':
+            continue   # '하세요'·'하십니다' 같은 높임은 바꾸지 않는다(요약에 드묾)
+        head = tokens[stem]
+        if index - 1 > stem or head.tag.startswith(PLAIN_TAGS) or head.form in EXISTENCE:
+            ending = '다'
+        elif head.tag.startswith(VERB_TAGS):
+            ending = 'ᆫ다'   # Kiwi 가 받침에 따라 'ㄴ다/는다'로 맞춘다
+        else:
+            continue
+        morphs = [(t.form, t.tag) for t in tokens[stem:index]] + [(ending, 'EF')]
+        edits.append((head.start, token.start + token.len, kiwi.join(morphs)))
+    for start, end, value in reversed(edits):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def strip_leads(text):
+    """각 문장 첫머리의 지칭어를 뗀다. 예: "본 영상은 마케팅을 설명한다." → "마케팅을 설명한다." """
+    return re.sub(r'(^|(?<=[.!?…]\s))' + LEAD.pattern, r'\1', text).strip()
+
+
+def tidy(text):
+    """존댓말 어미를 해라체로 바꾸고 지칭어 시작을 뗀다. 빈 글은 빈 글."""
+    text = text.strip()
+    return strip_leads(plain_endings(text)) if text else text

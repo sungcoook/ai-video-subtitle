@@ -171,6 +171,13 @@ class TopicTests(unittest.TestCase):
         self.assertEqual(len(model.calls), 3)   # PLAN 1 + LABEL 2
         self.assertIn('[임베딩 경계 후보', model.calls[0])
 
+    def test_chapter_summary_is_restyled_to_plain_form_without_lead_in(self):
+        """구간 요약의 '~합니다'는 '~한다'로, '본 구간은' 시작은 떼어 저장한다(2026-11-13 사용자 지시). 모델을 다시 부르지 않는다."""
+        model = Model()
+        result = analyze(source(['본 구간은 작업 전 장비를 점검합니다.']), model, lambda: None)
+        self.assertEqual(result['chapters'][0]['summary'], '작업 전 장비를 점검한다.')
+        self.assertEqual(len(model.calls), 2)   # PLAN 1 + LABEL 1
+
     def test_single_anchor_keeps_one_chapter_and_blank_cues_are_not_owned(self):
         """anchor 가 하나면 목차 하나이며, 빈 자막은 어느 목차도 소유하지 않는다."""
         sample = source(['점검한다.', '', '정리한다.'])

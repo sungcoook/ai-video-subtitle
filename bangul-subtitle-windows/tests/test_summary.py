@@ -108,7 +108,7 @@ class SummaryGenerationTests(unittest.TestCase):
             if '[부분 요약 (시간 순서)]' not in prompt:
                 return partial(prompt, schema, check)
             model.calls.append(prompt)
-            return dict(summary='네 구간의 내용을 합친 요약입니다.', tags=['주제'])
+            return dict(summary='네 구간의 내용을 합친 요약이다.', tags=['주제'])
         model.generate = answer_merge
         value = generate(sample, model, lambda: None, chapters=self.chapters(sample, summaries))
         self.assertEqual(value['diagnostics']['mode'], 'reference_cascade_two_stage')
@@ -133,12 +133,12 @@ class SummaryGenerationTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'CHECKPOINT_INCOMPATIBLE')
 
     def test_content_checks_never_reject_a_nonempty_response_or_retry_it(self):
-        """틀린 숫자·영어·조건 누락이 있어도 비지 않은 응답은 그대로 쓰고 다시 묻지 않는다."""
+        """틀린 숫자·영어·조건 누락이 있어도 비지 않은 응답은 그대로 쓰고 다시 묻지 않는다(문체가 맞을 때)."""
         sample = source(['장비를 점검합니다.', '전원 차단 확인 전에는 작업을 시작하면 안 됩니다.', '원본 파일을 보관합니다.'])
         wrong_answers = (
-            '장비 99개를 점검합니다. 전원을 켜면 안 됩니다. 원본 파일을 보관합니다.',
+            '장비 99개를 점검한다. 전원을 켜면 안 된다. 원본 파일을 보관한다.',
             'Check equipment. Keep the original file. Do not start work.',
-            '장비를 점검합니다. 원본 파일을 보관합니다.',
+            '장비를 점검한다. 원본 파일을 보관한다.',
         )
         for wrong in wrong_answers:
             model = PipelineModel()
@@ -151,6 +151,20 @@ class SummaryGenerationTests(unittest.TestCase):
             result = generate(sample, model, lambda: None)
             self.assertEqual(result['summary'], wrong)
             self.assertEqual(len(model.calls), 1)
+
+    def test_polite_or_lead_in_summary_is_made_plain_without_another_call(self):
+        """'~합니다'는 '~한다'로, '본 영상은' 시작은 떼어 돌려준다(2026-11-13 사용자 지시). 모델을 다시 부르지 않는다."""
+        sample = source(['장비를 점검합니다.', '원본 파일을 보관합니다.'])
+        model = PipelineModel()
+
+        def reply(prompt, schema, check):
+            model.calls.append(prompt)
+            return dict(summary='본 영상은 장비를 점검합니다. 원본 파일은 중요합니다. 보관했습니다.', tags=['장비'])
+
+        model.generate = reply
+        self.assertEqual(generate(sample, model, lambda: None)['summary'],
+                         '장비를 점검한다. 원본 파일은 중요하다. 보관했다.')
+        self.assertEqual(len(model.calls), 1)
 
     def test_cancel_check_before_any_request(self):
         """첫 단계(loading)의 취소 검사에서 InterruptedError 가 그대로 올라온다."""

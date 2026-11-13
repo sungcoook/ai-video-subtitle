@@ -34,12 +34,13 @@ from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import fail
 from .json_text import compact_json
 from .summary_context import prepare_chapters, chapter_digest
+from .summary_style import tidy
 
 # ---------------------------------------------------------------------------
 # 지문에 들어가는 고정 문자열 (한 글자라도 바꾸면 모든 저장 요약이 낡은 것으로 표시된다)
 # ---------------------------------------------------------------------------
 
-PIPELINE = 'qwen35-4b-reference-cascade-v8'
+PIPELINE = 'qwen35-4b-reference-cascade-v9'   # v9: 요약 문체 보정(summary_style.tidy, 2026-11-13)
 SAMPLING = dict(temperature=.2, top_p=.8, presence_penalty=.2)
 INSTRUCTION = (
     '당신은 강의·발표·회의 콘텐츠 요약 전문가입니다. 구간별 분석 결과(제목 + 요약)를 바탕으로 전체 내용을 요약하고 '
@@ -179,6 +180,7 @@ def generate(source, model, check, *, checkpoint=None, save=None, phase=None,
             too_long(tokens)
         notify('summary', part=len(groups) + 1, part_count=len(groups))
         summary, tags = validate_output(ask(merge, SCHEMA, check))
+    summary = tidy(summary)   # 해라체 통일·'본 영상은' 시작 제거(summary_style)
     check()
     if save:
         save(dict(fingerprint=fingerprint(model), snapshot_hash=snapshot_hash(source), chapter_hash=binding))

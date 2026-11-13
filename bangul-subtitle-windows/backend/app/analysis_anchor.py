@@ -31,6 +31,7 @@ import re
 import statistics
 
 from .analysis_validation import fail
+from .summary_style import tidy
 
 Word = namedtuple('Word', 'word start end')   # 단어 하나와 초 단위 시작·끝
 
@@ -495,9 +496,10 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
                 validate_title(title, start, end)
         except Exception:   # 모델이 낸 제목이 검사에 걸리면 실패 대신 원문 첫 문장으로 대체한다(reference 와 같다)
             title = fallback_title(text, index)
+        summary = tidy(str(answer.get('summary', '')))   # 해라체 통일·'본 구간은' 시작 제거(summary_style)
         value = dict(title=title,
                      subtitle=[str(s).strip() for s in answer.get('subtitle', []) if str(s).strip()],
-                     summary=str(answer.get('summary', '')).strip()[:settings.summary_chars])
+                     summary=summary[:settings.summary_chars])
         labels[key] = value
         return value
 
