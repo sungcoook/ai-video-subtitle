@@ -4,7 +4,7 @@
  * 화면에서 맡는 부분: 보기 버튼 #question-toggle(글자는 '문제'), 결과 칸 #question-view(#question-status·#question-list).
  * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'JSON 다운로드'와 같은 내용이다.
  *   문항은 timeline_text[i].question_answer(AIHub 문항 형식: question, answer_1~5, answer, fib_info, question_level,
- *   audio_start_time·audio_end_time)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
+ *   audio_start_time·audio_end_time, 방울 추가 explanation=해설)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
  * 다른 파일과의 연결: transcript.js renderResult·app.js 가 window.QuestionView.sync()를 불러 선택 영상을 따라간다.
  *   곁 패널에는 하나만 보인다: 문제를 켜면 목차/요약·표·JSON을 닫고, 그쪽 패널이 열릴 때 close()로 문제를 닫는다.
  * 원칙: 글은 textContent로만 넣는다(HTML로 해석되지 않게). 버튼은 생성 범위가 '문제 생성'인 작업에서만 켠다.
@@ -65,9 +65,17 @@
       }
       choices.append(row);
     }
+    article.append(meta, text, choices);
+    // 해설은 보기 바로 아래. 해설 도입(2026-11-14) 전에 만든 문항은 explanation 이 빈 문자열이라 칸을 두지 않는다.
+    if (item.explanation) {
+      const explanation = element('div', 'question-explanation');
+      explanation.append(element('span', 'question-explanation-label', '해설'),
+                         element('p', 'question-explanation-text', item.explanation));
+      article.append(explanation);
+    }
     const evidence = element('p', 'question-evidence', `근거 ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`);
     evidence.title = item.question_script || '';
-    article.append(meta, text, choices, evidence);
+    article.append(evidence);
     return article;
   }
 

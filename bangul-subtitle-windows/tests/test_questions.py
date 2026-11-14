@@ -29,14 +29,15 @@ from test_summary import Model as AppModel
 
 AIHUB_KEYS = ['question_script', 'image_description', 'audio_start_time', 'audio_end_time', 'question',
               'answer_1', 'answer_2', 'answer_3', 'answer_4', 'answer_5', 'answer', 'fib_info',
-              'answer_level', 'question_level']
+              'answer_level', 'question_level', 'explanation']   # explanation(해설)만 AIHub 에 없는 방울 추가 필드
 
 
 def question_answer(prompt):
     """문제 스키마 응답 대역: 자막 줄 수 안에서 근거를 고르고 보기 5개가 다른 3문항을 돌려준다."""
     count = len(re.findall(r'^\[\d+\] ', prompt, re.M))
     return {key: dict(question=f'{key} 문제', choices=[f'{key} 보기 {n}' for n in range(1, 6)], answer=2,
-                      kind='incorrect' if key == 'mid' else 'correct', evidence_start=1, evidence_end=count)
+                      kind='incorrect' if key == 'mid' else 'correct', evidence_start=1, evidence_end=count,
+                      explanation=f'{key} 해설이다.')
             for key in ('high', 'mid', 'low')}
 
 
@@ -78,6 +79,7 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual((first[0]['answer'], first[0]['answer_level'], first[0]['image_description']), ([2], 4, ''))
         self.assertEqual([item['fib_info'] for item in first], ['false', 'true', 'false'])
         self.assertEqual(first[0]['question_script'], '장비를 점검합니다.')
+        self.assertEqual(first[0]['explanation'], 'high 해설이다.')
         for item in first:
             QuestionAnswerEntry.model_validate_json(json.dumps(item))   # km101 처럼 JSON 으로 검증
         self.assertEqual(value['diagnostics']['question_count'], 6)
@@ -112,6 +114,27 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual(value['diagnostics']['failed_chapters'], {'chapter-001': 'OUTPUT_INVALID'})
         high = value['chapters'][1]['question_answer'][0]
         self.assertEqual([high[f'answer_{n}'] for n in range(1, 6)], ['109 번호', '둘', '셋', '넷', '5 다섯'])
+
+    def test_explanation_is_tidied_and_required(self):
+        """해설은 요약과 같은 해라체로 맞추고 지칭어 시작을 뗀다. 빈 해설(공백뿐)은 형식 오류로 그 목차를 비운다."""
+        def reply(prompt, schema, check):
+            value = question_answer(prompt)
+            value['high']['explanation'] = '본 강의에서는 장비를 먼저 점검합니다. 그래서 2번이 정답입니다.'
+            if '장비' in prompt:
+                value['low']['explanation'] = '  '
+            return value
+        self.model.generate = reply
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(value['diagnostics']['failed_chapters'], {'chapter-001': 'OUTPUT_INVALID'})
+        self.assertEqual(value['chapters'][1]['question_answer'][0]['explanation'],
+                         '장비를 먼저 점검한다. 그래서 2번이 정답이다.')
+
+    def test_items_made_before_explanations_still_validate(self):
+        """해설 도입 전에 저장된 문항(explanation 없음)도 km101 계약을 통과하고 빈 해설로 나간다."""
+        old = dict(question_script='장비를 점검합니다.', image_description='', audio_start_time='00:00:00.000',
+                   audio_end_time='00:00:09.000', question='질문', answer_1='가', answer_2='나', answer_3='다',
+                   answer_4='라', answer_5='마', answer=[2], fib_info='false', answer_level=4, question_level='상')
+        self.assertEqual(QuestionAnswerEntry.model_validate_json(json.dumps(old)).model_dump()['explanation'], '')
 
     def test_all_chapters_failing_is_a_coded_failure(self):
         """근거 줄 번호가 범위를 벗어나는 응답만 오면 QUESTION_ALL_FAILED 다."""
@@ -188,6 +211,7 @@ class QuestionServiceTests(unittest.TestCase):
         self.assertTrue(timeline)
         for chapter in timeline:
             self.assertEqual([item['question_level'] for item in chapter['question_answer']], ['상', '중', '하'])
+            self.assertTrue(all(item['explanation'] for item in chapter['question_answer']))   # JSON 에 해설이 실린다
         status = self.client.app.state.questions.status('ask-a')
         self.assertTrue(status['available'], status)
 

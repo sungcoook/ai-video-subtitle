@@ -347,6 +347,7 @@ class QuestionAnswerEntry(FrozenContract):
     answer 는 1부터 세는 정답 번호 배열, fib_info 는 '옳지 않은 것 고르기' 여부 문자열("true"/"false"),
     answer_level 은 보기 수에 따른 난이도(5지선다 = 4), question_level 은 상·중·하다.
     question_script 는 근거 자막 원문이고 image_description 은 늘 빈 문자열이다(영상 화면은 분석하지 않는다).
+    explanation(해설)만 AIHub 에 없는 필드라 맨 뒤에 둔다. 해설 도입(2026-11-14) 전에 만든 문항은 빈 문자열이다.
     """
     question_script: Nonempty
     image_description: str
@@ -362,6 +363,7 @@ class QuestionAnswerEntry(FrozenContract):
     fib_info: Literal['true', 'false']
     answer_level: Annotated[int, Field(ge=1, le=4)]
     question_level: Literal['상', '중', '하']
+    explanation: str = ''
 
 
 class TimelineEntry(FrozenContract):

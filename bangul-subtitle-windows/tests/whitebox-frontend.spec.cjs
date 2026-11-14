@@ -1967,6 +1967,40 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`questions panel shows each explanation under its choices, also on a narrow screen (${theme})`, async () => {
+    // 문항 하나는 해설이 있고(2026-11-14 이후 생성), 하나는 해설 도입 전에 만든 문항(explanation '')이다.
+    const item = (level, explanation) => ({question_script: '장비를 점검합니다.', image_description: '', audio_start_time: '00:00:05.000',
+      audio_end_time: '00:00:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
+      answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level, explanation});
+    const km101 = {local: [{timeline_text: [{timeline_start: '00:00:00', timeline_end: '00:01:00', timeline_title: '장비 점검',
+      question_answer: [item('상', '작업 전에 장비를 점검한다고 했으므로 2번이 맞다.'), item('중', '')]}]}]};
+    const {page, errors, context} = await open('review', theme, {setup: page => page.route('**/analysis/download?format=km101', r => r.fulfill({json: km101}))});
+    try {
+      await page.evaluate(() => {
+        state.batch.make_questions = 1;
+        QuestionView.sync();
+      });
+      await page.locator('#question-toggle').click();
+      const cards = page.locator('.question-card');
+      await expect(cards).toHaveCount(2);
+      const first = cards.nth(0).locator('.question-explanation');
+      await expect(first.locator('.question-explanation-label')).toHaveText('해설');
+      await expect(first.locator('.question-explanation-text')).toHaveText('작업 전에 장비를 점검한다고 했으므로 2번이 맞다.');
+      await expect(cards.nth(1).locator('.question-explanation')).toHaveCount(0);
+      // 순서: 보기 → 해설 → 근거 시각
+      expect(await cards.nth(0).evaluate(card => [...card.children].map(child => child.className))).toEqual(
+        ['question-meta', 'question-text', 'question-choices', 'question-explanation', 'question-evidence']);
+      for (const width of [1440, 375]) {
+        await page.setViewportSize({width, height: 900});
+        await expect(first).toBeVisible();
+        const overflow = await cards.nth(0).evaluate(card => card.scrollWidth - card.clientWidth);
+        expect(overflow, `width ${width}`).toBeLessThanOrEqual(0);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`storage denied keeps theme and workspace usable (${theme})`, async () => {
     const setup = async page => {
       await page.addInitScript(() => {
