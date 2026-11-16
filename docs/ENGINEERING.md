@@ -1084,7 +1084,10 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
   - **앱 연결 (구현 2026-11-16):** `models/text-analysis/question-lora.gguf`가 있으면 `analysis_model.LlamaTextModel`이 llama-server를 `--lora … --lora-init-without-apply`(꺼진 채)로 띄운다. `question_generation`의 문제 생성 요청에만 `lora:[{id:0,scale:1}]`을 넣는다. 제목·요약·문제 다시 풀기 검증은 원래 모델로 한다.
   - **끄기:** 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 경로를 주면 그 파일을 쓴다.
   - **지문:** 문제 결과 지문에 어댑터 SHA256이 들어가, 어댑터가 바뀌면 문제를 다시 만든다.
-  - **확인:** b11789 CPU에서 요청별 켬·끔이 된다(켬≠끔, 끔 두 번은 같음, 2026-11-16). 단위 테스트는 `test_analysis_model.test_question_lora_is_loaded_switched_off_and_can_be_disabled`다.
+  - **주의(관측, 2026-11-16):** b11789는 `--lora-init-without-apply`여도 `lora` 필드가 **없는** 요청에 어댑터를 적용한다. `/lora-adapters`가 scale 1.0으로 보이고, temperature 0 출력이 어댑터 없는 서버와 달랐다. `scale:0`을 명시한 요청은 어댑터 없는 서버와 같았다.
+    - 그래서 어댑터를 올린 서버로 가는 모든 요청에 scale을 적는다. 문제 생성은 1, 그 밖(제목·목차·요약·다시 풀기)은 0이다(`_completion_body`).
+    - 이 처리가 없던 첫 실측에서는 목차 요청까지 어댑터로 생성됐다. 영상 2편 모두 목차가 실패했고(생성 실패·`OUTPUT_TRUNCATED`), 그 결과 요약·문제도 실패했다.
+    - 단위 테스트: `test_analysis_model.test_question_lora_is_loaded_switched_off_and_can_be_disabled`.
   - **미구현:** 어댑터 배포(MODEL_FILES·manifest·prepare_analysis)와 화면 켜고 끄기. 어댑터는 사용자가 파일을 두어야 쓰인다. AIHub 학습 가중치의 배포 허용 여부도 아직 확인하지 않았다.
 - **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 보기 모드의 소제목·태그 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).

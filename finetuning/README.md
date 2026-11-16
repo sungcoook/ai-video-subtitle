@@ -174,7 +174,8 @@ bash finetuning/scripts/sync.sh pull
 - **설치:** 고른 어댑터를 `bangul-subtitle-windows/models/text-analysis/question-lora.gguf`로 둔다. Git에는 넣지 않는다.
 - **켜고 끄기:**
   - 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 다른 경로를 주면 그 파일을 쓴다(`analysis_model.question_lora_path`).
-  - llama-server를 `--lora … --lora-init-without-apply`로 꺼진 채 띄우고, **문제 생성 요청에서만** `lora:[{id:0,scale:1}]`로 켠다.
+  - llama-server를 `--lora … --lora-init-without-apply`로 띄우고, **문제 생성 요청에서만** `lora:[{id:0,scale:1}]`로 켠다.
+  - 그 밖의 요청에는 `scale:0`을 **명시**한다. b11789는 필드가 없는 요청에 어댑터를 적용하기 때문이다(실측으로 확인. 첫 실측에서 목차가 깨진 원인이었다).
   - 제목·요약과 문제 다시 풀기 검증은 원래 모델 그대로다.
 - **지문:** 문제 결과 지문에 어댑터 SHA256을 넣는다. 어댑터가 바뀌면 문제를 다시 만든다.
 

@@ -370,6 +370,11 @@ class LlamaTextModel:
             body['presence_penalty'] = self.spec.presence_penalty
         if sampling:
             body.update(sampling)
+        if self.question_lora:
+            # 어댑터를 올린 서버에서는 모든 요청에 scale 을 적는다. b11789 는 --lora-init-without-apply 여도 lora 필드가
+            # 없는 요청에 어댑터를 적용한다(실측 2026-11-16: 필드 없음 ≠ 어댑터 없는 서버, scale 0 명시 = 같음).
+            # 문제 요청은 sampling 으로 scale 1 을 넣고, 제목·목차·요약·다시 풀기는 여기서 scale 0 이 된다.
+            body.setdefault('lora', [{'id': 0, 'scale': 0.0}])
         return body
 
     def generate(self, prompt, schema, check, *, sampling=None, system_prompt=None):

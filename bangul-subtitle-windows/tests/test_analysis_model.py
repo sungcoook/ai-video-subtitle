@@ -235,12 +235,18 @@ class ModelContractTests(unittest.TestCase):
                     model._launch(Path(folder) / 'server.exe', '0', lambda: None)
                 command = spawn.call_args.args[0]
                 self.assertEqual('--lora' in command, expected, value)
+                plain = model._completion_body('p', {'type': 'object'}, None, None)
+                asked = model._completion_body('p', {'type': 'object'}, {'lora': [{'id': 0, 'scale': 1.0}]}, None)
                 if expected:
                     self.assertEqual(command[command.index('--lora') + 1:command.index('--lora') + 3],
                                      [str(adapter), '--lora-init-without-apply'])
                     self.assertEqual(model.question_lora_sha, hashlib.sha256(b'adapter').hexdigest())
+                    # 필드 없는 요청에 어댑터가 적용되는 llama.cpp 동작 때문에 그 밖의 요청은 scale 0 을 명시한다
+                    self.assertEqual(plain['lora'], [{'id': 0, 'scale': 0.0}])
+                    self.assertEqual(asked['lora'], [{'id': 0, 'scale': 1.0}])
                 else:
                     self.assertIsNone(model.question_lora_sha)
+                    self.assertNotIn('lora', plain)
 
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
         """평가 마감 시각이 지나면 요청은 INFERENCE_TIMEOUT 으로 실패한다."""
