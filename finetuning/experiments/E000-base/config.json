@@ -25,6 +25,9 @@
  "neftune": null,
  "train_limit": 0,
  "seed": 3407,
+ "loraplus_ratio": null,
+ "exclude_subject": null,
+ "neg_oversample": 1,
  "eval_every": 38,
  "id": "E000-base"
 }

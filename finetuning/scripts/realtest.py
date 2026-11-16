@@ -1,7 +1,7 @@
 """앱 실측 정리(이 PC 에서 실행). 앱이 실제로 만든 문제(어댑터 켬)와, 같은 자막·목차로 어댑터를 끄고 만든 문제를
 목차마다 나란히 적어 사람이 전부 읽고 판정할 수 있게 한다.
 
-사용: bangul-subtitle-windows/.venv/Scripts/python.exe -I finetuning/scripts/realtest.py <작업 폴더 DB> <실험 id>
+사용: bangul-subtitle-windows/.venv/Scripts/python.exe -I -X utf8 finetuning/scripts/realtest.py <작업 폴더 DB> <실험 id>
   예) ... realtest.py bangul-subtitle-windows/workspace/lora-run/data/workspace.sqlite3 E001
 처리:
   1) DB 의 완료된 question_runs(앱이 어댑터를 켜고 만든 결과)를 읽는다.

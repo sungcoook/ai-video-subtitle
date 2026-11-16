@@ -23,6 +23,9 @@
 | neftune | `None` |
 | train_limit | `0` |
 | seed | `3407` |
+| loraplus_ratio | `None` |
+| exclude_subject | `None` |
+| neg_oversample | `1` |
 | eval_every | `38` |
 | id | `E000-base` |
 
@@ -30,20 +33,20 @@
 
 | 지표 | 이 실험 | E000 원래 모델 |
 |---|---|---|
-| eval_loss | 0.8315 | 0.8315 |
-| eval_token_accuracy | — | — |
+| eval_loss | 0.8314 | 0.8314 |
+| eval_token_accuracy | 0.7948 | 0.7948 |
 | best_step / total | 0 / 0 | — |
-| 학습 시간(초) / 최대 VRAM(GB) | 0.0 / 10.11 | — |
+| 학습 시간(초) / 최대 VRAM(GB) | 0.0 / 13.18 | — |
 | 학습·검증 행 수 | 1824 / 225 | — |
 
 | 그룹 | n | 이 실험 loss | E000 loss |
 |---|---|---|---|
-| school:중등 | 78 | 0.8155 | 0.8155 |
-| school:초등 | 147 | 0.8397 | 0.8397 |
-| subject:과학 | 66 | 0.7659 | 0.7659 |
-| subject:국어 | 51 | 0.9441 | 0.9441 |
-| subject:사회 | 43 | 0.8903 | 0.8903 |
-| subject:수학 | 65 | 0.7683 | 0.7683 |
+| school:중등 | 78 | 0.8160 | 0.8160 |
+| school:초등 | 147 | 0.8403 | 0.8403 |
+| subject:과학 | 66 | 0.7664 | 0.7664 |
+| subject:국어 | 51 | 0.9444 | 0.9444 |
+| subject:사회 | 43 | 0.8911 | 0.8911 |
+| subject:수학 | 65 | 0.7691 | 0.7691 |
 
 ## 생성 평가 (앱과 같은 조건: llama-server · Q4_K_M · JSON 스키마)
 

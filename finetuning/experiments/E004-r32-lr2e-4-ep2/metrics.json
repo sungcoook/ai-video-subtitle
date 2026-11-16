@@ -1,0 +1,53 @@
+{
+ "id": "E004-r32-lr2e-4-ep2",
+ "n_train": 1824,
+ "n_val": 225,
+ "train_seconds": 3032.2,
+ "peak_vram_gb": 13.37,
+ "best_step": 228,
+ "total_steps": 456,
+ "eval_loss": 0.5312502384185791,
+ "eval_token_accuracy": 0.8548676147531507,
+ "train_token_accuracy": 0.8770250691487026,
+ "groups": {
+  "subject:과학": {
+   "n": 66,
+   "loss": 0.47121116518974304,
+   "token_accuracy": 0.871217730391431
+  },
+  "subject:국어": {
+   "n": 51,
+   "loss": 0.6167881488800049,
+   "token_accuracy": 0.8393568960935424
+  },
+  "subject:사회": {
+   "n": 43,
+   "loss": 0.5909901261329651,
+   "token_accuracy": 0.8460412703058686
+  },
+  "subject:수학": {
+   "n": 65,
+   "loss": 0.48514458537101746,
+   "token_accuracy": 0.8559980212713332
+  },
+  "school:중등": {
+   "n": 78,
+   "loss": 0.5136673450469971,
+   "token_accuracy": 0.8565722286279032
+  },
+  "school:초등": {
+   "n": 147,
+   "loss": 0.5406664609909058,
+   "token_accuracy": 0.8539458448383361
+  }
+ },
+ "versions": {
+  "torch": "2.14.1+cu130",
+  "transformers": "5.17.0",
+  "trl": "1.15.0",
+  "peft": "0.21.3",
+  "datasets": "4.8.5",
+  "unsloth": "2026.11.4",
+  "gpu": "NVIDIA GeForce RTX 4080"
+ }
+}

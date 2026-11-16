@@ -1,0 +1,33 @@
+{
+ "train": true,
+ "note": "학습 길이: 3 epoch, 검증 손실 최저 체크포인트 선택(과적합 시점 확인)",
+ "r": 16,
+ "alpha": 16,
+ "dropout": 0.0,
+ "rslora": false,
+ "targets": [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj"
+ ],
+ "lr": 0.0002,
+ "epochs": 3,
+ "scheduler": "cosine",
+ "warmup": 0.05,
+ "weight_decay": 0.0,
+ "batch": 1,
+ "grad_accum": 8,
+ "max_seq": 2048,
+ "neftune": null,
+ "train_limit": 0,
+ "seed": 3407,
+ "loraplus_ratio": null,
+ "exclude_subject": null,
+ "neg_oversample": 1,
+ "eval_every": 38,
+ "id": "E002-r16-lr2e-4-ep3"
+}

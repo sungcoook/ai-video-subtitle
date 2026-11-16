@@ -1,0 +1,75 @@
+# E003-r16-lr1e-4-ep2
+
+학습률 절반
+
+## 설정
+
+| 키 | 값 |
+|---|---|
+| train | `True` |
+| r | `16` |
+| alpha | `16` |
+| dropout | `0.0` |
+| rslora | `False` |
+| targets | `['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']` |
+| lr | `0.0001` |
+| epochs | `2` |
+| scheduler | `cosine` |
+| warmup | `0.05` |
+| weight_decay | `0.0` |
+| batch | `1` |
+| grad_accum | `8` |
+| max_seq | `2048` |
+| neftune | `None` |
+| train_limit | `0` |
+| seed | `3407` |
+| loraplus_ratio | `None` |
+| exclude_subject | `None` |
+| neg_oversample | `1` |
+| eval_every | `38` |
+| id | `E003-r16-lr1e-4-ep2` |
+
+## 손실·토큰 정확도 (검증셋, 최적 체크포인트)
+
+| 지표 | 이 실험 | E000 원래 모델 |
+|---|---|---|
+| eval_loss | 0.5347 | 0.8314 |
+| eval_token_accuracy | 0.8544 | 0.7948 |
+| best_step / total | 456 / 456 | — |
+| 학습 시간(초) / 최대 VRAM(GB) | 2997.9 / 13.25 | — |
+| 학습·검증 행 수 | 1824 / 225 | — |
+
+| 그룹 | n | 이 실험 loss | E000 loss |
+|---|---|---|---|
+| school:중등 | 78 | 0.5168 | 0.8160 |
+| school:초등 | 147 | 0.5445 | 0.8403 |
+| subject:과학 | 66 | 0.4744 | 0.7664 |
+| subject:국어 | 51 | 0.6212 | 0.9444 |
+| subject:사회 | 43 | 0.5944 | 0.8911 |
+| subject:수학 | 65 | 0.4883 | 0.7691 |
+
+## 생성 평가 (앱과 같은 조건: llama-server · Q4_K_M · JSON 스키마)
+
+| 셋 | 지표 | 이 실험 | E000 원래 모델 |
+|---|---|---|---|
+| val | format_ok | 0.9304 | 0.9130 |
+| val | choice_match | 0.6854 | 0.3063 |
+| val | kind_acc | 0.7539 | 0.8016 |
+| val | evidence_iou | 0.7842 | 0.1235 |
+| val | val_score | 0.6896 | 0.3748 |
+| ood | format_ok | 0.9175 | 0.9381 |
+| ood | kind_consistency | 0.9850 | 0.9341 |
+| ood | banned_rate | 0.0075 | 0.7473 |
+| ood | line_ref_rate | 0.0000 | 0.2418 |
+| ood | dup_rate | 0.3034 | 0.0000 |
+| ood | ood_score | 0.8427 | 0.6907 |
+
+난이도별 보기 수 분포(2~5지) val: `{'high': [0, 1, 0, 213], 'mid': [1, 117, 79, 17], 'low': [187, 4, 9, 14]}` · ood: `{'high': [0, 0, 0, 89], 'mid': [1, 45, 37, 6], 'low': [81, 2, 4, 2]}`
+
+## 그래프
+
+![E003_curves](plots/E003_curves.png)
+![E003_group_loss](plots/E003_group_loss.png)
+![E003_loss](plots/E003_loss.png)
+![E003_lr](plots/E003_lr.png)
+![E003_token_acc](plots/E003_token_acc.png)
