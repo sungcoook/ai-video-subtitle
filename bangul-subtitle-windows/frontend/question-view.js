@@ -1,5 +1,5 @@
 /*
- * question-view.js - 자막 옆 곁 패널에 선택 영상의 문제를 목차별로 보여 준다(목차마다 상·중·하 5지선다 3문항).
+ * question-view.js - 자막 옆 곁 패널에 선택 영상의 문제를 목차별로 보여 준다(목차마다 상·중·하 3문항, 보기 2~5개).
  *
  * 화면에서 맡는 부분: 보기 버튼 #question-toggle(글자는 '문제'), 결과 칸 #question-view(#question-status·#question-list).
  * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'JSON 다운로드'와 같은 내용이다.

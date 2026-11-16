@@ -120,6 +120,24 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual(value['diagnostics']['question_count'], 6)
         self.assertEqual(value['diagnostics']['failed_chapters'], {})
 
+    def test_fewer_choices_follow_aihub_and_answer_must_be_in_range(self):
+        """AIHub 처럼 보기 2~5개: 하 2지는 answer_3~5 가 '' 이고 answer_level 1, 중 3지는 2. 보기 밖 정답은 형식 오류다."""
+        def change(value, prompt):
+            value['mid']['choices'] = value['mid']['choices'][:3]
+            value['low']['choices'] = value['low']['choices'][:2]
+            if '도구' in prompt:
+                value['low']['answer'] = 3   # 보기 2개인데 3번
+        self.answer_with(change)
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        first = value['chapters'][0]['question_answer']
+        self.assertEqual([item['answer_level'] for item in first], [4, 2, 1])
+        self.assertEqual([first[2][f'answer_{n}'] for n in (3, 4, 5)], ['', '', ''])
+        self.assertTrue(all(first[2][f'answer_{n}'] for n in (1, 2)))
+        for item in first:
+            QuestionAnswerEntry.model_validate_json(json.dumps(item))
+        self.assertEqual(value['chapters'][1]['question_answer'], [])
+        self.assertEqual(value['diagnostics']['failed_chapters'], {'chapter-002': 'OUTPUT_INVALID'})
+
     def test_invalid_output_retries_once_then_leaves_chapter_empty(self):
         """첫 목차만 늘 형식 오류면 그 목차는 2회 요청 뒤 빈 목록·OUTPUT_INVALID, 다음 목차는 정상이다."""
         def change(value, prompt):
