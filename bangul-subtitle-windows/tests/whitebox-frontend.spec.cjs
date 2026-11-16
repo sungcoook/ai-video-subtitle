@@ -69,11 +69,13 @@ async function open(kind, theme, {
     width: 1440,
     height: 900
   },
+  deviceScaleFactor = 1,
   storage
 } = {}) {
   const s = await server(kind, theme),
     context = await browser.newContext({
       viewport,
+      deviceScaleFactor,
       reducedMotion: 'reduce',
       acceptDownloads: true
     }),
@@ -743,8 +745,9 @@ for (const theme of ['light', 'dark']) {
       await freshUpload(page, dir);
       await expect(slider).toHaveAttribute('role', 'slider');
       await expect(slider).toHaveAttribute('aria-disabled', 'false');
-      await level(3);
-      await expect(stages).toHaveCount(4);
+      // 새 작업의 기본 생성 범위는 4단계(문제 생성까지)이고, 시작 전 처리 현황도 문제 생성까지 5줄이다.
+      await level(4);
+      await expect(stages).toHaveCount(5);
       // 트랙 왼쪽 끝을 누르면 1단계로 간다. 채움은 TDS blue-500, 손잡이는 흰 원이다.
       const box = await track.boundingBox();
       await page.mouse.click(box.x + 4, box.y + box.height / 2);
@@ -832,13 +835,13 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('[data-batch-format=analysis]')).toBeDisabled();
       for (const format of ['txt', 'srt', 'vtt', 'smi']) await expect(page.locator(`[data-batch-format=${format}]`)).toBeEnabled();
-      // 다시 열어도 저장값으로 복원되고, 새 작업은 3단계(요약까지)로 돌아간다.
+      // 다시 열어도 저장값으로 복원되고, 새 작업은 기본값 4단계(문제 생성까지)로 돌아간다.
       await page.reload();
       await page.waitForFunction(() => state.batch?.state === 'completed' && !state.busy);
       await level(1);
       await expect(slider).toHaveAttribute('aria-disabled', 'true');
       await freshUpload(page, dir);
-      await level(3);
+      await level(4);
       await expect(slider).toHaveAttribute('aria-disabled', 'false');
       // 2단계(목차 구성까지): 내용 요약 단계와 전체 요약 칸이 없다.
       await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
@@ -864,6 +867,92 @@ for (const theme of ['light', 'dark']) {
       });
       await expect(page.locator('#json-view')).toBeHidden();
       await step(page, url, 'complete');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+  test(`output stage slider: a mouse press never draws the focus ring, even as the first click after loading; the keyboard does (${theme})`, async () => {
+    const {
+      page,
+      errors,
+      context,
+      dir,
+      url
+    } = await open('generation', theme, {
+      ready: () => true,
+      // 화면 배율·폭과 무관한지 본다: 라이트는 125%·넓은 화면, 다크는 150%·좁은 화면(한 열 배치).
+      viewport: theme === 'light' ? {width: 1440, height: 900} : {width: 700, height: 900},
+      deviceScaleFactor: theme === 'light' ? 1.25 : 1.5
+    });
+    try {
+      const slider = page.locator('#output-stage'),
+        bodies = [];
+      // 슬라이더 자신과 트랙의 테두리(outline) 모양·색, 그리고 이 테마의 --color-focus 색(다크는 흰색 #f1f1f1)을 읽는다.
+      const ring = () => page.evaluate(() => {
+        const element = document.querySelector('#output-stage'),
+          track = getComputedStyle(element.querySelector('.stage-slider-track')),
+          probe = document.createElement('i');
+        probe.style.color = 'var(--color-focus)';
+        element.append(probe);
+        const focus = getComputedStyle(probe).color;
+        probe.remove();
+        return {own: getComputedStyle(element).outlineStyle, track: track.outlineStyle, color: track.outlineStyle !== 'none' && track.outlineColor === focus};
+      });
+      const none = {own: 'none', track: 'none', color: false};
+      await page.route('**/api/batches/*/start', r => {
+        bodies.push(r.request().postDataJSON());
+        return r.continue();
+      });
+      await freshUpload(page, dir);
+      // 다시 열어 아직 아무것도 누르지 않은 새 문서에서 첫 클릭이 슬라이더인 경우가 흰 테두리의 재현 조건이었다
+      // (preventDefault 뒤 script focus()라 Chrome이 :focus-visible을 켠다). 시작 전 작업도 기본값 4단계로 열린다.
+      await page.reload();
+      await page.waitForFunction(() => state.batch?.state === 'draft' && !state.busy);
+      await expect(slider).toHaveAttribute('aria-valuenow', '4');
+      await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
+      await expect(slider).toHaveAttribute('aria-valuenow', '2');
+      await expect(slider).toBeFocused();
+      await expect(slider).toHaveAttribute('data-pointer-focus', 'true');
+      // 재현 조건이 성립했는지(브라우저는 이 마우스 포커스를 :focus-visible로 본다) 확인한 뒤, 그래도 링이 없어야 한다.
+      expect(await slider.evaluate(element => element.matches(':focus-visible'))).toBe(true);
+      expect(await ring()).toEqual(none);
+      // 키를 누르면 키보드 사용자에게 포커스 링이 보인다(트랙 바깥 2px, 테마의 포커스 색).
+      await page.keyboard.press('ArrowRight');
+      await expect(slider).toHaveAttribute('aria-valuenow', '3');
+      await expect(slider).not.toHaveAttribute('data-pointer-focus', 'true');
+      expect(await ring()).toEqual({own: 'none', track: 'solid', color: true});
+      // 다시 마우스로 누르면 링이 사라지고, 끌어도 생기지 않는다.
+      await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
+      expect(await ring()).toEqual(none);
+      await slider.scrollIntoViewIfNeeded();
+      const box = await page.locator('#output-stage .stage-slider-track').boundingBox();
+      await page.mouse.move(box.x + 4, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, {steps: 5});
+      expect(await ring()).toEqual(none);
+      await page.mouse.up();
+      await expect(slider).toHaveAttribute('aria-valuenow', '4');
+      expect(await ring()).toEqual(none);
+      // 직전 입력이 키보드였어도(포커스를 잃은 뒤 키 입력) 마우스로 누르면 링이 없다. 포커스를 잃으면 표시도 지운다.
+      await page.evaluate(() => document.activeElement.blur());
+      await expect(slider).not.toHaveAttribute('data-pointer-focus', 'true');
+      await page.keyboard.press('Escape');
+      await page.locator('.stage-slider-labels li', {hasText: '내용 요약'}).click();
+      expect(await ring()).toEqual(none);
+      // 키보드로 들어오면(Tab 등 마우스 없이 받은 포커스) 링이 보인다.
+      await page.evaluate(() => document.activeElement.blur());
+      await page.keyboard.press('Escape');
+      await slider.focus();
+      expect(await ring()).toEqual({own: 'none', track: 'solid', color: true});
+      // 4단계(문제 생성까지)로 시작하면 output_stage questions가 서버로 간다.
+      await page.keyboard.press('End');
+      await page.locator('#start').click();
+      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      expect(bodies.map(body => body.output_stage)).toEqual(['questions']);
+      // 공용 데이터 서버를 실행 중인 묶음 없이 남겨 둔다.
+      await step(page, url, 'fail');
+      await page.waitForFunction(() => state.batch?.state === 'failed');
       expect(errors).toEqual([]);
     } finally {
       await context.close();

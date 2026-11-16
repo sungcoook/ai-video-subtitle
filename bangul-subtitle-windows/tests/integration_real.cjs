@@ -194,7 +194,10 @@ async function fullPipeline(context) {
   const config = await page.evaluate(() => state.config);
   check('음성 인식 모델 Large 준비됨', config.models.find(model => model.id === 'turbo' || model.name === 'turbo')?.available !== false);
   await freshBatch(page, '#files-input', path.join(clips, 'full.mp4'));
-  check('등록 직후 처리 현황 4단계', await page.locator('#workflow-stages li:visible').count() === 4);
+  check('등록 직후 기본 생성 범위가 문제 생성까지(처리 현황 5단계)', await page.locator('#workflow-stages li:visible').count() === 5);
+  // 이 시나리오는 요약까지의 전체 처리를 잰다(문제 생성은 따로 검증). 기본값 대신 '내용 요약'을 고른다.
+  await page.locator('.stage-slider-labels li', { hasText: '내용 요약' }).click();
+  check('생성 범위 3단계(내용 요약)로 처리 현황 4단계', await page.locator('#workflow-stages li:visible').count() === 4);
   const stopWatching = watchStages(page);
   const began = Date.now();
   await page.locator('#start').click();

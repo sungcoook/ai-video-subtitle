@@ -495,9 +495,11 @@ dialog { border-radius: 20px; }
    채움은 트랙 전체에 걸친 파란 그라데이션(왼쪽 TDS blue-400 #64A8FF → 가운데 blue-500 → 오른쪽 주요 버튼 blue-600 --color-action)이고
    TDS의 pressed 그라데이션처럼 같은 계열 안에서 오른쪽으로 진해진다. 그라데이션은 SVG 폭 기준(userSpaceOnUse)이라 단계마다 늘거나 줄지 않고,
    채움 사각형은 손잡이 중심 + edge 까지만 그린다(끝 둥근 모서리가 손잡이와 같은 중심). 탄성으로 넘치는 부분은 트랙 모양 clipPath로 자른다. */
-.stage-slider { --stage-ratio: .6667; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage-slider { --stage-ratio: 1; --stage-edge: 13px; --stage-spring: cubic-bezier(.34, 1.36, .64, 1); --stage-move: 360ms var(--stage-spring); position: relative; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .setup .stage-slider:focus-visible { outline: none; }
-.setup .stage-slider:focus-visible .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* 포커스 링은 키보드 포커스에만 그린다. 마우스로 누르면 JS가 script focus()를 하고 data-pointer-focus를 붙인다.
+   Chrome은 script focus에도 직전 입력 이력에 따라 :focus-visible을 켜므로, 이 표시가 없으면 다크 테마에서 흰 링(--color-focus #f1f1f1)이 잠깐 보인다. */
+.setup .stage-slider:focus-visible:not([data-pointer-focus]) .stage-slider-track { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .stage-slider-track { position: relative; display: block; height: calc(var(--stage-edge) * 2); border-radius: 999px; }
 /* 앱 전역 'svg { fill: none; stroke: currentColor; stroke-width: 1.6 }'(아이콘용)을 끊는다. 끊지 않으면 트랙·점에 1.6px 테두리가 생긴다. */
 .stage-slider-art { display: block; width: 100%; height: 100%; overflow: visible; stroke: none; }

@@ -68,11 +68,15 @@ function outputStage() {
   return OUTPUT_STAGES[Number($('output-stage').dataset.value) - 1];
 }
 
-/** 묶음에 저장된 범위(subtitles_only·skip_summary·make_questions)를 슬라이더 단계(1~4)로 바꾼다. 묶음이 없으면 3(요약까지). */
+/**
+ * 묶음에 저장된 범위(subtitles_only·skip_summary·make_questions)를 슬라이더 단계(1~4)로 바꾼다.
+ * 새 작업(묶음 없음)과 시작 전 묶음(draft)은 범위가 아직 저장되지 않았으므로 기본값 4(문제 생성까지)다.
+ */
 function batchOutputLevel(batch) {
-  if (batch?.subtitles_only) return 1;
-  if (batch?.make_questions) return 4;
-  return batch?.skip_summary ? 2 : 3;
+  if (!batch || batch.state === 'draft') return 4;
+  if (batch.subtitles_only) return 1;
+  if (batch.make_questions) return 4;
+  return batch.skip_summary ? 2 : 3;
 }
 
 /**
@@ -133,6 +137,9 @@ async function commitOutputStage() {
   slider.addEventListener('pointerdown', event => {
     if (locked() || event.button !== 0) return;
     event.preventDefault();
+    // preventDefault로 마우스 기본 포커스가 막혀 script focus()가 되는데, Chrome은 이때 직전 입력 이력(새로고침 키·Tab 등)에 따라
+    // :focus-visible을 켜기도 한다. 마우스로 받은 포커스라고 표시해 CSS가 포커스 링을 그리지 않게 하고, 키를 누르면 다시 보이게 한다.
+    slider.dataset.pointerFocus = 'true';
     slider.focus();
     slider.setPointerCapture(event.pointerId);
     pressX = event.clientX;
@@ -155,7 +162,9 @@ async function commitOutputStage() {
   slider.addEventListener('pointerup', release);
   slider.addEventListener('pointercancel', release);
   slider.addEventListener('lostpointercapture', release);
+  slider.addEventListener('blur', () => delete slider.dataset.pointerFocus);
   slider.addEventListener('keydown', event => {
+    delete slider.dataset.pointerFocus;
     if (locked()) return;
     const level = Number(slider.dataset.value);
     const target = {ArrowLeft: level - 1, ArrowDown: level - 1, ArrowRight: level + 1, ArrowUp: level + 1, Home: 1, End: last}[event.key];
