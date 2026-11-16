@@ -70,9 +70,13 @@ def duplicated(out):
                for i, a in enumerate(items) for b in items[i + 1:])
 
 
-def dup_rate(rows):
-    ok = [r for r in rows if not r['error']]
-    return sum(duplicated(r['output']) for r in ok) / len(ok) if ok else 1.0
+def dup_rate(exp):
+    """ood 생성 결과(다시 만든 뒤 최종) → (중복 목차 비율, 원래 모델로 대체한 비율). 형식 실패 행은 뺀다."""
+    path = HERE / 'experiments' / exp / 'samples' / 'gen_ood.jsonl'
+    ok = [r for r in map(json.loads, open(path, encoding='utf-8')) if not r['error']]
+    if not ok:
+        return 1.0, 0.0
+    return sum(duplicated(r['output']) for r in ok) / len(ok), sum(bool(r.get('fallback')) for r in ok) / len(ok)
 
 
 def rows_of(exp, split):
@@ -127,8 +131,7 @@ def main():
     results = {}
     for exp in exps:
         val, ood = compare(base['val'], exp['val']), compare(base['ood'], exp['ood'])
-        dup = dup_rate(exp['ood'])
-        fallback = sum(bool(r.get('fallback')) for r in exp['ood']) / len(exp['ood'])
+        dup, fallback = dup_rate(exp['id'])
         results[exp['id']] = dict(val=val, ood=ood, dup=dup)
         lines.append(f"| {exp['id']} | {exp['note']} | {val['mean']:.4f} | {val['diff']:+.4f} [{val['ci'][0]:+.4f}, {val['ci'][1]:+.4f}] | "
                      f"{val['better']}/{val['worse']} | {val['p_sign']:.2g} | {ood['mean']:.4f} | {ood['diff']:+.4f} "
