@@ -80,7 +80,10 @@ def km101(result, source, summary=None, saved=None, questions=None):
     saved_srt, saved_full = render_saved_scripts(saved or source)
     whole = str((summary or {}).get('summary', '') or '')
     tags = [str(tag) for tag in (summary or {}).get('tags', []) if str(tag).strip()]
-    asked = {item['chapter_id']: item['question_answer'] for item in (questions or {}).get('chapters', [])}
+    # 2026-11-14~16 에 만든 문항에는 모델 해설(explanation)이 남아 있다. 해설은 폐기했으므로 JSON 에서 뺀다.
+    asked = {item['chapter_id']: [{key: value for key, value in entry.items() if key != 'explanation'}
+                                  for entry in item['question_answer']]
+             for item in (questions or {}).get('chapters', [])}
     contents, timeline = [], []
     for chapter in result['chapters']:
         subtitles = chapter['subtitle'] or [chapter['title']]

@@ -4,7 +4,7 @@
  * 화면에서 맡는 부분: 보기 버튼 #question-toggle(글자는 '문제'), 결과 칸 #question-view(#question-status·#question-list).
  * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'JSON 다운로드'와 같은 내용이다.
  *   문항은 timeline_text[i].question_answer(AIHub 문항 형식: question, answer_1~5, answer, fib_info, question_level,
- *   audio_start_time·audio_end_time, 방울 추가 explanation=해설, verification='review'면 확인 필요 +
+ *   question_script=근거 자막 원문, audio_start_time·audio_end_time, 방울 추가 verification='review'면 확인 필요 +
  *   verification_reasons=사유 코드)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
  * 다른 파일과의 연결: transcript.js renderResult·app.js 가 window.QuestionView.sync()를 불러 선택 영상을 따라간다.
  *   곁 패널에는 하나만 보인다: 문제를 켜면 목차/요약·표·JSON을 닫고, 그쪽 패널이 열릴 때 close()로 문제를 닫는다.
@@ -54,7 +54,7 @@
     return hours === '00' ? `${minutes}:${seconds}` : `${Number(hours)}:${minutes}:${seconds}`;
   }
 
-  /** AIHub 문항 하나 → 카드. 정답 보기는 표시하고, 근거 자막 시각을 아래에 적는다. */
+  /** AIHub 문항 하나 → 카드. 정답 보기는 표시하고, 근거 자막 시각과 원문을 아래에 적는다. */
   function card(item, number) {
     const article = element('article', 'question-card');
     const meta = element('div', 'question-meta');
@@ -78,22 +78,17 @@
       }
       choices.append(row);
     }
-    article.append(meta, text, choices);
-    // 해설은 보기 바로 아래. 해설 도입(2026-11-14) 전에 만든 문항은 explanation 이 빈 문자열이라 칸을 두지 않는다.
-    if (item.explanation) {
-      const explanation = element('div', 'question-explanation');
-      explanation.append(element('span', 'question-explanation-label', '해설'),
-                         element('p', 'question-explanation-text', item.explanation));
-      article.append(explanation);
-    }
+    // 보기 바로 아래에 근거 자막 원문을 그대로 둔다. 모델 해설은 지어낼 수 있어 만들지 않는다(2026-11-16 사용자 지시).
+    const evidence = element('div', 'question-evidence');
+    evidence.append(element('span', 'question-evidence-label',
+                            `근거 자막 · ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`),
+                    element('p', 'question-evidence-text', item.question_script));
+    article.append(meta, text, choices, evidence);
     // 자동 검증에 걸린 문항은 지우지 않고 사유를 적어 사람이 보게 한다(검증 도입 전 문항은 verification 이 빈 값).
     if (review) {
       const reasons = (item.verification_reasons || []).map(code => REVIEW_REASONS[code] || code);
       article.append(element('p', 'question-review-note', `확인 필요 · ${reasons.join(' · ')}`));
     }
-    const evidence = element('p', 'question-evidence', `근거 ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`);
-    evidence.title = item.question_script || '';
-    article.append(evidence);
     return article;
   }
 

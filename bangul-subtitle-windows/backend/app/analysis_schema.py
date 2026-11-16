@@ -347,9 +347,10 @@ class QuestionAnswerEntry(FrozenContract):
     answer 는 1부터 세는 정답 번호 배열, fib_info 는 '옳지 않은 것 고르기' 여부 문자열("true"/"false"),
     answer_level 은 보기 수에 따른 난이도(5지선다 = 4), question_level 은 상·중·하다.
     question_script 는 근거 자막 원문이고 image_description 은 늘 빈 문자열이다(영상 화면은 분석하지 않는다).
-    AIHub 에 없는 방울 추가 필드는 맨 뒤에 둔다: explanation(해설), verification(내용 검증 상태: 'passed'=통과,
+    AIHub 에 없는 방울 추가 필드는 맨 뒤에 둔다: verification(내용 검증 상태: 'passed'=통과,
     'review'=확인 필요), verification_reasons(걸린 사유 코드, question_generation.rule_reasons·solve_reason).
-    도입 전에 만든 문항은 explanation(2026-11-14)·verification(2026-11-16)이 빈 값이다.
+    도입(2026-11-16) 전에 만든 문항은 verification 이 빈 값이다. 폐기한 모델 해설(explanation)은
+    analysis_compat.km101 이 예전 결과에서 빼고 넘긴다.
     """
     question_script: Nonempty
     image_description: str
@@ -365,7 +366,6 @@ class QuestionAnswerEntry(FrozenContract):
     fib_info: Literal['true', 'false']
     answer_level: Annotated[int, Field(ge=1, le=4)]
     question_level: Literal['상', '중', '하']
-    explanation: str = ''
     verification: Literal['', 'passed', 'review'] = ''
     verification_reasons: tuple[str, ...] = ()
 

@@ -425,14 +425,13 @@ dialog { border-radius: 20px; }
 .question-choice[data-answer=true] { background: var(--color-selected); }
 .question-choice[data-answer=true] .question-choice-number { background: var(--color-progress); border-color: var(--color-progress); color: #ffffff; }
 .question-answer-badge { flex: none; align-self: center; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
-/* 해설: 보기 아래 헤어라인으로 나눈 평면 글. 라벨만 정답과 같은 blue-500 이라 정답 근거임을 잇는다. */
-.question-explanation { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--color-panel-border); }
-.question-explanation-label { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
-.question-explanation-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-ink); word-break: keep-all; overflow-wrap: anywhere; }
+/* 근거 자막: 보기 아래 헤어라인으로 나눈 원문 글. 시각 라벨은 회색 숫자 정렬, 원문은 본문보다 한 단계 작게 둔다. */
+.question-evidence { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--color-panel-border); }
+.question-evidence-label { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.question-evidence-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-ink); word-break: keep-all; overflow-wrap: anywhere; }
 /* 자동 검증에 걸린 문항: 배지와 사유 줄만 경고색으로 둔다(카드 자체는 그대로, 지우지 않고 사람이 본다). */
 .question-review { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-warning-surface); border: 1px solid var(--color-warning-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-warning-ink); }
 .question-review-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-warning-surface); font-size: 13px; line-height: 1.5; color: var(--color-warning-ink); word-break: keep-all; overflow-wrap: anywhere; }
-.question-evidence { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 /* 결과 표 보기: 표 칩을 켜면 선택 영상의 결과 표를 보인다. 첫 행(영상 전체)은 면색으로 구분하고, 폭이 모자라면 칸 안에서 가로로 스크롤한다. */
 .result-table { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .result-table[hidden] { display: none; }

@@ -1967,16 +1967,18 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
-  test(`questions panel shows each explanation under its choices, also on a narrow screen (${theme})`, async () => {
-    // 문항 하나는 해설이 있고(2026-11-14 이후 생성), 하나는 해설 도입 전에 만든 문항(explanation '')이다.
-    const item = (level, explanation) => ({question_script: '장비를 점검합니다.', image_description: '', audio_start_time: '00:00:05.000',
-      audio_end_time: '00:00:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
-      answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level, explanation});
+  test(`questions panel shows the evidence subtitle under each question's choices, also on a narrow screen (${theme})`, async () => {
+    // 모델 해설 대신 근거 자막 원문(question_script)을 보기 아래에 그대로 보인다(2026-11-16 사용자 지시).
+    // 옛 결과의 explanation 이 섞여 와도 화면에 보이지 않는다.
+    const item = (level, script) => ({question_script: script, image_description: '', audio_start_time: '00:00:05.000',
+      audio_end_time: '00:01:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
+      answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level});
+    const long = '작업을 시작하기 전에는 반드시 장비의 전원과 안전장치를 점검하고 이상이 있으면 관리자에게 알립니다. '.repeat(3).trim();
     const km101 = {local: [{timeline_text: [{timeline_start: '00:00:00', timeline_end: '00:01:00', timeline_title: '장비 점검',
-      question_answer: [item('상', '작업 전에 장비를 점검한다고 했으므로 2번이 맞다.'), item('중', ''),
+      question_answer: [item('상', long), {...item('중', '장비를 점검합니다.'), explanation: '옛 해설이다.'},
         // 자동 검증에 걸린 문항(2026-11-16): 지우지 않고 배지와 사유를 보여 준다. 모르는 코드는 코드 그대로 보인다.
-        {...item('하', '장비를 점검한다.'), verification: 'review', verification_reasons: ['multiple_answers', 'evidence_mismatch', 'new_code']},
-        {...item('하', '장비를 점검한다.'), verification: 'passed', verification_reasons: []}]}]}]};
+        {...item('하', '장비를 점검합니다.'), verification: 'review', verification_reasons: ['multiple_answers', 'evidence_mismatch', 'new_code']},
+        {...item('하', '장비를 점검합니다.'), verification: 'passed', verification_reasons: []}]}]}]};
     const {page, errors, context} = await open('review', theme, {setup: page => page.route('**/analysis/download?format=km101', r => r.fulfill({json: km101}))});
     try {
       await page.evaluate(() => {
@@ -1992,15 +1994,16 @@ for (const theme of ['light', 'dark']) {
       await expect(cards.nth(2).locator('.question-review-note')).toHaveText(
         '확인 필요 · 정답이 될 수 있는 보기가 여러 개예요 · 정답 내용이 근거 자막에 보이지 않아요 · new_code');
       await expect(page.locator('.question-review-note')).toHaveCount(1);
+      // 순서: 보기 → 근거 자막 → (확인 필요면) 사유 줄
       expect(await cards.nth(2).evaluate(card => [...card.children].map(child => child.className))).toEqual(
-        ['question-meta', 'question-text', 'question-choices', 'question-explanation', 'question-review-note', 'question-evidence']);
-      const first = cards.nth(0).locator('.question-explanation');
-      await expect(first.locator('.question-explanation-label')).toHaveText('해설');
-      await expect(first.locator('.question-explanation-text')).toHaveText('작업 전에 장비를 점검한다고 했으므로 2번이 맞다.');
-      await expect(cards.nth(1).locator('.question-explanation')).toHaveCount(0);
-      // 순서: 보기 → 해설 → 근거 시각
+        ['question-meta', 'question-text', 'question-choices', 'question-evidence', 'question-review-note']);
       expect(await cards.nth(0).evaluate(card => [...card.children].map(child => child.className))).toEqual(
-        ['question-meta', 'question-text', 'question-choices', 'question-explanation', 'question-evidence']);
+        ['question-meta', 'question-text', 'question-choices', 'question-evidence']);
+      const first = cards.nth(0).locator('.question-evidence');
+      await expect(first.locator('.question-evidence-label')).toHaveText('근거 자막 · 00:05 ~ 01:09');
+      await expect(first.locator('.question-evidence-text')).toHaveText(long);
+      await expect(cards.nth(1).locator('.question-evidence-text')).toHaveText('장비를 점검합니다.');
+      await expect(page.getByText('옛 해설이다.')).toHaveCount(0);
       for (const width of [1440, 375]) {
         await page.setViewportSize({width, height: 900});
         await expect(first).toBeVisible();

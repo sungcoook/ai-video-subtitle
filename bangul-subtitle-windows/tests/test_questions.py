@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -25,14 +26,15 @@ from backend.app.analysis_schema import QuestionAnswerEntry
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.main import create_app
-from backend.app.question_generation import generate, rule_reasons, shuffle_choices, solve_reason
+from backend.app import question_generation
+from backend.app.question_generation import SCHEMA, generate, rule_reasons, shuffle_choices, solve_reason
 from test_analysis_topics import Model as PipelineModel, source
 from test_summary import Model as AppModel
 
 AIHUB_KEYS = ['question_script', 'image_description', 'audio_start_time', 'audio_end_time', 'question',
               'answer_1', 'answer_2', 'answer_3', 'answer_4', 'answer_5', 'answer', 'fib_info',
               'answer_level', 'question_level',
-              'explanation', 'verification', 'verification_reasons']   # 뒤의 셋은 AIHub 에 없는 방울 추가 필드
+              'verification', 'verification_reasons']   # 뒤의 둘은 AIHub 에 없는 방울 추가 필드
 
 
 def question_answer(prompt):
@@ -42,8 +44,7 @@ def question_answer(prompt):
     """
     lines = re.findall(r'^\[\d+\] (.*)$', prompt, re.M)
     return {key: dict(question=f'{key} 문제', choices=[f'{lines[0]} {key}' + '?' * n for n in range(1, 6)], answer=2,
-                      kind='incorrect' if key == 'mid' else 'correct', evidence_start=1, evidence_end=len(lines),
-                      explanation=f'{key} 해설이다.')
+                      kind='incorrect' if key == 'mid' else 'correct', evidence_start=1, evidence_end=len(lines))
             for key in ('high', 'mid', 'low')}
 
 
@@ -114,7 +115,6 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual(value['diagnostics']['review_count'], 0)
         self.assertEqual([item['fib_info'] for item in first], ['false', 'true', 'false'])
         self.assertEqual(first[0]['question_script'], '장비를 점검합니다.')
-        self.assertEqual(first[0]['explanation'], 'high 해설이다.')
         for item in first:
             QuestionAnswerEntry.model_validate_json(json.dumps(item))   # km101 처럼 JSON 으로 검증
         self.assertEqual(value['diagnostics']['question_count'], 6)
@@ -145,23 +145,19 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual(sorted(high[f'answer_{n}'] for n in range(1, 6)), sorted(['109 번호', '둘', '셋', '넷', '5 다섯']))
         self.assertEqual(answer_text(high), '둘')   # 섞어도 정답 번호는 같은 보기를 가리킨다
 
-    def test_explanation_is_tidied_and_required(self):
-        """해설은 요약과 같은 해라체로 맞추고 지칭어 시작을 뗀다. 빈 해설(공백뿐)은 형식 오류로 그 목차를 비운다."""
-        def change(value, prompt):
-            value['high']['explanation'] = '본 강의에서는 장비를 먼저 점검합니다. 그래서 2번이 정답입니다.'
-            if '장비' in prompt:
-                value['low']['explanation'] = '  '
-        self.answer_with(change)
+    def test_no_model_explanation_is_requested(self):
+        """모델 해설은 묻지 않는다(2026-11-16 사용자 지시). 스키마·프롬프트에 해설이 없고, 질문이 보기 번호를 가리키면 섞지 않는다."""
+        self.answer_with(lambda value, prompt: value['high'].update(question='2번과 같은 뜻은?'))
         value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
-        self.assertEqual(value['diagnostics']['failed_chapters'], {'chapter-001': 'OUTPUT_INVALID'})
-        high = value['chapters'][1]['question_answer'][0]
-        self.assertEqual(high['explanation'], '장비를 먼저 점검한다. 그래서 2번이 정답이다.')
-        self.assertEqual(high['answer'], [2])   # 해설이 보기 번호를 가리키면 섞지 않는다
-        self.assertEqual(value['diagnostics']['unshuffled_count'], 1)
+        self.assertNotIn('explanation', SCHEMA['properties']['high']['properties'])
+        self.assertNotIn('해설', self.model.calls[0])
+        high = value['chapters'][0]['question_answer'][0]
+        self.assertEqual(high['answer'], [2])
+        self.assertEqual(value['diagnostics']['unshuffled_count'], 2)   # 목차 2개의 high 문항
 
     def test_shuffle_is_seeded_and_reaches_every_position(self):
         """같은 시드는 같은 순서, 시드가 달라지면 정답이 1~5번 모두에 놓인다. 정답 글은 그대로다."""
-        item = dict(question='질문', explanation='해설이다.', choices=['가', '나', '다', '라', '마'], answer=1)
+        item = dict(question='질문', choices=['가', '나', '다', '라', '마'], answer=1)
         self.assertEqual(shuffle_choices(item, 'seed'), shuffle_choices(item, 'seed'))
         positions = set()
         for seed in range(60):
@@ -188,7 +184,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_rule_checks_flag_duplicates_and_answers_missing_from_evidence(self):
         """질문이 거의 같은 두 문항은 둘 다 중복이다. 정답 명사가 근거에 없으면 표시하고, 옳지 않은 것 고르기는 나머지 보기를 본다."""
         lines = self.sample.segments[:1]   # '장비를 점검합니다.'
-        base = dict(explanation='해설이다.', evidence_start=1, evidence_end=1, answer=1, kind='correct')
+        base = dict(evidence_start=1, evidence_end=1, answer=1, kind='correct')
         aligned = ['장비 점검', '장비 점검 방법', '점검 장비', '장비의 점검', '점검할 장비']
         items = [dict(base, question='작업 전에 무엇을 점검합니까?', choices=aligned),
                  dict(base, question='작업 전에 무엇을 점검합니까', choices=['도구 정리', *aligned[1:]]),
@@ -236,13 +232,13 @@ class QuestionGenerationTests(unittest.TestCase):
                           diagnostics['failed_chapters']), (1, {'multiple_answers': 1}, ['chapter-001'], {}))
         self.assertEqual(sum(diagnostics['answer_positions'].values()), 6)
 
-    def test_items_made_before_explanations_still_validate(self):
-        """해설 도입 전에 저장된 문항(explanation 없음)도 km101 계약을 통과하고 빈 해설로 나간다."""
+    def test_items_made_before_verification_still_validate(self):
+        """검증 도입 전에 저장된 문항(verification 없음)도 km101 계약을 통과하고 빈 검증 값으로 나간다."""
         old = dict(question_script='장비를 점검합니다.', image_description='', audio_start_time='00:00:00.000',
                    audio_end_time='00:00:09.000', question='질문', answer_1='가', answer_2='나', answer_3='다',
                    answer_4='라', answer_5='마', answer=[2], fib_info='false', answer_level=4, question_level='상')
         entry = QuestionAnswerEntry.model_validate_json(json.dumps(old)).model_dump()
-        self.assertEqual((entry['explanation'], entry['verification'], entry['verification_reasons']), ('', '', ()))
+        self.assertEqual((entry['verification'], entry['verification_reasons']), ('', ()))
 
     def test_all_chapters_failing_is_a_coded_failure(self):
         """근거 줄 번호가 범위를 벗어나는 응답만 오면 QUESTION_ALL_FAILED 다."""
@@ -315,10 +311,19 @@ class QuestionServiceTests(unittest.TestCase):
         self.assertTrue(timeline)
         for chapter in timeline:
             self.assertEqual([item['question_level'] for item in chapter['question_answer']], ['상', '중', '하'])
-            self.assertTrue(all(item['explanation'] for item in chapter['question_answer']))   # JSON 에 해설이 실린다
             self.assertEqual({item['verification'] for item in chapter['question_answer']}, {'passed'})
         status = self.client.app.state.questions.status('ask-a')
         self.assertTrue(status['available'], status)
+
+    def test_old_results_lose_the_dropped_explanation_in_json(self):
+        """2026-11-14~16 에 만든 문항(explanation 저장됨)도 km101 JSON 에는 해설 없이 근거 자막만 나간다."""
+        made = question_generation.to_aihub
+        with mock.patch.object(question_generation, 'to_aihub',
+                               lambda *args, **kwargs: dict(made(*args, **kwargs), explanation='옛 해설이다.')):
+            data = self.process('ask-old', 'c', make_questions=True)
+        items = [item for chapter in data['local'][0]['timeline_text'] for item in chapter['question_answer']]
+        self.assertTrue(items)
+        self.assertTrue(all(list(item) == AIHUB_KEYS and item['question_script'] for item in items))
 
     def test_lower_scope_has_no_question_request_and_empty_lists(self):
         """기본 범위(내용 요약) 묶음은 문제 요청이 없고 question_answer 는 빈 목록이다."""
