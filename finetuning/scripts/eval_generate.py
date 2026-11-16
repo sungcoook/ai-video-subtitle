@@ -13,7 +13,11 @@
   kind_consistency  유형과 문제 문장의 부정어(아닌·않은…)가 맞는 비율
   banned_rate       앱 금지어("영상에서", "강사가" 등)가 든 문항 비율
   line_ref_rate     문제·보기가 자막 줄 번호("[6]")나 '자막'을 가리키는 비율(학습자에게 쓸모없는 문항)
-  dup_rate          같은 목차의 두 질문이 거의 같은(difflib ≥ .8) 목차 비율
+  dup_rate          같은 목차의 두 질문이 거의 같거나(difflib ≥ .8) 정답 보기 글이 같은 목차 비율(앱 duplicate_question 과 같은 규칙).
+                    앱처럼 다시 만든 뒤의 최종 결과로 잰다
+  first_dup_rate    다시 만들기 전 첫 응답의 dup_rate(모델 자체의 중복 경향)
+  fallback_rate     어댑터가 두 번 다 중복이라 원래 모델로 만든 목차 비율(앱 question_generation 과 같은 순서:
+                    시드 42 → 중복·형식 오류면 43 → 어댑터가 있고 그래도 중복이면 어댑터 끄고 44)
   val_score = format_ok × mean(choice_match, kind_acc, evidence_iou)
   ood_score = format_ok × (1 − mean(1−kind_consistency, banned_rate, line_ref_rate, dup_rate))
 """
@@ -33,6 +37,7 @@ SERVER = '/workspace/q/llama.cpp/build-cuda/bin/llama-server'
 GGUF = '/workspace/q/gguf/Qwen3.5-4B-Q4_K_M.gguf'   # 앱과 같은 파일(SHA256 00fe7986…)
 PORT, PARALLEL = 18090, 4
 LEVELS = ('high', 'mid', 'low')
+RETRY_VERSION = 1   # 앱처럼 다시 만들기(중복·형식 오류)를 넣은 평가. 이 값이 없는 gen_metrics 는 reeval.sh 가 다시 잰다
 APP = json.loads((HERE / 'data' / 'app_prompt.json').read_text(encoding='utf-8'))
 BANNED = re.compile(APP['banned'])
 NEGATIVE = re.compile(r'(?:아닌|않은|않는|없는|틀린|잘못된|옳지\s*않|맞지\s*않|거리가\s*먼)')
@@ -64,6 +69,14 @@ def form(value, n):
     return None
 
 
+def duplicated(value):
+    """앱 rule_reasons 의 duplicate_question 과 같은 판정: 질문 유사도 ≥ .8 이거나 정답 보기 글이 같다."""
+    items = [value[k] for k in LEVELS]
+    return any(SequenceMatcher(None, a['question'], b['question']).ratio() >= .8
+               or a['choices'][a['answer'] - 1] == b['choices'][b['answer'] - 1]
+               for i, a in enumerate(items) for b in items[i + 1:])
+
+
 def iou(a, b):
     inter = max(0, min(a[1], b[1]) - max(a[0], b[0]) + 1)
     return inter / (max(a[1], b[1]) - min(a[0], b[0]) + 1)
@@ -80,8 +93,9 @@ def score(rows):
             continue
         counts['format_ok'] += 1
         value, gold = row['output'], row.get('gold')
-        questions = [value[k]['question'] for k in LEVELS]
-        counts['dup'] += any(SequenceMatcher(None, a, b).ratio() >= .8 for i, a in enumerate(questions) for b in questions[i + 1:])
+        counts['dup'] += duplicated(value)
+        counts['first_dup'] += row.get('first_dup', duplicated(value))
+        counts['fallback'] += row.get('fallback', False)
         for key in LEVELS:
             item = value[key]
             text = ' '.join([item['question'], *item['choices']])
@@ -100,6 +114,7 @@ def score(rows):
     rate = lambda a, b: round(counts[a] / counts[b], 4) if counts[b] else None  # noqa: E731
     result = dict(rows=counts['rows'], format_ok=rate('format_ok', 'rows'), kind_consistency=rate('kind_consistent', 'items'),
                   banned_rate=rate('banned', 'items'), line_ref_rate=rate('line_ref', 'items'), dup_rate=rate('dup', 'format_ok'),
+                  first_dup_rate=rate('first_dup', 'format_ok'), fallback_rate=rate('fallback', 'format_ok'),
                   choices_by_level={k: [by_level[(k, n)] for n in range(2, 6)] for k in LEVELS},
                   answer_positions={str(n): counts[f'answer_pos_{n}'] for n in range(1, 6)})
     if counts['gold_items']:
@@ -115,7 +130,8 @@ def score(rows):
 def run(exp):
     out = HERE / 'experiments' / exp
     adapter = out / f'{exp}.gguf'
-    if not adapter.exists() and (out / 'gen_metrics.json').exists():
+    old = out / 'gen_metrics.json'
+    if not adapter.exists() and old.exists() and json.loads(old.read_text(encoding='utf-8')).get('retry_version') == RETRY_VERSION:
         print('원래 모델 생성 평가는 이미 있다(같은 가중치·시드라 결과가 같다). 건너뛴다')
         return
     command = [SERVER, '-m', GGUF, '--host', '127.0.0.1', '--port', str(PORT), '-ngl', '99', '-c', str(8192 * PARALLEL),
@@ -133,7 +149,9 @@ def run(exp):
             except Exception:
                 time.sleep(1)
         extra = dict(lora=[dict(id=0, scale=1.0)]) if adapter.exists() else {}
-        metrics = dict(id=exp, adapter=adapter.exists(), body={k: v for k, v in BODY.items() if k != 'response_format'})
+        tries = [(42, extra), (43, extra)] + ([(44, dict(lora=[dict(id=0, scale=0.0)]))] if adapter.exists() else [])
+        metrics = dict(id=exp, adapter=adapter.exists(), retry_version=RETRY_VERSION,
+                       body={k: v for k, v in BODY.items() if k != 'response_format'})
         for split in ('val', 'ood'):
             rows = [json.loads(line) for line in open(HERE / 'data' / f'{split}.jsonl', encoding='utf-8')]
 
@@ -142,12 +160,27 @@ def run(exp):
                 result = dict(id=row['id'], meta=row['meta'], error=None, output=None)
                 if len(row['messages']) > 2:
                     result['gold'] = json.loads(row['messages'][2]['content'])
-                try:
-                    text = post('/v1/chat/completions', dict(BODY, messages=row['messages'][:2], **extra))['choices'][0]['message']['content']
-                    result['output'] = json.loads(text)
-                    result['error'] = form(result['output'], n)
-                except Exception as exc:   # 잘림·JSON 오류도 형식 실패로 센다
-                    result['error'] = type(exc).__name__
+                kept = None
+                for attempt, (seed, lora) in enumerate(tries):
+                    if attempt == 2 and kept and not kept['dup']:
+                        break   # 앱도 중복이 남았거나 결과가 없을 때만 원래 모델로 만든다
+                    try:
+                        text = post('/v1/chat/completions', dict(BODY, seed=seed, messages=row['messages'][:2], **lora))['choices'][0]['message']['content']
+                        output = json.loads(text)
+                        error = form(output, n)
+                    except Exception as exc:   # 잘림·JSON 오류도 형식 실패로 센다
+                        output, error = None, type(exc).__name__
+                    made = dict(output=output, error=error, dup=not error and duplicated(output), attempt=attempt)
+                    if attempt == 0:
+                        result['output'], result['error'] = output, error
+                        result['first_dup'] = made['dup']
+                    if not error and (kept is None or (kept['dup'] and not made['dup'])):
+                        kept = made
+                    if not error and not made['dup']:
+                        break
+                if kept:
+                    result.update(output=kept['output'], error=None, fallback=kept['attempt'] == 2)
+                result['attempts'] = attempt + 1
                 return result
 
             began = time.time()
@@ -169,4 +202,6 @@ def run(exp):
 if __name__ == '__main__':
     assert score([dict(error=None, gold=None, output={k: dict(question=f'{k} 옳지 않은 것은?', choices=['a', 'b'], answer=1,
                                                               kind='incorrect', evidence_start=1, evidence_end=1) for k in LEVELS})])['kind_consistency'] == 1
+    same = {k: dict(question=q, choices=['가', '나'], answer=1) for k, q in zip(LEVELS, ('물은 몇 도에서 끓나', '세포의 기능은', '지도의 축척은'))}
+    assert duplicated(same) and not duplicated(dict(same, low=dict(same['low'], answer=2)) | {'mid': dict(same['mid'], choices=['다', '라'])})
     run(sys.argv[1])

@@ -1,0 +1,33 @@
+{
+ "train": true,
+ "note": "NEFTune 임베딩 노이즈 alpha 5(일반화)",
+ "r": 16,
+ "alpha": 16,
+ "dropout": 0.0,
+ "rslora": false,
+ "targets": [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj"
+ ],
+ "lr": 0.0002,
+ "epochs": 2,
+ "scheduler": "cosine",
+ "warmup": 0.05,
+ "weight_decay": 0.0,
+ "batch": 1,
+ "grad_accum": 8,
+ "max_seq": 2048,
+ "neftune": 5,
+ "train_limit": 0,
+ "seed": 3407,
+ "loraplus_ratio": null,
+ "exclude_subject": null,
+ "neg_oversample": 1,
+ "eval_every": 38,
+ "id": "E006-r16-lr2e-4-ep2-neft5"
+}

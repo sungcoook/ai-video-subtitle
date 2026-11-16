@@ -270,9 +270,10 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
     if checkpoint and any(checkpoint.get(key) != value for key, value in binding.items()):
         done, failures = {}, {}   # 자막·목차·설정이 바뀌었으면 처음부터 만든다
     # 내용 검증 집계(진단용). 이어 하기면 체크포인트의 값을 이어 쓴다.
-    review = dict(verify_seconds=0.0, unshuffled=0, regenerated=[])
+    review = dict(verify_seconds=0.0, unshuffled=0, regenerated=[], fallback=[])
     if done:
         review.update((checkpoint or {}).get('review') or {})
+    adapter = getattr(model, 'question_lora', None)
 
     def notify(stage, **details):
         check()
@@ -290,12 +291,12 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
     def measure(text):
         return model.prompt_tokens(text, system_prompt=SYSTEM_PROMPT) if real else model.token_count(text) + 256
 
-    def ask(prompt, attempt):
+    def ask(prompt, attempt, use_adapter=True):
         if real:
             # 다시 만들 때는 시드를 바꾼다. 같은 시드·같은 프롬프트면 같은 응답이 되풀이된다(실측 2026-11-16:
             # 같은 보기 4개인 응답이 재요청에서도 그대로 나와 목차가 비었다).
             # 문제 어댑터가 있으면 이 요청에서만 켠다(llama-server 요청별 lora, id 0). 다시 풀기 검증은 원래 모델로 한다
-            lora = dict(lora=[dict(id=0, scale=1.0)]) if getattr(model, 'question_lora', None) else {}
+            lora = dict(lora=[dict(id=0, scale=1.0)]) if adapter and use_adapter else {}
             return model.generate(prompt, SCHEMA, check, sampling=dict(SAMPLING, seed=spec.seed + attempt, **lora),
                                   system_prompt=SYSTEM_PROMPT)
         return model.generate(prompt, SCHEMA, check)
@@ -336,10 +337,16 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
         elif measure(prompt) > cap:
             code = 'QUESTION_INPUT_TOO_LONG'
         else:
-            flagged = None
-            for attempt in range(2):   # 형식 오류든 내용 검증 실패든 목차당 다시 만들기는 1회뿐이다
+            flagged, kept = None, []
+            # 형식 오류든 내용 검증 실패든 목차당 다시 만들기는 1회다. 문제 어댑터는 다시 만들어도 같은 질문을 되풀이하는
+            # 경향이 있어(실측 2026-11-17, finetuning/realtest/E001) 그래도 중복이 남으면 원래 모델로 한 번 더 만든다
+            for attempt in range(3 if adapter else 2):
+                if attempt == 2:
+                    if items and not any('duplicate_question' in found for found in kept):
+                        break
+                    review['fallback'].append(chapter['id'])
                 try:
-                    pairs = validate_output(ask(prompt, attempt), len(lines))
+                    pairs = validate_output(ask(prompt, attempt, use_adapter=attempt < 2), len(lines))
                 except DomainError as exc:
                     if getattr(exc, 'code', None) != 'OUTPUT_INVALID':
                         raise
@@ -347,8 +354,10 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
                     continue
                 made, reasons = reviewed(pairs, lines, f"{binding['snapshot_hash']}:{chapter['id']}:{attempt}")
                 count = sum(bool(found) for found in reasons)
-                if flagged is None or count < flagged:   # 표시 문항이 적은 시도를 남긴다
-                    items, flagged = made, count
+                unique = not any('duplicate_question' in found for found in reasons)
+                # 표시 문항이 적은 시도를 남긴다. 원래 모델 시도는 중복만 없으면 남긴다(그 때문에 만든 것이다)
+                if flagged is None or count < flagged or (attempt == 2 and unique):
+                    items, flagged, kept = made, count, reasons
                 if not any(RETRY_REASONS & set(found) for found in reasons):
                     break
                 if attempt == 0:
@@ -374,4 +383,5 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
                                                              for reason in item['verification_reasons'])),
                                  answer_positions=dict(Counter(str(item['answer'][0]) for item in everything)),
                                  unshuffled_count=review['unshuffled'], regenerated_chapters=review['regenerated'],
+                                 fallback_chapters=review['fallback'],
                                  verify_seconds=review['verify_seconds']))

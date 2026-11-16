@@ -250,6 +250,27 @@ class QuestionGenerationTests(unittest.TestCase):
                           diagnostics['failed_chapters']), (1, {'multiple_answers': 1}, ['chapter-001'], {}))
         self.assertEqual(sum(diagnostics['answer_positions'].values()), 6)
 
+    def test_adapter_duplicates_fall_back_to_base_model_once(self):
+        """어댑터가 두 번 다 같은 질문을 되풀이하면 그 목차만 원래 모델로 한 번 더 만든다. 어댑터가 없으면 2회로 끝난다."""
+        def respond(prompt, schema, check):
+            value = reply(prompt, schema, self.model.calls)
+            if 'high' in schema['properties'] and '장비' in prompt and len(self.model.calls) <= 2:
+                for key in ('mid', 'low'):
+                    value[key]['question'] = value['high']['question']
+            return value
+        self.model.generate = respond
+        self.model.question_lora = 'question-lora.gguf'
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(len(self.model.calls), 4)   # 첫 목차 어댑터 2회 + 원래 모델 1회 + 둘째 목차 1회
+        first = value['chapters'][0]['question_answer']
+        self.assertFalse(any('duplicate_question' in item['verification_reasons'] for item in first))
+        self.assertEqual(value['diagnostics']['fallback_chapters'], ['chapter-001'])
+        self.model.calls.clear()
+        self.model.question_lora = None
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(len(self.model.calls), 3)
+        self.assertEqual(value['diagnostics']['fallback_chapters'], [])
+
     def test_items_made_before_verification_still_validate(self):
         """검증 도입 전에 저장된 문항(verification 없음)도 km101 계약을 통과하고 빈 검증 값으로 나간다."""
         old = dict(question_script='장비를 점검합니다.', image_description='', audio_start_time='00:00:00.000',

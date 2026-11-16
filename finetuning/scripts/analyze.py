@@ -6,12 +6,14 @@
 
 방법(README §3.5):
 - 행 점수: val 은 목차 하나의 (choice_match + kind_acc + evidence_iou)/3 을 상·중·하 평균한 값이다. 형식 실패면 0 이다.
-  ood 는 1 − (결함 4종 평균)이다. 형식 실패면 0 이다.
+  ood 는 1 − (결함 4종 평균)이다: 유형·부정어 불일치, 금지어, 줄 번호 참조(문항 비율)와 같은 목차 질문 중복(0/1).
+  eval_generate.py 의 ood_score 와 같은 정의다. 형식 실패면 0 이다.
 - E000(원래 모델)과 같은 행끼리 짝지어 차이를 구한다(paired). 행을 복원 추출해 평균 차이를 2,000번 다시 계산하고
   (bootstrap, Efron & Tibshirani 1993), 2.5%·97.5% 분위수를 95% 신뢰구간으로 쓴다.
 - 부호 검정(sign test): 나아진 행과 나빠진 행 수로 양측 이항 p 값을 구한다. 분포 가정이 없다.
 - 시드 반복: config 의 group 이 같은 실험을 묶어 평균 ± 표준편차를 낸다(Bouthillier et al. 2021: 시드 분산을 보고하라).
-- 최종 선택: (1) val 차이의 95% CI 하한 > 0 이고 (2) ood 점수가 E000 이상인 후보 중 val_score 평균이 가장 높은 그룹.
+- 최종 선택: (1) val 차이의 95% CI 하한 > 0, (2) ood 점수가 E000 이상, (3) 앱처럼 다시 만든 뒤 ood 중복 목차 비율이
+  DUP_LIMIT 이하인 후보 중 val_score 평균이 가장 높은 그룹.
   0.01 이내 동점이면 eval_loss 가 낮은 쪽을 고른다.
 """
 import json
@@ -20,6 +22,7 @@ import random
 import re
 import statistics
 from collections import defaultdict
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import matplotlib
@@ -32,6 +35,9 @@ APP = json.loads((HERE / 'data' / 'app_prompt.json').read_text(encoding='utf-8')
 BANNED = re.compile(APP['banned']) if APP else re.compile(r'$^')
 NEGATIVE = re.compile(r'(?:아닌|않은|않는|없는|틀린|잘못된|옳지\s*않|맞지\s*않|거리가\s*먼)')
 LINE_REF = re.compile(r'\[\d+\]|자막')
+# 다시 만든 뒤에도 같은 질문이 되풀이되는 목차 비율 상한. 원래 모델은 0%다. 실측(realtest/E001)에서 중복은 사람이 읽어도
+# 쓸 수 없는 문항이었으므로 97목차 중 4~5개(5%)까지만 허용한다(2026-11-17 사용자 결정: 선정 기준에 중복률을 넣는다)
+DUP_LIMIT = .05
 
 
 def iou(a, b):
@@ -47,12 +53,26 @@ def row_score(row):
                   + iou((out[k]['evidence_start'], out[k]['evidence_end']), (gold[k]['evidence_start'], gold[k]['evidence_end']))) / 3
                  for k in LEVELS]
         return sum(parts) / 3
-    defects = []
+    kind = banned = line = 0
     for k in LEVELS:
         text = ' '.join([out[k]['question'], *out[k]['choices']])
-        defects.append(((out[k]['kind'] == 'incorrect') != bool(NEGATIVE.search(out[k]['question'])))
-                       + bool(BANNED.search(text)) + bool(LINE_REF.search(text)))
-    return 1 - sum(defects) / (3 * 3)
+        kind += (out[k]['kind'] == 'incorrect') != bool(NEGATIVE.search(out[k]['question']))
+        banned += bool(BANNED.search(text))
+        line += bool(LINE_REF.search(text))
+    return 1 - (kind / 3 + banned / 3 + line / 3 + duplicated(out)) / 4
+
+
+def duplicated(out):
+    """eval_generate.duplicated 와 같다: 질문 유사도 ≥ .8 이거나 정답 보기 글이 같다."""
+    items = [out[k] for k in LEVELS]
+    return any(SequenceMatcher(None, a['question'], b['question']).ratio() >= .8
+               or a['choices'][a['answer'] - 1] == b['choices'][b['answer'] - 1]
+               for i, a in enumerate(items) for b in items[i + 1:])
+
+
+def dup_rate(rows):
+    ok = [r for r in rows if not r['error']]
+    return sum(duplicated(r['output']) for r in ok) / len(ok) if ok else 1.0
 
 
 def rows_of(exp, split):
@@ -102,30 +122,33 @@ def main():
         return
     lines = ['# 통계 비교와 최종 선택', '', '자동 생성(scripts/analyze.py). 방법은 README §3.5. 차이는 모두 **같은 행끼리 짝지은 E000 대비 차이**다.', '',
              '## 실험별 (E000 대비)', '',
-             '| 실험 | 메모 | val 점수 | Δval [95% CI] | 나아짐/나빠짐 | 부호검정 p | ood 점수 | Δood [95% CI] | eval_loss |',
-             '|---|---|---|---|---|---|---|---|---|']
+             '| 실험 | 메모 | val 점수 | Δval [95% CI] | 나아짐/나빠짐 | 부호검정 p | ood 점수 | Δood [95% CI] | ood 중복 | 원래 모델 대체 | eval_loss |',
+             '|---|---|---|---|---|---|---|---|---|---|---|']
     results = {}
     for exp in exps:
         val, ood = compare(base['val'], exp['val']), compare(base['ood'], exp['ood'])
-        results[exp['id']] = dict(val=val, ood=ood)
+        dup = dup_rate(exp['ood'])
+        fallback = sum(bool(r.get('fallback')) for r in exp['ood']) / len(exp['ood'])
+        results[exp['id']] = dict(val=val, ood=ood, dup=dup)
         lines.append(f"| {exp['id']} | {exp['note']} | {val['mean']:.4f} | {val['diff']:+.4f} [{val['ci'][0]:+.4f}, {val['ci'][1]:+.4f}] | "
                      f"{val['better']}/{val['worse']} | {val['p_sign']:.2g} | {ood['mean']:.4f} | {ood['diff']:+.4f} "
-                     f"[{ood['ci'][0]:+.4f}, {ood['ci'][1]:+.4f}] | {exp['eval_loss']:.4f} |")
+                     f"[{ood['ci'][0]:+.4f}, {ood['ci'][1]:+.4f}] | {dup:.1%} | {fallback:.1%} | {exp['eval_loss']:.4f} |")
     groups = defaultdict(list)
     for exp in exps:
         if exp['num'] != 'E000':
             groups[exp['group']].append(exp)
     lines += ['', '## 설정 그룹별 (시드 반복이 있으면 평균 ± 표준편차)', '',
-              '| 그룹 | 실험 수 | val 점수 | ood 점수 | eval_loss | Δval CI 하한(최소) | 후보 조건 |', '|---|---|---|---|---|---|---|']
+              '| 그룹 | 실험 수 | val 점수 | ood 점수 | ood 중복(최대) | eval_loss | Δval CI 하한(최소) | 후보 조건 |', '|---|---|---|---|---|---|---|---|']
     candidates = []
     for name, members in groups.items():
         vals = [results[m['id']]['val']['mean'] for m in members]
         oods = [results[m['id']]['ood']['mean'] for m in members]
         losses = [m['eval_loss'] for m in members]
         low = min(results[m['id']]['val']['ci'][0] for m in members)
-        ok = low > 0 and statistics.mean(oods) >= results[base['id']]['ood']['mean']
+        dup = max(results[m['id']]['dup'] for m in members)
+        ok = low > 0 and statistics.mean(oods) >= results[base['id']]['ood']['mean'] and dup <= DUP_LIMIT
         sd = lambda xs: f' ± {statistics.stdev(xs):.4f}' if len(xs) > 1 else ''  # noqa: E731
-        lines.append(f'| {name} | {len(members)} | {statistics.mean(vals):.4f}{sd(vals)} | {statistics.mean(oods):.4f}{sd(oods)} | '
+        lines.append(f'| {name} | {len(members)} | {statistics.mean(vals):.4f}{sd(vals)} | {statistics.mean(oods):.4f}{sd(oods)} | {dup:.1%} | '
                      f'{statistics.mean(losses):.4f}{sd(losses)} | {low:+.4f} | {"충족" if ok else "미충족"} |')
         if ok:
             candidates.append((statistics.mean(vals), -statistics.mean(losses), name, len(members)))
@@ -136,11 +159,11 @@ def main():
         tied = [c for c in candidates if top[0] - c[0] <= .01]
         pick = max(tied, key=lambda c: c[1])
         lines.append(f'- 선택: **{pick[2]}** (val 점수 {pick[0]:.4f}, eval_loss {-pick[1]:.4f}, 실험 {pick[3]}개)')
-        lines.append(f'- 규칙: 후보 조건 충족 그룹 {len(candidates)}개 중 val 점수 최고. 0.01 이내 동점 {len(tied)}개 중 eval_loss 최저.')
+        lines.append(f'- 규칙: 후보 조건(ood 중복 ≤ {DUP_LIMIT:.0%} 포함) 충족 그룹 {len(candidates)}개 중 val 점수 최고. 0.01 이내 동점 {len(tied)}개 중 eval_loss 최저.')
         if pick[3] < 3:
             lines.append('- 주의: 시드 반복이 3회 미만이다. 선택을 확정하기 전에 시드 반복 실험을 더 돌린다.')
     else:
-        lines.append('- 아직 후보 조건(Δval 95% CI 하한 > 0, ood ≥ E000)을 충족한 그룹이 없다.')
+        lines.append(f'- 아직 후보 조건(Δval 95% CI 하한 > 0, ood ≥ E000, 다시 만든 뒤 ood 중복 ≤ {DUP_LIMIT:.0%})을 충족한 그룹이 없다.')
     (HERE / 'ANALYSIS.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     others = [e for e in exps if e['num'] != 'E000']
     if others:
