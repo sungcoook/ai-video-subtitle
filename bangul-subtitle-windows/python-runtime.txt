@@ -1,0 +1,6 @@
+# 방울자막 전용 Python. 실행기(setup_windows.bat, start_linux.sh)가 처음 한 번 받아 tools/python 에 풀고 이것만 쓴다.
+# 사용자 PC 에 깔린 Python(3.10, 3.15, 없음 등)과 무관하게 같은 Python 3.12 로 돈다(2026-11-16 사용자 결정).
+# 출처: python-build-standalone 20261026 (CPython 3.12.16, install_only_stripped). 바꾸면 두 줄을 함께 바꾼다.
+# 형식: 플랫폼 파일이름 SHA-256 주소
+windows cpython-3.12.16+20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz 1f2ab53880fc67ea323398c6388e05af28addc99a8e389209f08a51fdff4b149 https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+linux cpython-3.12.16+20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz ce4f6d0a6cfdb3bed6e44c2f9affd85943c76a42e25ad3a259002f31d6fb8a20 https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz

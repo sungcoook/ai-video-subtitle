@@ -7,6 +7,9 @@
 /bangul-subtitle-windows/tools/llama-cuda/
 /bangul-subtitle-windows/tools/cudart-*.zip
 /bangul-subtitle-windows/tools/ffmpeg/
+/bangul-subtitle-windows/tools/python/
+/bangul-subtitle-windows/tools/python-new/
+/bangul-subtitle-windows/tools/cpython-*.tar.gz
 /bangul-subtitle-windows/models/**/*.bin
 /bangul-subtitle-windows/models/**/*.safetensors
 /bangul-subtitle-windows/models/**/*.pt

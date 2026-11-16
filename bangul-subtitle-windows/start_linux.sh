@@ -2,7 +2,8 @@
 # =====================================================================
 # start_linux.sh - Rocky Linux 용 방울자막 시작 순서(start_windows.bat + setup_windows.bat 과 같은 단계).
 # 순서: 1. 배너 출력(--banner-only 이면 여기서 끝, 검사용)
-#       2. Python 3.12 x64 찾기, 없으면 .venv 생성 → windows_environment.py 로 패키지 설치
+#       2. 전용 Python 3.12(tools/python) 준비 → .venv 생성 → windows_environment.py 로 패키지 설치
+#          PC 에 깔린 Python(버전 무관)은 쓰지 않는다(2026-11-16). 폐쇄망은 python-runtime.txt 의 압축 파일을 tools/ 에 반입한다.
 #       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
 #       4. 요약과 목차 모델 확인, 없으면 windows_environment.py --prepare-analysis 로 받기
 #       5. NVIDIA GPU 가 있으면 GPU용 torch 확인, 없으면 prepare_gpu.py 로 설치(실패해도 계속)
@@ -31,20 +32,45 @@ fail() {
 # 인자로 받은 Python 이 3.12 이고 64비트이면 0.
 is_py312() { "$1" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) and sys.maxsize > 2**32 else 1)' 2>/dev/null; }
 
+# 전용 Python 을 tools/python 에 푼다. python-runtime.txt 의 linux 줄: 파일이름 SHA-256 주소.
+# tools/<파일이름> 이 이미 있고 해시가 맞으면(폐쇄망 반입) 받지 않는다. 풀기는 tools/python-new 에 한 뒤 옮긴다.
+get_python() {
+  local _ file sha url
+  read -r _ file sha url < <(grep -E '^linux ' python-runtime.txt)
+  [ -n "${url:-}" ] || { echo "python-runtime.txt에서 Linux용 Python 항목을 찾지 못했습니다."; return 1; }
+  mkdir -p tools
+  if ! echo "$sha  tools/$file" | sha256sum -c --status 2>/dev/null; then
+    if [ -n "${PIP_NO_INDEX:-}" ]; then
+      echo "전용 Python이 없습니다. 인터넷이 되는 PC에서 python-runtime.txt의 linux 주소로 받은 $file 을 tools/ 에 넣은 뒤 다시 실행하세요."
+      return 1
+    fi
+    rm -f "tools/$file"
+    echo "방울자막 전용 Python 3.12를 처음 준비합니다. 인터넷 연결이 필요하며 약 35MB를 내려받습니다..."
+    curl -L --fail --retry 3 --retry-delay 2 -o "tools/$file" "$url" || { echo "전용 Python을 내려받지 못했습니다."; return 1; }
+    echo "$sha  tools/$file" | sha256sum -c --status || { rm -f "tools/$file"; echo "내려받은 전용 Python의 SHA-256이 맞지 않아 지웠습니다."; return 1; }
+  fi
+  rm -rf tools/python tools/python-new && mkdir tools/python-new &&
+    tar -xzf "tools/$file" -C tools/python-new && mv tools/python-new/python tools/python && rmdir tools/python-new ||
+    { rm -rf tools/python-new; echo "전용 Python 압축을 풀지 못했습니다."; return 1; }
+  rm -f "tools/$file"
+  tools/python/bin/python3.12 -c "import sys, venv, ensurepip; print('전용 Python', sys.version.split()[0], '준비 완료')"
+}
+
 # -- 2. Python 과 패키지 --
 echo "방울자막 실행 환경을 확인합니다..."
 if [ -n "${BANGUL_PYTHON:-}" ]; then
-  PY="$BANGUL_PYTHON"   # 이미 있는 인터프리터(conda 환경 등)를 그대로 쓴다
+  PY="$BANGUL_PYTHON"   # 개발·점검용으로 직접 지정한 인터프리터(3.12)를 그대로 쓴다
 else
   PY=.venv/bin/python
+  # 만든 Python 이 지워졌거나 앱 폴더를 옮겨 쓸 수 없게 된 .venv 는 지우고 전용 Python 으로 다시 만든다.
+  if [ -e "$PY" ] && ! is_py312 "$PY"; then
+    echo "기존 .venv를 쓸 수 없어(만든 Python이 없거나 3.12가 아님) 전용 Python으로 다시 만듭니다..."
+    rm -rf .venv
+  fi
   if [ ! -x "$PY" ]; then
-    BOOT="$(command -v python3.12 || true)"
-    if [ -z "$BOOT" ] || ! is_py312 "$BOOT"; then
-      echo "Python 3.12 x64를 찾지 못했습니다. 'sudo dnf install python3.12'로 설치한 뒤 다시 실행하세요."
-      fail
-    fi
+    [ -x tools/python/bin/python3.12 ] || get_python || fail
     echo "Python 가상환경을 만듭니다..."
-    "$BOOT" -m venv .venv || fail
+    tools/python/bin/python3.12 -m venv .venv || fail
   fi
 fi
 is_py312 "$PY" || { echo "Python 3.12 x64가 아닙니다: $PY"; fail; }

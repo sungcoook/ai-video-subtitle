@@ -11,7 +11,7 @@
 bash start_linux.sh         (bangul-subtitle-windows/, Rocky Linux: 구현됨, 실기 미검증)
 ```
 
-실행 파일이 Python 3.12 x64 `.venv`와 음성·텍스트 모델을 확인하고 없으면 준비한 뒤(`setup_windows.bat`, `download_models.py`, `prepare_analysis.py`), 서버를 띄우고 전용 프로필 Chrome 창을 연다. 자세한 설치·모델·배포는 [README_WINDOWS](bangul-subtitle-windows/README_WINDOWS.md)·[README_DEPLOYMENT](bangul-subtitle-windows/README_DEPLOYMENT.md).
+실행 파일이 전용 Python 3.12(`tools/python`, 첫 실행 때 받음)로 만든 `.venv`와 음성·텍스트 모델을 확인하고 없으면 준비한 뒤(`setup_windows.bat`, `download_models.py`, `prepare_analysis.py`), 서버를 띄우고 전용 프로필 Chrome 창을 연다. 자세한 설치·모델·배포는 [README_WINDOWS](bangul-subtitle-windows/README_WINDOWS.md)·[README_DEPLOYMENT](bangul-subtitle-windows/README_DEPLOYMENT.md).
 
 ## 구조
 

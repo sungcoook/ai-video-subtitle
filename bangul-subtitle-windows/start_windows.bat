@@ -4,7 +4,7 @@ chcp 65001 >nul
 REM =====================================================================
 REM start_windows.bat - 방울자막 시작 순서. 방울자막 실행.bat 이 이 파일을 부른다.
 REM 순서: 1. 배너 출력(/banner-only 이면 여기서 끝, 검사용)
-REM       2. 패키지까지 갖춘 Python 찾기, 없으면 setup_windows.bat /auto 로 .venv 설치
+REM       2. 앱 폴더 .venv 확인, 없거나 맞지 않으면 setup_windows.bat /auto 로 전용 Python·.venv·패키지 준비
 REM       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
 REM       4. 요약과 목차 모델 확인, 없으면 prepare_analysis.bat /auto 로 받기
 REM       5. NVIDIA GPU 가 있으면 GPU 가속 구성 요소 확인, 없으면 prepare_gpu.py 로 받기(약 4GB, 실패해도 계속)
@@ -19,30 +19,15 @@ cd /d "%~dp0"
 if exist "bangwooli-banner.txt" type "bangwooli-banner.txt"
 if /i "%~1"=="/banner-only" exit /b 0
 
-REM -- 2. 바로 쓸 수 있는 Python 찾기 --
-REM 후보마다 use_ready_python 이 windows_environment.py --check 로 고정 버전 패키지를 확인한다.
-REM 후보 목록은 setup_windows.bat 과 거의 같다(차이와 그대로 둔 이유는 그 파일 설명 참고).
+REM -- 2. 실행 환경: 앱 폴더의 .venv 만 쓴다(PC 에 깔린 Python 은 버전과 무관하게 쓰지 않는다, 2026-11-16) --
+REM use_ready_python 이 windows_environment.py --check 로 고정 버전 패키지를 확인한다.
+REM 맞지 않으면 setup_windows.bat /auto 가 전용 Python(tools\python)을 받고 .venv 를 만들어 패키지를 설치한다.
 echo 방울자막 실행 환경을 확인합니다... 업데이트 직후 처음 한 번은 1분쯤 걸릴 수 있습니다.
 set "BANGUL_PYTHON="
 if exist ".venv\Scripts\python.exe" call :use_ready_python ".venv\Scripts\python.exe"
-if not defined BANGUL_PYTHON if defined CONDA_PREFIX call :use_ready_python "%CONDA_PREFIX%\python.exe"
-if not defined BANGUL_PYTHON if defined USERPROFILE if exist "%USERPROFILE%\.conda\envs\subtitle-ai\python.exe" call :use_ready_python "%USERPROFILE%\.conda\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined USERPROFILE if exist "%USERPROFILE%\miniconda3\envs\subtitle-ai\python.exe" call :use_ready_python "%USERPROFILE%\miniconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined USERPROFILE if exist "%USERPROFILE%\anaconda3\envs\subtitle-ai\python.exe" call :use_ready_python "%USERPROFILE%\anaconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined USERPROFILE if exist "%USERPROFILE%\miniforge3\envs\subtitle-ai\python.exe" call :use_ready_python "%USERPROFILE%\miniforge3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\miniconda3\envs\subtitle-ai\python.exe" call :use_ready_python "%LOCALAPPDATA%\miniconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\anaconda3\envs\subtitle-ai\python.exe" call :use_ready_python "%LOCALAPPDATA%\anaconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\miniforge3\envs\subtitle-ai\python.exe" call :use_ready_python "%LOCALAPPDATA%\miniforge3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if exist "C:\ProgramData\miniconda3\envs\subtitle-ai\python.exe" call :use_ready_python "C:\ProgramData\miniconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if exist "C:\ProgramData\anaconda3\envs\subtitle-ai\python.exe" call :use_ready_python "C:\ProgramData\anaconda3\envs\subtitle-ai\python.exe"
-if not defined BANGUL_PYTHON if exist "C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe" call :use_ready_python "C:\ProgramData\miniforge3\envs\subtitle-ai\python.exe"
 
 if not defined BANGUL_PYTHON (
-  for /f "delims=" %%P in ('where.exe python.exe 2^>nul') do if not defined BANGUL_PYTHON call :use_ready_python "%%P"
-)
-
-if not defined BANGUL_PYTHON (
-  echo 방울자막 실행 환경을 준비합니다. 처음 실행할 때는 인터넷 연결이 필요할 수 있습니다.
+  echo 방울자막 실행 환경을 준비합니다. 처음 실행할 때는 인터넷 연결이 필요합니다.
   call setup_windows.bat /auto
   if errorlevel 1 goto :failed
   set "BANGUL_PYTHON=%CD%\.venv\Scripts\python.exe"

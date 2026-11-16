@@ -65,10 +65,14 @@
 ### 3.1 시작 흐름
 `방울자막 실행.bat`이 `bangul-subtitle-windows/start_windows.bat`을 실행하고, 다음 순서로 진행한다.
 
-1. **Python 환경 확인**
-   - 후보 순서: `.venv` → conda `subtitle-ai` → PATH의 python
-   - 후보마다 `windows_environment.py --check`로 `requirements-windows.txt`의 고정 버전을 모두 확인한다.
-   - 맞는 환경이 없으면 `setup_windows.bat /auto`로 Python 3.12 x64 `.venv`를 만들고 패키지를 설치한다.
+1. **Python 환경 확인** (전용 Python, 2026-11-16 사용자 결정: PC에 깔린 Python 버전과 무관하게 돌게)
+   - 앱 폴더의 `.venv`만 쓴다. `windows_environment.py --check`로 `requirements-windows.txt`의 고정 버전을 모두 확인한다. PC의 conda·PATH Python은 더 찾지 않는다.
+   - 맞지 않으면 `setup_windows.bat /auto`가 준비한다.
+     - **전용 Python:** `tools/python/python.exe`가 없으면 `python-runtime.txt`의 windows 줄(파일 이름·SHA-256·주소)대로 python-build-standalone 20261026(CPython 3.12.16, `install_only_stripped`, 22MB)을 받는다. 아직 Python이 없으므로 Windows 10 1803 이후 기본 도구 `curl.exe`·`certutil`·`tar.exe`를 쓴다. SHA-256이 다르면 지우고 멈춘다. `tools/python-new`에 푼 뒤 옮기고 압축본은 지운다(도중에 끊겨도 반쯤 풀린 `tools/python`이 남지 않음). 같은 이름의 압축본을 `tools/`에 미리 두면 받지 않고 해시만 확인한다.
+     - 도구들에는 `tools` 폴더 안의 ASCII 상대 이름만 넘긴다. 앱 경로의 한글을 넘기지 않기 위해서다. 주소의 `%2B`가 다시 풀리지 않게 주소를 쓰는 줄에서는 `call`을 쓰지 않는다.
+     - **`.venv`:** 전용 Python으로 만든다. 예전 실행기가 PC의 Python 3.12로 만든 `.venv`도 실행되고 3.12면 그대로 쓴다(torch 등을 다시 받지 않기 위해). 만든 Python이 지워졌거나 앱 폴더를 옮겨 실행되지 않는 `.venv`는 지우고 전용 Python으로 다시 만든다.
+     - 왜: 실행기가 정확히 3.12만 찾아, 3.12가 없는 PC(예: 3.15만 설치)에서는 시작하지 못했다. 버전 범위를 넓히는 대안은 버리고 이 방식을 골랐다(2026-11-16 PyPI 확인). `av==18.1.0`은 3.11 이상, `torch==2.8.0`은 3.13까지만 휠이 있다. 3.15는 `torch`·`ctranslate2 4.8.3`·`onnxruntime`(faster-whisper 의존) 모두 휠이 없다. 코드의 `Path.is_junction()`도 3.12부터다. 버전마다 인식·목차 결과를 다시 검증해야 하는 부담도 컸다. 컨테이너(Podman)는 Windows에서 WSL2·Podman Desktop 설치가 먼저 필요해 'bat 한 번 실행' 요구에 맞지 않아 쓰지 않았다.
+     - 검증(2026-11-16, 이 PC, 저장소 밖 복사본): 한글·공백이 든 경로에 실행 파일 4개만 두고 PATH에서 Python을 뺐다(`where python`·`where py` 모두 없음). `setup_windows.bat /auto`가 전용 Python(21MB)을 받아 해시 확인 뒤 3.12.16을 풀고, `.venv`를 만들어 패키지를 설치하고 import 검사까지 통과했다(280초, 패키지는 이 PC의 pip 캐시를 씀). 다시 실행하면 1초에 끝났다. `.venv`의 `pyvenv.cfg` `home`을 없는 경로로 바꾸자 `.venv`를 지우고 전용 Python으로 다시 만들었다(263초). Linux 받기·해시·반입본 재사용은 Git Bash에서 확인했다. 풀기는 Windows에서 Linux 압축의 심볼릭 링크를 만들 수 없어 확인하지 못했다. 실제 Rocky 실행, 완전히 빈 PC(캐시 없음)에서의 전체 설치, `start_windows.bat`의 서버 시작까지는 이 변경으로 다시 돌리지 않았다.
      - 설치 과정은 화면과 `.state/setup.log`에 실시간으로 표시한다.
      - `pip check`, 버전 재확인, 주요 패키지 import를 모두 통과해야 준비 완료로 본다.
      - 통과하면 `.state/environment-verified`에 그 Python·`requirements-windows.txt`의 지문을 남긴다(2026-11-01). 지문이 없으면 버전이 맞아도 `--check`가 검사를 다시 한다. 예전에는 첫 설치가 import 검사에서 실패해도 다음 실행이 버전만 보고 준비 완료로 넘어가, 첫 작업에서야 실패했다.
@@ -110,7 +114,8 @@
    - 서버가 뜰 때 받다가 죽어 DB 행 없이 남은 업로드 폴더와 지난 실행의 ZIP 폴더를 지운다(8.6). 정리 실패는 로그만 남기고 계속 뜬다.
 
 전제와 한계:
-- Python 3.12 x64는 미리 설치되어 있어야 한다.
+- Python을 미리 설치하지 않아도 된다. 첫 실행 때 전용 Python 3.12를 `tools/python`에 받는다(1단계). PC에 깔린 Python은 버전과 무관하게 쓰지 않는다.
+- 앱 폴더를 옮기면 `.venv`가 옛 위치의 전용 Python을 가리켜 실행되지 않는다. 다음 실행 때 `.venv`를 다시 만들고 패키지를 다시 받는다(인터넷 필요).
 - 인터넷은 첫 준비 때만 필요하다. 준비가 끝나면 오프라인으로 실행된다.
 - 실행 중에는 모델을 내려받지 않는다. 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내한다.
 - FFmpeg는 Git에 넣지 않고 첫 실행 때 받는다(위 5단계). 받지 못했으면 자막을 입힌 MP4 내보내기만 쓸 수 없다. 찾는 순서는 `SUBTITLE_FFMPEG` → `tools/ffmpeg/bin` → PATH다.
@@ -124,7 +129,7 @@
   - 한계: 재개 체크포인트의 신원에는 원본 절대 경로가 들어 있어, 옮기기 전에 멈춘 영상은 재시작할 때 "처음부터" 확인을 받는다.
 
 Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)의 Rocky Linux 절에 있다.
-- 실행: `bash start_linux.sh`. Python 3.12(`dnf install python3.12`)가 필요하다. 시스템 Python(3.6/3.9)은 `av`가 지원하지 않는다.
+- 실행: `bash start_linux.sh`. Windows와 같이 전용 Python(`python-runtime.txt`의 linux 줄, python-build-standalone x86_64 linux-gnu, glibc 2.17 이상)을 `tools/python`에 받아 `.venv`를 만든다. `dnf install python3.12`는 필요 없다. 폐쇄망(`PIP_NO_INDEX`)에서는 받지 않으므로 같은 이름의 압축본을 `tools/`에 반입한다. `BANGUL_PYTHON`으로 직접 지정한 인터프리터(3.12)는 그대로 쓴다(개발·점검용).
 - llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
 - Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계가 torch만 `2.8.0+cu128`로 바꾼다. llama.cpp CUDA 실행기는 받지 않으므로 직접 빌드해 `SUBTITLE_ANALYSIS_GPU_RUNTIME`으로 지정한다(미검증). 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.

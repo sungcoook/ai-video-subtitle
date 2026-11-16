@@ -12,7 +12,7 @@
 
 | 항목 | Rocky 8 (glibc 2.28) / Rocky 9 (glibc 2.34) |
 |---|---|
-| Python | `python3.12` (Rocky 8.10·9.4 이상 AppStream). 시스템 기본 `python3`(3.6/3.9)는 사용할 수 없습니다 |
+| Python | 설치할 필요가 없습니다. `start_linux.sh`가 전용 Python 3.12(`python-runtime.txt`의 linux 줄, 35MB)를 `tools/python`에 받아 씁니다. 폐쇄망은 그 압축 파일을 `tools/`에 반입합니다 |
 | Python 패키지 | `requirements-windows.txt`의 고정 버전. 모든 패키지에 manylinux 2.28 이하 x86_64 휠이 있습니다. `kiwipiepy_model`만 소스 배포(sdist)입니다 |
 | torch | Linux에서는 CPU 전용 `2.8.0+cpu`를 `https://download.pytorch.org/whl/cpu`에서 설치합니다(PyPI 기본 빌드는 약 3GB의 CUDA 패키지를 함께 받음). 설치기가 자동으로 이 색인을 추가합니다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계(`prepare_gpu.py`)가 `2.8.0+cu128`로 바꿉니다(아래 "NVIDIA GPU" 절, 미검증) |
 | llama.cpp | b11789 `llama-server`를 **소스에서 빌드**해 `tools/llama/`에 둡니다. 공식 `ubuntu-x64` 빌드는 Ubuntu 22.04(glibc 2.35)용이라 Rocky에서 실행을 보장하지 않습니다 |
@@ -23,7 +23,7 @@
 ## 실행
 
 ```bash
-sudo dnf install python3.12 gcc-toolset-13 cmake git   # 빌드 도구는 llama.cpp 빌드에만 필요
+sudo dnf install gcc-toolset-13 cmake git   # llama.cpp 빌드에만 필요
 cd 방울자막/bangul-subtitle-windows
 bash start_linux.sh
 ```
@@ -57,13 +57,13 @@ install -m 755 build/bin/llama-server <앱 폴더>/tools/llama/llama-server
 
 ## 폐쇄망 설치
 
-1. 인터넷이 되는 **같은 주 버전의 Rocky x86_64 + python3.12** PC에서 휠을 모읍니다(`kiwipiepy_model`이 이때 휠로 빌드됨).
+1. 인터넷이 되는 **같은 주 버전의 Rocky x86_64** PC에서 휠을 모읍니다(`kiwipiepy_model`이 이때 휠로 빌드됨). 먼저 `bash start_linux.sh`를 한 번 실행하거나 `python-runtime.txt`의 linux 주소에서 받아 `tools/python`을 만들어 둡니다.
    ```bash
-   python3.12 -m venv /tmp/stage && /tmp/stage/bin/pip install -U pip
+   tools/python/bin/python3.12 -m venv /tmp/stage && /tmp/stage/bin/pip install -U pip
    /tmp/stage/bin/pip wheel -w wheelhouse --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-windows.txt
    ```
 2. 인터넷이 되는 PC(Windows도 됨)의 앱 폴더에서 `python prepare_ffmpeg.py --platform linux`로 Linux용 FFmpeg와 한국어 글꼴을 받습니다(약 57MB, `tools/ffmpeg`).
-3. `wheelhouse/`, 준비된 `models/{small,medium,turbo,harrier,text-analysis}`, 빌드한 `tools/llama/`, `tools/ffmpeg/`를 앱 폴더와 함께 반입합니다. Windows에서 받은 `tools/ffmpeg/bin/ffmpeg`의 실행 권한은 `start_linux.sh`가 다시 붙입니다.
+3. `wheelhouse/`, 준비된 `models/{small,medium,turbo,harrier,text-analysis}`, 빌드한 `tools/llama/`, `tools/ffmpeg/`, 전용 Python 압축 파일(`python-runtime.txt`의 linux 파일 이름 그대로 `tools/`에)을 앱 폴더와 함께 반입합니다. Windows에서 받은 `tools/ffmpeg/bin/ffmpeg`의 실행 권한은 `start_linux.sh`가 다시 붙입니다.
 4. 대상 PC에서 색인 없이 설치·실행합니다.
    ```bash
    PIP_NO_INDEX=1 PIP_FIND_LINKS=/경로/wheelhouse bash start_linux.sh
