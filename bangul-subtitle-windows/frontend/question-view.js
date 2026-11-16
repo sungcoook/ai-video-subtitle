@@ -4,7 +4,8 @@
  * 화면에서 맡는 부분: 보기 버튼 #question-toggle(글자는 '문제'), 결과 칸 #question-view(#question-status·#question-list).
  * API: GET /api/videos/{id}/analysis/download?format=km101 - 다운로드 메뉴의 'JSON 다운로드'와 같은 내용이다.
  *   문항은 timeline_text[i].question_answer(AIHub 문항 형식: question, answer_1~5, answer, fib_info, question_level,
- *   audio_start_time·audio_end_time, 방울 추가 explanation=해설)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
+ *   audio_start_time·audio_end_time, 방울 추가 explanation=해설, verification='review'면 확인 필요 +
+ *   verification_reasons=사유 코드)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
  * 다른 파일과의 연결: transcript.js renderResult·app.js 가 window.QuestionView.sync()를 불러 선택 영상을 따라간다.
  *   곁 패널에는 하나만 보인다: 문제를 켜면 목차/요약·표·JSON을 닫고, 그쪽 패널이 열릴 때 close()로 문제를 닫는다.
  * 원칙: 글은 textContent로만 넣는다(HTML로 해석되지 않게). 버튼은 생성 범위가 '문제 생성'인 작업에서만 켠다.
@@ -13,6 +14,16 @@
   let active = false; // 문제 보기가 켜져 있는지
   let shown = ''; // 지금 칸에 그린 영상·상태 키(같으면 다시 받지 않음)
   let request = 0; // 요청마다 증가. 영상을 바꾼 뒤 늦게 온 응답을 버린다.
+  // 검증 사유 코드(question_generation.py rule_reasons·solve_reason) → 화면 문구
+  const REVIEW_REASONS = {
+    answer_mismatch: '다시 풀어 보니 다른 보기가 정답으로 나왔어요',
+    multiple_answers: '정답이 될 수 있는 보기가 여러 개예요',
+    no_answer: '정답이 되는 보기를 찾지 못했어요',
+    duplicate_question: '같은 목차의 다른 문제와 겹쳐요',
+    evidence_mismatch: '정답 내용이 근거 자막에 보이지 않아요',
+    banned_phrase: "'영상에서' 같은 표현이 남아 있어요",
+    verify_failed: '자동 확인을 마치지 못했어요',
+  };
 
   /** 문제 보기를 켜거나 끈다. 켜면 선택 영상의 문제를 받는다. */
   function setActive(on) {
@@ -49,6 +60,8 @@
     const meta = element('div', 'question-meta');
     meta.append(element('span', 'question-level', `난이도 ${item.question_level}`));
     if (item.fib_info === 'true') meta.append(element('span', 'question-kind', '옳지 않은 것 고르기'));
+    const review = item.verification === 'review';
+    if (review) meta.append(element('span', 'question-review', '확인 필요'));
     const text = element('p', 'question-text');
     text.append(element('span', 'question-number', `Q${number}`), document.createTextNode(item.question));
     const choices = element('ol', 'question-choices');
@@ -73,18 +86,24 @@
                          element('p', 'question-explanation-text', item.explanation));
       article.append(explanation);
     }
+    // 자동 검증에 걸린 문항은 지우지 않고 사유를 적어 사람이 보게 한다(검증 도입 전 문항은 verification 이 빈 값).
+    if (review) {
+      const reasons = (item.verification_reasons || []).map(code => REVIEW_REASONS[code] || code);
+      article.append(element('p', 'question-review-note', `확인 필요 · ${reasons.join(' · ')}`));
+    }
     const evidence = element('p', 'question-evidence', `근거 ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`);
     evidence.title = item.question_script || '';
     article.append(evidence);
     return article;
   }
 
-  /** km101 JSON → 목차별 묶음. 문항이 하나도 없으면 false 를 돌려준다. */
+  /** km101 JSON → 목차별 묶음. [문항 수, 확인 필요 문항 수]를 돌려준다. */
   function render(data) {
     const list = $('question-list');
     list.replaceChildren();
     const timeline = data?.local?.[0]?.timeline_text || [];
     let total = 0;
+    let review = 0;
     timeline.forEach((chapter, index) => {
       const section = element('section', 'question-chapter');
       const head = element('header', 'question-chapter-head');
@@ -95,9 +114,10 @@
       if (!items.length) section.append(element('p', 'question-empty', '이 목차는 문제를 만들지 못했어요.'));
       items.forEach((item, at) => section.append(card(item, at + 1)));
       total += items.length;
+      review += items.filter(item => item.verification === 'review').length;
       list.append(section);
     });
-    return total;
+    return [total, review];
   }
 
   /** 선택 영상이 바뀌었거나 처리 상태가 바뀌었으면 그 영상의 문제를 다시 받아 그린다. */
@@ -115,9 +135,9 @@
     try {
       const data = await api(`/api/videos/${encodeURIComponent(job.id)}/analysis/download?format=km101`);
       if (token !== request) return;
-      const total = render(data);
+      const [total, review] = render(data);
       const busy = String(job.workflow_phase || '').startsWith('question') && job.workflow_state !== 'failed';
-      if (total) $('question-status').textContent = `${job.name} · 문제 ${total}개`;
+      if (total) $('question-status').textContent = `${job.name} · 문제 ${total}개${review ? ` · 확인 필요 ${review}개` : ''}`;
       else {
         $('question-list').replaceChildren();
         $('question-status').textContent = busy ? '문제를 만들고 있어요. 다 만들면 여기에 보여요.'

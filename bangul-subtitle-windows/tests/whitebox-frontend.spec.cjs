@@ -1973,7 +1973,10 @@ for (const theme of ['light', 'dark']) {
       audio_end_time: '00:00:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
       answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level, explanation});
     const km101 = {local: [{timeline_text: [{timeline_start: '00:00:00', timeline_end: '00:01:00', timeline_title: '장비 점검',
-      question_answer: [item('상', '작업 전에 장비를 점검한다고 했으므로 2번이 맞다.'), item('중', '')]}]}]};
+      question_answer: [item('상', '작업 전에 장비를 점검한다고 했으므로 2번이 맞다.'), item('중', ''),
+        // 자동 검증에 걸린 문항(2026-11-16): 지우지 않고 배지와 사유를 보여 준다. 모르는 코드는 코드 그대로 보인다.
+        {...item('하', '장비를 점검한다.'), verification: 'review', verification_reasons: ['multiple_answers', 'evidence_mismatch', 'new_code']},
+        {...item('하', '장비를 점검한다.'), verification: 'passed', verification_reasons: []}]}]}]};
     const {page, errors, context} = await open('review', theme, {setup: page => page.route('**/analysis/download?format=km101', r => r.fulfill({json: km101}))});
     try {
       await page.evaluate(() => {
@@ -1982,7 +1985,15 @@ for (const theme of ['light', 'dark']) {
       });
       await page.locator('#question-toggle').click();
       const cards = page.locator('.question-card');
-      await expect(cards).toHaveCount(2);
+      await expect(cards).toHaveCount(4);
+      await expect(page.locator('#question-status')).toContainText('문제 4개 · 확인 필요 1개');
+      await expect(page.locator('.question-review')).toHaveCount(1);
+      await expect(cards.nth(2).locator('.question-review')).toHaveText('확인 필요');
+      await expect(cards.nth(2).locator('.question-review-note')).toHaveText(
+        '확인 필요 · 정답이 될 수 있는 보기가 여러 개예요 · 정답 내용이 근거 자막에 보이지 않아요 · new_code');
+      await expect(page.locator('.question-review-note')).toHaveCount(1);
+      expect(await cards.nth(2).evaluate(card => [...card.children].map(child => child.className))).toEqual(
+        ['question-meta', 'question-text', 'question-choices', 'question-explanation', 'question-review-note', 'question-evidence']);
       const first = cards.nth(0).locator('.question-explanation');
       await expect(first.locator('.question-explanation-label')).toHaveText('해설');
       await expect(first.locator('.question-explanation-text')).toHaveText('작업 전에 장비를 점검한다고 했으므로 2번이 맞다.');

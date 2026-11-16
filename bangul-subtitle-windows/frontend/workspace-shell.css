@@ -429,6 +429,9 @@ dialog { border-radius: 20px; }
 .question-explanation { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--color-panel-border); }
 .question-explanation-label { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
 .question-explanation-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-ink); word-break: keep-all; overflow-wrap: anywhere; }
+/* 자동 검증에 걸린 문항: 배지와 사유 줄만 경고색으로 둔다(카드 자체는 그대로, 지우지 않고 사람이 본다). */
+.question-review { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-warning-surface); border: 1px solid var(--color-warning-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-warning-ink); }
+.question-review-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-warning-surface); font-size: 13px; line-height: 1.5; color: var(--color-warning-ink); word-break: keep-all; overflow-wrap: anywhere; }
 .question-evidence { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 /* 결과 표 보기: 표 칩을 켜면 선택 영상의 결과 표를 보인다. 첫 행(영상 전체)은 면색으로 구분하고, 폭이 모자라면 칸 안에서 가로로 스크롤한다. */
 .result-table { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
