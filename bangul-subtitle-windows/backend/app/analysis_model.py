@@ -78,6 +78,22 @@ def configured_model_path(spec, model_env):
     return Path(value) if value else ROOT / 'models/text-analysis' / spec.filename
 
 
+QUESTION_LORA_ENV = 'SUBTITLE_QUESTION_LORA'
+
+
+def question_lora_path():
+    """문제 생성 LoRA 어댑터(GGUF) 경로. 없거나 끄면 None.
+
+    환경변수 SUBTITLE_QUESTION_LORA 가 'off' 면 끄고, 다른 값이면 그 경로를 쓴다.
+    없으면 <ROOT>/models/text-analysis/question-lora.gguf 가 있을 때만 쓴다(finetuning/README.md 로 학습한 파일).
+    """
+    value = os.getenv(QUESTION_LORA_ENV, '')
+    if value.lower() == 'off':
+        return None
+    path = Path(value) if value else ROOT / 'models/text-analysis/question-lora.gguf'
+    return path if path.is_file() else None
+
+
 class LlamaTextModel:
     """loopback 전용 llama-server 프로세스 하나를 소유하는 텍스트 모델.
 
@@ -100,6 +116,9 @@ class LlamaTextModel:
         self.port = None
         self.key = secrets.token_urlsafe(32)
         self.model = configured_model_path(spec, model_env)
+        # 문제 생성 어댑터: 서버에 꺼진 채(scale 0) 올리고 문제 요청만 요청별 lora 로 켠다. 제목·요약은 원래 모델 그대로다
+        self.question_lora = question_lora_path() if model_env == TEXT_MODEL_ENV else None
+        self._question_lora_sha = None
         executable = 'llama-server.exe' if os.name == 'nt' else 'llama-server'
         self.binary = Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(ROOT / 'tools/llama' / executable)))
         # 시스템 프록시를 거치지 않는다(127.0.0.1 요청이 프록시로 새는 것을 막는다).
@@ -117,6 +136,13 @@ class LlamaTextModel:
     def fingerprint(self):
         """가중치·런타임·스레드 수를 묶은 지문. 목차·요약 결과의 "같은 설정인가" 판정에 들어간다."""
         return self.spec.fingerprint(max(1, self.settings.cpu_threads))
+
+    @property
+    def question_lora_sha(self):
+        """문제 어댑터 SHA256(없으면 None). 문제 결과 지문에 들어가 어댑터가 바뀌면 문제를 다시 만든다."""
+        if self.question_lora and self._question_lora_sha is None:
+            self._question_lora_sha = hashlib.sha256(self.question_lora.read_bytes()).hexdigest()
+        return self._question_lora_sha
 
     # ---------------------------------------------------------------------------
     # 준비 상태와 메모리 측정
@@ -245,6 +271,8 @@ class LlamaTextModel:
                    '--parallel', '1', '--api-key', self.key, '--no-webui', '--no-warmup',
                    '--reasoning', 'off', '--reasoning-budget', '0',
                    '--jinja', '--chat-template-kwargs', '{"enable_thinking":false}', '--log-disable']
+        if self.question_lora:
+            command += ['--lora', str(self.question_lora), '--lora-init-without-apply']
         try:
             self.process = subprocess.Popen(
                 command, cwd=binary.parent,

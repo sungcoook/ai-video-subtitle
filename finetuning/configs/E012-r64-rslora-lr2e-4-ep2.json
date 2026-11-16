@@ -1,0 +1,1 @@
+{"r": 64, "alpha": 16, "rslora": true, "epochs": 2, "note": "rsLoRA(Kalajdzievski 2023): 스케일 alpha/sqrt(r)"}

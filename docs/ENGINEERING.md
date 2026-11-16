@@ -1080,7 +1080,12 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
     - 전사문 공유 멀티턴: 20분 영상에서 PLAN 출력이 길이 제한에 닿아 실패했고, 31분 영상에서 이웃 구간 섞임이 늘었다.
     - EcoQoS 해제: 효과가 없었다.
     - 같은 설정끼리의 시간 차이가 최대 1.7배로, PC 전력 상태가 방법 효과보다 크다.
-- **문제 품질 판단과 LoRA (예정):** 7.3의 기본 Qwen 문제를 사용자가 직접 보고, 부족하면 AIHub 데이터로 문제 요청 전용 LoRA 어댑터를 학습한다([QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md), [QUESTION_MODEL_OPTIONS_20261113](QUESTION_MODEL_OPTIONS_20261113.md)).
+- **문제 생성 LoRA (진행 중):** AIHub 데이터로 문제 요청 전용 LoRA 어댑터를 학습하고 있다. 실험·지표·선택 근거는 [finetuning/README](../finetuning/README.md)와 [QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md)에 있다.
+  - **앱 연결 (구현 2026-11-16):** `models/text-analysis/question-lora.gguf`가 있으면 `analysis_model.LlamaTextModel`이 llama-server를 `--lora … --lora-init-without-apply`(꺼진 채)로 띄운다. `question_generation`의 문제 생성 요청에만 `lora:[{id:0,scale:1}]`을 넣는다. 제목·요약·문제 다시 풀기 검증은 원래 모델로 한다.
+  - **끄기:** 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 경로를 주면 그 파일을 쓴다.
+  - **지문:** 문제 결과 지문에 어댑터 SHA256이 들어가, 어댑터가 바뀌면 문제를 다시 만든다.
+  - **확인:** b11789 CPU에서 요청별 켬·끔이 된다(켬≠끔, 끔 두 번은 같음, 2026-11-16). 단위 테스트는 `test_analysis_model.test_question_lora_is_loaded_switched_off_and_can_be_disabled`다.
+  - **미구현:** 어댑터 배포(MODEL_FILES·manifest·prepare_analysis)와 화면 켜고 끄기. 어댑터는 사용자가 파일을 두어야 쓰인다. AIHub 학습 가중치의 배포 허용 여부도 아직 확인하지 않았다.
 - **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 보기 모드의 소제목·태그 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).

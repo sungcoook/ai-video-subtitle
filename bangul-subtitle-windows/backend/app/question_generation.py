@@ -108,7 +108,8 @@ def fingerprint(model):
     """문제 설정 지문. question_runs.config_fingerprint 에 저장되어 같은 설정인지 가른다."""
     return hashlib.sha256(compact_json([PIPELINE, model.fingerprint, SAMPLING, SYSTEM_PROMPT,
                                         INSTRUCTION, SCHEMA, VERIFY_PROMPT, VERIFY_SCHEMA, VERIFY_SAMPLING,
-                                        DUPLICATE_RATIO, EVIDENCE_COVERAGE]).encode()).hexdigest()
+                                        DUPLICATE_RATIO, EVIDENCE_COVERAGE,
+                                        getattr(model, 'question_lora_sha', None)]).encode()).hexdigest()
 
 
 def aihub_clock(ms):
@@ -293,7 +294,9 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
         if real:
             # 다시 만들 때는 시드를 바꾼다. 같은 시드·같은 프롬프트면 같은 응답이 되풀이된다(실측 2026-11-16:
             # 같은 보기 4개인 응답이 재요청에서도 그대로 나와 목차가 비었다).
-            return model.generate(prompt, SCHEMA, check, sampling=dict(SAMPLING, seed=spec.seed + attempt),
+            # 문제 어댑터가 있으면 이 요청에서만 켠다(llama-server 요청별 lora, id 0). 다시 풀기 검증은 원래 모델로 한다
+            lora = dict(lora=[dict(id=0, scale=1.0)]) if getattr(model, 'question_lora', None) else {}
+            return model.generate(prompt, SCHEMA, check, sampling=dict(SAMPLING, seed=spec.seed + attempt, **lora),
                                   system_prompt=SYSTEM_PROMPT)
         return model.generate(prompt, SCHEMA, check)
 

@@ -1,0 +1,1 @@
+{"targets": ["q_proj", "k_proj", "v_proj", "o_proj"], "epochs": 2, "note": "어텐션 층만(원 LoRA 논문 설정) vs 어텐션+MLP"}

@@ -1,0 +1,11 @@
+# AIHub 원천에서 만든 데이터·생성 문항, 앱 사용자 강의 자막, 가중치는 Git 에 넣지 않는다(AGENTS.md)
+data/
+experiments/*/samples/
+experiments/*/adapter/
+experiments/*/checkpoints/
+*.gguf
+*.safetensors
+
+# 실측 결과(사용자 강의 자막·생성 문항 원문)
+realtest/*/*.json
+realtest/*/compare.md

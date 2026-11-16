@@ -222,6 +222,26 @@ class ModelContractTests(unittest.TestCase):
             process.kill.assert_called_once()
             self.assertIsNone(model.process)
 
+    def test_question_lora_is_loaded_switched_off_and_can_be_disabled(self):
+        """문제 어댑터 파일이 있으면 꺼진 채(--lora-init-without-apply) 올리고 SHA256 을 지문용으로 낸다. 'off' 면 올리지 않는다."""
+        with tempfile.TemporaryDirectory() as folder:
+            adapter = Path(folder) / 'question-lora.gguf'
+            adapter.write_bytes(b'adapter')
+            for value, expected in ((str(adapter), True), ('off', False), (str(Path(folder) / 'missing.gguf'), False)):
+                with patch.dict('os.environ', {'SUBTITLE_QUESTION_LORA': value}):
+                    model = LlamaTextModel(self.settings())
+                with patch('backend.app.analysis_model.subprocess.Popen') as spawn, \
+                        patch('backend.app.analysis_model.socket.socket'), patch.object(model, '_await_server'):
+                    model._launch(Path(folder) / 'server.exe', '0', lambda: None)
+                command = spawn.call_args.args[0]
+                self.assertEqual('--lora' in command, expected, value)
+                if expected:
+                    self.assertEqual(command[command.index('--lora') + 1:command.index('--lora') + 3],
+                                     [str(adapter), '--lora-init-without-apply'])
+                    self.assertEqual(model.question_lora_sha, hashlib.sha256(b'adapter').hexdigest())
+                else:
+                    self.assertIsNone(model.question_lora_sha)
+
     def test_expired_evaluation_deadline_has_explicit_timeout_code(self):
         """평가 마감 시각이 지나면 요청은 INFERENCE_TIMEOUT 으로 실패한다."""
         model = LlamaTextModel(self.settings())

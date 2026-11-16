@@ -126,11 +126,14 @@ model = FastLanguageModel.get_peft_model(
 - **회귀 확인:** 어댑터를 로드한 서버에서 기존 제목·요약을 생성해, 어댑터 없는 서버와 결과가 같은지 확인한다(§4 판정과 같은 방식).
 - CPU 생성 시간과 최대 RSS를 어댑터 끔·켬으로 기록한다.
 
-## 8. 앱 연결 (평가 통과 후)
+## 8. 앱 연결
 
-- 파일: `models/text-analysis/question-lora.gguf`. `MODEL_FILES.txt`와 `MODEL_MANIFEST.json`에 크기·SHA256을 고정하고, `prepare_analysis.py`가 받아 검증한다(R-15).
-- 실행: `analysis_model.py`의 llama-server 인자에 `--lora … --lora-init-without-apply`를 더한다. 문제 요청만 `lora` scale 1로 보낸다. 제목·요약 요청은 지금과 같다.
-- 결과 fingerprint에 어댑터 SHA256을 넣어, 어댑터가 바뀌면 문제 결과를 갱신 필요로 표시한다.
+- **구현 (2026-11-16):**
+  - 실행: `models/text-analysis/question-lora.gguf`가 있으면 llama-server 인자에 `--lora … --lora-init-without-apply`를 더한다. 문제 요청만 `lora` scale 1로 보낸다. 제목·요약 요청은 지금과 같다(ENGINEERING 9절).
+  - 결과 fingerprint에 어댑터 SHA256을 넣어, 어댑터가 바뀌면 문제를 다시 만든다.
+  - 끄기: 환경 변수 `SUBTITLE_QUESTION_LORA=off`.
+- **예정:** 고른 어댑터를 배포할 때 `MODEL_FILES.txt`와 `MODEL_MANIFEST.json`에 크기·SHA256을 고정하고, `prepare_analysis.py`가 받아 검증한다(R-15).
+- **실험 체계:** 실험은 [finetuning/README](../finetuning/README.md)에서 관리한다. 내용은 데이터, 손실, 지표, 이름 규칙, 통계 비교, 근거 문헌, 앱 실측이다.
 - **배포 전 확인 (예정):** AIHub 데이터로 학습한 가중치를 배포하거나 호스팅해도 되는지 이용약관으로 확인한다. 허용되지 않으면 어댑터는 학습한 PC에서만 쓴다.
 
 ## 9. 기록할 재현 정보
