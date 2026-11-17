@@ -7,7 +7,7 @@
  * 다른 파일과의 연결 (window.SubtitleQuality):
  *   analyze(segments, videoDuration) - segment-editor.js가 편집 화면의 공백 행·경고 표시에 쓴다.
  *   LIMITS.gapSeconds - segment-editor.js가 공백 행을 넣는 기준으로 쓴다.
- *   suspicious(text) - 깨진 문자 판정. 현재 프런트 안의 호출처는 analyze뿐이다(테스트가 직접 부른다).
+ *   suspicious(text) - 깨진 문자 판정. 호출처는 analyze와 transcript.js다(테스트도 직접 부른다).
  */
 'use strict';
 window.SubtitleQuality = (() => {
@@ -121,5 +121,5 @@ window.SubtitleQuality = (() => {
     return { total: segments.length, candidates, counts };
   }
 
-  return { LIMITS, TYPES, analyze, suspicious };
+  return { LIMITS, analyze, suspicious };
 })();

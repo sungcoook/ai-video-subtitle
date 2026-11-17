@@ -85,7 +85,6 @@
     el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : batch?.waiting_turn ? '앞 작업이 끝나면 시작' : processing && !isProcessing(current) ? '다른 영상 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
     const stage = el('processing-stage');
     stage.hidden = true;
-    stage.dataset.active = 'false';
     stage.dataset.error = 'false';
     // 작업을 한 번 시작한 묶음에는 업로드 영역을 잠근다(CSS가 data-upload-locked로 표시).
     document.querySelector('.setup').dataset.uploadLocked = String(Boolean(batch && batch.state !== 'draft'));

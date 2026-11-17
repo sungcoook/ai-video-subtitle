@@ -17,7 +17,7 @@
  * 다른 파일과의 연결 (window.SegmentEditor, 테스트도 직접 부르는 이름이라 바꾸지 않는다):
  *   begin / cancel / accepted(result) / payload() / active() / dirty() / structureChanged() / serialize() - 편집 시작·취소·저장(app.js·transcript.js)
  *   attach(content, segment, index) / toolbar(root) / refresh() / changed() - 자막 목록을 그릴 때(transcript.js)
- *   merge / split / timeEdit / add / undo / parse - 편집 작업(브라우저 테스트가 직접 부름)
+ *   merge / split / timeEdit / add / undo - 편집 작업(브라우저 테스트가 직접 부름)
  *   compare(root) - 원본 비교 대화상자. 구조 편집본이면 true를 돌려주고 직접 그린다.
  *   window.SubtitleQuality(quality-analysis.js) - 경고·공백 판정.
  */
@@ -696,14 +696,12 @@ window.SegmentEditor = (() => {
     accepted,
     payload,
     structureChanged,
-    serialize,
     attach,
     toolbar,
     merge,
     split,
     add,
     timeEdit,
-    parse,
     undo,
     refresh,
     changed,

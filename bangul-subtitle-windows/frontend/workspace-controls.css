@@ -104,7 +104,6 @@
 /* Same right-side label treatment as the queue heading's completed count. */
 .progress-section #elapsed { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); border-radius: 6px; }
-.setup .processing-stage[data-active=true] { background: var(--color-sidebar-active-surface); color: var(--color-sidebar-active-ink); }
 .setup .processing-stage[data-error=true] { background: var(--color-sidebar-error-surface); color: var(--color-sidebar-error-ink); border: 0; }
 .setup .workflow-stages { margin: 8px 0; }
 .setup .workflow-stages li { font-size: 11px; }
@@ -170,7 +169,6 @@
 :root[data-theme=light] .setup .queue-row:not(.selected):hover { background:var(--color-sidebar-hover); }
 :root[data-theme=light] .setup .queue-row { border:0; border-bottom:1px solid transparent; box-shadow:none; }
 :root[data-theme=light] .setup .processing-stage { background:transparent; }
-:root[data-theme=light] .setup .processing-stage[data-active=true] { background:var(--color-sidebar-active-surface); color:var(--color-sidebar-ink); }
 :root[data-theme=light] .setup .processing-stage[data-error=true] { background:var(--color-sidebar-error-surface); color:var(--color-sidebar-error-ink); }
 :root[data-theme=light] .setup .workflow-stages [data-state=active] { background:transparent; box-shadow:none; }
 :root[data-theme=light] .setup ::selection { background:var(--color-sidebar-active-surface); color:var(--color-sidebar-ink); }

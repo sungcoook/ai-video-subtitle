@@ -41,7 +41,7 @@
 .transcript-chapter .chapter-jump {font-weight:700;background:var(--color-surface-subtle)}
 .transcript-chapter .chapter-jump.active {background:var(--color-selected)}
 .download-menu {max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:480px){.chapter-jump{gap:6px}.chapter-summary{padding-left:64px}.review-heading{flex-wrap:wrap}.result-top .section-heading{gap:6px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:12px}.overview-head{gap:8px}}
+@media(max-width:480px){.chapter-jump{gap:6px}.chapter-summary{padding-left:64px}.result-top .review-heading-actions button{padding:0 8px}.review-overview{padding:12px}.overview-head{gap:8px}}
 /* 수정 모드: 목차 제목·소제목·구간 요약, 전체 요약·태그 입력칸(목차 시각 칸 너비만큼 들여 쓴다) */
 .chapter-edit {display:grid;gap:8px;padding:4px 10px 4px 68px}
 .summary-edit {display:grid;gap:8px;padding:2px 0 4px}

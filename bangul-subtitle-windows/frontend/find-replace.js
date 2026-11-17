@@ -348,5 +348,5 @@ window.FindReplace = (() => {
   }
 
   bind();
-  return Object.freeze({ refresh, sync, show, close, matches, replaceAt, allowed });
+  return Object.freeze({ refresh, sync, matches, replaceAt, allowed });
 })();

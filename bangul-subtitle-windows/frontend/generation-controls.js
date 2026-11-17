@@ -60,7 +60,7 @@ function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1))
   slider.setAttribute('aria-valuenow', String(level));
   slider.setAttribute('aria-valuetext', `${OUTPUT_STAGE_NAMES[level - 1]}까지`);
   // 시작 전 처리 현황은 슬라이더 값만큼 단계를 보이므로 단계가 바뀌면 다시 그린다.
-  if (changed && (!state.batch || state.batch.state === 'draft') && typeof renderProgress === 'function') renderProgress();
+  if (changed && (!state.batch || state.batch.state === 'draft')) renderProgress();
 }
 
 /** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. */
@@ -515,10 +515,7 @@ async function controlGeneration() {
 
 $('generation-control').onclick = controlGeneration;
 $('start').onclick = start;
-$('interval-select').onchange = () => {
-  updateIntervalHelp();
-  updateControls();
-};
+$('interval-select').onchange = updateControls;
 for (const button of $('models').querySelectorAll('[data-model]')) {
   button.onclick = () => {
     setModelChoice(button.dataset.model);
