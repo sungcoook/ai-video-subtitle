@@ -52,19 +52,19 @@
 
 | 셋 | 지표 | 이 실험 | E000 원래 모델 |
 |---|---|---|---|
-| val | format_ok | 0.8739 | 0.9130 |
-| val | choice_match | 0.6799 | 0.3063 |
-| val | kind_acc | 0.7678 | 0.8016 |
-| val | evidence_iou | 0.7571 | 0.1235 |
-| val | val_score | 0.6423 | 0.3748 |
-| ood | format_ok | 0.8866 | 0.9381 |
-| ood | kind_consistency | 0.9961 | 0.9341 |
-| ood | banned_rate | 0.0078 | 0.7473 |
-| ood | line_ref_rate | 0.0000 | 0.2418 |
-| ood | dup_rate | 0.3488 | 0.0000 |
-| ood | ood_score | 0.8067 | 0.6907 |
+| val | format_ok | 0.9957 | 0.9826 |
+| val | choice_match | 0.4512 | 0.2847 |
+| val | kind_acc | 0.7860 | 0.7935 |
+| val | evidence_iou | 0.3812 | 0.1193 |
+| val | val_score | 0.5371 | 0.3922 |
+| ood | format_ok | 1.0000 | 0.9794 |
+| ood | kind_consistency | 0.9656 | 0.9544 |
+| ood | banned_rate | 0.2199 | 0.7509 |
+| ood | line_ref_rate | 0.0481 | 0.1298 |
+| ood | dup_rate | 0.0103 | 0.0000 |
+| ood | ood_score | 0.9218 | 0.7526 |
 
-난이도별 보기 수 분포(2~5지) val: `{'high': [0, 0, 0, 201], 'mid': [1, 95, 88, 17], 'low': [176, 6, 8, 11]}` · ood: `{'high': [0, 0, 0, 86], 'mid': [0, 50, 32, 4], 'low': [77, 5, 2, 2]}`
+난이도별 보기 수 분포(2~5지) val: `{'high': [1, 0, 75, 153], 'mid': [0, 44, 114, 71], 'low': [87, 2, 73, 67]}` · ood: `{'high': [0, 1, 17, 79], 'mid': [0, 41, 44, 12], 'low': [62, 6, 18, 11]}`
 
 ## 그래프
 

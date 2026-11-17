@@ -52,19 +52,19 @@ LoRA rank 2배(용량)
 
 | 셋 | 지표 | 이 실험 | E000 원래 모델 |
 |---|---|---|---|
-| val | format_ok | 0.9000 | 0.9130 |
-| val | choice_match | 0.6957 | 0.3063 |
-| val | kind_acc | 0.7826 | 0.8016 |
-| val | evidence_iou | 0.7709 | 0.1235 |
-| val | val_score | 0.6748 | 0.3748 |
-| ood | format_ok | 0.9072 | 0.9381 |
-| ood | kind_consistency | 0.9848 | 0.9341 |
-| ood | banned_rate | 0.0076 | 0.7473 |
-| ood | line_ref_rate | 0.0000 | 0.2418 |
-| ood | dup_rate | 0.3636 | 0.0000 |
-| ood | ood_score | 0.8196 | 0.6907 |
+| val | format_ok | 1.0000 | 0.9826 |
+| val | choice_match | 0.4667 | 0.2847 |
+| val | kind_acc | 0.7768 | 0.7935 |
+| val | evidence_iou | 0.4153 | 0.1193 |
+| val | val_score | 0.5529 | 0.3922 |
+| ood | format_ok | 1.0000 | 0.9794 |
+| ood | kind_consistency | 0.9863 | 0.9544 |
+| ood | banned_rate | 0.2062 | 0.7509 |
+| ood | line_ref_rate | 0.0412 | 0.1298 |
+| ood | dup_rate | 0.0412 | 0.0000 |
+| ood | ood_score | 0.9244 | 0.7526 |
 
-난이도별 보기 수 분포(2~5지) val: `{'high': [0, 0, 0, 207], 'mid': [0, 110, 86, 11], 'low': [185, 1, 10, 11]}` · ood: `{'high': [0, 0, 0, 88], 'mid': [0, 48, 38, 2], 'low': [83, 1, 2, 2]}`
+난이도별 보기 수 분포(2~5지) val: `{'high': [1, 0, 70, 159], 'mid': [1, 57, 115, 57], 'low': [104, 2, 70, 54]}` · ood: `{'high': [1, 0, 12, 84], 'mid': [0, 42, 40, 15], 'low': [70, 1, 13, 13]}`
 
 ## 그래프
 

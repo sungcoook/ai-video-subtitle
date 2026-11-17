@@ -1,6 +1,7 @@
 {
  "id": "E009-r64-lr2e-4-ep2",
  "adapter": true,
+ "retry_version": 1,
  "body": {
   "max_tokens": 1500,
   "seed": 42,
@@ -14,320 +15,336 @@
  },
  "val": {
   "rows": 230,
-  "format_ok": 0.8913,
-  "kind_consistency": 0.987,
-  "banned_rate": 0.0,
-  "line_ref_rate": 0.0,
-  "dup_rate": 0.6732,
+  "format_ok": 0.9957,
+  "kind_consistency": 0.9738,
+  "banned_rate": 0.31,
+  "line_ref_rate": 0.1077,
+  "dup_rate": 0.0699,
+  "first_dup_rate": 0.6943,
+  "fallback_rate": 0.5852,
   "choices_by_level": {
    "high": [
     0,
     0,
-    0,
-    205
+    70,
+    159
    ],
    "mid": [
     0,
-    102,
-    95,
-    8
+    44,
+    116,
+    69
    ],
    "low": [
-    187,
-    3,
-    3,
-    12
+    93,
+    1,
+    65,
+    70
    ]
   },
   "answer_positions": {
-   "1": 222,
-   "2": 211,
-   "3": 103,
-   "4": 42,
-   "5": 37
+   "1": 293,
+   "2": 228,
+   "3": 114,
+   "4": 27,
+   "5": 25
   },
-  "choice_match": 0.6927,
-  "kind_acc": 0.7789,
-  "evidence_iou": 0.7902,
-  "val_score": 0.672,
-  "ood_score": 0.7384,
-  "seconds": 337.8,
+  "choice_match": 0.4512,
+  "kind_acc": 0.7787,
+  "evidence_iou": 0.3973,
+  "val_score": 0.5401,
+  "ood_score": 0.8678,
+  "seconds": 960.4,
   "subject:과학": {
    "rows": 67,
-   "format_ok": 0.8507,
-   "kind_consistency": 0.9883,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.6842,
+   "format_ok": 1.0,
+   "kind_consistency": 0.9701,
+   "banned_rate": 0.2736,
+   "line_ref_rate": 0.0846,
+   "dup_rate": 0.0896,
+   "first_dup_rate": 0.7015,
+   "fallback_rate": 0.5522,
    "choices_by_level": {
     "high": [
      0,
      0,
-     0,
-     57
+     26,
+     41
     ],
     "mid": [
      0,
-     30,
-     27,
-     0
+     13,
+     44,
+     10
     ],
     "low": [
-     55,
-     0,
+     32,
      1,
-     1
+     23,
+     11
     ]
    },
    "answer_positions": {
-    "1": 54,
-    "2": 64,
-    "3": 34,
-    "4": 11,
-    "5": 8
+    "1": 56,
+    "2": 88,
+    "3": 41,
+    "4": 9,
+    "5": 7
    },
-   "choice_match": 0.7719,
-   "kind_acc": 0.7953,
-   "evidence_iou": 0.8455,
-   "val_score": 0.6842,
-   "ood_score": 0.7027
+   "choice_match": 0.4527,
+   "kind_acc": 0.7662,
+   "evidence_iou": 0.4561,
+   "val_score": 0.5583,
+   "ood_score": 0.8806
   },
   "subject:국어": {
    "rows": 51,
-   "format_ok": 0.9412,
-   "kind_consistency": 0.9931,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.7083,
+   "format_ok": 1.0,
+   "kind_consistency": 0.9869,
+   "banned_rate": 0.3137,
+   "line_ref_rate": 0.1569,
+   "dup_rate": 0.1373,
+   "first_dup_rate": 0.8235,
+   "fallback_rate": 0.5882,
    "choices_by_level": {
     "high": [
      0,
      0,
+     12,
+     39
+    ],
+    "mid": [
      0,
-     48
+     9,
+     19,
+     23
+    ],
+    "low": [
+     20,
+     0,
+     11,
+     20
+    ]
+   },
+   "answer_positions": {
+    "1": 64,
+    "2": 43,
+    "3": 27,
+    "4": 8,
+    "5": 11
+   },
+   "choice_match": 0.4575,
+   "kind_acc": 0.6993,
+   "evidence_iou": 0.3734,
+   "val_score": 0.5101,
+   "ood_score": 0.8448
+  },
+  "subject:사회": {
+   "rows": 44,
+   "format_ok": 1.0,
+   "kind_consistency": 1.0,
+   "banned_rate": 0.2727,
+   "line_ref_rate": 0.1894,
+   "dup_rate": 0.0,
+   "first_dup_rate": 0.4545,
+   "fallback_rate": 0.4545,
+   "choices_by_level": {
+    "high": [
+     0,
+     0,
+     9,
+     35
+    ],
+    "mid": [
+     0,
+     9,
+     23,
+     12
+    ],
+    "low": [
+     23,
+     0,
+     9,
+     12
+    ]
+   },
+   "answer_positions": {
+    "1": 58,
+    "2": 45,
+    "3": 19,
+    "4": 4,
+    "5": 6
+   },
+   "choice_match": 0.5,
+   "kind_acc": 0.7045,
+   "evidence_iou": 0.4943,
+   "val_score": 0.5663,
+   "ood_score": 0.8845
+  },
+  "subject:수학": {
+   "rows": 68,
+   "format_ok": 0.9853,
+   "kind_consistency": 0.9502,
+   "banned_rate": 0.3682,
+   "line_ref_rate": 0.0398,
+   "dup_rate": 0.0448,
+   "first_dup_rate": 0.7463,
+   "fallback_rate": 0.7015,
+   "choices_by_level": {
+    "high": [
+     0,
+     0,
+     23,
+     44
+    ],
+    "mid": [
+     0,
+     13,
+     30,
+     24
+    ],
+    "low": [
+     18,
+     0,
+     22,
+     27
+    ]
+   },
+   "answer_positions": {
+    "1": 115,
+    "2": 52,
+    "3": 27,
+    "4": 6,
+    "5": 1
+   },
+   "choice_match": 0.4129,
+   "kind_acc": 0.9005,
+   "evidence_iou": 0.2931,
+   "val_score": 0.5276,
+   "ood_score": 0.8615
+  },
+  "school:중등": {
+   "rows": 81,
+   "format_ok": 1.0,
+   "kind_consistency": 0.9753,
+   "banned_rate": 0.2346,
+   "line_ref_rate": 0.0905,
+   "dup_rate": 0.0494,
+   "first_dup_rate": 0.6173,
+   "fallback_rate": 0.4938,
+   "choices_by_level": {
+    "high": [
+     0,
+     0,
+     22,
+     59
     ],
     "mid": [
      0,
      19,
-     23,
-     6
+     43,
+     19
     ],
     "low": [
-     46,
+     39,
      0,
-     0,
-     2
+     20,
+     22
     ]
    },
    "answer_positions": {
-    "1": 43,
-    "2": 56,
-    "3": 17,
-    "4": 13,
-    "5": 15
-   },
-   "choice_match": 0.75,
-   "kind_acc": 0.7153,
-   "evidence_iou": 0.7474,
-   "val_score": 0.6942,
-   "ood_score": 0.7729
-  },
-  "subject:사회": {
-   "rows": 44,
-   "format_ok": 0.9091,
-   "kind_consistency": 0.975,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.45,
-   "choices_by_level": {
-    "high": [
-     0,
-     0,
-     0,
-     40
-    ],
-    "mid": [
-     0,
-     14,
-     24,
-     2
-    ],
-    "low": [
-     35,
-     1,
-     1,
-     3
-    ]
-   },
-   "answer_positions": {
-    "1": 43,
-    "2": 36,
-    "3": 24,
-    "4": 9,
+    "1": 109,
+    "2": 85,
+    "3": 35,
+    "4": 6,
     "5": 8
    },
-   "choice_match": 0.6583,
-   "kind_acc": 0.725,
-   "evidence_iou": 0.8511,
-   "val_score": 0.6771,
-   "ood_score": 0.8011
-  },
-  "subject:수학": {
-   "rows": 68,
-   "format_ok": 0.8824,
-   "kind_consistency": 0.9889,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.7833,
-   "choices_by_level": {
-    "high": [
-     0,
-     0,
-     0,
-     60
-    ],
-    "mid": [
-     0,
-     39,
-     21,
-     0
-    ],
-    "low": [
-     51,
-     2,
-     1,
-     6
-    ]
-   },
-   "answer_positions": {
-    "1": 82,
-    "2": 55,
-    "3": 28,
-    "4": 9,
-    "5": 6
-   },
-   "choice_match": 0.5944,
-   "kind_acc": 0.85,
-   "evidence_iou": 0.7313,
-   "val_score": 0.6399,
-   "ood_score": 0.7072
-  },
-  "school:중등": {
-   "rows": 81,
-   "format_ok": 0.8889,
-   "kind_consistency": 0.9861,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.5694,
-   "choices_by_level": {
-    "high": [
-     0,
-     0,
-     0,
-     72
-    ],
-    "mid": [
-     0,
-     36,
-     35,
-     1
-    ],
-    "low": [
-     66,
-     1,
-     1,
-     4
-    ]
-   },
-   "answer_positions": {
-    "1": 78,
-    "2": 72,
-    "3": 39,
-    "4": 16,
-    "5": 11
-   },
-   "choice_match": 0.713,
-   "kind_acc": 0.7546,
-   "evidence_iou": 0.752,
-   "val_score": 0.6577,
-   "ood_score": 0.7593
+   "choice_match": 0.4815,
+   "kind_acc": 0.7737,
+   "evidence_iou": 0.4363,
+   "val_score": 0.5638,
+   "ood_score": 0.9002
   },
   "school:초등": {
    "rows": 149,
-   "format_ok": 0.8926,
-   "kind_consistency": 0.9875,
-   "banned_rate": 0.0,
-   "line_ref_rate": 0.0,
-   "dup_rate": 0.7293,
+   "format_ok": 0.9933,
+   "kind_consistency": 0.973,
+   "banned_rate": 0.3514,
+   "line_ref_rate": 0.1171,
+   "dup_rate": 0.0811,
+   "first_dup_rate": 0.7365,
+   "fallback_rate": 0.6351,
    "choices_by_level": {
     "high": [
      0,
      0,
-     0,
-     133
+     48,
+     100
     ],
     "mid": [
      0,
-     66,
-     60,
-     7
+     25,
+     73,
+     50
     ],
     "low": [
-     121,
-     2,
-     2,
-     8
+     54,
+     1,
+     45,
+     48
     ]
    },
    "answer_positions": {
-    "1": 144,
-    "2": 139,
-    "3": 64,
-    "4": 26,
-    "5": 26
+    "1": 184,
+    "2": 143,
+    "3": 79,
+    "4": 21,
+    "5": 17
    },
-   "choice_match": 0.6817,
-   "kind_acc": 0.792,
-   "evidence_iou": 0.8109,
-   "val_score": 0.6797,
-   "ood_score": 0.7271
+   "choice_match": 0.4347,
+   "kind_acc": 0.7815,
+   "evidence_iou": 0.376,
+   "val_score": 0.5272,
+   "ood_score": 0.8501
   }
  },
  "ood": {
   "rows": 97,
-  "format_ok": 0.9278,
-  "kind_consistency": 0.9852,
-  "banned_rate": 0.0,
-  "line_ref_rate": 0.0,
-  "dup_rate": 0.4222,
+  "format_ok": 1.0,
+  "kind_consistency": 0.9828,
+  "banned_rate": 0.2234,
+  "line_ref_rate": 0.0344,
+  "dup_rate": 0.0,
+  "first_dup_rate": 0.3402,
+  "fallback_rate": 0.2887,
   "choices_by_level": {
    "high": [
+    1,
     0,
-    0,
-    0,
-    90
+    14,
+    82
    ],
    "mid": [
-    0,
-    48,
-    41,
-    1
+    1,
+    27,
+    54,
+    15
    ],
    "low": [
-    87,
+    68,
     0,
-    1,
-    2
+    14,
+    15
    ]
   },
   "answer_positions": {
-   "1": 91,
+   "1": 113,
    "2": 104,
-   "3": 41,
-   "4": 22,
-   "5": 12
+   "3": 49,
+   "4": 15,
+   "5": 10
   },
-  "ood_score": 0.8264,
-  "seconds": 152.8
+  "ood_score": 0.9313,
+  "seconds": 296.7
  }
 }

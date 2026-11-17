@@ -52,19 +52,19 @@ NEFTune 임베딩 노이즈 alpha 5(일반화)
 
 | 셋 | 지표 | 이 실험 | E000 원래 모델 |
 |---|---|---|---|
-| val | format_ok | 0.9391 | 0.9130 |
-| val | choice_match | 0.6929 | 0.3063 |
-| val | kind_acc | 0.7731 | 0.8016 |
-| val | evidence_iou | 0.7850 | 0.1235 |
-| val | val_score | 0.7046 | 0.3748 |
-| ood | format_ok | 0.8454 | 0.9381 |
-| ood | kind_consistency | 0.9919 | 0.9341 |
-| ood | banned_rate | 0.0000 | 0.7473 |
-| ood | line_ref_rate | 0.0000 | 0.2418 |
-| ood | dup_rate | 0.3780 | 0.0000 |
-| ood | ood_score | 0.7638 | 0.6907 |
+| val | format_ok | 0.9957 | 0.9826 |
+| val | choice_match | 0.4279 | 0.2847 |
+| val | kind_acc | 0.7991 | 0.7935 |
+| val | evidence_iou | 0.3708 | 0.1193 |
+| val | val_score | 0.5303 | 0.3922 |
+| ood | format_ok | 1.0000 | 0.9794 |
+| ood | kind_consistency | 0.9691 | 0.9544 |
+| ood | banned_rate | 0.2680 | 0.7509 |
+| ood | line_ref_rate | 0.0515 | 0.1298 |
+| ood | dup_rate | 0.0206 | 0.0000 |
+| ood | ood_score | 0.9073 | 0.7526 |
 
-난이도별 보기 수 분포(2~5지) val: `{'high': [0, 0, 0, 216], 'mid': [0, 126, 73, 17], 'low': [195, 5, 5, 11]}` · ood: `{'high': [0, 0, 0, 82], 'mid': [0, 43, 39, 0], 'low': [79, 1, 0, 2]}`
+난이도별 보기 수 분포(2~5지) val: `{'high': [2, 0, 75, 152], 'mid': [0, 57, 105, 67], 'low': [85, 0, 80, 64]}` · ood: `{'high': [0, 0, 22, 75], 'mid': [0, 31, 49, 17], 'low': [61, 0, 23, 13]}`
 
 ## 그래프
 
