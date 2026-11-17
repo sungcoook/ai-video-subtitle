@@ -82,6 +82,20 @@ class PrepareGpuTests(unittest.TestCase):
             self.assertFalse(prepare_gpu.install_torch(self.tmp / 'log'))
         self.assertEqual(self.commands, [])
 
+    def test_disk_need_is_summed_only_when_site_packages_and_temp_share_a_disk(self):
+        # 10.9GB: 같은 디스크면 휠 4GB + 풀린 torch 7GB 에 모자라고, 임시 폴더가 다른 디스크면 충분하다(GPU 서버 사례).
+        free = shutil._ntuple_diskusage(0, 0, int(10.9 * 1024 ** 3))
+        site, temp = self.tmp / 'site', self.tmp / 'temp'
+        site.mkdir(), temp.mkdir()
+        with patch.object(prepare_gpu.shutil, 'disk_usage', return_value=free), \
+                patch.object(prepare_gpu.sysconfig, 'get_paths', return_value={'purelib': str(site)}), \
+                patch.object(prepare_gpu.tempfile, 'gettempdir', return_value=str(temp)):
+            self.assertEqual([need for _, _, need in prepare_gpu.disk_shortage()], [11 * 1024 ** 3])
+            real_stat = Path.stat
+            with patch.object(Path, 'stat', lambda path, *a, **k: os.stat_result(
+                    (0, 0, 2 if path == temp else 1, *real_stat(path)[3:]))):
+                self.assertEqual(prepare_gpu.disk_shortage(), [])
+
     def test_failed_download_keeps_the_working_torch(self):
         self.codes = {'+cu128': 1}   # pip 가 받다가 실패. 예전 torch 는 그대로라 import 검사는 통과한다
         with patch.object(prepare_gpu.shutil, 'disk_usage', return_value=shutil._ntuple_diskusage(0, 0, 2 ** 40)):

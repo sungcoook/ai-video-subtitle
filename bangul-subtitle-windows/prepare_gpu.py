@@ -29,6 +29,8 @@ import json
 import os
 import shutil
 import sys
+import sysconfig
+import tempfile
 from pathlib import Path
 
 from backend.app import compute_device
@@ -43,8 +45,10 @@ CUDA_TORCH_INDEX = 'https://download.pytorch.org/whl/cu128'
 # 되돌릴 CPU 빌드. Windows 는 PyPI 의 2.8.0 이 CPU 빌드이고, Linux 는 CPU 색인의 2.8.0+cpu 다(windows_environment.install).
 CPU_TORCH = ['torch==2.8.0'] if os.name == 'nt' else [
     '--extra-index-url', 'https://download.pytorch.org/whl/cpu', 'torch==2.8.0+cpu']
-# 받는 휠 3.46GB + 풀린 torch 약 6GB + CUDA 실행기 약 1.4GB(압축본 포함). 경험적 값(GPU PC 검증 스크립트로 확인).
-FREE_BYTES_REQUIRED = 12 * 1024 ** 3
+# GPU용 torch 가 디스크에 놓이는 몫. 받는 휠(Windows 3.46GB)은 임시 폴더에, 풀린 torch 는 site-packages 에 놓인다.
+# 풀린 크기는 Linux 실측(2026-11-17, CPU torch 를 바꾼 뒤 .venv 가 5.6GiB 늘어남, ENGINEERING 8.2)에 여유를 더한 값이다.
+TORCH_WHEEL_BYTES = 4 * 1024 ** 3
+TORCH_INSTALLED_BYTES = 7 * 1024 ** 3
 TORCH_IMPORT_CHECK = 'import torch; print("torch", torch.__version__, "cuda", torch.cuda.is_available())'
 PIP_INSTALL = [sys.executable, '-u', '-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'on',
                '--no-cache-dir']   # --no-cache-dir: 3.46GB 휠이 pip 캐시에 한 벌 더 남지 않게 한다
@@ -94,6 +98,22 @@ def install_runtime():
     print('CUDA llama.cpp runtime verified.', flush=True)
 
 
+def disk_shortage():
+    """GPU용 torch 를 받기에 여유가 모자란 디스크의 (폴더, 여유, 필요) 목록. 비면 충분하다.
+
+    왜 두 곳: 앱 폴더가 아니라 torch 가 실제로 놓이는 site-packages 와 pip 임시 폴더를 잰다.
+              둘이 같은 디스크면 필요량을 더한다. 예전 고정 12GB 는 Linux 에서 받지 않는 llama 실행기 몫까지 넣고
+              앱 폴더 디스크를 재서, 여유 10.9GB 인 GPU 서버에서 설치를 거부했다(ENGINEERING 8.2).
+    """
+    needs = {}
+    for folder, size in ((Path(sysconfig.get_paths()['purelib']), TORCH_INSTALLED_BYTES),
+                         (Path(tempfile.gettempdir()), TORCH_WHEEL_BYTES)):
+        first, total = needs.get(folder.stat().st_dev, (folder, 0))
+        needs[folder.stat().st_dev] = (first, total + size)
+    return [(folder, free, need) for folder, need in needs.values()
+            if (free := shutil.disk_usage(folder).free) < need]
+
+
 def install_torch(log):
     """torch 를 CUDA 빌드로 바꾼다. 바뀌었으면 True.
 
@@ -101,10 +121,9 @@ def install_torch(log):
       - pip 가 받는 도중 실패하면 예전 torch 가 그대로 남는다(import 검사 통과) → False 만 돌려준다.
       - 설치 도중 깨져 import 가 안 되면 CPU 빌드로 되돌리고 환경 검사 표시를 지운다.
     """
-    free = shutil.disk_usage(ROOT).free
-    if free < FREE_BYTES_REQUIRED:
+    for folder, free, need in disk_shortage():
         print(f'디스크 여유 공간이 부족해 GPU용 torch 를 받지 않습니다 '
-              f'(여유 {free / 1024 ** 3:.1f}GB, 필요 {FREE_BYTES_REQUIRED / 1024 ** 3:.0f}GB).', flush=True)
+              f'({folder}: 여유 {free / 1024 ** 3:.1f}GB, 필요 {need / 1024 ** 3:.0f}GB).', flush=True)
         return False
     code = stream_command([*PIP_INSTALL, '--extra-index-url', CUDA_TORCH_INDEX, CUDA_TORCH], log, 'GPU용 torch 설치')
     if stream_command([sys.executable, '-B', '-c', TORCH_IMPORT_CHECK], log, 'torch 로딩 확인') == 0:
