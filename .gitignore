@@ -30,7 +30,9 @@
 /bangul-subtitle-windows/models/small/
 /bangul-subtitle-windows/models/medium/
 /bangul-subtitle-windows/models/harrier/
-/bangul-subtitle-windows/models/text-analysis/
+/bangul-subtitle-windows/models/text-analysis/*
+# 문제 생성 LoRA 어댑터(21MB)만 Git 으로 배포한다(2026-11-17 사용자 결정, AGENTS.md)
+!/bangul-subtitle-windows/models/text-analysis/question-lora.gguf
 
 # Reference project (methodology source only, not part of this app)
 /reference_project/

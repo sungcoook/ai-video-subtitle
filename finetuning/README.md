@@ -200,14 +200,18 @@ bash finetuning/scripts/sync.sh pull
 - **인스턴스를 바꿀 때:** `FT_HOST`·`FT_PORT` 환경 변수만 바꾸면 된다.
 
 ## 6. 앱 연결 (구현)
-- **설치:** 고른 어댑터를 `bangul-subtitle-windows/models/text-analysis/question-lora.gguf`로 둔다. Git에는 넣지 않는다.
-- **배포(미구현):**
-  - `git pull`만으로는 어댑터가 오지 않는다. 파일이 없으면 문제는 원래 모델로 만든다. `origin/main`에서 꺼내 `question_lora_path()`가 `None`임을 2026-11-17에 확인했다.
-  - 이 PC에는 채택한 E010(SHA `624815d4…`)을 설치했다. llama-server b11789(앱 `tools/llama`)가 `--lora-init-without-apply`로 읽고 생성하는 것을 2026-11-17에 확인했다. 1차 시험본(E001 설정, SHA `89eac0a7…`)은 같은 폴더에 `question-lora.q1-trial.gguf`로 남겼다.
-  - 배포 방식은 아직 정하지 않았다. 후보는 세 가지다.
-    - `download_models.py`에 해시와 함께 추가한다. 공개 호스팅이 필요하고, AIHub 약관 확인도 필요하다.
-    - Rocky 반입 묶음에 넣는다.
-    - 사람이 직접 복사한다.
+- **배포(Git, 2026-11-17 사용자 결정):**
+  - 채택한 어댑터 E010(SHA256 `624815d4…9c19a12`, 21MB)을 `bangul-subtitle-windows/models/text-analysis/question-lora.gguf`로 **Git에 넣는다**. `git pull`만 하면 문제 생성에 쓰인다.
+  - `.gitignore`와 AGENTS.md에서 이 파일 하나만 예외다. 원래 모델 GGUF와 Whisper 가중치는 계속 Git에서 제외한다.
+  - **고른 이유:** 파일이 작아 GitHub 파일 한도(100MB) 안에 든다. 다른 PC에 토큰이 필요 없다. 코드와 어댑터 버전이 한 커밋에 묶인다. 폐쇄망 Rocky에도 저장소째 들어간다.
+  - **대안과 기각 이유:** HF 비공개 저장소는 PC마다 토큰이 필요하다. 공개 호스팅은 AIHub 학습 가중치를 공개하게 된다.
+  - **한계:**
+    - 어댑터를 바꿀 때마다 Git 기록에 약 21MB가 영구히 쌓인다.
+    - 저장소는 비공개로 보인다(비로그인 API 조회 404). 공개로 바꾸면 어댑터도 공개되므로 그 전에 AIHub 약관을 확인해야 한다.
+    - 무결성은 Git 해시에 맡기고, 앱이 따로 SHA를 검사하지 않는다.
+  - **교체 방법:** 새 어댑터 파일로 덮어쓰고 이 절과 §1 채택 기록을 같은 커밋에서 고친다.
+  - **이전 시험본:** 1차 시험본(E001 설정, SHA `89eac0a7…`)은 이 PC에만 `question-lora.q1-trial.gguf`로 남겼고 Git 제외다.
+  - **로드 확인:** llama-server b11789(앱 `tools/llama`)가 `--lora-init-without-apply`로 이 파일을 읽고 생성하는 것을 2026-11-17에 확인했다.
 - **켜고 끄기:**
   - 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 다른 경로를 주면 그 파일을 쓴다(`analysis_model.question_lora_path`).
   - llama-server를 `--lora … --lora-init-without-apply`로 띄우고, **문제 생성 요청에서만** `lora:[{id:0,scale:1}]`로 켠다.

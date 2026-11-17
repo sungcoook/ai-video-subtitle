@@ -1088,7 +1088,8 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
     - 그래서 어댑터를 올린 서버로 가는 모든 요청에 scale을 적는다. 문제 생성은 1, 그 밖(제목·목차·요약·다시 풀기)은 0이다(`_completion_body`).
     - 이 처리가 없던 첫 실측에서는 목차 요청까지 어댑터로 생성됐다. 영상 2편 모두 목차가 실패했고(생성 실패·`OUTPUT_TRUNCATED`), 그 결과 요약·문제도 실패했다.
     - 단위 테스트: `test_analysis_model.test_question_lora_is_loaded_switched_off_and_can_be_disabled`.
-  - **미구현:** 어댑터 배포(MODEL_FILES·manifest·prepare_analysis)와 화면 켜고 끄기. 어댑터는 사용자가 파일을 두어야 쓰인다. AIHub 학습 가중치의 배포 허용 여부도 아직 확인하지 않았다.
+  - **배포(2026-11-17 사용자 결정):** 어댑터 파일(21MB)은 Git으로 배포한다. `git pull`만 하면 쓰인다. 가중치를 Git에 넣지 않는 규칙에서 이 파일 하나만 예외다(AGENTS.md, `.gitignore`). 근거와 한계는 [finetuning/README §6](../finetuning/README.md)에 있다.
+  - **미구현:** 화면에서 켜고 끄기. AIHub 학습 가중치를 외부에 공개해도 되는지는 아직 확인하지 않았다(저장소 비공개 전제).
 - **reference 방법론 이식 (1차 구현 2026-11-01):** 목차(7.1)·전체 요약·키워드(7.2)·km101 형식을 교체했다. 실영상 2건 실측과 REFINE 병합 한도 적용은 끝났다(7.1·7.2). 남은 것: 보기 모드의 소제목·태그 표시, 사용자 구간 수 지정 UI, Rocky Linux 확인.
   - `reference_project/`(water_STT)는 다른 사람이 만든 이전 프로젝트다. Git에서 제외했고 방법론 참고용으로만 쓴다(읽기 전용).
   - 사용자 확정(2026-11-01): 자막 이후 단계(목차 → 목차별 요약 → 전체 요약 → 키워드)를 reference 방식으로 바꾸고, 결과 JSON은 `reference_project/요약 결과파일/km101.json`·`rs101.json`과 같은 형태로 내려받는다. 방울자막에 없는 항목(키워드 `tag_text`/`tag_all_text`, 구간 요약 등)은 reference 코드를 이용해 추가한다. **영어 번역(ko2en)은 필요 없다**(키만 빈 문자열로 유지).
