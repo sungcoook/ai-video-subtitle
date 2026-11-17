@@ -406,14 +406,6 @@ test('blue workspace visual and interaction contracts', async () => {
     assert.equal(failures.length, 0, failures.join('\n'));
   } finally {
     if (browser) await browser.close();
-    for (const server of servers) {
-      try {
-        await fetch(server.url + '/api/qa/shutdown', {
-          method: 'POST'
-        });
-      } catch {}
-      await new Promise(r => setTimeout(r, 400));
-      stopServer(server);
-    }
+    for (const server of servers) stopServer(server);
   }
 });

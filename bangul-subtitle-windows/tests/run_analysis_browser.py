@@ -79,11 +79,6 @@ def serve(folder, port):
     runner = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=int(port), log_level='warning',
                                            access_log=False, timeout_graceful_shutdown=3))
 
-    # 검사 스크립트가 끝날 때 서버를 정상 종료시키는 QA 전용 경로.
-    @app.post('/api/qa/shutdown')
-    def shutdown():
-        runner.should_exit = True
-        return {'stopping': True}
     runner.run()
 
 
