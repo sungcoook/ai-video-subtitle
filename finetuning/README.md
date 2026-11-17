@@ -187,6 +187,13 @@ bash finetuning/scripts/sync.sh pull
 
 ## 6. 앱 연결 (구현)
 - **설치:** 고른 어댑터를 `bangul-subtitle-windows/models/text-analysis/question-lora.gguf`로 둔다. Git에는 넣지 않는다.
+- **배포(미구현):**
+  - `git pull`만으로는 어댑터가 오지 않는다. 파일이 없으면 문제는 원래 모델로 만든다. `origin/main`에서 꺼내 `question_lora_path()`가 `None`임을 2026-11-17에 확인했다.
+  - 이 PC의 파일(SHA `89eac0a7…`)은 1차 시험본(E001 설정)이다.
+  - 배포 방식은 재평가로 최종 어댑터를 확정한 뒤 정한다(2026-11-17 사용자 결정). 후보는 세 가지다.
+    - `download_models.py`에 해시와 함께 추가한다. 공개 호스팅이 필요하고, AIHub 약관 확인도 필요하다.
+    - Rocky 반입 묶음에 넣는다.
+    - 사람이 직접 복사한다.
 - **켜고 끄기:**
   - 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 다른 경로를 주면 그 파일을 쓴다(`analysis_model.question_lora_path`).
   - llama-server를 `--lora … --lora-init-without-apply`로 띄우고, **문제 생성 요청에서만** `lora:[{id:0,scale:1}]`로 켠다.
