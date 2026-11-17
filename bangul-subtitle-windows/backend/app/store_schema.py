@@ -94,6 +94,11 @@ ADDED_COLUMNS = {
 }
 
 
+def table_names(db):
+    """지금 DB 에 있는 표 이름 집합. 목차·요약·문제 표는 서비스가 처음 실행될 때 생겨 없을 수 있다."""
+    return {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
 def migrate(db):
     """테이블·트리거를 만들고, 옛 DB 를 지금 모양으로 올린다. 여러 번 불러도 안전하다.
 

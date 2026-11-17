@@ -40,7 +40,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import shutil
 import time
 import uuid
@@ -48,18 +47,20 @@ from pathlib import Path
 
 from .diagnostics import describe
 from .errors import DomainError
-from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
+from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, is_link, safe_directory
 from .history import History, ensure_batch_visible, validate_batch_ids
 from .json_text import canonical_json
 from .media_probe import MIME_BY_SUFFIX
 from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted
-from .states import BUSY_JOB_STATES
+from .states import BUSY_JOB_STATES, BUSY_RENDER_STATES
+from .store_schema import table_names
 from .upload_storage import validate_upload_name
 
 VIDEO_SUFFIXES = tuple(MIME_BY_SUFFIX)          # 업로드 영상으로 인정하는 확장자
-RENDER_ID = re.compile(r'[a-f0-9]{32}')        # 렌더·ZIP 작업 폴더 이름(uuid4().hex)
 DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals',
                     'job_stage_times')
+PLAN_WARNING = '현재 작업의 영상·부분/완료 자막·수정본·MP4·ZIP·체크포인트·작업 기록이 영구 삭제됩니다. 다른 작업·모델·공용 사전·백업·PC 원본은 대상이 아닙니다. 복구할 수 없습니다.'
+RETRY_WARNING = '현재 작업의 영상·부분/완료 자막·수정본·MP4·ZIP·체크포인트·작업 기록이 영구 삭제됩니다. 복구할 수 없습니다.'
 RETRY_MESSAGE = '작업 초기화를 완료하지 못했습니다. 디스크·권한 확인 후 같은 작업 초기화를 재시도해주세요.'
 # Windows 는 다른 요청(영상 재생 스트림 등)이 파일을 연 동안 그 폴더 이동을 거부한다(PermissionError).
 # 스트림이 닫히는 짧은 시간만 다시 시도한다. 경험적 값(작업 중단 재현: 파형 추출 외 거부는 1초 안에 풀림).
@@ -195,7 +196,7 @@ class ResetJobs:
         """렌더 행마다 outputs/<렌더 ID> 폴더. 기록된 MP4 경로가 그 폴더의 subtitled.mp4 여야 한다."""
         paths = []
         for render in renders:
-            if not RENDER_ID.fullmatch(render['id']):
+            if not UUID_HEX_NAME.fullmatch(render['id']):
                 raise DomainError('렌더 소유 식별자를 확인할 수 없습니다.', 409)
             folder = self.settings.outputs / render['id']
             if render['path'] and Path(render['path']).absolute() != folder.absolute() / 'subtitled.mp4':
@@ -222,7 +223,7 @@ class ResetJobs:
         for task_id, folder, busy in self.downloads.batch_tasks(batch_id):
             if busy:
                 raise DomainError('ZIP 준비·전송이 끝난 뒤 초기화해주세요.', 409)
-            if (not RENDER_ID.fullmatch(task_id)
+            if (not UUID_HEX_NAME.fullmatch(task_id)
                     or Path(folder).absolute() != (expected_root / task_id).absolute()):
                 raise DomainError('ZIP의 소유 경로를 확인할 수 없어 초기화하지 않았습니다.', 409)
             paths.append(folder)
@@ -235,15 +236,11 @@ class ResetJobs:
     def plan(self, batch_id):
         """화면 확인 창용 계획. 이미 시작된 초기화가 있으면 그 기록의 plan_key 로 재시도를 안내한다."""
         intent = self.intent(batch_id)
-        if intent:
-            data = json.loads(intent['content'])
-            return dict(batch_id=batch_id, plan_key=data['plan_key'], names=data['names'],
-                        reset_complete=intent['state'] == 'done', retry=intent['state'] != 'done',
-                        warning='현재 작업의 영상·부분/완료 자막·수정본·MP4·ZIP·체크포인트·작업 기록이 영구 삭제됩니다. 복구할 수 없습니다.')
-        data = self.manifest(batch_id)
+        data = json.loads(intent['content']) if intent else self.manifest(batch_id)
+        done = bool(intent) and intent['state'] == 'done'
         return dict(batch_id=batch_id, plan_key=data['plan_key'], names=data['names'],
-                    reset_complete=False, retry=False,
-                    warning='현재 작업의 영상·부분/완료 자막·수정본·MP4·ZIP·체크포인트·작업 기록이 영구 삭제됩니다. 다른 작업·모델·공용 사전·백업·PC 원본은 대상이 아닙니다. 복구할 수 없습니다.')
+                    reset_complete=done, retry=bool(intent) and not done,
+                    warning=RETRY_WARNING if intent else PLAN_WARNING)
 
     def reset(self, batch_id, plan_key):
         """확인한 plan_key 로 초기화를 시작하거나(기록 없음) 이어 간다(기록 있음).
@@ -420,25 +417,22 @@ def _reject_active_runs(db, batch_id, renders=()):
     호출: manifest(렌더 행 포함), reset(트랜잭션 안 재확인, 렌더는 manifest 가 이미 확인)
     주의: 시작 전 대기 요청(pending·queued)은 막지 않는다. 일시중지는 남은 단계를 대기로 남기므로
           그것까지 막으면 일시중지한 작업을 초기화할 수 없다. 대기 요청은 reset 이 _cancel_waiting_runs 로 취소한다.
-          목차·요약 표는 마이그레이션 전 DB 에 없을 수 있어 sqlite_master 로 먼저 확인한다.
+          목차·요약 표는 마이그레이션 전 DB 에 없을 수 있어 table_names 로 먼저 확인한다.
     """
-    if _table_exists(db, 'analysis_runs'):
-        active = db.execute("SELECT 1 FROM analysis_runs a JOIN jobs j ON j.id=a.job_id "
-                            "WHERE j.batch_id=? AND a.state='running'", (batch_id,)).fetchone()
-        if active:
-            raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
-    if any(render['state'] in ('queued', 'rendering') for render in renders):
+    tables = table_names(db)
+
+    def running(table):
+        return table in tables and db.execute(f"SELECT 1 FROM {table} r JOIN jobs j ON j.id=r.job_id "
+                                              "WHERE j.batch_id=? AND r.state='running'", (batch_id,)).fetchone()
+
+    if running('analysis_runs'):
+        raise DomainError('요약·목차 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
+    if any(render['state'] in BUSY_RENDER_STATES for render in renders):
         raise DomainError('렌더링이 끝난 뒤 초기화해주세요.', 409)
-    if _table_exists(db, 'summary_runs'):
-        active = db.execute("SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id "
-                            "WHERE j.batch_id=? AND s.state='running'", (batch_id,)).fetchone()
-        if active:
-            raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
-    if _table_exists(db, 'question_runs'):
-        active = db.execute("SELECT 1 FROM question_runs q JOIN jobs j ON j.id=q.job_id "
-                            "WHERE j.batch_id=? AND q.state='running'", (batch_id,)).fetchone()
-        if active:
-            raise DomainError('문제 생성을 일시중지하고 정리가 끝난 뒤 초기화해주세요.', 409)
+    if running('summary_runs'):
+        raise DomainError('전체 요약 생성을 취소하고 정리가 끝난 뒤 초기화해주세요.', 409)
+    if running('question_runs'):
+        raise DomainError('문제 생성을 일시중지하고 정리가 끝난 뒤 초기화해주세요.', 409)
 
 
 def _cancel_waiting_runs(db, batch_id):
@@ -449,8 +443,7 @@ def _cancel_waiting_runs(db, batch_id):
         초기화 중인 영상을 실행하지 않도록, claim 조건(state='queued')에서 먼저 빼 둔다.
     방법: 생성 범위를 '자막만'으로 줄일 때와 같은 취소다(output_stage.cancel_unstarted 하나로 한다).
     """
-    tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    cancel_unstarted(db, batch_id, QUESTION_LEVEL, SUBTITLES_LEVEL, tables)
+    cancel_unstarted(db, batch_id, QUESTION_LEVEL, SUBTITLES_LEVEL, table_names(db))
 
 
 def _rename_retrying(source, target):
@@ -463,10 +456,6 @@ def _rename_retrying(source, target):
             if attempt == MOVE_ATTEMPTS - 1:
                 raise
             time.sleep(MOVE_RETRY_SECONDS)
-
-
-def _table_exists(db, name):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
 def _fingerprint(path):

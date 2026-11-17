@@ -24,15 +24,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .errors import DomainError
+from .store_schema import table_names
 from .states import (BUSY_BATCH_STATES, BUSY_JOB_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES,
                      DERIVED_TABLES)
 
 # 한 번에 정리할 수 있는 묶음 수 상한과 묶음 ID 최대 길이(비정상 요청 방어선).
 MAX_CHANGE_IDS = 10000
 MAX_BATCH_ID_LENGTH = 128
-
-# 이 상태의 묶음·영상·렌더·목차/요약 요청이 있으면 그 묶음은 "진행 중"이다(값은 states.py).
-BUSY_DERIVED_STATES = DERIVED_PENDING_STATES
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +97,7 @@ class History:
         busy.update(row['batch_id'] for row in db.execute(
             'SELECT DISTINCT j.batch_id FROM renders r JOIN jobs j ON j.id=r.job_id '
             f'WHERE r.state IN {BUSY_RENDER_STATES}'))
-        tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = table_names(db)
         for table in DERIVED_TABLES:
             if table in tables:
                 # 모델 없음·설정 바뀜으로 보류된 대기 요청(blocked_reason)은 실행되지 않으므로 정리를 막지 않는다.
@@ -110,7 +108,7 @@ class History:
                     f'SELECT DISTINCT j.batch_id FROM {table} r JOIN jobs j ON j.id=r.job_id '
                     'JOIN batches b ON b.id=j.batch_id '
                     # 일시중지 묶음은 실행 중(running)만 busy. 대기 요청은 Worker 가 가져가지 않는다.
-                    f"WHERE r.state='running' OR (r.state IN {BUSY_DERIVED_STATES} AND b.state<>'stopped' {waiting})"))
+                    f"WHERE r.state='running' OR (r.state IN {DERIVED_PENDING_STATES} AND b.state<>'stopped' {waiting})"))
         for job_id in jobs:
             row = db.execute('SELECT batch_id FROM jobs WHERE id=?', (job_id,)).fetchone()
             if row:

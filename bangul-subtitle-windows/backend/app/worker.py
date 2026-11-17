@@ -54,6 +54,7 @@ from .errors import DomainError, JobStopped
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
 from .states import DERIVED_PENDING_STATES, DERIVED_TABLES
+from .store_schema import table_names
 
 # ---------------------------------------------------------------------------
 # 큐 항목 종류와 상수
@@ -277,12 +278,9 @@ class Worker:
     def close(self):
         """서버 종료(lifespan)에서 부른다. 텍스트 모델·FFmpeg 를 닫고 스레드가 끝날 때까지 기다린다."""
         self.stop()
-        if self.questions:
-            self.questions.close()
-        if self.summaries:
-            self.summaries.close()
-        if self.analyses:
-            self.analyses.close()
+        for _, service in reversed(self._text_services()):
+            if service:
+                service.close()
         process = self.process   # Worker 스레드가 렌더를 끝내며 None 으로 바꿀 수 있어 한 번만 읽는다
         if process and process.poll() is None:
             process.terminate()
@@ -319,6 +317,10 @@ class Worker:
     # 모델 적재·해제
     # -----------------------------------------------------------------------
 
+    def _text_services(self):
+        """(작업 종류, 서비스) 를 실행 순서(목차 → 요약 → 문제)로. 서비스는 main 이 생성 뒤에 붙여 없으면 None 이다."""
+        return ((JOB_ANALYSIS, self.analyses), (JOB_SUMMARY, self.summaries), (JOB_QUESTION, self.questions))
+
     def release_text_models(self, keep=None):
         """목차·요약 서비스가 들고 있는 텍스트 모델(LLM)을 닫는다. keep 으로 넘긴 모델만 남긴다.
 
@@ -327,7 +329,7 @@ class Worker:
         주의: 닫기에 실패하면 메모리 상태를 믿을 수 없으므로 fault 로 새 추론을 막고 503 을 던진다.
         """
         seen = set()
-        for service in (self.analyses, self.summaries, self.questions):
+        for _, service in self._text_services():
             if service and service.model is not keep and id(service.model) not in seen:
                 seen.add(id(service.model))
                 try:
@@ -481,7 +483,7 @@ class Worker:
         """큐 항목 종류별 실행. 각 종류에 맞게 모델을 먼저 정리한 뒤 실행한다."""
         kind = item[0]
         if kind in (JOB_ANALYSIS, JOB_SUMMARY, JOB_QUESTION):
-            service = {JOB_ANALYSIS: self.analyses, JOB_SUMMARY: self.summaries, JOB_QUESTION: self.questions}[kind]
+            service = dict(self._text_services())[kind]
             self.prepare_text_model(service)
             service.execute(item[1])
             # 큐로 들어온 단독 실행 중에 일시중지됐으면 그 묶음을 처리하는 루프가 없으므로 여기서 stopped 로 확정한다.
@@ -514,11 +516,9 @@ class Worker:
             self._run_batches()
             if self.fault:
                 return
-            self.analyses.recover()
-            if self.summaries:
-                self.summaries.recover()
-            if self.questions:
-                self.questions.recover()
+            for _, service in self._text_services():
+                if service:
+                    service.recover()
         except Exception as exc:
             logging.error('Analysis request scan failed (%s)', describe(exc))
 
@@ -668,13 +668,12 @@ class Worker:
         """
         if self._derived_done(job_id):
             return True
-        for service in (self.analyses, self.summaries, self.questions):
+        for kind, service in self._text_services():
             if not service or self.stop_event.is_set():
                 continue
             # 일시중지는 지금 네이티브 단계가 끝나기를 기다린 뒤, 시작 전 단계와 뒤 영상을 그대로 둔다.
             if not self._batch_running(batch_id):
                 return True
-            kind = {id(self.analyses): JOB_ANALYSIS, id(self.summaries): JOB_SUMMARY}.get(id(service), JOB_QUESTION)
             for run_id in service.recover(job_id, enqueue=False) or []:
                 self.inline_operation = (kind, run_id)
                 self.prepare_text_model(service)
@@ -698,7 +697,7 @@ class Worker:
             다시 요청한 영상은 요청 행이 생기므로 그대로 이어서 처리된다.
         """
         with self.store.connection() as db:
-            tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tables = table_names(db)
             if not tables.issuperset(DERIVED_TABLES):
                 return False
             return not any(db.execute(f'SELECT 1 FROM {table} WHERE job_id=? AND state IN {DERIVED_PENDING_STATES} LIMIT 1',

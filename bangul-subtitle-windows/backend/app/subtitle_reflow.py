@@ -38,7 +38,7 @@ import re
 from copy import deepcopy
 
 from . import sentence_segmentation as language
-from .adaptive_segmentation import (_dialogue_marker, _language, metrics, source_digest,
+from .adaptive_segmentation import (TIME_TOLERANCE, _dialogue_marker, _language, metrics, source_digest,
                                     validate_candidate, validate_timeline)
 from .diagnostics import describe, exception_frames
 
@@ -58,7 +58,6 @@ PREFERRED_SECONDS = 4         # 비용상 선호하는 자막 길이(초)
 CPS_SLACK = .5                # 원래 최대 읽기 속도가 상한보다 높으면 그 값+0.5 까지 허용
 STRONG_PAUSE = .35            # 이 이상 쉬면 경계 비용을 크게 낮추고, 이웃 끌어오기를 막는다(초)
 LIGHT_PAUSE = .15             # 이 이상 쉬면 경계 비용을 조금 낮춘다(초)
-TIME_TOLERANCE = .001         # 길이 비교 허용 오차(초)
 MAX_CUE_ATOMS = 128           # DP 에서 자막 하나가 품을 수 있는 최대 원자 수(계산량 제한)
 MIN_CPS_CHECK_CHARS = 10      # 이보다 짧은 자막은 읽기 속도 높음으로 세지 않는다
 

@@ -38,15 +38,15 @@ from pathlib import Path, PurePosixPath
 from . import stage_times
 from .config import MODEL_REPOS
 from .errors import DomainError, JobStopped
-from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link
+from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, atomic_write_bytes, is_link
 from .history import ensure_batch_visible, ensure_job_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
-from .states import (ACTIVE_BATCH_STATES, DERIVED_PENDING_STATES, DERIVED_TABLES, PAUSED_BATCH_STATES,
+from .states import (ACTIVE_BATCH_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES, DERIVED_TABLES, PAUSED_BATCH_STATES,
                      PAUSED_JOB_STATES, RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES,
                      STOP_IGNORED_BATCH_STATES, UNFINISHED_JOB_STATES)
-from .store_schema import migrate
+from .store_schema import migrate, table_names
 from .subtitle_exports import export_text
 from .subtitle_results import prepare_generated_segments, validate_generated_segments
 from .upload_storage import validate_upload_name
@@ -66,6 +66,7 @@ ADAPTIVE_MODES = ('auto', 'adaptive')
 MAX_RELATIVE_PATH_LENGTH = 500
 # 지원하는 분할 기록(outputs/segmentation_metadata/*.json) 형식 버전.
 SEGMENTATION_AUDIT_VERSIONS = (2,)
+REQUEUED = "state='queued',processed=0,progress=0,error=NULL,started=NULL,finished=NULL"  # retry·restart 의 SET 절
 
 RESTART_NOTICE = '확정된 디코딩 창은 재사용하며 마지막 미확정 창부터 재개합니다. 유효한 체크포인트가 없으면 처음부터 시작할지 확인합니다.'
 
@@ -185,10 +186,10 @@ class Store:
             db.execute("""UPDATE batches SET state='stopped' WHERE state='running'
                        AND id IN (SELECT batch_id FROM jobs WHERE state='stopped')""")
             db.execute("UPDATE batches SET state='stopped' WHERE state='stop_requested'")
-            db.execute("UPDATE jobs SET state='failed', error=?, finished=? WHERE state IN ('processing','queued')",
+            db.execute(f"UPDATE jobs SET state='failed', error=?, finished=? WHERE state IN {UNFINISHED_JOB_STATES}",
                        ('앱 재시작으로 작업이 중단되었습니다. 재시도해주세요.', time.time()))
             db.execute("UPDATE batches SET state='interrupted' WHERE state='running'")
-            db.execute("UPDATE renders SET state='failed',error=? WHERE state IN ('queued','rendering')",
+            db.execute(f"UPDATE renders SET state='failed',error=? WHERE state IN {BUSY_RENDER_STATES}",
                        ('앱 재시작으로 렌더링이 중단되었습니다. 다시 요청해주세요.',))
             # 꺼져 있던 시간은 소요 시간에 넣지 않는다.
             db.execute('UPDATE job_stage_times SET started=NULL WHERE started IS NOT NULL')
@@ -249,7 +250,7 @@ class Store:
               (업로드 파일을 이미 그 ID 폴더에 저장했기 때문에 호출자가 정한다)
         주의: 등록 후 이름의 자연 정렬 순서로 position 을 다시 매긴다(처리 순서 = 화면 순서).
         """
-        if new_batch_id is not None and (batch_id or not re.fullmatch(r'[a-f0-9]{32}', new_batch_id)):
+        if new_batch_id is not None and (batch_id or not UUID_HEX_NAME.fullmatch(new_batch_id)):
             raise ValueError('invalid new batch identifier')
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -372,10 +373,7 @@ class Store:
     def job(self, job_id):
         """영상 행 전체(내부용, path 포함). 없으면 404."""
         with self.connection() as db:
-            row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not row:
-                raise DomainError('영상을 찾을 수 없습니다.', 404)
-            return self._with_model_metadata(dict(row))
+            return self._with_model_metadata(dict(_job_row(db, job_id)))
 
     def waveform_jobs(self):
         """파형을 미리 만들 영상 목록. 최근에 끝난 영상부터 준다(Waveforms.start_backfill)."""
@@ -412,9 +410,7 @@ class Store:
                auto·adaptive 분할이면 'segmentation_quality'·'segmentation_report' 추가}
               → GET /api/videos/{id}/subtitles, 저장 직후 PUT 응답
         """
-        row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-        if not row:
-            raise DomainError('영상을 찾을 수 없습니다.', 404)
+        row = _job_row(db, job_id)
         # ── 1. 원본·저장본 ──
         baseline = [dict(item) for item in db.execute(
             'SELECT * FROM segments WHERE job_id=? ORDER BY sequence', (job_id,))]
@@ -541,8 +537,7 @@ class Store:
             if discard_checkpoint:
                 db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
                 stage_times.reset(db, job_id)
-            db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
-                       'finished=NULL WHERE id=?', (job_id,))
+            db.execute(f'UPDATE jobs SET {REQUEUED} WHERE id=?', (job_id,))
             if batch_state != 'running':
                 db.execute("UPDATE batches SET state='running',queued_at=? WHERE id=?", (time.time(), job['batch_id']))
             return self._with_model_metadata(dict(job))
@@ -618,7 +613,7 @@ class Store:
             current = level_of(batch)
             if target == current:
                 return
-            tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tables = table_names(db)
             started = refuse_started(db, batch_id, current, target, tables)
             if started:
                 raise DomainError(f'이미 {started} 단계를 시작했거나 마친 영상이 있어 범위를 줄일 수 없습니다. '
@@ -666,8 +661,7 @@ class Store:
                     raise DomainError('체크포인트 초기화 대상이 다릅니다.', 409)
                 db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (identifier,))
                 stage_times.reset(db, identifier)
-            db.execute("UPDATE jobs SET state='queued',processed=0,progress=0,error=NULL,started=NULL,"
-                       "finished=NULL WHERE batch_id=? AND state='stopped'", (batch_id,))
+            db.execute(f"UPDATE jobs SET {REQUEUED} WHERE batch_id=? AND state='stopped'", (batch_id,))
             db.execute("UPDATE batches SET state='running',queued_at=? WHERE id=?", (time.time(), batch_id))
             return True
 
@@ -694,8 +688,8 @@ class Store:
         """영상을 failed 로 바꾸고 화면에 보일 오류 문구를 남긴다."""
         with self.connection() as db:
             # 경합한 일시중지 요청은 Worker 가 정리를 마친 뒤 acknowledge_stop 으로 확정한다.
-            db.execute("""UPDATE jobs SET state='failed',error=?,finished=?
-                WHERE id=? AND state IN ('processing','queued')""", (message, time.time(), job_id))
+            db.execute(f"""UPDATE jobs SET state='failed',error=?,finished=?
+                WHERE id=? AND state IN {UNFINISHED_JOB_STATES}""", (message, time.time(), job_id))
 
     def complete(self, job_id, segments):
         """음성 인식이 끝난 영상의 자막을 처음으로 저장한다.
@@ -819,7 +813,7 @@ class Store:
 
         목차·요약 테이블이 아직 없으면 빈 목록이다. 자막만 다루는 Store 계약은 그대로다.
         """
-        tables = {row['name'] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = table_names(db)
         states = []
         for table in DERIVED_TABLES:
             if table in tables:
@@ -880,9 +874,7 @@ class Store:
         """
         with self.connection() as db:
             db.execute('BEGIN')
-            job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not job:
-                raise DomainError('영상을 찾을 수 없습니다.', 404)
+            job = _job_row(db, job_id)
             if job['state'] != 'completed':
                 raise DomainError('완료된 자막만 미리 볼 수 있습니다.', 409)
             if job['revision'] != revision:
@@ -923,7 +915,7 @@ class Store:
                                   f'AND state IN {REUSABLE_RENDER_STATES} ORDER BY created DESC',
                                   (job_id, revision)).fetchall()
             for row in existing:
-                if row['state'] in ('queued', 'rendering'):
+                if row['state'] in BUSY_RENDER_STATES:
                     return dict(row), None
                 try:
                     output = Path(row['path']) if row['path'] else None
@@ -977,6 +969,14 @@ def waiting_batch_ids(db):
         FROM batches b WHERE b.state IN {ACTIVE_BATCH_STATES}""").fetchall()
     return {row['id'] for row in rows if row['state'] == 'running' and not row['busy']
             and any(other['queued_at'] < row['queued_at'] for other in rows)}
+
+
+def _job_row(db, job_id):
+    """영상 행. 없으면 404."""
+    row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
+    if not row:
+        raise DomainError('영상을 찾을 수 없습니다.', 404)
+    return row
 
 
 def _is_resetting(db, batch_id):

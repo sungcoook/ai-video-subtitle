@@ -36,7 +36,7 @@ from pathlib import Path
 from backend.app import compute_device
 from backend.app.analysis_model_spec import CUDA_RUNTIME_FILES, RUNTIME_TAG
 from prepare_analysis import extract_runtime, fetch
-from windows_environment import VERIFIED_FILE, stream_command
+from windows_environment import CPU_TORCH_INDEX, PIP_INSTALL, VERIFIED_FILE, stream_command
 
 ROOT = Path(__file__).resolve().parent
 # RTX 50 계열은 CUDA 12.8 이상 빌드가 필요하다(PyTorch 2.8.0 릴리스 노트). Windows 휠은 약 3.46GB 다.
@@ -44,14 +44,13 @@ CUDA_TORCH = 'torch==2.8.0+cu128'
 CUDA_TORCH_INDEX = 'https://download.pytorch.org/whl/cu128'
 # 되돌릴 CPU 빌드. Windows 는 PyPI 의 2.8.0 이 CPU 빌드이고, Linux 는 CPU 색인의 2.8.0+cpu 다(windows_environment.install).
 CPU_TORCH = ['torch==2.8.0'] if os.name == 'nt' else [
-    '--extra-index-url', 'https://download.pytorch.org/whl/cpu', 'torch==2.8.0+cpu']
+    '--extra-index-url', CPU_TORCH_INDEX, 'torch==2.8.0+cpu']
 # GPU용 torch 가 디스크에 놓이는 몫. 받는 휠(Windows 3.46GB)은 임시 폴더에, 풀린 torch 는 site-packages 에 놓인다.
 # 풀린 크기는 Linux 실측(2026-11-17, CPU torch 를 바꾼 뒤 .venv 가 5.6GiB 늘어남, ENGINEERING 8.2)에 여유를 더한 값이다.
 TORCH_WHEEL_BYTES = 4 * 1024 ** 3
 TORCH_INSTALLED_BYTES = 7 * 1024 ** 3
 TORCH_IMPORT_CHECK = 'import torch; print("torch", torch.__version__, "cuda", torch.cuda.is_available())'
-PIP_INSTALL = [sys.executable, '-u', '-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'on',
-               '--no-cache-dir']   # --no-cache-dir: 3.46GB 휠이 pip 캐시에 한 벌 더 남지 않게 한다
+PIP_INSTALL = [*PIP_INSTALL, '--no-cache-dir']   # --no-cache-dir: 3.46GB 휠이 pip 캐시에 한 벌 더 남지 않게 한다
 
 
 def runtime_folder():

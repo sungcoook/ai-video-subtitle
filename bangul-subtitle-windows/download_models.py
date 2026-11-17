@@ -16,11 +16,10 @@ download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revis
     처음부터 다시 받아, 느린 네트워크에서는 1.6GB 파일이 끝나지 않을 수 있었다.
   - 앱 실행 중에는 모델을 내려받지 않는다. 이 스크립트는 설치 단계에서만 쓴다.
 
-의존: 표준 라이브러리와 backend.app.config(표준 라이브러리만 쓰는 모듈)만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
+의존: 표준 라이브러리와 backend.app.config·file_safety(표준 라이브러리만 쓰는 모듈)만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
        prepare_analysis.py 가 이 파일의 fetch_verified()·sha256() 을 가져다 쓴다.
        테스트가 HUB·RANGE_*·RETRY_SECONDS·ROOT·MANIFEST 를 바꿔 로컬 서버로 받는다.
 """
-import hashlib
 import json
 import threading
 import time
@@ -29,13 +28,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from backend.app.config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
+from backend.app.file_safety import sha256_file as sha256
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / 'models' / 'MODEL_MANIFEST.json'   # 모델 폴더별 저장소·revision·파일 크기·SHA256
 HUB = 'https://huggingface.co'
 
 MIB = 1024 * 1024
-HASH_BLOCK_BYTES = 8 * MIB            # 해시 계산 때 한 번에 읽는 크기
 RANGE_DOWNLOAD_MIN_BYTES = 32 * MIB   # 이보다 큰 파일만 구간을 나눠 받는다
 RANGE_BLOCK_BYTES = 8 * MIB           # 구간 하나의 크기
 RANGE_WORKERS = 4                     # 동시에 받는 구간 수
@@ -47,15 +46,6 @@ TIMEOUT_SECONDS = 60
 # ---------------------------------------------------------------------------
 # 파일 검증과 전송
 # ---------------------------------------------------------------------------
-
-def sha256(path):
-    """파일의 SHA256 16진 문자열. 큰 모델 파일도 메모리에 다 올리지 않도록 나눠 읽는다."""
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        while data := stream.read(HASH_BLOCK_BYTES):
-            digest.update(data)
-    return digest.hexdigest()
-
 
 def transfer(url, partial, size):
     """url의 내용을 partial 파일에 정확히 size 바이트로 받아 쓴다. 큰 파일은 이미 받은 구간을 건너뛴다.

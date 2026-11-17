@@ -26,6 +26,8 @@ from .errors import DomainError
 
 MIB = 1024 * 1024
 SAFE_IDENTIFIER = re.compile(r'[A-Za-z0-9_-]{1,128}')   # 작업 폴더 이름으로 쓸 수 있는 ID
+UUID_HEX_NAME = re.compile(r'[a-f0-9]{32}')             # uuid4().hex 로 만든 ID·폴더 이름
+ATOMIC_TEMP_NAME = re.compile(r'[a-f0-9]{32}\.tmp')     # atomic_write_bytes 가 남길 수 있는 임시 파일 이름
 # Windows 예약 장치 이름(CON, NUL, COM1 …). 확장자가 붙어도(NUL.txt) 같은 장치를 가리킨다.
 # 다운로드 이름 보정(download_names)이 쓴다. 업로드 거부는 upload_storage 가 더 넓은 규칙을 쓴다.
 WINDOWS_RESERVED_NAME = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', re.I)

@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parent
 
 PROGRESS_INTERVAL_SECONDS = 10   # 출력이 없을 때 '진행 중' 안내를 찍는 간격
 VERIFIED_FILE = ROOT / '.state/environment-verified'   # 검사를 끝까지 통과한 환경의 지문(테스트가 바꿔 끼운다)
+PIP_INSTALL = [sys.executable, '-u', '-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'on']
+CPU_TORCH_INDEX = 'https://download.pytorch.org/whl/cpu'   # CPU 빌드 torch 색인(prepare_gpu 의 되돌리기도 쓴다)
 IMPORT_CHECK = ('import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, transformers; '
                 'print("필수 패키지 로딩 확인 완료")')
 
@@ -159,10 +161,8 @@ def install() -> int:
     print('설치 또는 업데이트할 패키지:\n  ' + '\n  '.join(issues), flush=True)
     # PyPI 의 Linux torch 는 약 3GB CUDA 휠을 함께 받는다. CPU 색인은 2.8.0+cpu 를 준다.
     # 폐쇄망 설치(PIP_NO_INDEX·PIP_FIND_LINKS)에서는 이 색인이 쓰이지 않는다.
-    cpu_index = [] if os.name == 'nt' else ['--extra-index-url', 'https://download.pytorch.org/whl/cpu']
-    code = stream_command([sys.executable, '-u', '-m', 'pip', 'install',
-                           '--disable-pip-version-check', '--progress-bar', 'on', *cpu_index,
-                           '-r', str(ROOT / 'requirements-windows.txt')], log, '패키지 설치')
+    cpu_index = [] if os.name == 'nt' else ['--extra-index-url', CPU_TORCH_INDEX]
+    code = stream_command([*PIP_INSTALL, *cpu_index, '-r', str(ROOT / 'requirements-windows.txt')], log, '패키지 설치')
     if code:
         return code
     return verify(log)

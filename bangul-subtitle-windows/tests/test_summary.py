@@ -527,14 +527,14 @@ class SummaryServiceTests(unittest.TestCase):
 
     def test_failed_publication_is_retried_with_a_new_request(self):
         """게시 저장이 실패하면 STORAGE_FAILED, 다시 요청하면 요약을 다시 만들어 끝난다."""
-        original = self.summaries.update
+        original = self.summaries._update
 
         def fail_publish(run_id, **values):
             if values.get('state') == 'completed':
                 raise DomainError('격리된 저장 실패', 503)
             return original(run_id, **values)
 
-        with patch.object(self.summaries, 'update', side_effect=fail_publish):
+        with patch.object(self.summaries, '_update', side_effect=fail_publish):
             self.run_and_wait()
         self.assertEqual(self.summaries.status('summary-a')['status'], 'failed')
         self.assertEqual(self.summaries.status('summary-a')['error_code'], 'STORAGE_FAILED')

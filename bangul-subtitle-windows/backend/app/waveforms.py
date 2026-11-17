@@ -31,7 +31,7 @@ waveforms.py - 처리 현황의 현재 영상에 그릴 실제 오디오 파형(
     av(PyAV)    - 디코딩(자식 프로세스 안). 테스트는 subprocess.Popen·child_command 를 patch 한다.
     subprocess  - 자식 프로세스 실행·종료
     numpy       - 버킷 음량 계산
-    file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, media_probe - NO_AUDIO_MESSAGE
+    file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, media_probe - LOCAL_FILE_ONLY, NO_AUDIO_MESSAGE
 """
 import asyncio
 import logging
@@ -50,7 +50,7 @@ import numpy as np
 from .diagnostics import describe
 from .errors import DomainError
 from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link, regular_media_file, safe_directory
-from .media_probe import NO_AUDIO_MESSAGE
+from .media_probe import LOCAL_FILE_ONLY, NO_AUDIO_MESSAGE
 
 RATE = 8000                   # 파형용 디코딩 샘플레이트(Hz). 모양만 그리면 되므로 낮게 둔다
 BINS = 8192                   # 영상 전체를 나누는 버킷 수
@@ -108,7 +108,7 @@ def decode_levels(path, duration):
     # ── 1. 스트리밍 디코딩하며 버킷별 제곱합·샘플 수 ──
     energy, counts = np.zeros(BINS), np.zeros(BINS)
     decoded = 0
-    with av.open(str(path), options={'protocol_whitelist': 'file'}) as container:
+    with av.open(str(path), options=LOCAL_FILE_ONLY) as container:
         if not container.streams.audio:
             raise DomainError(NO_AUDIO_MESSAGE, 422)
         stream = container.streams.audio[0]

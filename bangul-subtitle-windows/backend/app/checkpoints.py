@@ -39,13 +39,12 @@ import hashlib
 import json
 import logging
 import math
-import re
 from importlib.metadata import version
 
 from .config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
 from .errors import DomainError
 # 테스트가 backend.app.checkpoints.safe_directory·sha256_file 을 patch 하므로 모듈 이름으로 조회한다.
-from .file_safety import atomic_write_bytes, is_link, safe_directory, sha256_file
+from .file_safety import ATOMIC_TEMP_NAME, atomic_write_bytes, is_link, safe_directory, sha256_file
 from .json_text import canonical_json
 
 # ---------------------------------------------------------------------------
@@ -59,7 +58,6 @@ TIME_TOLERANCE = .001             # 시각 비교 허용 오차(초)
 RESET_PROMPT_TEMPERATURE = .5     # 이보다 높은 temperature 로 나온 창 뒤에는 prompt 를 버린다(faster-whisper 와 같은 규칙)
 # identity 에 크기·수정 시각을 넣는 모델 파일. 바뀌면 같은 모델이라도 재개하지 않는다.
 MODEL_FILES = (*REQUIRED_MODEL_FILES, *VOCABULARY_FILES)
-TEMP_FILE = re.compile(r'[a-f0-9]{32}\.tmp')   # atomic_write_bytes 가 남길 수 있는 임시 파일
 
 # 이어 할 수 없어 '처음부터' 확인이 필요한 거절의 오류 코드. 화면(queue-view.js·generation-controls.js)이 이 코드로 확인 창을 띄운다.
 RESTART_REQUIRED = 'CHECKPOINT_RESTART_REQUIRED'
@@ -238,7 +236,7 @@ class Checkpoints:
         if not folder.is_dir():
             return
         for path in folder.iterdir():
-            if path.name != AUDIO_FILE and not TEMP_FILE.fullmatch(path.name):
+            if path.name != AUDIO_FILE and not ATOMIC_TEMP_NAME.fullmatch(path.name):
                 continue
             if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
                 continue

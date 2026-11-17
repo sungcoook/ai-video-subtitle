@@ -16,12 +16,12 @@ import json
 import math
 import re
 
+from .adaptive_segmentation import TIME_EPSILON
 from .errors import DomainError
 from .subtitle_exports import timestamp
 
 MAX_SEGMENTS = 100000                   # 한 영상에서 다룰 수 있는 최대 자막 행 수
 MAX_TEXT_CHARS = 10000                  # 자막 한 행의 최대 글자 수
-TIME_EPSILON = .000001                  # 부동소수 오차를 무시하는 범위(초)
 DRAFT_ID = re.compile(r'draft:[a-f0-9]{32}')   # 화면에서 새로 만든(아직 저장 전) 자막 행 ID
 
 

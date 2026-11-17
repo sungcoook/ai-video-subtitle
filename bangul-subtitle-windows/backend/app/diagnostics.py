@@ -10,12 +10,13 @@ diagnostics.py - 실패 원인을 남기는 작은 JSONL 진단 로그.
   - 한 줄은 64KiB 이하, 파일은 4MiB 를 넘으면 회전하고 이전 파일 3개(.1 .2 .3)만 남긴다.
   - 로그 쓰기에 실패해도 본 작업은 실패시키지 않는다(경고만 남긴다).
 """
-import json
 import logging
 import threading
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .json_text import compact_json
 
 
 def exception_frames(exc, limit=8):
@@ -65,7 +66,7 @@ class ErrorLog:
         item = dict(record)
         item['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
         try:
-            line = (json.dumps(item, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+            line = (compact_json(item) + '\n').encode('utf-8')
             if len(line) > self.MAX_LINE_BYTES:
                 raise ValueError('diagnostic record exceeds size limit')
             with self.lock:

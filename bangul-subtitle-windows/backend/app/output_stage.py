@@ -32,9 +32,10 @@ OUTPUT_STAGE_LEVELS = {'subtitles': SUBTITLES_LEVEL, 'chapters': CHAPTER_LEVEL, 
 # analysis_runs·summary_runs·question_runs 의 checkpoint 기본값은 '{}' 이다.
 _CHAPTER_STARTED = """SELECT 1 FROM analysis_runs r JOIN jobs j ON j.id=r.job_id WHERE j.batch_id=?
     AND (r.state IN ('running','completed') OR (r.state='queued' AND (r.checkpoint<>'{}' OR r.progress>0))) LIMIT 1"""
-_SUMMARY_STARTED = """SELECT 1 FROM summary_runs s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=?
-    AND (s.state IN ('running','completed') OR (s.state IN ('pending','queued') AND s.checkpoint<>'{}')) LIMIT 1"""
-_QUESTION_STARTED = _SUMMARY_STARTED.replace('summary_runs', 'question_runs')
+_RUN_STARTED = """SELECT 1 FROM {table} s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=?
+    AND (s.state IN ('running','completed') OR (s.state IN ('pending','queued') AND s.checkpoint<>'{{}}')) LIMIT 1"""
+# 규칙이 같고 표 이름만 다른 두 단계(단계, 실행 표, 화면 이름). 줄이기 검사는 이 순서(문제 → 요약) 뒤에 목차를 본다.
+_RUN_STAGES = ((QUESTION_LEVEL, 'question_runs', '문제 생성'), (SUMMARY_LEVEL, 'summary_runs', '내용 요약'))
 _BATCH_JOBS = 'SELECT id FROM jobs WHERE batch_id=?'
 
 
@@ -49,12 +50,10 @@ def level_of(batch):
 
 def refuse_started(db, batch_id, current, target, tables):
     """줄이기에서 빠지는 단계를 시작한 영상이 있으면 그 단계 이름을, 없으면 None 을 돌려준다."""
-    if target < QUESTION_LEVEL <= current and 'question_runs' in tables:
-        if db.execute(_QUESTION_STARTED, (batch_id,)).fetchone():
-            return '문제 생성'
-    if target < SUMMARY_LEVEL <= current and 'summary_runs' in tables:
-        if db.execute(_SUMMARY_STARTED, (batch_id,)).fetchone():
-            return '내용 요약'
+    for level, table, label in _RUN_STAGES:
+        if target < level <= current and table in tables:
+            if db.execute(_RUN_STARTED.format(table=table), (batch_id,)).fetchone():
+                return label
     if target < CHAPTER_LEVEL <= current and 'analysis_runs' in tables:
         if db.execute(_CHAPTER_STARTED, (batch_id,)).fetchone():
             return '목차 구성'
@@ -68,7 +67,7 @@ def cancel_unstarted(db, batch_id, current, target, tables):
           reset_jobs(작업 초기화: 진행 기록이 있어도 묶음째 지우므로 모두 취소한다).
     주의: Worker 큐에 이미 들어간 실행 ID 는 execute 가 state='queued' 를 확인하므로 실행되지 않는다.
     """
-    for level, table in ((QUESTION_LEVEL, 'question_runs'), (SUMMARY_LEVEL, 'summary_runs')):
+    for level, table, _ in _RUN_STAGES:
         if target < level <= current and table in tables:
             db.execute(f"""UPDATE {table} SET state='cancelled',phase='cancelled',blocked_reason=NULL,finished=?
                 WHERE state IN ('pending','queued') AND job_id IN ({_BATCH_JOBS})""", (time.time(), batch_id))
@@ -102,13 +101,10 @@ def register_added(db, batch_id, current, target, tables, analysis_token, summar
                 previous = db.execute('SELECT id FROM analysis_requests WHERE job_id=? ORDER BY created DESC LIMIT 1',
                                       (job_id,)).fetchone()
                 register_source(db, job_id, analysis_token, parent=previous['id'] if previous else None)
-        if current < SUMMARY_LEVEL <= target and summary_token is not None and 'summary_runs' in tables:
-            busy = db.execute("SELECT 1 FROM summary_runs WHERE job_id=? AND state IN "
-                              "('pending','queued','running','completed')", (job_id,)).fetchone()
-            if not busy:
-                register(db, job_id, summary_token)
-        if current < QUESTION_LEVEL <= target and question_token is not None and 'question_runs' in tables:
-            busy = db.execute("SELECT 1 FROM question_runs WHERE job_id=? AND state IN "
-                              "('pending','queued','running','completed')", (job_id,)).fetchone()
-            if not busy:
-                register_questions(db, job_id, question_token)
+        for level, table, token, add in ((SUMMARY_LEVEL, 'summary_runs', summary_token, register),
+                                         (QUESTION_LEVEL, 'question_runs', question_token, register_questions)):
+            if current < level <= target and token is not None and table in tables:
+                busy = db.execute(f"SELECT 1 FROM {table} WHERE job_id=? AND state IN "
+                                  "('pending','queued','running','completed')", (job_id,)).fetchone()
+                if not busy:
+                    add(db, job_id, token)

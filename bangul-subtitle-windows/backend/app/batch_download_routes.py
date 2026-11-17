@@ -18,13 +18,13 @@ batch_download_routes.py - 묶음 전체 결과를 ZIP 하나로 내려받는 AP
 의존: api_models.BatchDownloadBody, batch_download.BatchDownloads(app.state.batch_downloads)
 """
 import asyncio
-from urllib.parse import quote
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 from .api_models import BatchDownloadBody
+from .download_names import attachment_header
 from .errors import DomainError
 
 # ZIP 을 읽어 보내는 조각 크기. 1MiB 는 경험적으로 정한 값이다.
@@ -101,8 +101,6 @@ def register_batch_download_routes(app, *, control, shutdown_requested):
             await body.aclose()
             manager.release(task, False)
 
-        disposition = "attachment; filename*=UTF-8''" + quote(task['filename'], safe='')
         return StreamingResponse(body, media_type='application/zip',
-                                 headers={'Content-Length': str(size),
-                                          'Content-Disposition': disposition},
+                                 headers={'Content-Length': str(size), **attachment_header(task['filename'])},
                                  background=BackgroundTask(finish))

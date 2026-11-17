@@ -20,7 +20,7 @@ summary_generation.py - 목차별 제목·구간 요약 목록을 한 번에 넣
   - 목차별 구간 요약이 비어 있으면(대체 제목만 있는 구간) 제목만 넣는다.
 
 의존:
-    analysis_model      - SUMMARY_SYSTEM_PROMPT (지문에 포함)
+    analysis_model      - SUMMARY_SAMPLING(요청과 같은 값), SUMMARY_SYSTEM_PROMPT (지문에 포함)
     analysis_schema     - snapshot_hash, validate_source
     summary_context     - prepare_chapters, chapter_digest
     json_text           - compact_json (지문)
@@ -28,7 +28,7 @@ summary_generation.py - 목차별 제목·구간 요약 목록을 한 번에 넣
 import hashlib
 import time
 
-from .analysis_model import SUMMARY_SYSTEM_PROMPT
+from .analysis_model import SUMMARY_SAMPLING as SAMPLING, SUMMARY_SYSTEM_PROMPT
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import fail
 from .json_text import compact_json
@@ -40,7 +40,6 @@ from .summary_style import SENTENCE_END, clip_sentences, tidy
 # ---------------------------------------------------------------------------
 
 PIPELINE = 'qwen35-4b-reference-cascade-v11'   # v9: 요약 문체 보정(summary_style.tidy, 2026-11-13), v10: 강사 주어 제거, v11: 300자 목표·문장 단위 자르기
-SAMPLING = dict(temperature=.2, top_p=.8, presence_penalty=.2)
 INSTRUCTION = (
     '당신은 강의·발표·회의 콘텐츠 요약 전문가입니다. 구간별 분석 결과(제목 + 요약)를 바탕으로 전체 내용을 요약하고 '
     '태그를 추출해 JSON 으로만 응답하세요.\n'

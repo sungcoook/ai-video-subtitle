@@ -10,9 +10,8 @@ subtitle_results.py - 음성 인식이 끝난 자막을 저장하기 전에 분�
 """
 import math
 
+from .adaptive_segmentation import TIME_TOLERANCE
 from .errors import DomainError
-
-TIME_TOLERANCE = .001   # 시각 비교 허용 오차(초)
 
 
 def validate_generated_segments(rows, duration):

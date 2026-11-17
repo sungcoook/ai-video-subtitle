@@ -30,12 +30,15 @@ WINDOW_EPSILON = 1e-8         # 창 경계 바로 위 시각이 부동소수 오
 # 입력 검증과 방식 선택
 # ---------------------------------------------------------------------------
 
+def is_valid_interval(seconds):
+    """시간 분할 간격(초)이 1~60 사이의 유한한 수인가(bool·None 은 아니다)."""
+    return (isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds)
+            and MIN_INTERVAL <= seconds <= MAX_INTERVAL)
+
+
 def validate_interval(seconds):
-    """시간 분할 간격(초)이 None 이거나 1~60 사이의 유한한 수인지 검사한다. 아니면 ValueError."""
-    if seconds is None:
-        return
-    if (isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds)
-            or not MIN_INTERVAL <= seconds <= MAX_INTERVAL):
+    """시간 분할 간격(초)이 None 이거나 is_valid_interval 인지 검사한다. 아니면 ValueError."""
+    if seconds is not None and not is_valid_interval(seconds):
         raise ValueError('interval_seconds must be between 1 and 60, or null')
 
 

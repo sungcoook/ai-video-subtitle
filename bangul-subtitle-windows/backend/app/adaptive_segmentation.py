@@ -28,6 +28,7 @@ import re
 from . import sentence_segmentation as language
 
 TIME_EPSILON = 1e-6           # 시각 비교 부동소수 허용 오차(초)
+TIME_TOLERANCE = .001         # 밀리초 반올림까지 허용하는 시각·길이 비교 오차(초)
 LINE_CHARS = 24               # 한 줄 글자 수 대리 지표. 48자 = 24자×2줄(SEGMENTATION_REPAIR 문서)
 
 # 예: "- 네", "— 그래요", "[웃음]" — 대화 표시·효과음 표시가 있는 자막은 이웃과 합치지 않는다

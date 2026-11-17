@@ -31,7 +31,7 @@ import secrets
 import subprocess
 import threading
 from contextlib import asynccontextmanager
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request
@@ -45,7 +45,7 @@ from .diagnostics import describe
 from .batch_download import BatchDownloads
 from .batch_download_routes import register_batch_download_routes
 from .batch_routes import register_batch_routes
-from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, Settings
+from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, ROOT, Settings
 from .dictionary_learning import DictionaryLearning
 from .errors import DomainError
 from .code_version import code_version
@@ -60,7 +60,7 @@ from .worker import Worker
 
 __all__ = ['app', 'create_app']
 
-FRONTEND = Path(__file__).resolve().parents[2] / 'frontend'
+FRONTEND = ROOT / 'frontend'
 
 # 응답마다 붙이는 Content-Security-Policy. {nonce} 자리에 요청마다 새로 만든 값이 들어간다.
 # 스크립트는 같은 출처만, 인라인 스타일은 nonce 가 맞는 것만(WaveSurfer Shadow DOM 스타일) 허용한다.

@@ -22,14 +22,13 @@ from pathlib import Path
 
 from .diagnostics import describe
 from .errors import DomainError
-from .file_safety import is_link, safe_directory
+from .file_safety import UUID_HEX_NAME, is_link, safe_directory
 
 FORBIDDEN_NAME_CHARACTERS = '<>:"/\\|?*'   # Windows 파일명에 쓸 수 없는 문자
 DELETE_CHARACTER = 127
 # W5: 예전 Windows 는 첨자 포트(COM¹)·'CON .mp4'·CONIN$/CONOUT$ 도 장치로 해석한다.
 # 다운로드 이름 보정용 file_safety.WINDOWS_RESERVED_NAME 보다 넓게 거부한다.
 UPLOAD_RESERVED_NAME = re.compile(r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)', re.I)
-UPLOAD_FOLDER_NAME = re.compile(r'[a-f0-9]{32}')   # 묶음·영상 폴더 이름(uuid4().hex)
 NTFS_NAME_MAX_UTF16_BYTES = 510   # NTFS 이름 한도 255 UTF-16 단위
 POSIX_NAME_MAX_BYTES = 255        # Linux 파일시스템 이름 한도 255바이트
 
@@ -66,11 +65,11 @@ def remove_orphan_uploads(root, known_job_ids):
     if not root.is_dir():
         return 0
     for batch in root.iterdir():
-        if not UPLOAD_FOLDER_NAME.fullmatch(batch.name) or is_link(batch) or not batch.is_dir():
+        if not UUID_HEX_NAME.fullmatch(batch.name) or is_link(batch) or not batch.is_dir():
             continue
         try:
             for folder in batch.iterdir():
-                if (folder.name in known_job_ids or not UPLOAD_FOLDER_NAME.fullmatch(folder.name)
+                if (folder.name in known_job_ids or not UUID_HEX_NAME.fullmatch(folder.name)
                         or is_link(folder) or not folder.is_dir()):
                     continue
                 files = list(folder.iterdir())

@@ -23,13 +23,13 @@ video_routes.py - 영상 한 개의 검토 화면이 쓰는 API (파형·원본 
       file_safety·subtitle_reflow_preview(지연 import), korean_review, dictionary_learning
 """
 from pathlib import Path
-from urllib.parse import quote
 
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
 
 from .api_models import (ClipRetryBody, DictionaryCandidatesBody, DictionaryRegisterBody,
                          ReflowBody, RenderBody, ReviewBody, SaveBody)
+from .download_names import attachment_header
 from .errors import DomainError
 from .history import ensure_job_visible
 from .media_probe import MIME_BY_SUFFIX as VIDEO_MIME_TYPES
@@ -146,9 +146,7 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
             raise DomainError('완료된 결과가 없습니다.', 409)
         content = export_text(result['segments'], format, encoding)
         filename = app.state.store.download_name(job_id, format)
-        return Response(content, media_type=_subtitle_mime(format, encoding),
-                        headers={'Content-Disposition': "attachment; filename*=UTF-8''"
-                                 + quote(filename, safe='')})
+        return Response(content, media_type=_subtitle_mime(format, encoding), headers=attachment_header(filename))
 
     # -----------------------------------------------------------------------
     # 용어 사전 학습

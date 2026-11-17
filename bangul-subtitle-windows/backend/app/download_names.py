@@ -18,14 +18,14 @@ download_names.py - DB에 저장된 작업 정보로 내려받기 파일명을 �
 
 의존: file_safety.WINDOWS_RESERVED_NAME
 """
-import math
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
+from urllib.parse import quote
 
 from .file_safety import WINDOWS_RESERVED_NAME
-from .segmentation import MAX_INTERVAL, MIN_INTERVAL
+from .segmentation import is_valid_interval
 from .subtitle_exports import EXPORT_FORMATS
 
 KST = timezone(timedelta(hours=9))
@@ -41,7 +41,11 @@ FALLBACK_STEM = '영상'
 # 화면 표시는 Large 지만 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다.
 MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo'}
 SEGMENTATION_LABELS = {'auto': '자동', 'adaptive': '가독성최적화-실험'}
-INTERVAL_RANGE_SECONDS = (MIN_INTERVAL, MAX_INTERVAL)  # 고정 간격 분할로 인정하는 범위(초)
+
+
+def attachment_header(filename):
+    """이 이름으로 내려받게 하는 응답 헤더(한글 이름은 RFC 5987 방식으로 싣는다)."""
+    return {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(filename, safe='')}
 
 
 def download_filename(job, extension, number=1):
@@ -105,8 +109,6 @@ def _run_label(job):
 def _split_label(job):
     """고정 간격(초)이 유효하면 '5초' 같은 값, 아니면 분할 방식 이름."""
     seconds = job.get('interval_seconds')
-    low, high = INTERVAL_RANGE_SECONDS
-    if (isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
-            and math.isfinite(seconds) and low <= seconds <= high):
+    if is_valid_interval(seconds):
         return f'{seconds:g}초'
     return SEGMENTATION_LABELS.get(job.get('segmentation_mode') or 'auto', '분할미상')

@@ -17,7 +17,6 @@ analysis_routes.py - 영상 한 개의 목차·전체 요약 API.
 
 의존: analysis_status.current, analysis_exports, analysis_compat.saved_km101, analysis_topics.fingerprint
 """
-from urllib.parse import quote
 
 from fastapi.responses import Response
 
@@ -25,6 +24,7 @@ from .analysis_compat import saved_km101
 from .analysis_exports import export_files, result_table, safe_stem, single_zip
 from .analysis_overview import save as save_overview
 from .api_models import OverviewBody
+from .download_names import attachment_header
 from .analysis_status import current
 from .analysis_topics import fingerprint
 from .errors import DomainError
@@ -107,9 +107,7 @@ def register_analysis_routes(app):
             suffix, mime = DOWNLOAD_FORMATS[format]
             filename = stem + suffix
             content = export_files(result, compat)[filename]
-        return Response(content, media_type=mime,
-                        headers={'Content-Disposition': "attachment; filename*=UTF-8''"
-                                 + quote(filename, safe='')})
+        return Response(content, media_type=mime, headers=attachment_header(filename))
 
     @app.put('/api/videos/{job_id}/overview')
     def overview_save(job_id: str, body: OverviewBody):

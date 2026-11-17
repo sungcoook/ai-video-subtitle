@@ -45,6 +45,7 @@ import random
 import re
 import time
 
+from .analysis_exports import clock
 from .analysis_schema import snapshot_hash, validate_source
 from .analysis_validation import fail
 from .errors import DomainError
@@ -124,14 +125,6 @@ def fingerprint(model):
                                         getattr(model, 'question_lora_sha', None)]).encode()).hexdigest()
 
 
-def aihub_clock(ms):
-    """정수 ms → AIHub 시각 'HH:MM:SS.mmm'(예: 00:01:07.220)."""
-    seconds, millis = divmod(int(ms), 1000)
-    minutes, seconds = divmod(seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    return f'{hours:02}:{minutes:02}:{seconds:02}.{millis:03}'
-
-
 def chapter_lines(source, chapter):
     """목차가 소유한 자막 중 글자가 있는 줄을 시간 순서로 돌려준다."""
     owned = set(chapter['owned_segment_ids'])
@@ -147,7 +140,7 @@ def to_aihub(item, level, lines, reasons=()):
     choices = {f'answer_{index}': text for index, text in enumerate(item['choices'], 1)}
     choices.update({f'answer_{index}': '' for index in range(len(choices) + 1, CHOICES + 1)})   # AIHub 처럼 빈 보기는 ''
     return dict(question_script=' '.join(row.text.strip() for row in evidence), image_description='',
-                audio_start_time=aihub_clock(evidence[0].start_ms), audio_end_time=aihub_clock(evidence[-1].end_ms),
+                audio_start_time=clock(evidence[0].start_ms), audio_end_time=clock(evidence[-1].end_ms),
                 question=item['question'], **choices, answer=[item['answer']],
                 fib_info='true' if item['kind'] == 'incorrect' else 'false',
                 answer_level=len(item['choices']) - 1,   # AIHub: 보기 수에 따른 난이도(2지=1 … 5지=4)

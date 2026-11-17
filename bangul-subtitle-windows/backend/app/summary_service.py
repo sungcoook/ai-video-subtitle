@@ -341,7 +341,7 @@ class Summaries(RunService):
     # 상태 기록
     # ---------------------------------------------------------------------------
 
-    def update(self, run_id, **values):
+    def _update(self, run_id, **values):
         """실행 중(running)인 행의 열만 바꾼다. 이미 취소된 행은 덮어쓰지 않는다."""
         with self.store.connection() as db:
             columns = ','.join(f'{key}=?' for key in values)
@@ -362,13 +362,6 @@ class Summaries(RunService):
                        (f'{self.LABEL} 상태를 저장하지 못했습니다. 다시 시도해주세요.', time.time(), run_id))
         with self.lock:
             self.notified.discard(run_id)
-
-    def _interrupted(self, run_id):
-        """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 이어 함), 아니면 cancelled."""
-        if self._resumable(run_id):
-            self.update(run_id, state='queued', phase='waiting_worker')
-        else:
-            self.update(run_id, state='cancelled', phase='cancelled', finished=time.time())
 
     # ---------------------------------------------------------------------------
     # 실행 (Worker 스레드에서만 호출)
@@ -393,23 +386,19 @@ class Summaries(RunService):
             self.active = run_id
             event = self.events.setdefault(run_id, threading.Event())
 
-        def check():
-            """긴 계산 사이사이에 불러 취소·서버 종료를 확인한다."""
-            if self._halted(event):
-                raise InterruptedError()
-
+        check = self._checker(event)
         current_phase = 'loading'
         current_progress = {}
 
         def set_phase(value):
             nonlocal current_phase
             current_phase = value
-            self.update(run_id, phase=value)
+            self._update(run_id, phase=value)
 
         def set_progress(value):
             nonlocal current_progress
             current_progress = value
-            self.update(run_id, progress=json.dumps(value, ensure_ascii=False))
+            self._update(run_id, progress=json.dumps(value, ensure_ascii=False))
 
         def write_diagnostic(details):
             """실행 식별 정보 + 마지막 진행 위치 + details 를 진단 로그에 남긴다."""
@@ -437,7 +426,7 @@ class Summaries(RunService):
             # ── 3. 생성 ──
             before = dict(getattr(self.model, 'metrics', {}))
             payload = self.GENERATE(source, self.model, check, checkpoint=json.loads(run['checkpoint']),
-                save=lambda value: self.update(run_id, checkpoint=json.dumps(value, ensure_ascii=False)),
+                save=lambda value: self._update(run_id, checkpoint=json.dumps(value, ensure_ascii=False)),
                 phase=set_phase, chapters=chapters, progress=set_progress)
             check()
             metrics = metric_delta(self.model, before)
@@ -448,16 +437,16 @@ class Summaries(RunService):
             # ── 4. 저장 ──
             set_phase('saving')
             try:
-                self.update(run_id, state='completed', phase='completed',
+                self._update(run_id, state='completed', phase='completed',
                             result=json.dumps(result, ensure_ascii=False),
                             error=None, error_code=None, finished=time.time())
             except Exception as exc:
                 self.storage_failed(run_id, cause=exc)
         except InterruptedError:
-            self._interrupted(run_id)
+            self._interrupted(run_id, finished=time.time())
         except Exception as exc:
             if self._halted(event):
-                self._interrupted(run_id)
+                self._interrupted(run_id, finished=time.time())
             else:
                 self._record_failure(run_id, exc, current_phase, write_diagnostic)
         finally:
@@ -476,5 +465,5 @@ class Summaries(RunService):
             message = str(exc)
         else:
             message = f'{self.LABEL}을 작성하지 못했습니다. 다시 시도해주세요.'
-        self.update(run_id, state='failed', phase='failed', finished=time.time(),
+        self._update(run_id, state='failed', phase='failed', finished=time.time(),
                     error=message, error_code=code)

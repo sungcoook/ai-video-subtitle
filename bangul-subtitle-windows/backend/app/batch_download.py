@@ -27,7 +27,6 @@ batch_download.py - 묶음의 저장본 자막·MP4·목차를 ZIP 하나로 만
 import json
 import logging
 import queue
-import re
 import shutil
 import threading
 import time
@@ -39,10 +38,10 @@ from .diagnostics import describe
 from .batch_export_plan import build_plan
 from .download_names import download_filename
 from .errors import DomainError
-from .file_safety import MIB
+from .file_safety import MIB, UUID_HEX_NAME
 from .history import ensure_batch_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
-from .states import RESETTING_BATCH_STATES
+from .states import RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES
 from .subtitle_exports import EXPORT_FORMATS, export_text
 
 FORMATS = (*EXPORT_FORMATS, 'mp4', 'analysis')
@@ -50,7 +49,6 @@ TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')   # 생성 
 REASONS = {'waiting': '추론 시작 전', 'queued': '추론 대기 중',
            'processing': '추론 처리 중', 'failed': '추론 실패'}
 
-OWNED_FOLDER_NAME = re.compile(r'[a-f0-9]{32}')   # uuid4().hex 로 만든 작업 폴더 이름
 OWNED_MARKER = '.batch-export'                     # 이 관리자가 만든 폴더라는 표시 파일
 # ZIP 크기 추정 여유. 항목마다 헤더 몫 1KiB, 압축이 오히려 늘어날 경우 대비 1%.
 # 경험적으로 정한 값(검증: tests/test_file_contracts.py).
@@ -309,8 +307,8 @@ class BatchDownloads:
         """
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            old = db.execute('''SELECT * FROM renders WHERE job_id=? AND revision=?
-                AND state IN ('queued','rendering','completed') ORDER BY created DESC''',
+            old = db.execute(f'''SELECT * FROM renders WHERE job_id=? AND revision=?
+                AND state IN {REUSABLE_RENDER_STATES} ORDER BY created DESC''',
                 (file['id'], file['revision'])).fetchall()
             existing = next((dict(render) for render in old if _reusable(render)), None)
             if existing:
@@ -540,7 +538,7 @@ class BatchDownloads:
         UUID 이름이고 .batch-export 표시 파일이 있는 폴더만 지운다. 렌더 결과(outputs/<렌더 ID>)는 건드리지 않는다.
         """
         for folder in self.root.iterdir():
-            if OWNED_FOLDER_NAME.fullmatch(folder.name) and (folder / OWNED_MARKER).is_file():
+            if UUID_HEX_NAME.fullmatch(folder.name) and (folder / OWNED_MARKER).is_file():
                 try:
                     self._delete_folder(folder)
                 except Exception as exc:
@@ -550,7 +548,7 @@ class BatchDownloads:
     def _delete_folder(self, folder):
         """batch_downloads 바로 아래의 UUID 폴더일 때만 재귀 삭제한다. 링크로 밖을 가리키면 ValueError."""
         folder = folder.resolve()
-        if folder.parent != self.root.resolve() or not OWNED_FOLDER_NAME.fullmatch(folder.name):
+        if folder.parent != self.root.resolve() or not UUID_HEX_NAME.fullmatch(folder.name):
             raise ValueError('invalid owned export folder')
         if folder.exists():
             shutil.rmtree(folder)

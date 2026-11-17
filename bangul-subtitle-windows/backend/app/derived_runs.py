@@ -65,6 +65,7 @@ class RunService:
     하위 클래스가 정하는 것:
         RUN_TABLE - 실행 행 표 이름('analysis_runs' / 'summary_runs')
         _submit(run_id) - 실행 ID 를 Worker 큐에 넣는다
+        _update(run_id, **열) - 실행 중(running)인 행의 열만 바꾼다
     하위 클래스 __init__ 이 준비해야 하는 속성: store, worker, model. 그 뒤 _init_runs() 를 부른다.
 
     Attributes:
@@ -145,6 +146,13 @@ class RunService:
             return None
         return dict(row)
 
+    def _checker(self, event):
+        """긴 계산 사이사이에 불러 취소·서버 종료를 확인하는 함수를 돌려준다(끊겼으면 InterruptedError)."""
+        def check():
+            if self._halted(event):
+                raise InterruptedError()
+        return check
+
     def _halted(self, event):
         """취소·일시중지(event)나 서버 종료가 요청됐는가. 실행 중 예외가 '끊김'인지 '실패'인지 가른다."""
         return event.is_set() or self.stopping.is_set() or self.worker.stop_event.is_set()
@@ -152,6 +160,14 @@ class RunService:
     def _resumable(self, run_id):
         """끊긴 실행을 queued 로 되돌려야 하는가(일시중지·서버 종료). 아니면 사용자 취소다."""
         return run_id in self.paused or self.stopping.is_set() or self.worker.stop_event.is_set()
+
+    def _interrupted(self, run_id, **cancelled):
+        """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 이어 함), 사용자 취소면
+        cancelled 로 닫는다. cancelled - 취소로 닫을 때만 더 적는 열(요약의 finished)."""
+        if self._resumable(run_id):
+            self._update(run_id, state='queued', phase='waiting_worker', error=None)
+        else:
+            self._update(run_id, state='cancelled', phase='cancelled', error=None, **cancelled)
 
     def _release(self, run_id, job_id):
         """실행이 끝났을 때(성공·실패·끊김 모두) 메모리 상태를 치우고 열린 단계 시간을 닫는다."""

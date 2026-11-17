@@ -262,11 +262,7 @@ class Analyses(RunService):
             self.active = run_id
             event = self.events.setdefault(run_id, threading.Event())
 
-        def check():
-            """긴 계산 사이사이에 불러 취소·서버 종료를 확인한다."""
-            if self._halted(event):
-                raise InterruptedError()
-
+        check = self._checker(event)
         try:
             source = self._validated_source(request, run)
             result = self._generate_result(run_id, run, source, check)
@@ -286,14 +282,6 @@ class Analyses(RunService):
                              error_code=getattr(exc, 'code', 'ANALYSIS_FAILED'))
         finally:
             self._release(run_id, run['job_id'])
-
-    def _interrupted(self, run_id):
-        """취소·일시중지·서버 종료로 멈췄을 때: 일시중지·종료면 queued 로 되돌리고(다음에 체크포인트부터 이어 함),
-        사용자 취소면 cancelled."""
-        if self._resumable(run_id):
-            self._update(run_id, state='queued', phase='waiting_worker', error=None)
-        else:
-            self._update(run_id, state='cancelled', phase='cancelled', error=None)
 
     def _validated_source(self, request, run):
         """요청에 고정해 둔 입력이 손상·변경되지 않았는지 확인한다."""
