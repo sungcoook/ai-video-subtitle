@@ -103,8 +103,7 @@ class ShutdownTests(unittest.TestCase):
                             time.sleep(.1)
                     else:
                         self.fail('Server startup timed out')
-                    batch_id = batch['id'] if isinstance(batch, dict) else batch
-                    with opener.open(base + f'/api/batches/{batch_id}/events', timeout=10) as stream:
+                    with opener.open(base + f'/api/batches/{batch}/events', timeout=10) as stream:
                         self.assertTrue(stream.readline().startswith(b'data: '))
                         request = urllib.request.Request(base + '/api/server/shutdown', method='POST',
                                                          headers={'X-Workspace-Token': config['token']})

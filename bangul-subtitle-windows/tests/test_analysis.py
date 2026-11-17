@@ -61,13 +61,9 @@ class Model(PipelineModel):
 
     def __init__(self, settings):
         super().__init__()
-        self.closed = False
 
     def readiness(self):
         return dict(available=True, reason=None)
-
-    def close(self):
-        self.closed = True
 
 
 class AnalysisTests(unittest.TestCase):

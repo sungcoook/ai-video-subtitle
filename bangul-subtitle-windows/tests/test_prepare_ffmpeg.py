@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shutil
-import sys
 import tarfile
 import tempfile
 import unittest
@@ -17,12 +16,11 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+import prepare_ffmpeg
+from backend.app import config
+from backend.app.worker import render_environment
 
-import prepare_ffmpeg  # noqa: E402
-from backend.app import config  # noqa: E402
-from backend.app.worker import render_environment  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def digest(path):

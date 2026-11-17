@@ -760,7 +760,7 @@ class ReflowHelperTests(unittest.TestCase):
         self.assertEqual([a['text'] for a in atoms], ['가나', ' 다라', ' 마'])
         self.assertEqual((atoms[0]['start'], atoms[-1]['end'], atoms[0]['source']), (0, 3, 7))
         self.assertEqual([(a['lo'], a['hi']) for a in atoms], [(0, 2), (2, 5), (5, 7)])
-        whole = [dict(start=0, end=3, text=t, source=0, lo=0, hi=len(t)) for t in ('가 나',)]
+        whole = [dict(start=0, end=3, text='가 나', source=0, lo=0, hi=3)]
         for name, words in {
             'nan': [w('가', math.nan, 1), w(' 나', 1, 2)],
             'inf': [w('가', 0, math.inf), w(' 나', 1, 2)],
@@ -1081,7 +1081,6 @@ class PreviewStore(FakeStore):
                 db.execute("INSERT INTO recognition_originals VALUES ('job', ?)", (json.dumps(original),))
 
     def preview(self, job_id, revision, changes, segments=None):
-        self.args = (job_id, revision, changes, segments)
         return [dict(r) for r in self.rows]
 
 

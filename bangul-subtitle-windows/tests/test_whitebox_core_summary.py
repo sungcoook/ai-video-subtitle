@@ -22,16 +22,6 @@ from test_analysis_topics import source
 from test_summary import Model, PipelineModel
 
 
-def counting(model, limit=10, huge=10 ** 9, when=None):
-    """Prompt-token double: small counts until `when(value)` or call number `limit`."""
-    calls = []
-    def count(value):
-        calls.append(value)
-        return huge if (when(value) if when else len(calls) > limit) else 10
-    model.summary_prompt_tokens = count
-    return calls
-
-
 class SummaryGenerationBasisTests(unittest.TestCase):
     def setUp(self):
         self.source = source(['장비를 점검합니다.', '도구를 정리합니다.'])
@@ -43,7 +33,7 @@ class SummaryGenerationBasisTests(unittest.TestCase):
 
     def test_input_cannot_fit(self):
         model = PipelineModel()
-        counting(model, limit=0)
+        model.summary_prompt_tokens = lambda _prompt: 10 ** 9
         self.assertCode('SUMMARY_INPUT_TOO_LONG', lambda: generate(self.source, model, lambda: None))
 
     def test_model_error_is_propagated_with_its_code(self):

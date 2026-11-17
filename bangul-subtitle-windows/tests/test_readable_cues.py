@@ -54,8 +54,8 @@ def timed(text):
     return dict(start=0, end=cursor, text=text, words=words)
 
 
-def joined_text(rows, key='text'):
-    return ''.join(row[key] for row in rows)
+def joined_text(rows):
+    return ''.join(row['text'] for row in rows)
 
 
 class ReflowTests(unittest.TestCase):

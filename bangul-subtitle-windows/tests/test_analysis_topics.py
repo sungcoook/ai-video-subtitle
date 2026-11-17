@@ -70,7 +70,6 @@ class Embedding:
         self.vectors = vectors
         self.calls = 0
         self.metrics = {}
-        self.closed = False
 
     def encode(self, texts, check):
         self.calls += 1
@@ -81,7 +80,7 @@ class Embedding:
         return [[1., 0.] for _ in texts]
 
     def close(self):
-        self.closed = True
+        pass
 
 
 # 합성 자막은 몇 십 초뿐이라 reference 의 분 단위 간격·길이 제한을 끈다.
@@ -97,12 +96,12 @@ class Model:
     """목차 텍스트 모델(Qwen) 대역.
 
     split=True 면 압축 텍스트 줄마다 anchor 를 인용해 자막마다 목차가 생긴다. 아니면 첫 줄만(목차 하나).
-    invalid 가 참이면 제목에 원문에 없는 한자를 섞는다. merge·compact·budget 은 예전 호출자와의 호환을 위해 받기만 한다.
+    invalid 가 참이면 제목에 원문에 없는 한자를 섞는다.
     """
 
     spec = DEFAULT_SPEC
 
-    def __init__(self, budget=2800, split=False, merge=True, compact=False):
+    def __init__(self, budget=2800, split=False):
         self.spec = replace(DEFAULT_SPEC, source_token_budget=budget)
         self.fingerprint = self.spec.fingerprint(2)
         self.calls = []

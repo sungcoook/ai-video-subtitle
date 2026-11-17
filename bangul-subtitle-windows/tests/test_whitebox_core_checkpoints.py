@@ -117,8 +117,7 @@ class CheckpointReadWriteTests(StoreFixture):
                         dict(identity={'job_id': 'other'}), dict(raw={}), dict(prompt={}), dict(prompt=[1, 'x']),
                         dict(prompt=[True]), dict(original_boundary=float('inf')), dict(original_boundary=-1),
                         dict(original_boundary='x')):
-            self.assertCorrupt(valid_payload(**changes) if 'inf' not in repr(changes)
-                               else json.dumps(valid_payload(**changes)))
+            self.assertCorrupt(valid_payload(**changes))
 
     def test_chunk_conditions(self):
         for chunks in ([dict(start=0.0, end=1)], [dict(start=0, end=1.0)], [dict(start=2, end=2)],
@@ -136,7 +135,7 @@ class CheckpointReadWriteTests(StoreFixture):
                     [dict(start=0, end=2, text='a'), dict(start=1, end=3, text='b')],
                     [dict(start=1, end=1, text='a')], [dict(start='0', end=1, text='a')], ['x']):
             self.assertCorrupt(valid_payload(raw=raw))
-        self.assertCorrupt(json.dumps(valid_payload(raw=[dict(start=float('nan'), end=1, text='a')])))
+        self.assertCorrupt(valid_payload(raw=[dict(start=float('nan'), end=1, text='a')]))
 
     def test_non_string_raw_text_is_corruption_not_server_error(self):
         # Regression D-CK1: AttributeError from .strip() escaped as a 500.
@@ -424,7 +423,6 @@ class ClipRetryBasisTests(unittest.TestCase):
         self.assertEqual(len(self.service.items), 10)
         for rid in list(self.service.items)[:2]:
             self.service.items[rid]['created'] = 0
-        self.service.items[list(self.service.items)[-1]]['status'] = 'completed'
         for rid, item in self.service.items.items():
             item['status'] = 'completed'
         before = set(self.service.items)

@@ -7,9 +7,9 @@ test_questions.py - 목차별 문제 생성(question_generation·question_servic
   2. 형식이 틀린 응답은 그 목차만 1회 다시 요청하고, 그래도 틀리면 그 목차는 빈 목록·실패 코드로 남는다.
      모든 목차가 실패하면 QUESTION_ALL_FAILED 다.
   3. 체크포인트에 끝난 목차가 있으면 그 목차는 다시 요청하지 않는다. 입력 해시가 다르면 처음부터 만든다.
-  5. 내용 검증: 보기를 고정 시드로 섞고(번호를 가리키는 글이 있으면 안 섞음), 앞머리 금지어를 떼고, 중복·근거 불일치·
+  4. 내용 검증: 보기를 고정 시드로 섞고(번호를 가리키는 글이 있으면 안 섞음), 앞머리 금지어를 떼고, 중복·근거 불일치·
      다시 풀기 불일치를 verification='review'와 사유 코드로 표시한다. 걸린 문항은 지우지 않고 목차는 1회만 다시 만든다.
-  4. 생성 범위 '문제 생성'(make_questions) 묶음은 STT 뒤 문제 요청이 등록되고, km101 timeline_text[i].question_answer
+  5. 생성 범위 '문제 생성'(make_questions) 묶음은 STT 뒤 문제 요청이 등록되고, km101 timeline_text[i].question_answer
      가 상·중·하 3문항이다. 그보다 낮은 범위는 문제 요청이 없고 question_answer 가 빈 목록이다.
 왜: 문항 JSON 은 나중에 AIHub 데이터와 비교하거나 LoRA 학습에 그대로 쓰므로 형식이 바뀌면 안 된다.
 """

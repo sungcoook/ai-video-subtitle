@@ -76,7 +76,7 @@ def traced(model, trace):
     return generate
 
 
-def run(profile=DEFAULT_SPEC.spec_id, seconds=600, output=None):
+def run(profile=DEFAULT_SPEC.spec_id, seconds=600):
     with tempfile.TemporaryDirectory() as folder:
         settings = Settings(root=Path(folder))
         started = time.perf_counter()
@@ -124,10 +124,9 @@ def run(profile=DEFAULT_SPEC.spec_id, seconds=600, output=None):
                       'execution': dict(client.app.state.analyses.model.metrics),
                       'status': status['status'], 'error': status['error'], 'result': status['result']}
             if profile == DEFAULT_SPEC.spec_id:
-                default_output = ROOT / '.state/analysis-smoke.json'
+                output = ROOT / '.state/analysis-smoke.json'
             else:
-                default_output = ROOT / f'.state/analysis-smoke-{profile}.json'
-            output = output or default_output
+                output = ROOT / f'.state/analysis-smoke-{profile}.json'
             output.parent.mkdir(exist_ok=True)
             output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
             print(json.dumps({'status': status['status'], 'seconds': report['elapsed_seconds'],

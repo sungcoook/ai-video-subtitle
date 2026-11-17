@@ -38,10 +38,10 @@ class StoreBase(unittest.TestCase):
             self.store.start(bid, 'turbo', **options)
         return bid
 
-    def completed(self, jid='job', interval=1, segments=None):
-        bid = self.batch(jid, interval_seconds=interval) if interval else self.batch(jid)
+    def completed(self, jid='job'):
+        bid = self.batch(jid, interval_seconds=1)
         self.assertTrue(self.store.claim_job(jid))
-        self.store.complete(jid, segments or [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
+        self.store.complete(jid, [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
         self.store.finish_batch(bid)
         return bid
 
@@ -471,7 +471,7 @@ class CompleteTests(StoreBase):
             self.assertEqual(self.store.result('a')['segmentation_report']['status'], 'unavailable')
 
     def test_time_mode_and_legacy_rows_without_recognition_original(self):
-        self.completed(interval=1)
+        self.completed()
         result = self.store.result('job')
         self.assertNotIn('segmentation_report', result)
         with self.store.connection() as db:

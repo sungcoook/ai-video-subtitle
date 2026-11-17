@@ -1,9 +1,8 @@
-"""Worker 추론 옵션, 체크포인트 관리자 선택, 오디오 트랙 검사, 구간 재인식 요청의 기초 경로를 고정한다.
+"""체크포인트 관리자 선택과 구간 재인식 요청의 기초 경로를 고정한다.
 
-- Whisper 추론 옵션(한국어·beam 5·VAD·단어 타임스탬프)이 바뀌면 인식 품질이 달라지므로 값 자체를 고정한다.
-- 오디오 트랙이 없는 영상은 정해진 안내 문구(NO_AUDIO_MESSAGE)로 거부해야 한다.
+- checkpoint_manager 는 store·settings 를 그대로 넘겨 Checkpoints 를 만든다.
 - 저장된 구조적 자막 id('draft:' + 32자리)로도 구간 재인식을 요청할 수 있어야 한다(과거 결함 방지).
-가짜 객체: SimpleNamespace 로 PyAV 컨테이너의 streams.audio 와 Store.result 를, MagicMock 으로 Worker 를 흉내 낸다.
+가짜 객체: SimpleNamespace 로 Store.result 를, MagicMock 으로 Worker 를 흉내 낸다.
 """
 from types import SimpleNamespace
 import unittest

@@ -10,23 +10,19 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-from backend.app import compute_device  # noqa: E402
-from backend.app.analysis_embedding import HarrierEmbedding  # noqa: E402
-from backend.app.analysis_model import LlamaTextModel  # noqa: E402
-from backend.app.analysis_model_spec import DEFAULT_SPEC  # noqa: E402
-from backend.app.config import Settings  # noqa: E402
-from backend.app.errors import DomainError  # noqa: E402
-from backend.app.store import Store  # noqa: E402
-from backend.app.worker import Worker  # noqa: E402
+from backend.app import compute_device
+from backend.app.analysis_embedding import HarrierEmbedding
+from backend.app.analysis_model import LlamaTextModel
+from backend.app.analysis_model_spec import DEFAULT_SPEC
+from backend.app.config import Settings
+from backend.app.errors import DomainError
+from backend.app.store import Store
+from backend.app.worker import Worker
 
 GPU = {'name': 'NVIDIA GeForce RTX 5070', 'total_mib': 12227, 'free_mib': 11000, 'driver': '591.44'}
 

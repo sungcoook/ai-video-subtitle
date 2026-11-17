@@ -3,9 +3,8 @@ test_analysis_chapters_only.py - 목차 결과는 목차·제목·소제목·구
 
 무엇을 고정하나:
   1. analyze 는 PLAN·LABEL 요청만 보내고(전체 요약 단계 없음) 결과에는 summary·tags·keywords 가 없다.
-  2. 완료 체크포인트에서는 임베딩도 모델 start 도 필요 없다.
-  3. km101 투영은 reference 결과 파일과 같은 키·순서를 가지며, 요약이 아직 없으면 summary_all_text 는 ''·tag_all_text 는 [] 다.
-  4. 내보내기 파일 4개 중 TXT 에는 소제목·구간 요약이 들어가고, native JSON 에는 전체 요약·키워드가 없다.
+  2. km101 투영은 reference 결과 파일과 같은 키·순서를 가지며, 요약이 아직 없으면 summary_all_text 는 ''·tag_all_text 는 [] 다.
+  3. 내보내기 파일 5개 중 TXT 에는 소제목·구간 요약이 들어가고, native JSON 에는 전체 요약·키워드가 없다.
 """
 import unittest
 
@@ -26,10 +25,9 @@ class ChaptersOnlyTests(unittest.TestCase):
     def result(self):
         """목차 둘로 나뉘는 합성 영상의 조립된 결과를 만든다."""
         sample = source(['전원 차단 확인 전에는 손을 넣으면 안 됩니다.', '작업 뒤 도구를 정리합니다.'])
-        model = Model(split=True)
         run = dict(id='run', analysis_revision=1, request_id='req', pipeline=PIPELINE_V2)
-        value = assemble(sample, analyze(sample, model, lambda: None), run, {}, {})
-        return sample, model, value
+        value = assemble(sample, analyze(sample, Model(split=True), lambda: None), run, {}, {})
+        return sample, value
 
     def test_only_plan_and_label_requests_even_when_source_contains_negative_conditions(self):
         """부정 조건이 있는 자막이라도 PLAN 한 번 + LABEL 한 번뿐이고 전체 요약 단계는 없다."""
@@ -46,7 +44,7 @@ class ChaptersOnlyTests(unittest.TestCase):
 
     def test_km101_projection_matches_reference_file_shape(self):
         """km101 투영은 reference km101.json 과 키·순서가 같고, 요약이 없으면 빈 값이며, 있으면 요약·태그가 채워진다."""
-        sample, _, result = self.result()
+        sample, result = self.result()
         validate_result(result, sample)
         self.assertEqual(result['schema_version'], 5)
         projected = km101(result, sample)
@@ -72,7 +70,7 @@ class ChaptersOnlyTests(unittest.TestCase):
 
     def test_exports_carry_chapter_labels_but_no_whole_summary(self):
         """내보내기 파일 5개: TXT 에는 소제목·구간 요약, native JSON 에는 전체 요약·키워드 없음, km101 은 BOM·들여쓰기 4."""
-        sample, _, result = self.result()
+        sample, result = self.result()
         files = export_files(result, km101(result, sample))
         self.assertEqual(len(files), 5)
         text = next(data for name, data in files.items() if name.endswith('.목차.txt')).decode('utf-8-sig')

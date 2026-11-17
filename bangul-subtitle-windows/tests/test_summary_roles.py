@@ -4,12 +4,11 @@ test_summary_roles.py - 요약 모델의 역할·소유권, 설정 변경(업그
 무엇을 고정하나(역할, SummaryRoleTests):
   1. 목차 모델 close 가 실패하면 새 모델을 띄우지 않고(worker.fault), 큐의 작업 계산은 0 으로 맞는다.
   2. 앱 기본값은 제목·요약이 고정된 모델 객체 하나를 공유하며, 앱 시작만으로 모델 프로세스를 띄우지 않는다.
-  3. 예전 환경 변수(SUBTITLE_ANALYSIS_MODEL·SUBTITLE_SUMMARY_MODEL)는 같은 파일을 가리킬 때만 받아들인다.
-  4. Linux 에서는 llama-server 실행 파일과 같은 Qwen3.5-4B 파일 이름을 쓴다.
+  3. Linux 에서는 llama-server 실행 파일과 같은 Qwen3.5-4B 파일 이름을 쓴다.
 무엇을 고정하나(업그레이드, SummaryUpgradeTests):
-  5. 옛 설정의 pending 요청은 한 번에 cancelled + 새 pending 으로 바뀌며, 고정 입력·이력·옛 체크포인트를 보존한다.
-  6. 옛 설정의 완료 결과는 지우지 않고 stale 로 보인다. 옛 실패도 지우거나 자동 재생성하지 않는다.
-  7. 종료 시 쉬고 있는 요약 모델을 닫는다.
+  4. 옛 설정의 pending 요청은 한 번에 cancelled + 새 pending 으로 바뀌며, 고정 입력·이력·옛 체크포인트를 보존한다.
+  5. 옛 설정의 완료 결과는 지우지 않고 stale 로 보인다. 옛 실패도 지우거나 자동 재생성하지 않는다.
+  6. 종료 시 쉬고 있는 요약 모델을 닫는다.
 왜: 모델은 수 GB 라 두 개를 동시에 띄우면 메모리가 모자란다. 배포로 설정이 바뀌어도 사용자 기록이 사라지면 안 된다.
 
 가짜 객체:
@@ -64,7 +63,7 @@ class SummaryRoleTests(unittest.TestCase):
                 self.assertIsNone(summaries.process)
                 self.assertEqual((summaries.spec.top_k, summaries.spec.presence_penalty), (20, .2))
 
-    def test_linux_runtime_and_korean_summary_paths(self):
+    def test_linux_runtime_paths(self):
         """os.name 이 posix 면 실행 파일은 llama-server, 모델 파일은 Qwen3.5-4B-Q4_K_M.gguf 다."""
         posix = SimpleNamespace(name='posix', getenv=lambda key, default=None: default)
         with patch('backend.app.analysis_model.os', posix):

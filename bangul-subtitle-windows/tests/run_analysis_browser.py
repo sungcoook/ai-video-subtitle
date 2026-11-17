@@ -22,8 +22,6 @@ def serve(folder, port):
     from backend.app.config import Settings
     from test_analysis import Model
     from test_analysis_topics import Embedding
-    # 모델 호출 횟수. '/api/qa/model-calls' 로 검사 스크립트가 읽는다.
-    model_calls = []
 
     class BrowserModel(Model):
         """목차 분석은 test_analysis.Model, 요약 스키마는 summary_fixtures.answer 로 답하는 모델 대역."""
@@ -33,7 +31,6 @@ def serve(folder, port):
             self.embedding = Embedding([[1., 0.], [0., 1.]])
 
         def generate(self, prompt, schema, check):
-            model_calls.append(1)
             if 'tags' in schema['properties']:
                 from summary_fixtures import answer
                 return answer(prompt, schema)
@@ -81,10 +78,6 @@ def serve(folder, port):
     app.router.lifespan_context = bootstrap
     runner = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=int(port), log_level='warning',
                                            access_log=False, timeout_graceful_shutdown=3))
-
-    @app.get('/api/qa/model-calls')
-    def calls():
-        return {'count': len(model_calls)}
 
     # 검사 스크립트가 끝날 때 서버를 정상 종료시키는 QA 전용 경로.
     @app.post('/api/qa/shutdown')

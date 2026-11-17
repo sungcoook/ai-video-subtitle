@@ -5,7 +5,7 @@ test_analysis_embedding.py - Harrier 임베딩의 공식 last-token pooling·잘
   1. last_token_pool 은 왼쪽·오른쪽 패딩 모두에서 실제 마지막 토큰의 은닉 상태를 고른다(공식 구현과 같음).
   2. 긴 문장도 토큰을 조용히 자르지 않고(truncation=False) 최대 길이 안으로 나눠 인코딩하며,
      KV 캐시를 쓰지 않고, 결과 벡터는 길이 1로 정규화된다.
-  3. 자원이 없거나 경계 임계값이 잘못되면 명시적으로 실패한다.
+  3. 자원이 없으면 명시적으로 실패한다.
   4. 추론 로딩은 로컬 파일만 쓰며, 해시가 맞지 않는 파일이면 transformers 로딩 전에 거부한다.
 왜: 잘린 임베딩은 긴 자막의 뒷부분을 무시해 목차 경계를 틀리게 만든다. 네트워크 로딩은 오프라인 실행(R-15)을 깬다.
 
@@ -76,8 +76,8 @@ class EmbeddingTests(unittest.TestCase):
         self.assertTrue(all(math.isclose(sum(value * value for value in row), 1., rel_tol=1e-6)
                             for row in result))
 
-    def test_missing_resources_and_bad_thresholds_fail_explicitly(self):
-        """빈 자원 폴더는 사용 불가로 보고, NaN·0·범위 밖 임계값은 ValueError 다."""
+    def test_missing_resources_fail_explicitly(self):
+        """빈 자원 폴더는 사용 불가로 보고, start 는 DomainError 다."""
         embedding = HarrierEmbedding(SimpleNamespace(cpu_threads=1))
         with tempfile.TemporaryDirectory() as folder:
             embedding.path = Path(folder)

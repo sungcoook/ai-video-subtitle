@@ -42,6 +42,7 @@ from backend.app.store import Store
 from backend.app.upload_guard import UploadGuard, UploadLimit, check_space, route_path
 from backend.app.upload_storage import UploadStorage, remove_orphan_uploads, validate_upload_name
 from backend.app.upload_transfer import UploadBudget
+from test_analysis import Model as AnalysisModel
 
 FFMPEG = os.getenv('SUBTITLE_FFMPEG', '')
 
@@ -1135,13 +1136,6 @@ class Mp4DownloadTests(AppCase):
         self.assertIn('용량 제한', status['error'])
 
 
-try:
-    from test_analysis import Model as AnalysisModel
-except Exception:  # pragma: no cover - optional synthetic model
-    AnalysisModel = None
-
-
-@unittest.skipIf(AnalysisModel is None, 'synthetic analysis model unavailable')
 class AnalysisDownloadTests(AppCase):
     analysis_factory = AnalysisModel
 
@@ -1439,7 +1433,6 @@ class ResetTests(AppCase):
         self.assert_refused(bid)
         weird = 'bad.batch'
         bid, ids = self.stopped()
-        self.sql('PRAGMA foreign_keys=OFF')
         with self.store.connection() as db:
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('UPDATE batches SET id=? WHERE id=?', (weird, bid))
@@ -1534,7 +1527,6 @@ class ResetTests(AppCase):
             with self.assertRaises(DomainError):
                 self.resetter.reset(bid, data['plan_key'])
             self.sql("UPDATE batches SET state='stopped' WHERE id=?", bid)
-            self.sql("INSERT INTO analysis_runs(id,job_id,state) SELECT 'r1',?, 'queued' WHERE 0", ids[0])
         # Active work that appears after planning is caught inside the commit transaction.
         for table, state in (('analysis_runs', 'running'), ('summary_runs', 'running')):
             self.insert_run(table, ids[0], state)
@@ -1609,12 +1601,12 @@ class ResetTests(AppCase):
         self.assertTrue((target / 'keep.txt').is_file())  # never followed
         (trash / 'zz-link').rmdir()
         import backend.app.reset_jobs as reset_module
-        for fake in (self.root / 'elsewhere' / data['trash_id'], ):
-            fake.mkdir(parents=True)
-            with patch.object(reset_module, 'safe_directory', side_effect=lambda root, ident: fake if root == self.resetter.trash else root / ident):
-                with self.assertRaises(DomainError):
-                    self.resetter.finish(bid)
-            self.assertTrue(fake.exists())
+        fake = self.root / 'elsewhere' / data['trash_id']
+        fake.mkdir(parents=True)
+        with patch.object(reset_module, 'safe_directory', side_effect=lambda root, ident: fake if root == self.resetter.trash else root / ident):
+            with self.assertRaises(DomainError):
+                self.resetter.finish(bid)
+        self.assertTrue(fake.exists())
         link = self.resetter.trash / 'linked'
         junction(self.root / 'elsewhere', link)
         with patch.object(reset_module, 'safe_directory', side_effect=lambda root, ident: link if root == self.resetter.trash else root / ident):
@@ -1626,7 +1618,6 @@ class ResetTests(AppCase):
         self.assertFalse(trash.exists())
 
 
-@unittest.skipIf(AnalysisModel is None, 'synthetic analysis model unavailable')
 class ResetWithDerivedDataTests(AppCase):
     analysis_factory = AnalysisModel
 

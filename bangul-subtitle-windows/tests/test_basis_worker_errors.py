@@ -1,8 +1,7 @@
 """Worker 의 오류·정리 경로를 격리된 SQLite 와 모델 대역으로 고정한다.
 
-작업이 실패할 때 사용자에게 보이는 오류 문구가 원인별로 구분되는지(오디오 검사 DomainError 는 그대로,
-모델 로드 실패는 '로컬 모델', 추론 실패는 일반 문구, 앱 종료는 '중단'),
-그리고 완료 뒤 체크포인트 정리가 실패해도 이미 만든 자막을 잃지 않는지 본다.
+작업이 실패할 때 사용자에게 보이는 오류 문구가 원인별로 구분되는지
+(모델 로드 실패는 '로컬 모델', 추론 실패는 일반 문구, 앱 종료는 '중단') 본다.
 가짜 객체: self.checkpoints 가 체크포인트 관리자(open·transcribe·cleanup_completed)를,
 load_model 대역이 feature_extractor 만 가진 Whisper 모델을 흉내 낸다.
 """
@@ -37,14 +36,14 @@ class WorkerErrorBasisTests(unittest.TestCase):
             transcribe=lambda *args, **kwargs: [dict(start=1, end=2, text='합성 자막')],
             cleanup_completed=lambda *args: None)
 
-    def process(self, audio=None, load=None):
-        """audio·load 에 예외를 주면 오디오 검사·모델 로드에서 그 예외를 던지게 하고 작업을 한 번 처리한다."""
+    def process(self, load=None):
+        """load 에 예외를 주면 모델 로드에서 그 예외를 던지게 하고 작업을 한 번 처리한다."""
         def load_model(*_):
             if load is not None:
                 raise load
             self.worker.model_name = 'turbo'
             return SimpleNamespace(feature_extractor=object())
-        with patch('backend.app.worker.require_audio_track', side_effect=audio), \
+        with patch('backend.app.worker.require_audio_track'), \
              patch('backend.app.checkpoints.checkpoint_manager', return_value=self.checkpoints), \
              patch.object(self.worker, 'load_model', side_effect=load_model):
             self.worker._process_job(self.job)

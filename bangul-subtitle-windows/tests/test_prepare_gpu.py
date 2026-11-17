@@ -6,19 +6,16 @@ CUDA 압축본은 고정 정보(CUDA_RUNTIME_FILES)를 가짜 zip 의 크기·SH
 import hashlib
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import prepare_gpu
+from backend.app import compute_device
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-import prepare_gpu  # noqa: E402
-from backend.app import compute_device  # noqa: E402
-
 GPU = {'name': 'NVIDIA GeForce RTX 5070', 'total_mib': 12227, 'free_mib': 11000, 'driver': '591.44'}
 
 
