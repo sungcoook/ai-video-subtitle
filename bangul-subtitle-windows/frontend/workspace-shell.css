@@ -425,10 +425,15 @@ dialog { border-radius: 20px; }
 .question-choice[data-answer=true] { background: var(--color-selected); }
 .question-choice[data-answer=true] .question-choice-number { background: var(--color-progress); border-color: var(--color-progress); color: #ffffff; }
 .question-answer-badge { flex: none; align-self: center; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
-/* 근거 자막: 보기 아래 헤어라인으로 나눈 원문 글. 시각 라벨은 회색 숫자 정렬, 원문은 본문보다 한 단계 작게 둔다. */
+/* 근거 자막: 보기 아래 헤어라인으로 나눈 원문 글. 시각 라벨은 회색 숫자 정렬, 원문은 보기보다 작은 회색 글로 3줄까지만
+   보이고(길면 카드가 패널을 덮었다, 2026-11-17 사용자 보고) 라벨 오른쪽 '전체 보기' 글자 버튼으로 펼친다. */
 .question-evidence { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--color-panel-border); }
+.question-evidence-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .question-evidence-label { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.question-evidence-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-ink); word-break: keep-all; overflow-wrap: anywhere; }
+.question-evidence-more { flex: none; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--color-progress); }
+.question-evidence-text { margin: 0; font-size: 13px; line-height: 1.6; color: var(--color-label); word-break: keep-all; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.question-evidence[data-open] .question-evidence-text { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
 /* 자동 검증에 걸린 문항: 배지와 사유 줄만 경고색으로 둔다(카드 자체는 그대로, 지우지 않고 사람이 본다). */
 .question-review { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-warning-surface); border: 1px solid var(--color-warning-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-warning-ink); }
 .question-review-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-warning-surface); font-size: 13px; line-height: 1.5; color: var(--color-warning-ink); word-break: keep-all; overflow-wrap: anywhere; }

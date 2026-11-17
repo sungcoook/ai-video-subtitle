@@ -26,8 +26,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from backend.app.analysis_anchor import (AnchorSettings, Word, apply_anchors, find_anchor, snap_to_cues,
-                                         words_from_cues)
+from backend.app.analysis_anchor import (ANCHOR_CHARS, REFINE_SCHEMA, AnchorSettings, Word, apply_anchors, find_anchor,
+                                         plan_schema, snap_to_cues, words_from_cues)
 from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.analysis_schema import validate_source
 from backend.app.analysis_topics import ANALYSIS_KIND, analyze, fingerprint
@@ -296,6 +296,17 @@ class AnchorMatchingTests(unittest.TestCase):
         index, _ = find_anchor('전혀 다른 문장이 여기에 있습니다 정말로', self.words, 0, settings)
         self.assertIsNone(index)
         self.assertEqual(find_anchor('짧음', self.words, 0, settings), (None, 0.0))
+
+    def test_long_anchor_is_matched_by_its_first_words_and_capped_in_the_schema(self):
+        """창보다 긴 인용(실측: 모델이 문장을 통째로 베낌)도 앞 단어로 찾는다. PLAN·REFINE 스키마는 인용 길이를 막는다(2026-11-17)."""
+        settings = AnchorSettings()
+        long = '다음으로 수돗물 정수 과정의 단계를 하나씩 설명하겠습니다 그리고 이어서 소독 단계와 배수 과정까지 자세히 봅니다'
+        index, score = find_anchor(long, self.words, 0, settings)
+        self.assertEqual(index, 7)
+        self.assertGreaterEqual(score, settings.fuzzy_threshold)
+        item = plan_schema(4)['properties']['segments']['items']['properties']['anchor_text']
+        self.assertEqual(item['maxLength'], ANCHOR_CHARS)
+        self.assertEqual(REFINE_SCHEMA['properties']['new_anchor_text']['maxLength'], ANCHOR_CHARS)
 
     def test_failed_anchor_is_filled_evenly_and_snapped_to_next_word(self):
         settings = AnchorSettings()

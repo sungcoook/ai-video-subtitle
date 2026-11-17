@@ -131,6 +131,8 @@ window.LiveTyping = (() => {
     if (!job || job.state !== 'processing' || job.heard_count == null) return;
     const firstSight = live?.jobId !== job.id;
     if (firstSight || live.epoch !== job.heard_epoch) reset(job);
+    // 같은 실행에서 줄 수가 줄면 늦게 온 옛 응답이다(터널이 붙잡았던 SSE 가 GET 뒤에 도착). 받으면 이미 적은 줄을 다시 적는다.
+    else if (job.heard_count < live.seen) return;
     live.epoch = job.heard_epoch;
     const fresh = Math.min(job.heard_count - live.seen, job.heard.length);   // 1초에 꼬리보다 많이 오면 빠진 줄은 건너뛴다
     live.seen = job.heard_count;

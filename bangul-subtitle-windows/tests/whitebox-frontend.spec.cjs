@@ -1073,9 +1073,16 @@ for (const theme of ['light', 'dark']) {
       await shown(2);
       await expect(slider).toHaveAttribute('aria-disabled', 'false');
       // 줄인 결과 남은 일이 없어 서버가 묶음을 마치면 그 사실을 알리고 잠근다(응답만 흉내 내며 저장하지 않는다).
+      // 실제 서버 SSE 는 1초마다 저장된 'stopped' 를 보내 흉내 낸 완료를 덮으므로(검사가 1초 안에 끝나야 통과하던 경합)
+      // SSE 를 닫고, 그 사이 다른 GET 도 같은 완료 상태를 받게 한다. 아래 reload 가 새로 연결한다.
+      await page.evaluate(() => state.source.close());
+      let finished = null;
+      const batchUrl = `**/api/batches/${await page.evaluate(() => state.batch.id)}`;
+      await page.route(batchUrl, r => finished ? r.fulfill({json: finished}) : r.continue());
       await page.route('**/api/batches/*/output-stage', async r => {
         const batch = await page.evaluate(() => state.batch);
-        return r.fulfill({json: {...batch, state: 'completed', subtitles_only: 1, skip_summary: 0, make_questions: 0}});
+        finished = {...batch, state: 'completed', subtitles_only: 1, skip_summary: 0, make_questions: 0};
+        return r.fulfill({json: finished});
       });
       await page.keyboard.press('Home');
       await toast(page, '남은 단계가 없어 작업을 마쳤습니다');
@@ -1083,6 +1090,7 @@ for (const theme of ['light', 'dark']) {
       await level(1);
       await expect(slider).toHaveAttribute('aria-disabled', 'true');
       await page.unroute('**/api/batches/*/output-stage');
+      await page.unroute(batchUrl);
       // 다시 열면 서버에 저장된 값(2단계)으로 돌아온다.
       await page.reload();
       await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
@@ -1916,6 +1924,9 @@ for (const theme of ['light', 'dark']) {
       const batch = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
       const index = await page.evaluate(() => state.batch.jobs.findIndex(job => job.id === state.selected));
       const heard = [];
+      // SSE 가 조용하면 화면이 GET 으로 상태를 받는다(SSE_QUIET_MS). 실제 서버처럼 GET 도 마지막 SSE 와 같은 상태를 준다.
+      let current = batch;
+      await page.route(`**/api/batches/${batch.id}`, r => r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(current)}));
       // 서버 SSE 처럼 최근 60줄과 전체 줄 수를 싣는다.
       const send = async (extra = {}) => {
         const copy = JSON.parse(JSON.stringify(batch));
@@ -1925,6 +1936,7 @@ for (const theme of ['light', 'dark']) {
           heard_count: heard.length,
           heard_epoch: 1
         }, extra);
+        current = copy;
         body = 'retry: 600000\n\n' + `data: ${JSON.stringify(copy)}\n\n`;
         await page.evaluate(() => connectEvents());
       };
@@ -2020,6 +2032,49 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  test(`a held SSE stream (tunnel) falls back to GET so the active stage keeps pulsing (${theme})`, async () => {
+    // Cloudflare 터널은 SSE 첫머리를 약 1분 붙잡았다(ENGINEERING 6장). 그동안 GET 응답으로 진행 중 빛과 미리보기가 이어져야 한다.
+    const {
+      page,
+      errors,
+      context
+    } = await open('review', theme);
+    try {
+      const batch = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
+      const index = await page.evaluate(() => state.batch.jobs.findIndex(job => job.id === state.selected));
+      const running = count => {
+        const copy = JSON.parse(JSON.stringify(batch));
+        copy.state = 'running';
+        Object.assign(copy.jobs[index], {state: 'processing', workflow_state: 'processing', processing_phase: 'audio_analysis',
+          progress: 0, heard: Array.from({length: count}, (_, i) => `줄 ${i + 1}`), heard_count: count, heard_epoch: 1});
+        return copy;
+      };
+      let gets = 0;
+      await page.route('**/api/batches/*/events', () => {});   // 응답하지 않는다(헤더도 데이터도 오지 않음)
+      await page.route(`**/api/batches/${batch.id}`, r => {
+        gets += 1;
+        return r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(running(2))});
+      });
+      await page.evaluate(() => {
+        ProgressStatus.connection(false);
+        connectEvents();
+      });
+      await expect(page.locator('#workflow-stages li').first()).toHaveAttribute('data-pulsing', 'true', {timeout: 8000});
+      expect(gets).toBeGreaterThan(0);
+      // 붙잡혔던 옛 SSE(줄 수가 더 적음)가 GET 뒤에 와도 이미 적은 줄을 다시 적지 않는다.
+      await expect.poll(() => page.locator('.live-transcript').textContent(), {timeout: 8000}).toContain('줄 2');
+      await page.evaluate(([id, older, newer]) => {
+        applyBatch(id, older);
+        applyBatch(id, newer);
+      }, [batch.id, running(1), running(3)]);
+      await expect.poll(() => page.locator('.live-transcript').textContent(), {timeout: 8000}).toContain('줄 3');
+      const text = await page.locator('.live-transcript').textContent();
+      expect(text.split('줄 2').length - 1).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
   test(`server older than the screen files: no live panel and a restart notice (${theme})`, async () => {
     // 서버를 켠 채 업데이트하면 화면 파일만 새것이 된다. 미리보기 글을 보내지 않는 서버에서 빈 칸(커서만 깜빡임)을
     // 열지 않고, 다시 실행하라고 알린다(2026-11-13).
@@ -2058,11 +2113,11 @@ for (const theme of ['light', 'dark']) {
   });
   test(`questions panel shows the evidence subtitle under each question's choices, also on a narrow screen (${theme})`, async () => {
     // 모델 해설 대신 근거 자막 원문(question_script)을 보기 아래에 그대로 보인다(2026-11-16 사용자 지시).
-    // 옛 결과의 explanation 이 섞여 와도 화면에 보이지 않는다.
+    // 옛 결과의 explanation 이 섞여 와도 화면에 보이지 않는다. 긴 근거는 3줄만 보이고 '전체 보기'로 펼친다(2026-11-17).
     const item = (level, script) => ({question_script: script, image_description: '', audio_start_time: '00:00:05.000',
       audio_end_time: '00:01:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
       answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level});
-    const long = '작업을 시작하기 전에는 반드시 장비의 전원과 안전장치를 점검하고 이상이 있으면 관리자에게 알립니다. '.repeat(3).trim();
+    const long = '작업을 시작하기 전에는 반드시 장비의 전원과 안전장치를 점검하고 이상이 있으면 관리자에게 알립니다. '.repeat(6).trim();
     const km101 = {local: [{timeline_text: [{timeline_start: '00:00:00', timeline_end: '00:01:00', timeline_title: '장비 점검',
       question_answer: [item('상', long), {...item('중', '장비를 점검합니다.'), explanation: '옛 해설이다.'},
         // 자동 검증에 걸린 문항(2026-11-16): 지우지 않고 배지와 사유를 보여 준다. 모르는 코드는 코드 그대로 보인다.
@@ -2070,7 +2125,9 @@ for (const theme of ['light', 'dark']) {
         {...item('하', '장비를 점검합니다.'), verification: 'passed', verification_reasons: []}]}]}]};
     const {page, errors, context} = await open('review', theme, {setup: page => page.route('**/analysis/download?format=km101', r => r.fulfill({json: km101}))});
     try {
+      // 문제 생성 범위는 화면 상태에만 켠다. 실제 서버 SSE 가 1초마다 저장된 묶음(문제 없음)으로 덮어 버튼이 다시 꺼지므로 닫는다.
       await page.evaluate(() => {
+        state.source.close();
         state.batch.make_questions = 1;
         QuestionView.sync();
       });
@@ -2093,6 +2150,20 @@ for (const theme of ['light', 'dark']) {
       await expect(first.locator('.question-evidence-text')).toHaveText(long);
       await expect(cards.nth(1).locator('.question-evidence-text')).toHaveText('장비를 점검합니다.');
       await expect(page.getByText('옛 해설이다.')).toHaveCount(0);
+      // 긴 근거: 3줄로 접혀 있고 버튼으로 펼치고 접는다. 짧은 근거는 펼칠 것이 없어 버튼이 없다.
+      const more = first.locator('.question-evidence-more');
+      const clipped = () => first.locator('.question-evidence-text').evaluate(text => text.scrollHeight > text.clientHeight + 1);
+      await expect(more).toHaveText('전체 보기');
+      await expect(more).toHaveAttribute('aria-expanded', 'false');
+      expect(await clipped()).toBe(true);
+      await more.click();
+      await expect(more).toHaveText('접기');
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      expect(await clipped()).toBe(false);
+      await more.press('Enter');
+      await expect(more).toHaveText('전체 보기');
+      expect(await clipped()).toBe(true);
+      await expect(cards.nth(1).locator('.question-evidence-more')).toBeHidden();
       for (const width of [1440, 375]) {
         await page.setViewportSize({width, height: 900});
         await expect(first).toBeVisible();

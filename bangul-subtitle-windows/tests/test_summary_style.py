@@ -7,7 +7,7 @@
 """
 import unittest
 
-from backend.app.summary_style import tidy
+from backend.app.summary_style import clip_sentences, tidy
 
 
 class SummaryStyleTests(unittest.TestCase):
@@ -49,6 +49,14 @@ class SummaryStyleTests(unittest.TestCase):
         }
         for text, expected in cases.items():
             self.assertEqual(tidy(text), expected, text)
+
+    def test_long_summaries_are_clipped_at_sentence_ends(self):
+        """글자 수로 자르면 낱말 중간에서 끊겼다(2026-11-17 사용자 보고). 문장 단위로 줄이고, 첫 문장이 길면 첫 문장은 남긴다."""
+        text = '첫 문장이다. 둘째 문장은 조금 더 길다. 셋째 문장은 3.5배 더 길게 이어진다.'
+        self.assertEqual(clip_sentences(text, len(text)), text)
+        self.assertEqual(clip_sentences(text, 25), '첫 문장이다. 둘째 문장은 조금 더 길다.')
+        self.assertEqual(clip_sentences(text, 3), '첫 문장이다.')
+        self.assertEqual(clip_sentences('마침표 없는 긴 글', 3), '마침표 없는 긴 글')
 
 
 if __name__ == '__main__':

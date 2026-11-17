@@ -36,6 +36,8 @@ LEAD = re.compile(r'(?:(?:본|이|해당|이번)\s*(?:영상|동영상|구간|�
 # 바로 뒤가 꾸미는 말이면('이도상 차장이 진행한 과정을…', '강사는 중요한 점을…') 떼면 문장이 깨지므로 두지 않는다.
 PERSON = re.compile(r'(?:[가-힣A-Za-z]+\s+){0,2}(?:교수|강사|강의자|강연자|발표자|연사|화자|진행자|교사|선생)님?'
                     r'(?:께서는|께서|은|는|이|가)\s+(?!\S*(?:하는|되는|있는|[한된인할던])\s)')
+# 문장 끝(숫자 소수점 제외). 예: "…입니다. 다음" 의 '.', "3.5" 의 '.' 는 제외
+SENTENCE_END = re.compile(r'[.!?。！？](?!\d)(?=\s|$)')
 
 
 def plain_endings(text):
@@ -75,3 +77,19 @@ def tidy(text):
     """존댓말 어미를 해라체로 바꾸고 지칭어 시작을 뗀다. 빈 글은 빈 글."""
     text = text.strip()
     return strip_leads(plain_endings(text)) if text else text
+
+
+def clip_sentences(text, limit):
+    """limit 글자 안에 드는 앞 문장들만 남긴다. 문장 중간에서 자르지 않는다.
+
+    왜(2026-11-17 사용자 보고): 소형 모델은 '150자 이내' 지시를 자주 넘겼고, 글자 수로 자르니 요약이 낱말 중간에서 끊겨
+    생성하다 멈춘 것처럼 보였다. 첫 문장부터 limit 보다 길면 첫 문장은 남긴다(끊긴 글보다 긴 한 문장이 낫다).
+    문장 끝이 하나도 없으면 그대로 둔다(길이는 응답 스키마의 maxLength 가 막는다).
+    """
+    if len(text) <= limit:
+        return text
+    ends = [match.end() for match in SENTENCE_END.finditer(text)]
+    if not ends:
+        return text
+    fit = [end for end in ends if end <= limit]
+    return text[:fit[-1] if fit else ends[0]].strip()

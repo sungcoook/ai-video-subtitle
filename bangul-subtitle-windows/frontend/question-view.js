@@ -79,10 +79,21 @@
       choices.append(row);
     }
     // 보기 바로 아래에 근거 자막 원문을 그대로 둔다. 모델 해설은 지어낼 수 있어 만들지 않는다(2026-11-16 사용자 지시).
+    // 근거가 길면(실측 최대 1,289자) 카드가 패널을 덮어 처음에는 3줄만 보이고 '전체 보기'로 펼친다(2026-11-17 사용자 보고).
     const evidence = element('div', 'question-evidence');
-    evidence.append(element('span', 'question-evidence-label',
-                            `근거 자막 · ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`),
-                    element('p', 'question-evidence-text', item.question_script));
+    const head = element('div', 'question-evidence-head');
+    const more = element('button', 'question-evidence-more', '전체 보기');
+    more.type = 'button';
+    more.hidden = true;   // render 가 원문이 3줄을 넘는지 잰 뒤에 보인다
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => {
+      const open = evidence.toggleAttribute('data-open');
+      more.textContent = open ? '접기' : '전체 보기';
+      more.setAttribute('aria-expanded', String(open));
+    });
+    head.append(element('span', 'question-evidence-label',
+                        `근거 자막 · ${clock(item.audio_start_time)} ~ ${clock(item.audio_end_time)}`), more);
+    evidence.append(head, element('p', 'question-evidence-text', item.question_script));
     article.append(meta, text, choices, evidence);
     // 자동 검증에 걸린 문항은 지우지 않고 사유를 적어 사람이 보게 한다(검증 도입 전 문항은 verification 이 빈 값).
     if (review) {
@@ -112,6 +123,11 @@
       review += items.filter(item => item.verification === 'review').length;
       list.append(section);
     });
+    // 3줄에 다 들어가는 근거는 펼칠 것이 없어 버튼을 숨긴 채 둔다. 칸이 보이는 동안 그리므로 바로 잴 수 있다.
+    // shortcut: 창 너비가 바뀌면 다시 재지 않는다(버튼이 남거나 빠질 수 있음). 불편이 보고되면 ResizeObserver 로 다시 잰다.
+    for (const text of list.querySelectorAll('.question-evidence-text')) {
+      text.parentElement.querySelector('.question-evidence-more').hidden = text.scrollHeight <= text.clientHeight + 1;
+    }
     return [total, review];
   }
 

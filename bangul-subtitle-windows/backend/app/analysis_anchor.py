@@ -31,7 +31,7 @@ import re
 import statistics
 
 from .analysis_validation import fail
-from .summary_style import tidy
+from .summary_style import clip_sentences, tidy
 
 Word = namedtuple('Word', 'word start end')   # 단어 하나와 초 단위 시작·끝
 
@@ -60,7 +60,7 @@ class AnchorSettings:
     rebalance_max_iter: int = 3
     rebalance_min_gap_sec: float = 120.0
     title_chars: int = 50
-    summary_chars: int = 300
+    summary_chars: int = 150           # 구간 요약 글자 상한. 넘으면 문장 단위로 줄인다(2026-11-17 사용자 보고: 길고 중간에서 끊김)
 
 
 def settings_fingerprint(settings):
@@ -259,7 +259,8 @@ def find_anchor(anchor, words, start_idx, settings, end_idx=None):
     end_idx: 청크·구간 끝. 반복이 많은 강의에서 뒤 청크의 같은 말이 더 잘 맞으면 경계가 청크 끝으로 몰려
     그 청크의 나머지 목차가 사라졌다(2026-11-03).
     """
-    target = normalize(anchor)
+    # 창(최대 anchor_words+2 단어)보다 긴 인용은 앞 단어만 비교한다. 통째로 비교하면 긴 인용은 유사도가 기준에 못 미쳐 놓친다.
+    target = normalize(''.join(anchor.split()[:settings.anchor_words + 2]))
     limit = len(words) if end_idx is None else min(end_idx, len(words))
     if len(target) < 4 or start_idx >= limit:
         return None, 0.0
@@ -349,7 +350,7 @@ LABEL_PROMPT = (
     '당신은 강의·발표·회의 콘텐츠 분석 전문가입니다. 하나의 구간 텍스트를 받아 한국어 제목·소제목·요약을 작성합니다.\n'
     '규칙: title 은 20자 이내로 핵심 주제만, subtitle 은 구간 안 세부 토픽을 실제로 다룬 수만큼 3~10개(각 15자 이내)'
     ' — 수칙·단계·종류처럼 여러 항목을 열거하면 항목마다 하나씩 적습니다(예: 수칙 10가지면 10개), '
-    'summary 는 150자 이내로 내용을 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
+    'summary 는 1~2문장, 100자 안팎(최대 150자)으로 핵심만 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
     '원문의 용어를 그대로 쓰고 번역·번호·원문에 없는 숫자를 쓰지 않습니다.\n\n'
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
     '[구간 텍스트]\n{text}')
@@ -359,7 +360,7 @@ LABEL_MERGE_PROMPT = (
     '조각별 결과를 합쳐 이 구간 전체의 한국어 제목·소제목·요약을 작성합니다.\n'
     '규칙: title 은 20자 이내로 구간 전체의 핵심 주제만, subtitle 은 구간 전체의 세부 토픽을 실제로 다룬 수만큼 3~10개(각 15자 이내)'
     ' — 조각에 걸쳐 열거된 항목(수칙·단계·종류)은 빠짐없이 항목마다 하나씩 적습니다, '
-    'summary 는 150자 이내로 구간 전체 흐름을 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
+    'summary 는 1~2문장, 100자 안팎(최대 150자)으로 구간 전체 핵심만 직접 서술("영상은 ~한다" 같은 제3자 묘사 금지). '
     '조각 결과의 용어를 그대로 쓰고 번역·번호·조각 결과에 없는 숫자나 내용을 쓰지 않습니다.\n\n'
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
     '[조각별 분석 결과]\n{text}')
@@ -372,20 +373,25 @@ REFINE_PROMPT = (
     '[앞 청크 마지막 구간]\n제목: {prev_title}\n요약: {prev_summary}\n텍스트: {prev_text}\n\n'
     '[뒤 청크 첫 구간]\n제목: {next_title}\n요약: {next_summary}\n텍스트: {next_text}')
 
+# anchor_text 글자 상한. 없으면 모델이 전사 텍스트를 끝없이 베껴 출력 한도(1,500토큰)에 닿아 목차 전체가
+# OUTPUT_TRUNCATED 로 실패했다(GPU 실측 2026-11-17: 같은 요청을 다시 보내도 같은 폭주, 상한 100자를 걸면 137토큰에서 끝).
+# 지시는 6~10단어(최대 15단어)이고 find_anchor 는 앞 anchor_words+2 단어만 비교하므로 넘치는 뒤쪽은 쓰이지 않는다.
+ANCHOR_CHARS = 100
 LABEL_SCHEMA = dict(type='object', properties=dict(
     title=dict(type='string', minLength=1, maxLength=60),
     # 소제목 3~10개(2026-11-03, 사용자 지시). reference 는 2~4개라 열거형 구간(예: 수칙 10가지)이 4개에서 끊겼다.
     subtitle=dict(type='array', minItems=3, maxItems=10, items=dict(type='string', minLength=1, maxLength=40)),
     summary=dict(type='string', minLength=1, maxLength=400)),
     required=['title', 'subtitle', 'summary'], additionalProperties=False)
-REFINE_SCHEMA = dict(type='object', properties=dict(merge=dict(type='boolean'), new_anchor_text=dict(type='string')),
+REFINE_SCHEMA = dict(type='object', properties=dict(merge=dict(type='boolean'),
+                                                  new_anchor_text=dict(type='string', maxLength=ANCHOR_CHARS)),
                      required=['merge', 'new_anchor_text'], additionalProperties=False)
 
 
 def plan_schema(target_max):
     return dict(type='object', properties=dict(segments=dict(
         type='array', minItems=1, maxItems=max(1, target_max),
-        items=dict(type='object', properties=dict(anchor_text=dict(type='string', minLength=1)),
+        items=dict(type='object', properties=dict(anchor_text=dict(type='string', minLength=1, maxLength=ANCHOR_CHARS)),
                    required=['anchor_text'], additionalProperties=False))),
         required=['segments'], additionalProperties=False)
 
@@ -499,7 +505,7 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
         summary = tidy(str(answer.get('summary', '')))   # 해라체 통일·'본 구간은' 시작 제거(summary_style)
         value = dict(title=title,
                      subtitle=[str(s).strip() for s in answer.get('subtitle', []) if str(s).strip()],
-                     summary=summary[:settings.summary_chars])
+                     summary=clip_sentences(summary, settings.summary_chars))
         labels[key] = value
         return value
 

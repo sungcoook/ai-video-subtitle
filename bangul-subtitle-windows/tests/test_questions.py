@@ -200,7 +200,8 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual((first[2]['verification'], first[2]['verification_reasons']), ('review', ['banned_phrase']))
 
     def test_rule_checks_flag_duplicates_and_answers_missing_from_evidence(self):
-        """질문이 거의 같은 두 문항은 둘 다 중복이다. 정답 명사가 근거에 없으면 표시하고, 옳지 않은 것 고르기는 나머지 보기를 본다."""
+        """질문이 거의 같은 두 문항은 둘 다 중복이다. 정답 명사가 근거에 없으면 표시하고, 옳지 않은 것 고르기는 나머지 보기를 본다.
+        부정형 질문 문구는 negative_question 이다(v6 부터 만들지 않는다)."""
         lines = self.sample.segments[:1]   # '장비를 점검합니다.'
         base = dict(evidence_start=1, evidence_end=1, answer=1, kind='correct')
         aligned = ['장비 점검', '장비 점검 방법', '점검 장비', '장비의 점검', '점검할 장비']
@@ -209,7 +210,8 @@ class QuestionGenerationTests(unittest.TestCase):
                  dict(base, question='옳지 않은 것은 어느 것인가', kind='incorrect', choices=['도구 보관', *aligned[1:]]),
                  dict(base, question='장비와 무관한 보기 고르기', kind='incorrect', choices=['장비', '도구', '청소', '정리', '보관'])]
         self.assertEqual(rule_reasons(items, lines),
-                         [['duplicate_question'], ['duplicate_question', 'evidence_mismatch'], [], ['evidence_mismatch']])
+                         [['duplicate_question'], ['duplicate_question', 'evidence_mismatch'], ['negative_question'],
+                          ['evidence_mismatch']])
 
     def test_solving_again_names_mismatch_multiple_and_missing_answers(self):
         """다시 풀기: 유형에 맞는 보기가 하나이고 정답과 같으면 통과, 아니면 사유 코드. 읽지 못한 응답은 verify_failed 다."""
@@ -249,6 +251,55 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual((diagnostics['review_count'], diagnostics['review_reasons'], diagnostics['regenerated_chapters'],
                           diagnostics['failed_chapters']), (1, {'multiple_answers': 1}, ['chapter-001'], {}))
         self.assertEqual(sum(diagnostics['answer_positions'].values()), 6)
+
+    def test_negative_questions_are_regenerated_then_dropped(self):
+        """'포함되지 않는 것' 같은 부정형 질문은 다시 만들고, 그래도 남으면 그 문항만 뺀다(2026-11-17 사용자 지시).
+        세 문항 모두 부정형이면 목차는 비고 사유 코드가 남는다. 스키마는 kind 를 correct 로만 받는다."""
+        self.assertEqual(SCHEMA['properties']['mid']['properties']['kind']['enum'], ['correct'])
+        negative = '정수장에서 발생하는 배출수에 포함되지 않는 것은 무엇인가요?'
+
+        def change(value, prompt):
+            if '장비' in prompt:
+                value['mid'].update(question=negative, kind='correct')
+        self.answer_with(change)
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(len(self.model.calls), 3)   # 첫 목차 2회(부정형이라 다시 만듦) + 둘째 목차 1회
+        first = value['chapters'][0]['question_answer']
+        self.assertEqual([item['question_level'] for item in first], ['상', '하'])
+        self.assertEqual(value['diagnostics']['negative_dropped'], 1)
+        self.assertEqual(value['diagnostics']['failed_chapters'], {})
+
+        def all_negative(value, prompt):
+            if '장비' in prompt:
+                for key in ('high', 'mid', 'low'):
+                    value[key].update(question=f'{key} 중 옳지 않은 설명은 무엇인가요?', kind='correct')
+        self.model.calls.clear()
+        self.answer_with(all_negative)
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(value['chapters'][0]['question_answer'], [])
+        self.assertEqual(value['diagnostics']['failed_chapters'], {'chapter-001': 'QUESTION_NEGATIVE_ONLY'})
+
+    def test_adapter_negative_questions_fall_back_to_base_model_once(self):
+        """어댑터가 두 번 다 부정형을 내면 원래 모델로 한 번 더 만들어 세 문항을 채운다(GPU 실측 2026-11-17)."""
+        def respond(prompt, schema, check):
+            value = reply(prompt, schema, self.model.calls)
+            if 'high' in schema['properties'] and '장비' in prompt and len(self.model.calls) <= 2:
+                value['mid'].update(question='장비 점검에 포함되지 않는 것은?', kind='correct')
+            return value
+        self.model.generate = respond
+        self.model.question_lora = 'question-lora.gguf'
+        value = generate(self.sample, self.model, lambda: None, chapters=chapters(self.sample))
+        self.assertEqual(len(self.model.calls), 4)   # 첫 목차 어댑터 2회 + 원래 모델 1회 + 둘째 목차 1회
+        self.assertEqual(len(value['chapters'][0]['question_answer']), 3)
+        self.assertEqual((value['diagnostics']['fallback_chapters'], value['diagnostics']['negative_dropped']),
+                         (['chapter-001'], 0))
+
+    def test_negative_wording_is_recognized(self):
+        for text in ('옳지 않은 것은?', '전문 분야가 아닌 것은 무엇인가요?', '포함되지 않는 것은?', '틀린 설명은?',
+                     '가장 거리가 먼 것은?'):
+            self.assertTrue(question_generation.NEGATIVE.search(text), text)
+        for text in ('다음 중 옳은 것은?', '점검하지 않는 이유는 무엇인가요?', '잘못된 습관을 고치는 방법은?'):
+            self.assertIsNone(question_generation.NEGATIVE.search(text), text)
 
     def test_adapter_duplicates_fall_back_to_base_model_once(self):
         """어댑터가 두 번 다 같은 질문을 되풀이하면 그 목차만 원래 모델로 한 번 더 만든다. 어댑터가 없으면 2회로 끝난다."""

@@ -80,6 +80,9 @@ const TOAST_MS = 5000;         // 일반 알림 표시 시간
 const ERROR_TOAST_MS = 10000;  // 오류 알림은 읽을 시간을 더 준다
 const TICK_MS = 1000;          // 진행 표시 갱신·MP4 상태 확인 주기
 const SSE_RETRY_MS = 3000;     // 닫힌 실시간 연결을 다시 확인하는 간격(경험적 값)
+// SSE 가 이보다 오래 조용하면 일반 요청으로 상태를 받는다. 서버는 1초마다 보내므로 로컬에서는 일어나지 않는다.
+// 왜: Cloudflare 터널(trycloudflare)은 SSE 연결 첫머리를 약 1분 붙잡아, 그동안 진행 중 빛이 꺼졌다(ENGINEERING 6장).
+const SSE_QUIET_MS = 2500;
 
 // 서버에 닿지 못했을 때(서버 꺼짐·연결 끊김) 보이는 문구. downloads.js 도 쓴다.
 const OFFLINE_MESSAGE = '서버에 연결하지 못했습니다. 서버 실행 상태를 확인해주세요.';
@@ -309,39 +312,25 @@ function connectEvents() {
     else openBatch('').catch(error => toast(error.message, true));
   });
   source.addEventListener('server-shutdown', () => window.ServerControl?.accepted());
-  source.onmessage = event => {
-    if (window.ServerControl?.stoppingRequested()) return;
-    if (state.batch?.id !== batchId) return;
-    const oldState = state.batch.state, oldWaiting = state.batch.waiting_turn;
-    state.batch = JSON.parse(event.data);
-    setConnected(true);
-    renderQueue();
-    renderProgress();
-    updateControls();
-    const selected = selectedJob();
-    const reviewStale = selected && (state.reviewedJob?.id !== selected.id || state.reviewedJob?.state !== selected.state);
-    const resultStale = selected && state.result && (state.result.job.state !== selected.state || state.result.job.revision !== selected.revision);
-    const needsCompletedResult = selected?.state === 'completed' && (!state.result || resultStale);
-    if (reviewStale && !state.editing && !needsCompletedResult) renderResult();
-    window.LiveTyping?.feed(selected);   // 처리 중이면 새로 인식된 글을 미리보기 대기열에 넣는다
-    if (resultStale && !state.loading) {
-      if (state.editing) {
-        if (state.remoteRevision !== selected.revision) {
-          state.remoteRevision = selected.revision;
-          toast('다른 화면에서 자막이 저장되었습니다. 현재 초안은 유지되며 저장하면 충돌을 확인합니다.', true);
-        }
-      } else {
-        loadResult(selected.id);
-      }
-    } else if (needsCompletedResult && !state.loading) {
-      loadResult(selected.id);
+  // SSE 가 조용한 동안 같은 상태를 GET 으로 받는다(SSE_QUIET_MS). 연결을 바꾸면 state.source 가 달라져 스스로 멈춘다.
+  let lastMessage = Date.now(), polling = false;
+  const quietPoll = setInterval(async () => {
+    if (state.source !== source) return clearInterval(quietPoll);
+    if (polling || source.readyState === EventSource.CLOSED || Date.now() - lastMessage < SSE_QUIET_MS) return;
+    polling = true;
+    try {
+      const batch = await api(`/api/batches/${batchId}`);
+      // 기다리는 사이 SSE 가 왔으면 그것이 더 새것이다.
+      if (state.source === source && Date.now() - lastMessage >= SSE_QUIET_MS) applyBatch(batchId, batch);
+    } catch {
+      // 연결 문제는 SSE onerror 가 표시한다.
+    } finally {
+      polling = false;
     }
-    // 작업 기록 선택칸의 상태 문구(처리 중·대기 중 등)를 맞춘다.
-    if (oldState !== state.batch.state || oldWaiting !== state.batch.waiting_turn) refreshHistory().catch(() => {});
-    // 열려 있는 JSON·표 패널이 목차·요약 완료를 따라가게 한다(상태 키가 같으면 아무것도 받지 않는다).
-    window.JsonView?.sync();
-    window.QuestionView?.sync();
-    window.ResultTable?.sync();
+  }, 1000);
+  source.onmessage = event => {
+    lastMessage = Date.now();
+    applyBatch(batchId, JSON.parse(event.data));
   };
   source.onerror = () => {
     setConnected(false);
@@ -359,6 +348,45 @@ function connectEvents() {
       }
     }, SSE_RETRY_MS);
   };
+}
+
+/**
+ * 묶음 상태 하나(SSE 메시지 또는 SSE 가 조용할 때의 GET 응답)를 화면에 반영한다. 호출: connectEvents
+ * 주의: 다른 작업으로 바꾼 뒤 늦게 온 옛 연결의 응답은 batchId 비교로 버린다. 서버 종료를 요청한 뒤에는 무시한다.
+ */
+function applyBatch(batchId, batch) {
+  if (window.ServerControl?.stoppingRequested()) return;
+  if (state.batch?.id !== batchId) return;
+  const oldState = state.batch.state, oldWaiting = state.batch.waiting_turn;
+  state.batch = batch;
+  setConnected(true);
+  renderQueue();
+  renderProgress();
+  updateControls();
+  const selected = selectedJob();
+  const reviewStale = selected && (state.reviewedJob?.id !== selected.id || state.reviewedJob?.state !== selected.state);
+  const resultStale = selected && state.result && (state.result.job.state !== selected.state || state.result.job.revision !== selected.revision);
+  const needsCompletedResult = selected?.state === 'completed' && (!state.result || resultStale);
+  if (reviewStale && !state.editing && !needsCompletedResult) renderResult();
+  window.LiveTyping?.feed(selected);   // 처리 중이면 새로 인식된 글을 미리보기 대기열에 넣는다
+  if (resultStale && !state.loading) {
+    if (state.editing) {
+      if (state.remoteRevision !== selected.revision) {
+        state.remoteRevision = selected.revision;
+        toast('다른 화면에서 자막이 저장되었습니다. 현재 초안은 유지되며 저장하면 충돌을 확인합니다.', true);
+      }
+    } else {
+      loadResult(selected.id);
+    }
+  } else if (needsCompletedResult && !state.loading) {
+    loadResult(selected.id);
+  }
+  // 작업 기록 선택칸의 상태 문구(처리 중·대기 중 등)를 맞춘다.
+  if (oldState !== state.batch.state || oldWaiting !== state.batch.waiting_turn) refreshHistory().catch(() => {});
+  // 열려 있는 JSON·표 패널이 목차·요약 완료를 따라가게 한다(상태 키가 같으면 아무것도 받지 않는다).
+  window.JsonView?.sync();
+  window.QuestionView?.sync();
+  window.ResultTable?.sync();
 }
 
 // ─── 작업 열기와 영상 선택 ───
