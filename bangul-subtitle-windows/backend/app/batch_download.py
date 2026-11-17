@@ -142,8 +142,6 @@ class BatchDownloads:
             raise DomainError('파일 형식 또는 인코딩이 유효하지 않습니다.')
         ensure_batch_visible(db, batch_id)
         batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
-        if not batch:
-            raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
         if batch['state'] in RESETTING_BATCH_STATES:
             raise DomainError('작업 초기화 중에는 ZIP을 준비할 수 없습니다.', 409)
         jobs = [dict(row) for row in db.execute('''SELECT j.id,j.name,j.relative_path,j.state,j.revision,j.duration,

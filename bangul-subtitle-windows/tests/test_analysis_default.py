@@ -52,7 +52,6 @@ class AnalysisDefaultTests(unittest.TestCase):
             urls = [call.args[0] for call in fetch.call_args_list]
             self.assertTrue(any(DEFAULT_SPEC.revision in url for url in urls))
             self.assertFalse((root / 'models/text-analysis/resource-summary.json').exists())
-            self.assertEqual(prepare_analysis.MODEL_FILE, DEFAULT_SPEC.filename)
 
         project_root = Path(__file__).resolve().parents[1]
         launcher = (project_root / 'start_windows.bat').read_text(encoding='utf-8')

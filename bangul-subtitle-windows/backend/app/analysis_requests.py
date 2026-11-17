@@ -22,7 +22,7 @@ from .analysis_schema import capture_source, source_hash, snapshot_hash
 
 
 def register_source(db, job_id, config_fingerprint, *, parent=None):
-    """지금 저장된 자막으로 pending 요청을 남기고(이미 있으면 그대로) 그 행을 dict 로 돌려준다.
+    """지금 저장된 자막으로 pending 요청을 남긴다(이미 있으면 그대로 둔다).
 
     입력: db - 호출자가 연 트랜잭션의 연결, config_fingerprint - analysis_topics.fingerprint 결과
           parent - 이 요청이 대체하는 이전 요청 ID(사용자 갱신 요청일 때)
@@ -38,4 +38,3 @@ def register_source(db, job_id, config_fingerprint, *, parent=None):
         VALUES (?,?,?,?,?,?,?,1,?,?,?,'pending',?)""",
         (uuid.uuid4().hex, job_id, source.source_revision, source.source_kind, parent, digest,
          snapshot_hash(source), source.model_dump_json(), config_fingerprint, key, time.time()))
-    return dict(db.execute('SELECT * FROM analysis_requests WHERE dedupe_key=?', (key,)).fetchone())

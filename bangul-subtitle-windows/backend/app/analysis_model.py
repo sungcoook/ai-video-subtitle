@@ -106,8 +106,6 @@ class LlamaTextModel:
         embedding: HarrierEmbedding (목차 경계용)
         metrics:   누적 측정치. analysis_service·summary_service 가 실행 전후 차이를 결과에 남긴다
     """
-    identity = IDENTITY
-
     def __init__(self, settings, *, spec=DEFAULT_SPEC, model_env=TEXT_MODEL_ENV):
         self.settings = settings
         self.spec = spec

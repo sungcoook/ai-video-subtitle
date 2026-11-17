@@ -256,8 +256,6 @@ class Store:
             if batch_id:
                 ensure_batch_visible(db, batch_id)
                 batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
-                if not batch:
-                    raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
                 if batch['state'] != 'draft':
                     raise DomainError('이미 시작한 작업에는 파일을 추가할 수 없습니다.', 409)
             else:
@@ -314,8 +312,6 @@ class Store:
             db.execute('BEGIN')
             ensure_batch_visible(db, batch_id)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
-            if not batch:
-                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
             result = self._with_model_metadata(_without_history(batch))
             rows = db.execute('SELECT * FROM jobs WHERE batch_id=? ORDER BY position', (batch_id,)).fetchall()
             jobs = [self.public_job(dict(row)) for row in rows]
@@ -487,8 +483,6 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             ensure_batch_visible(db, batch_id)
             batch = db.execute('SELECT * FROM batches WHERE id=?', (batch_id,)).fetchone()
-            if not batch:
-                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
             if batch['state'] != 'draft':
                 raise DomainError('이미 시작한 작업입니다.', 409)
             if not db.execute('SELECT 1 FROM jobs WHERE batch_id=?', (batch_id,)).fetchone():
@@ -533,7 +527,7 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             ensure_job_visible(db, job_id)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not job or job['state'] != 'failed':
+            if job['state'] != 'failed':
                 raise DomainError('실패한 작업만 재시도할 수 있습니다.', 409)
             batch_state = db.execute('SELECT state FROM batches WHERE id=?', (job['batch_id'],)).fetchone()['state']
             # 일시중지 정리 중에 되돌리면 finish_batch 가 그 영상을 남은 영상으로 보고 묶음 상태가 꼬인다.
@@ -653,8 +647,6 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             ensure_batch_visible(db, batch_id)
             batch = db.execute('SELECT state FROM batches WHERE id=?', (batch_id,)).fetchone()
-            if not batch:
-                raise DomainError('작업 묶음을 찾을 수 없습니다.', 404)
             if batch['state'] == 'running':
                 return False
             if batch['state'] != 'stopped':
@@ -854,7 +846,7 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             ensure_job_visible(db, job_id)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not job or job['state'] != 'completed':
+            if job['state'] != 'completed':
                 raise DomainError('완료된 자막만 수정할 수 있습니다.', 409)
             if _is_resetting(db, job['batch_id']):
                 raise DomainError('작업 초기화 중에는 저장할 수 없습니다.', 409)
@@ -921,7 +913,7 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             ensure_job_visible(db, job_id)
             job = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if not job or job['state'] != 'completed' or revision != job['revision']:
+            if job['state'] != 'completed' or revision != job['revision']:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
             if is_audio_only(job['name']):
                 raise DomainError(AUDIO_RENDER_MESSAGE, 409)

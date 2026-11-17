@@ -49,7 +49,7 @@ from pathlib import Path
 from .diagnostics import describe
 from .errors import DomainError
 from .file_safety import SAFE_IDENTIFIER, is_link, safe_directory
-from .history import ensure_batch_visible
+from .history import History, ensure_batch_visible, validate_batch_ids
 from .json_text import canonical_json
 from .media_probe import MIME_BY_SUFFIX
 from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted
@@ -184,7 +184,7 @@ class ResetJobs:
             raise DomainError('서버가 소유한 업로드 영상이 아니므로 초기화하지 않았습니다.', 409)
         owned = path.parent
         self.validate_path(owned)
-        if grouped and owned.is_dir() and any(item != path for item in owned.iterdir()):
+        if owned.is_dir() and any(item != path for item in owned.iterdir()):
             raise DomainError('영상 폴더에 소유를 확인할 수 없는 파일이 있어 초기화하지 않았습니다.', 409)
         others = db.execute('SELECT path FROM jobs WHERE id!=?', (job['id'],)).fetchall()
         if any(Path(row['path']).absolute().is_relative_to(owned) for row in others):
@@ -273,7 +273,6 @@ class ResetJobs:
         실패: 휴지통에 없음·진행 중이면 409. 묶음 하나가 지우다 실패하면 503 이고, 앞에서 지운 묶음은 지워진 채다.
               실패한 묶음은 reset_failed 로 휴지통에 남고, 다시 영구 삭제하면 기록된 단계부터 이어 간다.
         """
-        from .history import History, validate_batch_ids
         validate_batch_ids(batch_ids)
         purged = 0
         for batch_id in batch_ids:

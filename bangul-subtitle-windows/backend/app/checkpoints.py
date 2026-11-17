@@ -204,7 +204,7 @@ class Checkpoints:
     # 음성 준비·정리
     # -----------------------------------------------------------------------
 
-    def prepare(self, model, job, payload):
+    def prepare(self, job, payload):
         """압축 음성(audio.npy)을 준비해 메모리 매핑으로 돌려준다.
 
         initialized 이면: 16kHz 디코딩 → VAD 음성 구간(chunks) → 이어 붙이기 → audio.npy 원자적 저장
@@ -263,7 +263,7 @@ class Checkpoints:
         from faster_whisper.vad import SpeechTimestampsMap
         if payload is None:
             payload = self.open(job, options, create=True)
-        audio = self.prepare(model, job, payload)
+        audio = self.prepare(job, payload)
         generator = None
         try:
             # ── 1. 재개 위치와 문맥 확인 ──

@@ -31,7 +31,6 @@ from backend.app.analysis_model_spec import (DEFAULT_SPEC, MODEL_SPECS, RUNTIME_
 from download_models import fetch_verified, sha256
 
 ROOT = Path(__file__).resolve().parent
-MODEL_FILE = DEFAULT_SPEC.filename          # tests/test_analysis_default.py 가 확인한다
 MAX_RUNTIME_ENTRY_BYTES = 500 * 1024 * 1024  # 런타임 ZIP 항목 하나의 상한(압축 폭탄 방지, 경험적으로 정한 값)
 
 
@@ -87,8 +86,8 @@ def prepare_embedding():
     print('Harrier CPU embedding snapshot verified.', flush=True)
 
 
-def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
-    """런타임 → 텍스트 모델 → resource.json → (embedding 이면) 임베딩 순서로 준비한다.
+def prepare(profile=DEFAULT_SPEC.spec_id):
+    """런타임 → 텍스트 모델 → resource.json → 임베딩 순서로 준비한다.
 
     입력: profile - MODEL_SPECS 의 키. 지금은 기본 프로필 하나뿐이다.
     주의: Windows 가 아니면 런타임을 받지 않는다. SUBTITLE_ANALYSIS_RUNTIME 에 llama-server 를 직접 둔다.
@@ -120,8 +119,7 @@ def prepare(profile=DEFAULT_SPEC.spec_id, *, embedding=True):
     (folder / 'resource.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
 
     # ── 3. 임베딩 ──
-    if embedding:
-        prepare_embedding()
+    prepare_embedding()
     print('CPU text-analysis model and runtime verified.', flush=True)
 
 

@@ -49,8 +49,6 @@ from .summary_context import capture_chapters, chapter_digest, prepare_chapters
 from .diagnostics import ErrorLog, exception_frames
 
 ACTIVE_STATES = DERIVED_PENDING_STATES
-# 진단 로그에 오류 문구(최대 240자)를 남기지 않는 코드(원문 내용이 문구에 섞일 수 있다)
-UNLOGGED_MESSAGE_CODES = ('UNSUPPORTED_CONDITION', 'SUMMARY_CHAPTER_OMITTED')
 ERROR_MESSAGE_LOG_CHARS = 240
 
 _INSERT_RUN = """INSERT INTO {table}(id,job_id,{revision},source_revision,snapshot_hash,
@@ -467,7 +465,7 @@ class Summaries(RunService):
     def _record_failure(self, run_id, exc, stage, write_diagnostic):
         """실패를 진단 로그와 summary_runs 에 기록한다."""
         code = getattr(exc, 'code', f'{self.KIND.upper()}_FAILED')
-        log_message = isinstance(exc, DomainError) and code not in UNLOGGED_MESSAGE_CODES
+        log_message = isinstance(exc, DomainError)
         write_diagnostic(dict(event=f'{self.KIND}_failed', stage=stage, attempt=None,
             code=code, exception_type=type(exc).__name__, retryable=False, retrying=False,
             exception_frames=exception_frames(exc),
