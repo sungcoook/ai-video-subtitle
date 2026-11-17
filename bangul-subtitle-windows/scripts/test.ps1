@@ -10,7 +10,7 @@ if ($LASTEXITCODE -ne 0) { throw 'unittest 실패' }
 
 Push-Location tests
 try {
-    node --test test_find_replace.cjs test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs
+    npm test
     if ($LASTEXITCODE -ne 0) { throw 'node --test 실패' }
 } finally { Pop-Location }
 
@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Continue'
 $hasRuff = $LASTEXITCODE -eq 0
 $ErrorActionPreference = 'Stop'
 if ($hasRuff) {
-    & $python -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
+    & $python -m ruff check .
     if ($LASTEXITCODE -ne 0) { throw 'ruff 실패' }
 } else {
     Write-Host 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff==0.17.3).'

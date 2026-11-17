@@ -654,8 +654,8 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 | 종류 | 명령 |
 |---|---|
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
-| Node 단위 | `node --test tests/test_frontend_values.cjs tests/test_quality_garbled.cjs tests/test_waveform_timing.cjs tests/test_find_replace.cjs` |
-| 정적 검사 | `.venv\Scripts\python.exe -m ruff check backend tests run_windows.py prepare_analysis.py prepare_gpu.py download_models.py windows_environment.py`. GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
+| Node 단위 | `tests`에서 `npm test`(검사 파일 목록은 `tests/package.json` 한 곳) |
+| 정적 검사 | `.venv\Scripts\python.exe -m ruff check .`(제외 폴더는 `pyproject.toml`. 2026-11-18부터 앱 루트의 모든 `.py`가 대상이다. 그 전에는 로컬 스크립트가 `prepare_gpu.py`를, 모든 곳이 `prepare_ffmpeg.py`를 빠뜨렸다). GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
 | 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
 | 실제 모델 통합(수동) | `tests`에서 `BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>`. 실제 진입점(`run_windows.py --serve`)과 Whisper·Harrier·Qwen으로 전체 처리, 자막만 생성, 일시중지·재시작, 구간 다시 인식, Small·Medium, 파형 미리 만들기, 작업 중단을 확인한다. 약 15~20분이고, 도는 동안 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다 |
 

@@ -7,9 +7,9 @@ python="$app/.venv/bin/python"
 [ -x "$python" ] || { echo ".venv 가 없습니다. start_linux.sh 를 먼저 실행하세요."; exit 1; }
 
 "$python" -B -m unittest discover -s tests -p 'test_*.py'
-(cd tests && node --test test_find_replace.cjs test_frontend_values.cjs test_quality_garbled.cjs test_waveform_timing.cjs)
+(cd tests && npm test)
 if "$python" -m ruff --version >/dev/null 2>&1; then
-    "$python" -m ruff check backend tests run_windows.py prepare_analysis.py download_models.py windows_environment.py
+    "$python" -m ruff check .
 else
     echo 'ruff 가 없어 정적 검사는 건너뜁니다 (pip install ruff==0.17.3).'
 fi
