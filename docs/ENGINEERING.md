@@ -1103,6 +1103,25 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 - 화면의 `json-view.js`·`result-table.js` 통합, 목차·요약 폴링 공통화, 메뉴·방향키 처리 통합, 상태 문자열 단일화(전역 이름이 Playwright 검사에 묶여 있다), CSS 덧칠 정리.
 - 내부 이름·호출 순서에 묶인 테스트의 정리와 중복 테스트 통합.
 
+### 8.7 전체 점검과 리팩토링 (2026-11-17 시작)
+목적: 기능과 화면은 그대로 두고 코드 양을 줄이면서 읽기 쉽게 만든다(사용자 지시). 사전 점검 결과·기준선·수정 순서는 [refactor/audit.md](../refactor/audit.md), 점검한 파일 목록은 [refactor/files.md](../refactor/files.md)에 있다. 묶음마다 커밋 1개이고, "판단 필요"로 분류한 116건은 사용자 결정 전에는 고치지 않는다.
+
+기준선(2026-11-17~18): unittest 842 통과·2 건너뜀, Node 12, ruff 통과, Playwright design 22·ui 3·whitebox 17·whitebox-frontend 66·whitebox-batch 4 통과.
+
+| 묶음 | 내용 | 결과 |
+|---|---|---|
+| R1 | 백엔드 도달 불가 분기·안 쓰는 인자·상수 삭제 | unittest 842 통과 |
+| R2 | 프런트 죽은 코드, 참조 없는 CSS 규칙 25개 삭제 | Node 12, Playwright 112 통과(`stage-slider-geometry`의 '동작 줄이기' 1건은 unittest와 함께 돌 때 한 번 실패, 단독 3회 통과) |
+| R3 | 테스트의 안 쓰는 인자·효과 없는 줄, 합성 서버의 쓰이지 않는 `/api/qa/shutdown` 3벌 삭제 | unittest 842, Playwright design·ui·whitebox·whitebox-frontend 통과 |
+| R4 | 점검에서 찾은 결함 수정(아래) | unittest 843 통과, Playwright whitebox-upload·whitebox-frontend 69 통과 |
+
+R4에서 바꾼 동작(구현):
+- llama-server가 스스로 죽은 뒤에도 `LlamaTextModel.start`가 다시 띄운다. 예전에는 죽은 프로세스 객체가 남아 GPU 없는 PC에서 다른 작업이나 서버 재시작 전까지 같은 503이 반복됐다(코드 경로로 찾았고 실기 재현은 하지 않았다). 검사: `test_analysis_model.test_start_relaunches_a_server_that_died_on_its_own`(수정 전 코드에서 실패 확인).
+- 요약·문제 취소(`Summaries.cancel`)가 목차 취소처럼 `BEGIN IMMEDIATE`로 읽고 고친다. 취소와 Worker의 완료 기록이 겹칠 때 취소가 반영되지 않던 틈을 막는다(재현하지 않았다).
+- 요약 문체 보정(`summary_style.plain_endings`)이 공용 Kiwi를 `kiwi_lock`을 잡고 쓴다(`kiwi_analyzer`의 계약).
+- 설정을 받지 못한 화면에 파일을 끌어다 놓으면 조용히 무시한다(파일 선택과 같은 동작, 예전에는 영어 TypeError 문구가 떴다).
+- `korean_review.INVISIBLE_CHARACTERS`의 폭 없는 문자 3개를 글자 대신 코드 값으로 적었다(편집기가 지우면 import가 실패하던 줄).
+
 ## 9. 예정 작업
 
 - **전체 요약 파일 다운로드 (R-10 후속):** 아직 설계하지 않았다.

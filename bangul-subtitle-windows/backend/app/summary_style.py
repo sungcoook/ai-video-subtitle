@@ -20,7 +20,7 @@ summary_style.py - 목차 구간 요약과 전체 요약의 문체를 맞춘다:
 """
 import re
 
-from .sentence_segmentation import kiwi_analyzer
+from .sentence_segmentation import kiwi_analyzer, kiwi_lock
 
 # 해라체로 바꾸는 문장 끝 존댓말 어미(Kiwi 형태). ㅂ니까(의문)·ㅂ시다(청유)·세요(높임 명령)는 바꾸지 않는다.
 POLITE = {'ᆸ니다', '습니다', '읍니다', '어요', '아요', '여요', '에요', '예요'}
@@ -43,25 +43,26 @@ SENTENCE_END = re.compile(r'[.!?。！？](?!\d)(?=\s|$)')
 def plain_endings(text):
     """문장 끝 존댓말 어미를 해라체로 바꾼다. 어미와 그 앞 용언 줄기만 바꾸고 나머지 글자는 그대로 둔다."""
     kiwi = kiwi_analyzer()
-    tokens = kiwi.tokenize(text)
     edits = []
-    for index, token in enumerate(tokens):
-        if token.tag != 'EF' or token.form not in POLITE or index == 0:
-            continue
-        stem = index - 1
-        while stem > 0 and tokens[stem].tag == 'EP' and tokens[stem].form != '시':
-            stem -= 1
-        if tokens[index - 1].tag == 'EP' and tokens[index - 1].form == '시':
-            continue   # '하세요'·'하십니다' 같은 높임은 바꾸지 않는다(요약에 드묾)
-        head = tokens[stem]
-        if index - 1 > stem or head.tag.startswith(PLAIN_TAGS) or head.form in EXISTENCE:
-            ending = '다'
-        elif head.tag.startswith(VERB_TAGS):
-            ending = 'ᆫ다'   # Kiwi 가 받침에 따라 'ㄴ다/는다'로 맞춘다
-        else:
-            continue
-        morphs = [(t.form, t.tag) for t in tokens[stem:index]] + [(ending, 'EF')]
-        edits.append((head.start, token.start + token.len, kiwi.join(morphs)))
+    with kiwi_lock:   # Worker 의 요약 보정과 API 스레드의 자막 정리가 같은 Kiwi 를 쓴다
+        tokens = kiwi.tokenize(text)
+        for index, token in enumerate(tokens):
+            if token.tag != 'EF' or token.form not in POLITE or index == 0:
+                continue
+            stem = index - 1
+            while stem > 0 and tokens[stem].tag == 'EP' and tokens[stem].form != '시':
+                stem -= 1
+            if tokens[index - 1].tag == 'EP' and tokens[index - 1].form == '시':
+                continue   # '하세요'·'하십니다' 같은 높임은 바꾸지 않는다(요약에 드묾)
+            head = tokens[stem]
+            if index - 1 > stem or head.tag.startswith(PLAIN_TAGS) or head.form in EXISTENCE:
+                ending = '다'
+            elif head.tag.startswith(VERB_TAGS):
+                ending = 'ᆫ다'   # Kiwi 가 받침에 따라 'ㄴ다/는다'로 맞춘다
+            else:
+                continue
+            morphs = [(t.form, t.tag) for t in tokens[stem:index]] + [(ending, 'EF')]
+            edits.append((head.start, token.start + token.len, kiwi.join(morphs)))
     for start, end, value in reversed(edits):
         text = text[:start] + value + text[end:]
     return text

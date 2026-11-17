@@ -26,7 +26,7 @@ from .term_dictionary import TermDictionary
 
 CACHE_SIZE = 128   # 검토 결과를 기억하는 문장 수(경험적으로 정한 값)
 # 비교할 때 지우는 폭 없는 문자: ZERO WIDTH SPACE, WORD JOINER, BOM
-INVISIBLE_CHARACTERS = {ord('​'): None, ord('⁠'): None, ord('﻿'): None}
+INVISIBLE_CHARACTERS = {0x200B: None, 0x2060: None, 0xFEFF: None}
 
 
 def comparison_text(text):

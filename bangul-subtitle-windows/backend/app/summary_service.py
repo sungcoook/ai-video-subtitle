@@ -325,6 +325,7 @@ class Summaries(RunService):
         """POST .../summary/cancel. 활성 요약을 취소하고, 실행 중이면 모델 프로세스를 멈춘다."""
         self.store.job(job_id)
         with self.lock, self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')  # 읽고 고치는 사이에 Worker 의 완료 기록이 끼어들지 못하게 한다
             ids = [row['id'] for row in db.execute(
                 f"SELECT id FROM {self.RUN_TABLE} WHERE job_id=? AND state IN ('pending','queued','running')", (job_id,))]
             active = self.active in ids

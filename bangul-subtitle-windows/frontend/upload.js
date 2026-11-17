@@ -212,7 +212,7 @@ $('drop-zone').ondrop = async event => {
   event.preventDefault();
   $('drop-zone').classList.remove('over');
   setUploadChooser(false);
-  if (state.busy || state.batch && state.batch.state !== 'draft') return;
+  if (!state.config || state.busy || state.batch && state.batch.state !== 'draft') return;
   try {
     await uploadFiles(await droppedFiles(event.dataTransfer));
   } catch (error) {

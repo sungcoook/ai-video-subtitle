@@ -222,6 +222,18 @@ class ModelContractTests(unittest.TestCase):
             process.kill.assert_called_once()
             self.assertIsNone(model.process)
 
+    def test_start_relaunches_a_server_that_died_on_its_own(self):
+        """스스로 죽은 llama-server 가 남아 있어도 start 가 CPU 실행기로 다시 띄운다(GPU 없는 PC)."""
+        model = LlamaTextModel(self.settings())
+        model.process = MagicMock()
+        model.process.poll.return_value = 1   # 이미 끝난 프로세스
+        with patch.object(model, 'readiness', return_value={'available': True}), \
+                patch.object(model, '_verify_weights'), patch.object(model, '_record_memory'), \
+                patch('backend.app.analysis_model.compute_device.runtime', return_value=None), \
+                patch.object(model, '_launch') as launch:
+            model.start(lambda: None)
+        launch.assert_called_once()
+
     def test_question_lora_is_loaded_switched_off_and_can_be_disabled(self):
         """문제 어댑터 파일이 있으면 꺼진 채(--lora-init-without-apply) 올리고 SHA256 을 지문용으로 낸다. 'off' 면 올리지 않는다."""
         with tempfile.TemporaryDirectory() as folder:

@@ -235,6 +235,7 @@ class LlamaTextModel:
         """
         if self.process and self.process.poll() is None:
             return
+        self.process = None  # 스스로 죽은 서버의 흔적을 지워야 아래에서 다시 띄운다
         began = time.perf_counter()
         if not self.readiness()['available']:
             raise DomainError(self.readiness()['reason'], 409)
