@@ -1080,7 +1080,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
     - 전사문 공유 멀티턴: 20분 영상에서 PLAN 출력이 길이 제한에 닿아 실패했고, 31분 영상에서 이웃 구간 섞임이 늘었다.
     - EcoQoS 해제: 효과가 없었다.
     - 같은 설정끼리의 시간 차이가 최대 1.7배로, PC 전력 상태가 방법 효과보다 크다.
-- **문제 생성 LoRA (진행 중):** AIHub 데이터로 문제 요청 전용 LoRA 어댑터를 학습하고 있다. 실험·지표·선택 근거는 [finetuning/README](../finetuning/README.md)와 [QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md)에 있다.
+- **문제 생성 LoRA (채택 2026-11-17):** AIHub 데이터로 학습한 문제 요청 전용 LoRA 어댑터 중 `E010-r8-lr2e-4-ep2`를 채택했다. 사용자 지시로 실험은 E011에서 멈췄고, 시드 반복과 채택 어댑터의 앱 실측은 하지 않았다. 실험·지표·선택 근거는 [finetuning/README](../finetuning/README.md)와 [QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md)에 있다.
   - **앱 연결 (구현 2026-11-16):** `models/text-analysis/question-lora.gguf`가 있으면 `analysis_model.LlamaTextModel`이 llama-server를 `--lora … --lora-init-without-apply`(꺼진 채)로 띄운다. `question_generation`의 문제 생성 요청에만 `lora:[{id:0,scale:1}]`을 넣는다. 제목·요약·문제 다시 풀기 검증은 원래 모델로 한다.
   - **끄기:** 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 경로를 주면 그 파일을 쓴다.
   - **지문:** 문제 결과 지문에 어댑터 SHA256이 들어가, 어댑터가 바뀌면 문제를 다시 만든다.

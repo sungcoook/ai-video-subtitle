@@ -1,0 +1,33 @@
+{
+ "train": true,
+ "note": "rsLoRA(Kalajdzievski 2023): 스케일 alpha/sqrt(r)",
+ "r": 64,
+ "alpha": 16,
+ "dropout": 0.0,
+ "rslora": true,
+ "targets": [
+  "q_proj",
+  "k_proj",
+  "v_proj",
+  "o_proj",
+  "gate_proj",
+  "up_proj",
+  "down_proj"
+ ],
+ "lr": 0.0002,
+ "epochs": 2,
+ "scheduler": "cosine",
+ "warmup": 0.05,
+ "weight_decay": 0.0,
+ "batch": 1,
+ "grad_accum": 8,
+ "max_seq": 2048,
+ "neftune": null,
+ "train_limit": 0,
+ "seed": 3407,
+ "loraplus_ratio": null,
+ "exclude_subject": null,
+ "neg_oversample": 1,
+ "eval_every": 38,
+ "id": "E012-r64-rslora-lr2e-4-ep2"
+}
