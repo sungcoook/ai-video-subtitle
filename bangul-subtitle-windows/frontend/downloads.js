@@ -49,26 +49,26 @@ async function download(format) {
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const name = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''(.+)$/i)?.[1];
-    const anchor = node('a');
-    anchor.href = url;
-    anchor.download = name ? decodeURIComponent(name) : `subtitles.${format}`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
+    saveLink(url, name ? decodeURIComponent(name) : `subtitles.${format}`);
     setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_KEEP_MS);
   } catch (error) {
     toast(error.message, true);
   }
 }
 
-/** 앱 안 URL을 브라우저 내려받기로 연다(파일 이름은 서버가 정한다). */
-function triggerDownload(url) {
+/** 임시 <a>를 눌러 브라우저 내려받기를 시작한다. name 이 빈 문자열이면 파일 이름은 서버가 정한다. */
+function saveLink(href, name) {
   const anchor = node('a');
-  anchor.href = appURL(url);
-  anchor.download = '';
+  anchor.href = href;
+  anchor.download = name;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
+}
+
+/** 앱 안 URL을 브라우저 내려받기로 연다(파일 이름은 서버가 정한다). */
+function triggerDownload(url) {
+  saveLink(appURL(url), '');
 }
 
 // ─── MP4 생성 ───

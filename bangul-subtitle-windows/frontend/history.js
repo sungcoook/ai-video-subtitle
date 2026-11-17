@@ -140,11 +140,8 @@
    * SSE 연결을 닫고, 편집 초안을 버리고, 새로고침 뒤 다시 열리지 않게 저장된 묶음 ID도 지운다.
    */
   function clearDeletedView() {
-    state.source?.close();
-    window.SegmentEditor?.cancel();
-    state.editing = false;
-    state.overviewDraft = null;
-    state.draft.clear();
+    closeEvents();
+    clearDraft();
     state.result = null;
     state.selected = null;
     state.batch = null;

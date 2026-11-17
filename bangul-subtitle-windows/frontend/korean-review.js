@@ -82,19 +82,15 @@ window.KoreanReview = (() => {
       let cursor = 0;
       for (const [from, to] of merged) {
         inner.append(document.createTextNode(input.value.slice(cursor, from)));
-        const mark = document.createElement('mark');
-        mark.textContent = input.value.slice(from, to);
-        inner.append(mark);
+        inner.append(node('mark', '', input.value.slice(from, to)));
         cursor = to;
       }
       // 끝의 폭 없는 공백: 마지막 줄바꿈 뒤에도 층 높이가 입력칸과 같게 한다.
       inner.append(document.createTextNode(input.value.slice(cursor) + '\u200b'));
       for (const issue of issues) {
-        const button = document.createElement('button');
+        const button = node('button', 'review-hint', JSON.stringify(issue.original) + ' → ' + JSON.stringify(issue.suggestion));
         button.type = 'button';
-        button.className = 'review-hint';
-        button.textContent = JSON.stringify(issue.original) + ' → ' + JSON.stringify(issue.suggestion);
-        button.title = '클릭 또는 Enter로 초안에 적용 · ' + '용어 사전' + ' 제안: ' + JSON.stringify(issue.suggestion) + (issue.detail ? ' · ' + issue.detail : '');
+        button.title = '클릭 또는 Enter로 초안에 적용 · 용어 사전 제안: ' + JSON.stringify(issue.suggestion) + (issue.detail ? ' · ' + issue.detail : '');
         button.onclick = () => apply(id, input, result.text, issue);
         button.onkeydown = event => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -221,17 +217,13 @@ window.KoreanReview = (() => {
    * 한글 조합 시작(compositionstart)에는 결과를 버리고, 조합이 끝나면 다시 검사한다.
    */
   function attach(input, segment) {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'review-editor';
-    const viewport = document.createElement('div');
-    viewport.className = 'review-input';
-    const layer = document.createElement('div');
-    layer.className = 'review-backdrop';
+    const wrapper = node('div', 'review-editor');
+    const viewport = node('div', 'review-input');
+    const layer = node('div', 'review-backdrop');
     layer.setAttribute('aria-hidden', 'true');
-    const inner = document.createElement('div');
+    const inner = node('div');
     layer.append(inner);
-    const hints = document.createElement('div');
-    hints.className = 'review-hints';
+    const hints = node('div', 'review-hints');
     viewport.append(layer, input);
     wrapper.append(viewport, hints);
     const old = wrappers.get(segment.id);
@@ -313,7 +305,7 @@ window.KoreanReview = (() => {
         const segments = [];
         let skipped = 0;
         for (const segment of state.result.segments) {
-          const text = state.draft.get(segment.id) ?? segment.saved_text;
+          const text = draftText(segment);
           if (text.length > MAX_SEGMENT_CHARS) {
             skipped++;
             continue;

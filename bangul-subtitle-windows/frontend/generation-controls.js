@@ -404,9 +404,7 @@ async function start() {
     toast('자막 구간 단위를 1~60초로 입력해주세요.', true);
     return;
   }
-  state.busy = true;
-  updateControls();
-  try {
+  await runBusy(async () => {
     const body = {model: state.model, interval_seconds: interval, segmentation_mode: intervalMode(), output_stage: outputStage()};
     state.batch = await api(`/api/batches/${state.batch.id}/start`, {method: 'POST', body: JSON.stringify(body)});
     renderQueue();
@@ -415,12 +413,7 @@ async function start() {
     // SSE 는 상태가 바뀔 때만 기록 목록을 고치므로, 시작 응답으로 바뀐 상태(처리 중·대기 중)를 여기서 맞춘다.
     refreshHistory().catch(() => {});
     toast(state.batch.waiting_turn ? '앞 작업이 끝나면 바로 시작합니다. 그동안 영상은 대기로 표시됩니다.' : '시작했습니다. 진행 상황은 처리 현황에서 확인할 수 있습니다.');
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    state.busy = false;
-    updateControls();
-  }
+  });
 }
 
 /**
@@ -431,16 +424,8 @@ async function start() {
 async function restartGeneration() {
   const id = state.batch?.id;
   if (!id || state.busy) return;
-  state.busy = true;
-  updateControls();
-  try {
-    let result;
-    try {
-      result = await api(`/api/batches/${id}/restart`, {method: 'POST', body: '{}'});
-    } catch (error) {
-      if (error.code !== 'CHECKPOINT_RESTART_REQUIRED' || !confirm(error.message + '\n완료 영상은 보존합니다. 해당 영상만 처음부터 다시 추론할까요?')) throw error;
-      result = await api(`/api/batches/${id}/restart`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
-    }
+  await runBusy(async () => {
+    const result = await postAllowingRestart(`/api/batches/${id}/restart`, '{}', '완료 영상은 보존합니다. 해당 영상만 처음부터 다시 추론할까요?');
     if (state.batch?.id === id) {
       state.batch = result;
       renderQueue();
@@ -448,12 +433,7 @@ async function restartGeneration() {
       refreshHistory().catch(() => {});
       toast(result.waiting_turn ? '앞 작업이 끝나면 멈춘 곳부터 이어서 시작합니다.' : '멈춘 곳부터 다시 시작했습니다.');
     }
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    state.busy = false;
-    updateControls();
-  }
+  });
 }
 
 /** 일시중지 결과 알림 문구. */
@@ -491,12 +471,9 @@ async function controlGeneration() {
       if (!confirm(plan.warning + unsaved + '\n\n대상 영상:\n' + plan.names.join('\n'))) return;
       const result = await api(`/api/batches/${id}/reset`, {method: 'POST', body: JSON.stringify({plan_key: plan.plan_key, confirm: true})});
       if (result.reset_complete) {
-        state.source?.close();
+        closeEvents();
         // 위에서 이미 확인받았으므로 openBatch가 다시 묻지 않게 초안을 비운다.
-        window.SegmentEditor?.cancel();
-        state.editing = false;
-        state.overviewDraft = null;
-        state.draft.clear();
+        clearDraft();
         state.busy = false;  // openBatch는 busy이면 아무것도 하지 않으므로 먼저 푼다
         await openBatch('');
         await refreshHistory();

@@ -1114,6 +1114,9 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | R2 | 프런트 죽은 코드, 참조 없는 CSS 규칙 25개 삭제 | Node 12, Playwright 112 통과(`stage-slider-geometry`의 '동작 줄이기' 1건은 unittest와 함께 돌 때 한 번 실패, 단독 3회 통과) |
 | R3 | 테스트의 안 쓰는 인자·효과 없는 줄, 합성 서버의 쓰이지 않는 `/api/qa/shutdown` 3벌 삭제 | unittest 842, Playwright design·ui·whitebox·whitebox-frontend 통과 |
 | R4 | 점검에서 찾은 결함 수정(아래) | unittest 843 통과, Playwright whitebox-upload·whitebox-frontend 69 통과 |
+| R5 | 검사 명령의 대상 목록을 한 곳으로(`ruff check .`, `npm test`) | ruff 통과, Node 12 |
+| R6 | 백엔드 중복 병합(상태 묶음·정규식·시간 허용 오차·표 이름 조회·SHA256 사본, Worker의 작업 종류↔서비스 대응, 목차·요약 서비스의 끊김 처리). 순 −43줄 | unittest 843, ruff, Playwright 112 통과 |
+| R7 | 프런트 중복 병합과 죽은 일반화 제거(아래). 순 −112줄 | Node 12, Playwright 112 통과 |
 
 R4에서 바꾼 동작(구현):
 - llama-server가 스스로 죽은 뒤에도 `LlamaTextModel.start`가 다시 띄운다. 예전에는 죽은 프로세스 객체가 남아 GPU 없는 PC에서 다른 작업이나 서버 재시작 전까지 같은 503이 반복됐다(코드 경로로 찾았고 실기 재현은 하지 않았다). 검사: `test_analysis_model.test_start_relaunches_a_server_that_died_on_its_own`(수정 전 코드에서 실패 확인).
@@ -1121,6 +1124,13 @@ R4에서 바꾼 동작(구현):
 - 요약 문체 보정(`summary_style.plain_endings`)이 공용 Kiwi를 `kiwi_lock`을 잡고 쓴다(`kiwi_analyzer`의 계약).
 - 설정을 받지 못한 화면에 파일을 끌어다 놓으면 조용히 무시한다(파일 선택과 같은 동작, 예전에는 영어 TypeError 문구가 떴다).
 - `korean_review.INVISIBLE_CHARACTERS`의 폭 없는 문자 3개를 글자 대신 코드 값으로 적었다(편집기가 지우면 import가 실패하던 줄).
+
+R7에서 바꾼 구조(화면·요청은 같다):
+- `analysis.js` 맨 위의 전역 `statusPoller`(목차·전체 요약의 2.5초 상태 확인 한 벌)와 `sidePanel`(JSON·표·문제 보기의 켜기·받기·닫기 한 벌, 곁 패널에는 하나만 연다). 8.6 단계 5가 후보로 남긴 `json-view.js`·`result-table.js` 통합과 폴링 공통화가 이것이다.
+- `file-waveforms.js`는 검토 영역 파형 하나만 다룬다(없어진 목록 파형용 인자·분기 삭제, 공개 이름 `attach` 제거).
+- `app.js`의 공용 도우미: `closeEvents`(실시간 연결을 닫고 `state.source`를 비운다), `runBusy`, `postAllowingRestart`, `clearDraft`, `draftText`, `icon`. `transcript.js`의 `segmentRows`.
+- 동작 변경 1건: 작업 열기에 실패하면 작업 선택칸이 '새 작업'으로 돌아간다(예전에는 열리지 않은 작업을 가리킨 채 남았다). 직접 단언하는 검사는 없고 코드로만 확인했다.
+- 브라우저에서 눈으로 보지는 않았다. Playwright(Chromium 157) 결과다.
 
 ## 9. 예정 작업
 

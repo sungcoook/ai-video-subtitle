@@ -119,7 +119,7 @@ function garbledWarning(segment) {
 function editableSegment(content, segment, index) {
   const input = node('textarea');
   input.rows = 1;
-  input.value = state.draft.get(segment.id) ?? segment.saved_text;
+  input.value = draftText(segment);
   input.maxLength = MAX_CAPTION_LENGTH;
   input.setAttribute('aria-label', `${segment.sequence}번 자막 문구`);
   input.oninput = () => {
@@ -213,6 +213,11 @@ function renderResult() {
   window.SegmentEditor?.refresh();
   window.FindReplace?.refresh();
   window.SubtitleInputSize?.fitAll();
+}
+
+/** 지금 그려진 자막 행: 구간 id → .segment 요소. analysis.js·video-review.js·segment-editor.js·find-replace.js도 부른다. */
+function segmentRows() {
+  return new Map([...$('subtitle-rows').querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
 }
 
 // ─── 저장 ───

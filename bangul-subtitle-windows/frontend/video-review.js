@@ -215,7 +215,7 @@
   }
 
   function rendered() {
-    rows = new Map([...el('subtitle-body').querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
+    rows = segmentRows();
     activeIds = new Set();
     highlight();
     updateJumpButtons();

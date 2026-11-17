@@ -63,19 +63,17 @@ window.FindReplace = (() => {
   const replacement = () => el('replace-text').value;
   const segments = () => state.result?.segments || [];
   /** 구간의 지금 문구: 입력칸 초안이 있으면 초안, 없으면 저장본(segment-editor.js 의 text 와 같은 규칙). */
-  const text = segment => state.draft.get(segment.id) ?? segment.saved_text;
-  const rowsById = () => new Map([...el('subtitle-rows').querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
   const undoable = () => Boolean(undo) && undo.segments === state.result?.segments;
 
   /** 찾은 곳을 다시 세고, 개수·버튼·행 표시를 맞춘다. 스크롤은 하지 않는다(이동은 go 가 맡는다). */
   function refresh() {
     if (!open) return;
     const keep = found[current];
-    found = matches(segments().map(segment => ({ id: segment.id, text: text(segment) })), term());
+    found = matches(segments().map(segment => ({ id: segment.id, text: draftText(segment) })), term());
     // 같은 자리가 남아 있으면 그 자리를, 아니면 같은 순번을 유지한다.
     const same = keep ? found.findIndex(item => item.id === keep.id && item.index === keep.index) : -1;
     current = found.length ? (same >= 0 ? same : Math.min(Math.max(current, 0), found.length - 1)) : -1;
-    const rows = rowsById(), hit = new Set(found.map(item => item.id));
+    const rows = segmentRows(), hit = new Set(found.map(item => item.id));
     for (const [id, row] of rows) {
       row.classList.toggle('find-match', hit.has(id));
       row.classList.toggle('find-current', current >= 0 && found[current].id === id);
@@ -98,7 +96,7 @@ window.FindReplace = (() => {
   /** 지금 위치의 자막 행을 화면 가운데로 옮기고, 그 입력칸에서 찾은 글자를 선택해 둔다(초점은 막대에 남긴다). */
   function reveal() {
     const item = found[current];
-    const row = item && rowsById().get(item.id);
+    const row = item && segmentRows().get(item.id);
     if (!row) return;
     row.scrollIntoView({ block: 'center' });
     row.querySelector('textarea')?.setSelectionRange(item.index, item.index + term().length);
@@ -114,7 +112,7 @@ window.FindReplace = (() => {
 
   /** textarea 글자를 value 로 바꾸고 input 이벤트를 보내, 기존 입력 처리(초안·검토·높이·미리보기)를 그대로 태운다. */
   function setText(id, value) {
-    const input = rowsById().get(id)?.querySelector('textarea');
+    const input = segmentRows().get(id)?.querySelector('textarea');
     if (!input) {
       state.draft.set(id, value);
       return;
@@ -130,12 +128,12 @@ window.FindReplace = (() => {
     const item = found[current], find = term(), value = replacement();
     const segment = segments().find(candidate => candidate.id === item?.id);
     if (!segment) return;
-    const expected = replaceAt(text(segment), [item.index], find, value);
+    const expected = replaceAt(draftText(segment), [item.index], find, value);
     if (!allowed(expected)) {
       toast('바꾸면 빈 자막이 되거나 글자 수를 넘어 이 곳은 바꾸지 않았습니다.', true);
       return go(1);
     }
-    const input = rowsById().get(item.id)?.querySelector('textarea');
+    const input = segmentRows().get(item.id)?.querySelector('textarea');
     if (input) {
       input.focus({ preventScroll: true });
       input.setSelectionRange(item.index, item.index + find.length);
@@ -171,7 +169,7 @@ window.FindReplace = (() => {
     dialog?.close();
     const find = term(), value = replacement(), items = found.slice(), owner = state.result.segments;
     const byId = new Map(segments().map(segment => [segment.id, segment]));
-    const before = new Map(items.map(item => [item.id, text(byId.get(item.id))]));
+    const before = new Map(items.map(item => [item.id, draftText(byId.get(item.id))]));
     dialog = node('dialog', 'segment-dialog find-replace-dialog');
     dialog.setAttribute('aria-labelledby', 'find-replace-dialog-title');
     const title = node('h3', '', '모두 바꾸기');
@@ -214,7 +212,7 @@ window.FindReplace = (() => {
     close.onclick = () => own.close();
     apply.onclick = () => {
       // 창을 연 뒤 구조가 바뀌었거나 대상 문구가 바뀌었으면 적용하지 않는다(미리보기 규칙, segment-editor 와 같음).
-      if (owner !== state.result?.segments || [...before].some(([id, value]) => text(byId.get(id)) !== value)) {
+      if (owner !== state.result?.segments || [...before].some(([id, value]) => draftText(byId.get(id)) !== value)) {
         own.close();
         toast('자막 내용이 바뀌었습니다. 모두 바꾸기를 다시 눌러 확인해주세요.', true);
         return;

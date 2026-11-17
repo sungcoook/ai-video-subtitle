@@ -58,6 +58,26 @@
     if (yes) lastResponse = Date.now();
   }
 
+  /** #elapsed 문구. 고른 영상이 처리 중이면 경과 시간(elapsed), 아니면 묶음 상태에서 먼저 맞는 것. */
+  function elapsedText(batch, elapsed, otherProcessing, running) {
+    if (elapsed) return `경과 ${elapsed}`;
+    if (batch?.state === 'stopped') return '일시중지됨';
+    if (batch?.state === 'stop_requested') return '일시중지 처리 중';
+    if (batch?.waiting_turn) return '앞 작업이 끝나면 시작';
+    if (otherProcessing) return '다른 영상 처리 중';
+    if (running) return '다음 영상 준비 중';
+    return batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
+  }
+
+  /** 단계 줄(i번째)의 data-state. index는 현재 영상이 와 있는 단계, done은 그 영상의 후속 분석까지 끝났는지. */
+  function stageStatus(i, index, current, done, pausedBatch) {
+    if (done || i < index) return 'done';
+    if (i > index || pausedBatch) return 'waiting';
+    if (['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state)) return current.workflow_state;
+    if (current?.state === 'failed') return 'failed';
+    return current?.state === 'stopped' ? 'waiting' : 'active';
+  }
+
   /**
    * 묶음 상태로 현재 영상 진행 영역 전체를 다시 그린다.
    * 호출: app.js renderProgress (SSE 메시지·폴링 응답마다)
@@ -82,7 +102,7 @@
 
     // ── 3. 경과 시간 문구 (고른 영상이 처리 중일 때만 경과 시간) ──
     const elapsed = isProcessing(current) && current.started ? clock((Date.now() / 1000) - current.started) : null;
-    el('elapsed').textContent = elapsed ? `경과 ${elapsed}` : batch?.state === 'stopped' ? '일시중지됨' : batch?.state === 'stop_requested' ? '일시중지 처리 중' : batch?.waiting_turn ? '앞 작업이 끝나면 시작' : processing && !isProcessing(current) ? '다른 영상 처리 중' : running ? '다음 영상 준비 중' : batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
+    el('elapsed').textContent = elapsedText(batch, elapsed, processing && !isProcessing(current), running);
     const stage = el('processing-stage');
     stage.hidden = true;
     stage.dataset.error = 'false';
@@ -116,7 +136,7 @@
         stageItem.hidden = i >= hiddenFrom;
         stageItem.toggleAttribute('data-last-visible', i === hiddenFrom - 1);
         const pausedBatch = PAUSED_STATES.includes(batch?.state);
-        const status = idle ? 'waiting' : done || i < index ? 'done' : i > index || pausedBatch ? 'waiting' : ['failed', 'cancelled', 'blocked', 'stale', 'unavailable', 'queued'].includes(current?.workflow_state) ? current.workflow_state : current?.state === 'failed' ? 'failed' : current?.state === 'stopped' ? 'waiting' : 'active';
+        const status = idle ? 'waiting' : stageStatus(i, index, current, done, pausedBatch);
         stageItem.dataset.state = status;
         // 서버 응답이 최근에 있었을 때만 맥박 애니메이션을 켠다(연결이 끊겼는데 진행 중처럼 보이지 않게).
         stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);

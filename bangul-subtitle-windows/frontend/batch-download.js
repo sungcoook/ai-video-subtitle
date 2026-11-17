@@ -16,7 +16,8 @@
  */
 (() => {
   const POLL_MS = 1000; // 준비 상태 확인 간격
-  const active = task => task && !['ready', 'failed', 'cancelled', 'downloaded', 'expired'].includes(task.state);
+  const FINISHED = ['failed', 'cancelled', 'downloaded', 'expired']; // 더 받을 것이 없는 준비 작업 상태
+  const active = task => task && !['ready', ...FINISHED].includes(task.state);
   let task = null; // 서버의 ZIP 준비 작업 상태
   let plan = null; // 확인 대화상자에 보여 준 계획
   let planning = false; // 계획 요청 또는 준비 요청 중
@@ -192,7 +193,7 @@
       task = result;
       update();
       if (task.state === 'ready' && attempted !== task.id) receive();
-      if (['failed', 'cancelled', 'downloaded', 'expired'].includes(task.state)) window.BangulStorage.removeItem('subtitle-batch-download');
+      if (FINISHED.includes(task.state)) window.BangulStorage.removeItem('subtitle-batch-download');
     } catch (error) {
       if (task === current) {
         const gone = [404, 410].includes(error.status);

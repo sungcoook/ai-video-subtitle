@@ -52,17 +52,9 @@ window.DictionaryLearning = (() => {
     panel.hidden = true;
   }
 
-  function actions() {
-    const row = document.createElement('div');
-    row.className = 'learning-actions';
-    return row;
-  }
-
   function button(label, handler, primary = false) {
-    const buttonElement = document.createElement('button');
+    const buttonElement = node('button', primary ? 'primary' : '', label);
     buttonElement.type = 'button';
-    buttonElement.textContent = label;
-    if (primary) buttonElement.className = 'primary';
     buttonElement.onclick = handler;
     return buttonElement;
   }
@@ -71,19 +63,11 @@ window.DictionaryLearning = (() => {
   function shell() {
     ensure().hidden = false;
     panel.replaceChildren();
-    const head = document.createElement('div');
-    head.className = 'learning-heading';
-    const title = document.createElement('strong');
-    title.textContent = '수정한 표현을 사전에 추가할까요?';
-    head.append(title, button('넘어가기', dismiss));
-    panel.append(head);
-    const help = document.createElement('p');
-    help.textContent = '선택한 표현은 다른 영상에도 교정 제안으로 표시됩니다. 자막은 이미 저장되었습니다.';
-    panel.append(help);
-    const message = document.createElement('p');
-    message.className = 'learning-status';
+    const head = node('div', 'learning-heading');
+    head.append(node('strong', '', '수정한 표현을 사전에 추가할까요?'), button('넘어가기', dismiss));
+    const message = node('p', 'learning-status');
     message.setAttribute('role', 'status');
-    panel.append(message);
+    panel.append(head, node('p', '', '선택한 표현은 다른 영상에도 교정 제안으로 표시됩니다. 자막은 이미 저장되었습니다.'), message);
   }
 
   // ─── 후보 불러오기와 등록 ───
@@ -109,33 +93,29 @@ window.DictionaryLearning = (() => {
       }
       current.result = result;
       status(result.omitted ? '후보가 많아 우선 50개를 표시합니다.' : '추가할 표현만 선택해주세요.');
-      const list = document.createElement('div');
-      list.className = 'learning-list';
+      const list = node('div', 'learning-list');
       const register = button('선택 항목 추가', () => add(register), true);
       register.disabled = true;
       for (const item of result.candidates) {
-        const label = document.createElement('label');
-        label.className = 'learning-item';
-        const check = document.createElement('input');
+        const label = node('label', 'learning-item');
+        const check = node('input');
         check.type = 'checkbox';
         check.onchange = () => {
           register.disabled = !list.querySelector('input:checked');
         };
-        const text = document.createElement('span');
-        text.textContent = `${item.incorrect} → ${item.correct}`;
         label.title = `저장 전: ${item.before}\n저장 후: ${item.after}`;
-        label.append(check, text);
+        label.append(check, node('span', '', `${item.incorrect} → ${item.correct}`));
         list.append(label);
       }
       current.list = list;
       panel.append(list);
-      const row = actions();
+      const row = node('div', 'learning-actions');
       row.append(register);
       panel.append(row);
     } catch (error) {
       if (request === version && context === current) {
         status('자막 저장은 완료됐습니다. ' + error.message, true);
-        const row = actions();
+        const row = node('div', 'learning-actions');
         row.append(button('다시 확인', load));
         panel.append(row);
       }
@@ -175,7 +155,7 @@ window.DictionaryLearning = (() => {
       if (request === version && context === current) {
         panel.querySelector('.learning-heading button').disabled = false;
         status('사전에는 추가하지 못했습니다. 자막 저장은 유지됩니다. ' + error.message, true);
-        const row = actions();
+        const row = node('div', 'learning-actions');
         row.append(button('다시 확인', load));
         panel.append(row);
       }

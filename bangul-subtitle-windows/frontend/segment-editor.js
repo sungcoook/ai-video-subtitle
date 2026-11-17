@@ -12,7 +12,7 @@
  *   원문 글자는 잃지 않는다(분할 시 앞+뒤 = 원문 검사). 시각 추천은 하지 않는다(사용자가 음성과 대조해 직접 지정).
  * 상태: baseline - 수정 모드를 시작할 때(또는 저장 직후) 결과의 복사본. 이것과 비교해 구조 변경·미저장 여부를 판단한다.
  *   서버 기능 structural_editing === 1 일 때만 켜진다.
- * 로드 순서: app.js보다 먼저 로드된다. 전역($·state·node·api·toast·timecode·renderResult·draftChanges·inlineDiff)은
+ * 로드 순서: app.js보다 먼저 로드된다. 전역($·state·node·icon·api·toast·timecode·renderResult·draftChanges·draftText·segmentRows·inlineDiff)은
  *   모두 함수 안에서, 즉 app.js 로드 뒤 사용자 조작 시점에만 부른다.
  * 다른 파일과의 연결 (window.SegmentEditor, 테스트도 직접 부르는 이름이라 바꾸지 않는다):
  *   begin / cancel / accepted(result) / payload() / active() / dirty() / structureChanged() / serialize() - 편집 시작·취소·저장(app.js·transcript.js)
@@ -51,15 +51,13 @@ window.SegmentEditor = (() => {
     bytes[8] = (bytes[8] & 63) | 128;
     return 'draft:' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   };
-  /** 구간의 지금 문구: 입력칸 초안이 있으면 초안, 없으면 저장본. */
-  const text = segment => state.draft.get(segment.id) ?? segment.saved_text;
   const rows = () => state.result?.segments || [];
   /** 저장 요청에 보낼 전체 구간 목록(구조가 바뀌었을 때 payload로 쓴다). */
   const serialize = () => rows().map(segment => ({
     id: segment.id,
     start: segment.start,
     end: segment.end,
-    text: text(segment),
+    text: draftText(segment),
     source_ids: sources(segment)
   }));
 
@@ -133,7 +131,7 @@ window.SegmentEditor = (() => {
     if (structureChanged()) return { changes: [], segments: serialize() };
     if (!active()) return { changes: draftChanges() };
     const saved = new Map(baseline.segments.map(segment => [segment.id, segment.saved_text]));
-    return { changes: rows().filter(segment => text(segment) !== saved.get(segment.id)).map(segment => ({ id: segment.id, text: text(segment) })) };
+    return { changes: rows().filter(segment => draftText(segment) !== saved.get(segment.id)).map(segment => ({ id: segment.id, text: draftText(segment) })) };
   }
 
   // ─── 검증 ───
@@ -175,7 +173,7 @@ window.SegmentEditor = (() => {
 
   /** 편집 작업의 출발점: 지금 구간 목록 복사본에 초안 문구와 출처를 넣은 것. */
   function draftRows() {
-    return rows().map(segment => ({ ...clone(segment), saved_text: text(segment), source_ids: sources(segment) }));
+    return rows().map(segment => ({ ...clone(segment), saved_text: draftText(segment), source_ids: sources(segment) }));
   }
 
   /** 편집 작업을 시작해도 되는지. 저장 중이거나 한글 조합 중이면 막는다(조합 중인 글자가 사라지지 않게). */
@@ -191,12 +189,7 @@ window.SegmentEditor = (() => {
     const element = node('button', 'segment-action');
     element.type = 'button';
     element.setAttribute('aria-label', label);
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    const use = document.createElementNS(svg.namespaceURI, 'use');
-    use.setAttribute('href', '#i-edit-' + kind);
-    svg.append(use);
-    element.append(svg, document.createTextNode(label));
+    element.append(icon('#i-edit-' + kind), document.createTextNode(label));
     element.onclick = () => {
       try {
         Promise.resolve(handler()).catch(error => toast(error.message, true));
@@ -225,7 +218,7 @@ window.SegmentEditor = (() => {
   }
 
   function describe(root, items) {
-    for (const segment of items) root.append(node('p', '', `${timecode(segment.start).replace(',','.')} ~ ${timecode(segment.end).replace(',','.')}\n${segment.saved_text}`));
+    for (const segment of items) root.append(node('p', '', `${stamp(segment.start)} ~ ${stamp(segment.end)}\n${segment.saved_text}`));
   }
 
   /**
@@ -267,12 +260,7 @@ window.SegmentEditor = (() => {
       toast('초안에 적용했습니다. 변경 저장 전까지는 저장되지 않습니다.');
       // F5: 대화상자를 연 버튼은 다시 그려져 사라졌다 — 초점이 <body> 로 빠지지 않게 바뀐 첫 자막 입력칸으로
       const edited = items.find(item => item._changed);
-      if (edited) {
-        [...$('subtitle-rows').querySelectorAll('.segment')]
-          .find(row => row.dataset.segment === edited.id)
-          ?.querySelector('textarea')
-          ?.focus({ preventScroll: true });
-      }
+      if (edited) segmentRows().get(edited.id)?.querySelector('textarea')?.focus({ preventScroll: true });
     }));
     root.append(area);
   }
@@ -287,7 +275,7 @@ window.SegmentEditor = (() => {
     root.append(node('h4', '', '변경 전'));
     describe(root, [first, second]);
     // 이미 경계에 공백이 있으면 공백을 더하지 않는다.
-    const join = first.saved_text.endsWith(' ') || /\s$/.test(first.saved_text) || /^\s/.test(second.saved_text) ? '' : ' ';
+    const join = /\s$/.test(first.saved_text) || /^\s/.test(second.saved_text) ? '' : ' ';
     const combined = {
       ...first,
       id: uid(),
@@ -452,7 +440,7 @@ window.SegmentEditor = (() => {
     if (!current) throw Error('자막 구간을 찾지 못했습니다.');
     root.append(node('p', '', '앞뒤 음성을 함께 다시 인식합니다. 후보는 틀릴 수 있으므로 음성과 대조한 뒤 적용해주세요.'));
     root.append(node('h4', '', '현재 자막'));
-    describe(root, [{ ...current, saved_text: text(current) }]);
+    describe(root, [{ ...current, saved_text: draftText(current) }]);
     const status = node('p', '', '다른 작업이 끝나면 다시 인식합니다.');
     status.setAttribute('role', 'status');
     root.append(status);
@@ -573,7 +561,7 @@ window.SegmentEditor = (() => {
     if (body.dataset.gapKey !== gapKey) {
       body.dataset.gapKey = gapKey;
       body.querySelectorAll('.segment-gap').forEach(gap => gap.remove());
-      const targets = new Map([...body.querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
+      const targets = segmentRows();
       let previous = 0;
       for (const segment of items) {
         if (segment.start - previous >= SubtitleQuality.LIMITS.gapSeconds) gapRow(previous, segment.start, targets.get(segment.id));

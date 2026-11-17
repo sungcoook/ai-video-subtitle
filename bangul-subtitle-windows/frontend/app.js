@@ -83,6 +83,7 @@ const SSE_RETRY_MS = 3000;     // 닫힌 실시간 연결을 다시 확인하는
 // SSE 가 이보다 오래 조용하면 일반 요청으로 상태를 받는다. 서버는 1초마다 보내므로 로컬에서는 일어나지 않는다.
 // 왜: Cloudflare 터널(trycloudflare)은 SSE 연결 첫머리를 약 1분 붙잡아, 그동안 진행 중 빛이 꺼졌다(ENGINEERING 6장).
 const SSE_QUIET_MS = 2500;
+const SSE_QUIET_CHECK_MS = 1000;  // SSE 가 조용한지 살피는 주기
 
 // 서버에 닿지 못했을 때(서버 꺼짐·연결 끊김) 보이는 문구. downloads.js 도 쓴다.
 const OFFLINE_MESSAGE = '서버에 연결하지 못했습니다. 서버 실행 상태를 확인해주세요.';
@@ -165,6 +166,16 @@ function node(tag, className, text) {
   return element;
 }
 
+/** index.html 의 심볼을 가리키는 아이콘: <svg aria-hidden="true"><use href="#…"/></svg>. segment-editor.js도 쓴다. */
+function icon(href) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', href);
+  svg.append(use);
+  return svg;
+}
+
 /** "HH:MM:SS,mmm" 형식(SRT 시각). 음수는 0으로 본다. */
 function timecode(seconds) {
   let ms = Math.round(Math.max(0, seconds) * 1000);
@@ -221,6 +232,11 @@ function overviewField(label, tag, value, write) {
   return wrapper;
 }
 
+/** 구간의 지금 문구: 입력칸 초안이 있으면 초안, 없으면 저장본. segment-editor.js·find-replace.js·korean-review.js도 부른다. */
+function draftText(segment) {
+  return state.draft.get(segment.id) ?? segment.saved_text;
+}
+
 /** 문구만 바뀐 구간 목록 [{id, text}]. segment-editor.js·video-review.js도 부른다. */
 function draftChanges() {
   return (state.result?.segments || []).filter(segment => state.draft.get(segment.id) !== segment.saved_text).map(segment => ({id: segment.id, text: state.draft.get(segment.id)}));
@@ -231,17 +247,54 @@ function editPayload() {
   return window.SegmentEditor?.active() ? SegmentEditor.payload() : {changes: draftChanges()};
 }
 
+/** 묻지 않고 초안을 비우고 편집 모드를 끈다. generation-controls.js·history.js도 부른다(이미 확인받은 뒤). */
+function clearDraft() {
+  window.SegmentEditor?.cancel();
+  state.editing = false;
+  state.overviewDraft = null;
+  state.draft.clear();
+}
+
 /**
  * 다른 작업·영상으로 옮기기 전에 초안을 버린다.
  * 출력: 저장 안 한 변경이 있는데 사용자가 취소하면 false(이동하지 않는다).
  */
 function discard() {
   if (dirty() && !confirm('저장되지 않은 변경사항을 취소하고 이동할까요?')) return false;
-  window.SegmentEditor?.cancel();
-  state.editing = false;
-  state.overviewDraft = null;
-  state.draft.clear();
+  clearDraft();
   return true;
+}
+
+// ─── 요청 뼈대 ───
+
+/**
+ * 요청 하나를 state.busy 로 감싼다: 버튼을 끄고, 실패는 오류 알림으로 보이고, 끝나면 다시 켠다.
+ * 호출: retryJob(queue-view.js), start·restartGeneration(generation-controls.js). 이미 요청 중인지는 부르는 쪽이 먼저 본다.
+ */
+async function runBusy(task) {
+  state.busy = true;
+  updateControls();
+  try {
+    await task();
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    state.busy = false;
+    updateControls();
+  }
+}
+
+/**
+ * POST 를 보내고, 서버가 "확정 구간을 재사용할 수 없어 처음부터"(CHECKPOINT_RESTART_REQUIRED)라고 답하면
+ * question 으로 확인받은 뒤 allow_from_beginning 으로 다시 보낸다. 사용자가 취소하면 원래 오류를 던진다.
+ */
+async function postAllowingRestart(path, body, question) {
+  try {
+    return await api(path, {method: 'POST', body});
+  } catch (error) {
+    if (error.code !== 'CHECKPOINT_RESTART_REQUIRED' || !confirm(`${error.message}\n${question}`)) throw error;
+    return api(path, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
+  }
 }
 
 // ─── 서버 연결과 작업 기록 ───
@@ -267,8 +320,7 @@ async function refreshHistory() {
   const manage = new Option('', MANAGE_HISTORY);
   manage.id = 'manage-history';
   const edit = node('span', 'picker-edit');
-  edit.innerHTML = '<svg aria-hidden="true"><use href="#i-pencil"/></svg>';
-  edit.append('편집');
+  edit.append(icon('#i-pencil'), '편집');
   manage.append(node('span', 'picker-title', '작업 기록'), ' ', edit);
   // 선택칸 글자 상자(button > selectedcontent)는 남기고 항목만 다시 만든다.
   const trigger = select.querySelector(':scope > .select-trigger');
@@ -279,6 +331,12 @@ async function refreshHistory() {
   }
   select.value = state.batch?.id || '';
   window.HistoryUI?.update();
+}
+
+/** 실시간 연결을 닫고 비운다. state.source 가 비면 connectEvents 의 조용함 확인 타이머가 다음 번에 스스로 멈춘다. */
+function closeEvents() {
+  state.source?.close();
+  state.source = null;
 }
 
 /**
@@ -300,7 +358,7 @@ async function refreshHistory() {
  *       'history-deleted'(다른 화면에서 휴지통으로 이동)는 초안이 있으면 그대로 두고 알리기만 한다.
  */
 function connectEvents() {
-  state.source?.close();
+  closeEvents();
   if (!state.batch) return;
   const batchId = state.batch.id;
   const source = new EventSource(appURL(`/api/batches/${batchId}/events`));
@@ -327,7 +385,7 @@ function connectEvents() {
     } finally {
       polling = false;
     }
-  }, 1000);
+  }, SSE_QUIET_CHECK_MS);
   source.onmessage = event => {
     lastMessage = Date.now();
     applyBatch(batchId, JSON.parse(event.data));
@@ -404,7 +462,7 @@ async function openBatch(id) {
     $('batch-select').value = state.batch?.id || '';
     return;
   }
-  state.source?.close();
+  closeEvents();
   state.batch = null;
   state.result = null;
   state.selected = null;
@@ -431,13 +489,14 @@ async function openBatch(id) {
       setIntervalChoice(null, 'auto');
       setOutputStage(batchOutputLevel(null));
     }
-    // 첫 실행은 목록을 먼저 채운 뒤 작업을 열므로, 여기서 선택칸을 연 작업에 맞춘다(안 하면 '새 작업'에 체크가 남는다).
-    $('batch-select').value = state.batch?.id || '';
     renderQueue();
     renderProgress();
     renderResult();
     if (state.selected) await loadResult(state.selected);
   } finally {
+    // 선택칸을 연 작업에 맞춘다(첫 실행은 목록을 먼저 채우므로 안 하면 '새 작업'에 체크가 남는다).
+    // 열지 못했으면(다른 창에서 지운 작업) '새 작업'으로 돌아간다.
+    $('batch-select').value = state.batch?.id || '';
     state.busy = false;
     updateControls();
   }
@@ -528,14 +587,13 @@ $('batch-select').onchange = event => {
   openBatch(event.target.value).catch(error => toast(error.message, true));
 };
 $('new-batch').onclick = () => openBatch('').then(() => refreshHistory()).catch(error => toast(error.message, true));
-$('previous').onclick = () => {
-  const index = state.batch.jobs.findIndex(job => job.id === state.selected);
-  if (index > 0) selectJob(state.batch.jobs[index - 1].id);
-};
-$('next').onclick = () => {
-  const index = state.batch.jobs.findIndex(job => job.id === state.selected);
-  if (index < state.batch.jobs.length - 1) selectJob(state.batch.jobs[index + 1].id);
-};
+/** 이전(-1)·다음(+1) 영상을 고른다. 목록 끝에서는 아무 일도 없다. */
+function stepJob(step) {
+  const job = state.batch.jobs[state.batch.jobs.findIndex(item => item.id === state.selected) + step];
+  if (job) selectJob(job.id);
+}
+$('previous').onclick = () => stepJob(-1);
+$('next').onclick = () => stepJob(1);
 // 저장 안 한 초안이 있으면 창을 닫기 전에 브라우저가 확인을 묻게 한다.
 window.addEventListener('beforeunload', event => {
   if (dirty()) {

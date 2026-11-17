@@ -69,8 +69,7 @@
     if (stopping) return;
     stopping = true;
     window.dispatchEvent(new Event('server-shutdown'));
-    state.source?.close();
-    state.source = null;
+    closeEvents();
     ProgressStatus.connection(false);
     $('connection-dot').classList.remove('connected');
     $('connection-text').textContent = '서버 종료 중';

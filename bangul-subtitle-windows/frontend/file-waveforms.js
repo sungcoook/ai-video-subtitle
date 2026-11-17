@@ -12,20 +12,18 @@
  *   appURL은 실제 요청 시점(app.js 로드 뒤)에만 부른다.
  * 의존: vendor/wavesurfer (window.WaveSurfer), CSP nonce <meta name=wave-style-nonce>.
  * 다른 파일과의 연결 (window.FileWaveforms):
- *   attach(host, fallback, label, job) - 파형 칸을 영상에 연결한다(review가 쓴다).
  *   sync(jobs) - 목록이 갱신될 때 부른다(사라진 영상 정리, 진행률 갱신).
  *   review(job, video) - video-review.js가 선택 영상이 바뀌거나 상태가 바뀔 때 부른다.
  */
 (() => {
   'use strict';
   const EASE_MS = 650; // 진행률이 바뀌었을 때 새 값까지 따라가는 시간. test_waveform_timing.cjs가 같은 이름으로 넣어 준다.
-  const MAX_WAVE_INSTANCES = 10; // 동시에 살아 있는 WaveSurfer 수 상한(메모리)
   const MAX_CACHED_PEAKS = 16; // 받아 둔 파형 데이터 개수 상한(오래된 것부터 버림)
   const MAX_PEAKS = 16384;
   const RETRY_MS = 1500; // 429 뒤 다시 묻기까지 기다리는 시간
 
   const entries = new Map(); // 영상 ID → 진행 상태 item (아래 entry 참고)
-  const views = new Map(); // 파형 칸 DOM(host) → view {host, canvas, hint, label, fallback, item, wave, visible, duration}
+  const views = new Map(); // 파형 칸 DOM(host) → view {host, canvas, hint, item, video, status, wave, visible, duration}
   const cache = new Map(); // 영상 ID → 파형 데이터 {duration, peaks}. Map 순서를 최근 사용 순으로 쓴다.
   // app.js PAUSED_STATES + 'failed'. 이 파일은 app.js보다 먼저 로드되어 자체 목록을 둔다.
   const inactive = item => ['failed', 'stopped', 'stop_requested', 'resetting', 'reset_failed'].includes(item.job.state);
@@ -33,7 +31,6 @@
   let frame = 0; // 예약된 requestAnimationFrame ID
   let current = null; // 검토 영역 파형 칸의 view
   const SEEK_STEP = 5; // 방향키 한 번에 이동하는 초
-  let instances = 0; // 살아 있는 WaveSurfer 수
   // 완료 전에는 99%를 넘기지 않는다(progress-status.js와 같은 규칙).
   const targetOf = job => job.state === 'completed' ? 100 : Math.min(99, Math.floor(Math.max(0, Math.min(1, Number(job.progress) || 0)) * 100));
 
@@ -81,10 +78,7 @@
       view.host.dataset.value = String(value);
       view.host.dataset.target = String(item.target);
       view.host.setAttribute('aria-valuenow', String(Math.floor(value + 1e-6)));
-      if (view.label) view.label.textContent = `${Math.floor(value + 1e-6)}%`;
-      if (view.fallback) view.fallback.value = value / 100;
-      if (view.review) describe(view, value);
-      else if (view.wave) view.wave.setTime(value / 100 * view.duration);
+      describe(view, value);
     }
   }
 
@@ -138,7 +132,7 @@
     }
     // 파형을 못 그려도 처리 중 진행률 글자는 남긴다.
     if (view.item.error && !view.wave) text = text ? `${text} · 파형을 표시할 수 없습니다` : '파형을 표시할 수 없습니다';
-    if (view.status) view.status.textContent = text;
+    view.status.textContent = text;
   }
 
   /**
@@ -181,8 +175,8 @@
       item.error = '';
       item.retryAt = 0;
     }
-    // 멈춘 영상의 파형 요청은 취소한다.
-    if (inactive(item) && active?.item === item && ![...item.views].some(view => view.review)) active.controller.abort();
+    // 멈춘 영상이 검토 칸에도 없으면 파형 요청을 취소한다.
+    if (inactive(item) && active?.item === item && !item.views.size) active.controller.abort();
     if (reset || terminal || document.hidden) {
       item.value = item.target = target;
       item.moving = false;
@@ -204,11 +198,9 @@
     if (view.wave) {
       view.wave.destroy();
       view.wave = null;
-      instances--;
     }
     view.canvas.replaceChildren();
     view.canvas.hidden = true;
-    if (view.fallback) view.fallback.hidden = false;
     view.host.dataset.ready = 'false';
   }
 
@@ -225,42 +217,6 @@
   }
 
   /**
-   * 파형 칸(host)을 영상(job)에 연결한다. 같은 영상이 이미 연결돼 있으면 진행률만 갱신한다.
-   * 입력: host - 파형을 그릴 요소, fallback - 대체 <progress>, label - 퍼센트 글자 요소(없어도 됨)
-   * 출력: view 객체. host 안을 파형 캔버스와 안내 문구로 바꾸고 progressbar 접근성 속성을 단다.
-   */
-  function attach(host, fallback, label, job) {
-    const existing = views.get(host);
-    if (existing?.item.id === job.id) {
-      update(job);
-      return existing;
-    }
-    dispose(host);
-    const item = update(job);
-    host.classList.add('file-waveform');
-    host.setAttribute('role', 'progressbar');
-    host.setAttribute('aria-label', `${job.name} 음성 인식 진행률`);
-    host.setAttribute('aria-valuemin', '0');
-    host.setAttribute('aria-valuemax', '100');
-    const canvas = document.createElement('div');
-    canvas.className = 'wave-canvas';
-    canvas.hidden = true;
-    canvas.setAttribute('aria-hidden', 'true');
-    const hint = document.createElement('span');
-    hint.className = 'wave-hint';
-    hint.textContent = '오디오 추출 중';
-    host.replaceChildren(canvas, hint);
-    const view = { host, canvas, hint, label, fallback, item, wave: null, visible: !observer };
-    views.set(host, view);
-    item.views.add(view);
-    if (observer) observer.observe(host);
-    else prepare(view);
-    paint(item);
-    pump();
-    return view;
-  }
-
-  /**
    * 데이터가 준비된 보이는 칸에 WaveSurfer를 만든다.
    * 데이터가 아직 없으면 그냥 돌아간다(pump가 받은 뒤 다시 부른다).
    * 실패하면 칸을 해제하고 '파형을 표시할 수 없습니다'로 남긴다.
@@ -269,17 +225,13 @@
     if (!view.visible || view.wave || !views.has(view.host)) return;
     const item = view.item;
     const data = cache.get(item.id);
-    if (inactive(item) && !data && !view.review) {
-      view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
-      return;
-    }
     if (!window.WaveSurfer || item.error) {
       view.hint.textContent = ''; // 못 그린 이유는 아래 상태 줄이 알린다
       view.host.title = item.error || '파형 실행기를 불러오지 못했습니다.';
       paint(item);
       return;
     }
-    if (!data || instances >= MAX_WAVE_INSTANCES) return;
+    if (!data) return;
     // 지우고 다시 넣어 캐시의 '최근 사용' 순서 맨 뒤로 보낸다.
     cache.delete(item.id);
     cache.set(item.id, data);
@@ -288,7 +240,7 @@
     try {
       wave = WaveSurfer.create({
         container: view.canvas,
-        height: view.review ? 112 : 38,
+        height: 112,
         cspNonce: document.querySelector('meta[name=wave-style-nonce]')?.content,
         ...waveColors(view.host),
         cursorWidth: 0,
@@ -304,7 +256,6 @@
         mediaControls: false
       });
       view.wave = wave;
-      instances++;
       view.duration = data.duration;
       wave.on('error', () => {
         if (view.wave === wave) {
@@ -319,7 +270,6 @@
       view.host.dataset.ready = 'true';
       view.host.title = '실제 오디오 파형';
       view.hint.textContent = '';
-      if (view.fallback) view.fallback.hidden = true;
       paint(item);
     } catch {
       if (views.has(view.host) && view.wave === wave) {
@@ -352,7 +302,7 @@
    */
   async function pump() {
     if (active || document.hidden || !window.WaveSurfer) return;
-    const item = [...entries.values()].find(candidate => (!inactive(candidate) || [...candidate.views].some(view => view.review)) && !cache.has(candidate.id) && !candidate.error && !(candidate.retryAt > Date.now()) && [...candidate.views].some(view => view.visible));
+    const item = [...entries.values()].find(candidate => !cache.has(candidate.id) && !candidate.error && !(candidate.retryAt > Date.now()) && [...candidate.views].some(view => view.visible));
     if (!item) return;
     const controller = new AbortController();
     active = { item, controller };
@@ -409,7 +359,7 @@
 
   /**
    * 검토 영역 파형 칸(#review-waveform)에 선택 영상(job)과 그 <video>를 연결한다. job이 없으면 칸을 비운다.
-   * 같은 영상이면 상태(처리 중 → 완료 등)만 다시 반영한다.
+   * 같은 영상이면 상태(처리 중 → 완료 등)만 다시 반영한다. 새 영상이면 칸 안을 파형 캔버스와 안내 문구로 바꾼다.
    */
   function showReview(job, video) {
     const host = document.getElementById('review-waveform');
@@ -420,12 +370,31 @@
       status.textContent = '';
       return;
     }
-    const view = attach(host, null, null, job);
-    view.review = true;
-    view.video = video;
-    view.status = status;
-    current = view;
-    paint(view.item);
+    const existing = views.get(host);
+    if (existing?.item.id === job.id) {
+      existing.video = video;
+      update(job);
+      return;
+    }
+    dispose(host);
+    const item = update(job);
+    host.classList.add('file-waveform');
+    host.setAttribute('aria-valuemin', '0');
+    const canvas = document.createElement('div');
+    canvas.className = 'wave-canvas';
+    canvas.hidden = true;
+    canvas.setAttribute('aria-hidden', 'true');
+    const hint = document.createElement('span');
+    hint.className = 'wave-hint';
+    hint.textContent = '오디오 추출 중';
+    host.replaceChildren(canvas, hint);
+    current = { host, canvas, hint, item, video, status, wave: null, visible: !observer };
+    views.set(host, current);
+    item.views.add(current);
+    if (observer) observer.observe(host);
+    else prepare(current);
+    paint(item);
+    pump();
   }
 
   /** 완료 영상의 파형 칸에서 비율(0~1) 위치로 영상을 옮긴다. */
@@ -460,7 +429,7 @@
   // 재생 위치가 바뀌면 완료 영상의 파형 칠하기를 따라 옮긴다.
   const reviewVideo = document.getElementById('review-video');
   for (const name of ['timeupdate', 'seeked', 'loadedmetadata', 'emptied']) reviewVideo?.addEventListener(name, () => {
-    if (current?.review) paint(current.item);
+    if (current) paint(current.item);
   });
 
   /** 탭이 숨겨지면 남은 보간을 끝내고 목표값으로 바로 그린다. 동작 줄이기 설정과 상관없이 보간한다(사용자 결정, 2026-11-11). */
@@ -485,5 +454,5 @@
     if (frame) cancelAnimationFrame(frame);
   });
 
-  window.FileWaveforms = { attach, sync, review: showReview };
+  window.FileWaveforms = { sync, review: showReview };
 })();

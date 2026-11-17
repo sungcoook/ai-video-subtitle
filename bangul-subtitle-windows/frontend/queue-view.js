@@ -3,7 +3,7 @@
 // 화면에서 맡는 부분: #queue(영상 행 목록), #queue-count, 행마다 번호·이름·상태·재시도 버튼.
 // 부르는 API: POST /api/videos/{id}/retry (실패 영상 재시도)
 // 다른 파일과 주고받는 것:
-//   - app.js의 state·node·api·toast·selectJob·refreshHistory를 쓴다.
+//   - app.js의 state·node·toast·selectJob·refreshHistory·runBusy·postAllowingRestart를 쓴다.
 //   - 파형은 window.FileWaveforms.sync(jobs), 전체 진행 표시는 window.ProgressStatus.render(batch)가 그린다.
 //   - renderQueue·renderProgress는 SSE 메시지, 작업 열기, 업로드 뒤에 app.js 등이 부르고, 테스트도 직접 부른다.
 'use strict';
@@ -99,24 +99,11 @@ function renderProgress() {
 async function retryJob(id) {
   if (state.busy) return;
   const wasRunning = state.batch?.state === 'running';
-  state.busy = true;
-  updateControls();
-  try {
-    let result;
-    try {
-      result = await api(`/api/videos/${id}/retry`, {method: 'POST'});
-    } catch (error) {
-      if (error.code !== 'CHECKPOINT_RESTART_REQUIRED' || !confirm(`${error.message}\n확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?`)) throw error;
-      result = await api(`/api/videos/${id}/retry`, {method: 'POST', body: JSON.stringify({allow_from_beginning: true})});
-    }
+  await runBusy(async () => {
+    const result = await postAllowingRestart(`/api/videos/${id}/retry`, undefined, '확정 구간을 재사용하지 않고 이 영상만 처음부터 처리할까요?');
     toast(result?.waiting_turn ? '앞 작업이 끝나면 이 영상을 다시 처리합니다. 그동안 대기로 표시됩니다.'
       : wasRunning ? '이 작업의 남은 영상을 처리한 뒤 이 영상을 다시 처리합니다.' : '실패한 영상을 다시 처리합니다.');
     // 끝난 작업이 다시 처리 중·대기 중이 되므로 작업 기록 선택칸의 상태 문구를 맞춘다.
     refreshHistory().catch(() => {});
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    state.busy = false;
-    updateControls();
-  }
+  });
 }
