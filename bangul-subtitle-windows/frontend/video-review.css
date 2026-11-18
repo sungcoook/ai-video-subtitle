@@ -3,21 +3,19 @@
  */
 /* Hide the installed Video Speed Controller's page overlay, including its shadow host. */
 .vsc-controller, vsc-controller { display: none !important; visibility: hidden !important; pointer-events: none !important; }
-.review-player { flex: 0 0 auto; border-bottom: 1px solid var(--color-border); padding: 10px 20px 12px; background: var(--color-surface-subtle); }
-.player-content { display: grid; grid-template-columns: minmax(220px, 42%) minmax(0,1fr); align-items: center; gap: 16px; }
-.review-media { position: relative; min-width: 0; border-radius: 4px; overflow: hidden; }
-#review-video { display: block; width: 100%; background: #111827; border-radius: 4px; object-fit: contain; }
+.review-player { border-bottom: 1px solid var(--color-border); }
+.player-content { display: grid; }
+.review-media { position: relative; min-width: 0; overflow: hidden; }
+#review-video { display: block; width: 100%; }
 /* Inline captions stay at the bottom even when native controls move WebVTT cues upward. */
 #review-video:not(.native-captions)::cue { opacity: 0; }
 .inline-captions { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: #fff; font-size: 12px; line-height: 1.35; text-align: center; text-shadow: 0 1px 2px #000; }
-.inline-captions[hidden] { display: none; }
 /* 음성 파일: 화면이 없으므로 검은 칸 위쪽 가운데에 표시한다(재생 막대·자막을 가리지 않게 클릭은 통과). */
 .review-media.audio-only::before { content: '음성 파일 · 화면 없음'; position: absolute; top: 28%; left: 0; right: 0; text-align: center; color: #9ca3af; font-size: 12px; pointer-events: none; }
 .inline-caption { max-width: 100%; padding: 2px 5px; border-radius: 2px; background: rgb(0 0 0 / 75%); white-space: pre-wrap; overflow-wrap: anywhere; }
-.player-tools { min-width: 0; }
-#player-status { font-size: 13px; line-height: 20px; color: var(--color-label); overflow-wrap: anywhere; }
+#player-status { overflow-wrap: anywhere; }
 #player-status.error { color: var(--color-danger); }
-.player-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.player-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .player-options button { height: 32px; font-size: 12px; padding: 0 10px; }
 .player-options button[aria-pressed=true] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
 .player-options label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-label); }
@@ -25,28 +23,18 @@
 #cc-version { color: var(--color-primary-active); }
 #cc-version:empty { display: none; }
 #review-player.player-collapsed { padding-bottom: 8px; }
-.segment.active-caption { background: var(--color-selected); box-shadow: inset 3px 0 var(--color-primary); }
 .segment.active-caption .segment-number { color: var(--color-primary); font-weight: 600; }
-.cue-jump { height: 26px; font-size: 11px; padding: 0 7px; margin-bottom: 6px; color: var(--color-primary); border-color: var(--color-divider); background: var(--color-surface-subtle); }
+.cue-jump { font-size: 11px; padding: 0 7px; }
 .cue-jump:disabled { background: var(--color-surface-subtle); }
 /* Keep review time and text beside each other, including wrapped text and editors. */
-#subtitle-body .segment { grid-template-columns: 26px var(--review-time-width) minmax(0,1fr); gap: 10px; padding: 8px 0; align-items: start; }
+#subtitle-body .segment { grid-template-columns: 26px var(--review-time-width) minmax(0,1fr); align-items: start; }
 #subtitle-body .segment-number { padding-top: 4px; }
-#subtitle-body .cue-jump { width: 100%; min-width: 0; height: 28px; margin: 0; font-family: var(--font-code); font-variant-numeric: tabular-nums; }
-#subtitle-body .segment-content { min-width: 0; }
+#subtitle-body .cue-jump { width: 100%; min-width: 0; height: 28px; margin: 0; }
 #subtitle-body .review-leading-space { display: none; }
 #subtitle-body .segment-time, #subtitle-body .edit-segment-time { margin: 4px 0 0; font-family: var(--font-code); font-size: var(--text-caption); line-height: 20px; color: var(--color-muted); overflow-wrap: anywhere; }
-@media (max-width:480px) { #subtitle-body .segment { grid-template-columns: 20px var(--review-time-width) minmax(0,1fr); gap: 8px; } }
-.subtitle-body { --review-time-width: 112px; scroll-padding: 8px; }
-@media (max-width:1100px) and (min-width:901px) { .player-content { grid-template-columns: minmax(180px,45%) minmax(0,1fr); gap: 10px; } }
-@media (max-width:900px) { .results { height: 100vh;height: 100dvh; min-height: 650px; } }
-@media (max-width:480px) { .review-player { padding: 10px 12px; } .player-content { grid-template-columns: minmax(0,1fr); gap: 8px; } .results { min-height: 760px; } .player-options { margin-top: 6px; } }
+@media (max-width:480px) { #subtitle-body .segment { grid-template-columns: 20px var(--review-time-width) minmax(0,1fr); } }
+.subtitle-body { scroll-padding: 8px; }
 @media (max-height:700px) and (min-width:901px) {
-  .workspace { padding: 12px 20px; }
   #player-status:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .player-options { margin-top: 0; }
-  .review-player { padding: 8px 16px; }
-  .result-top { padding: 12px 16px 0; }
-  .file-navigation { margin-bottom: 8px; }
 }
 @media (max-width:900px) { #toast { top: 72px; bottom: auto; pointer-events: none; } }

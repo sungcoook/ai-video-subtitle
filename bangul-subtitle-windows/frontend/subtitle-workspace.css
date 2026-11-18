@@ -2,12 +2,9 @@
  * subtitle-workspace.css - 자막 검토 화면(결과 영역·파일 이동·자막 행·입력칸·비교 대화상자)과 공통 상호작용 상태 모양.
  */
 /* Review workspace and shared interaction states. No format-specific state. */
-.result-top { padding: 16px 20px 0; background: var(--color-surface); }
-.file-navigation { padding: 10px 12px; margin-bottom: 12px; background: var(--color-surface-subtle); border: 1px solid var(--color-divider); border-radius: 6px; }
-.file-title svg { color: var(--color-primary); }
+.file-navigation { border-radius: 6px; }
 .file-title strong { color: var(--color-ink); }
-.file-navigation .icon-button { width: 32px; height: 32px; background: var(--color-surface); }
-.subtitle-body { padding: 12px 20px; scrollbar-gutter: stable; }
+.subtitle-body { scrollbar-gutter: stable; }
 .segment { grid-template-columns: 36px minmax(0,1fr); gap: 12px; padding: 16px 0; }
 .segment-number { padding-top: 3px; text-align: center; color: var(--color-muted); }
 .segment-time { margin-bottom: 6px; line-height: 20px; }
@@ -23,20 +20,14 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
-.segment textarea { min-height: 84px; padding: 10px 12px; background: var(--color-surface); border-color: var(--color-border); }
 .segment:focus-within .segment-number { color: var(--color-primary); font-weight: 600; }
 .segment textarea:focus { outline: 2px solid var(--color-selected); outline-offset: 0; border-color: var(--color-primary); }
 /* Peer accordions share one box/header and remain in the main scroll flow. */
-.result-bottom { padding: 12px 20px; background: var(--color-surface); }
-.result-info { margin-bottom: 8px; flex-wrap: wrap; line-height: 18px; }
-.actions { flex-wrap: wrap; align-items: center; gap: 8px; }
-.actions > button, .actions .download-wrap > button { height: 36px; }
-.actions #save { height: 40px; }
+.result-info { flex-wrap: wrap; line-height: 18px; }
+.actions { flex-wrap: wrap; }
 .actions #download-toggle { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-surface); }
 .actions #download-toggle:hover:not(:disabled), .actions #download-toggle[aria-expanded=true] { background: var(--color-selected); }
-.actions #download-toggle:disabled { border-color: var(--color-border); color: var(--color-disabled-text); background: var(--color-disabled-bg); }
-.download-menu { width: min(288px,calc(100vw - 40px)); bottom: 44px; padding: 6px; max-height: min(480px,65vh);max-height: min(480px,65dvh); overflow-y: auto; box-shadow: 0 4px 16px rgb(31 41 55 / 10%); border-radius: 6px; }
-.download-menu button { height: 36px; border-radius: 4px; }
+.download-menu { bottom: 44px; }
 .download-menu #download-mp4 { border-top: 1px solid var(--color-divider); border-radius: 0; margin-top: 4px; padding-top: 4px; height: 40px; }
 .smi-encoding-label { font-size: 12px; }
 .smi-encoding-label select { height: 32px; font-size: 12px; }
@@ -57,8 +48,8 @@
 }
 /* 처리 중 타이핑 애니메이션: 위 규칙은 <picture>에 걸리고, 안의 그림은 그 상자를 채운다. */
 .empty-state > picture.processing-mascot img { display: block; width: 100%; height: auto; object-fit: contain; }
-.empty-state h3 { font-size: 16px; font-weight: 600; }
-.empty-state p { color: var(--color-muted); max-width: 46ch; }
+.empty-state h3 { font-weight: 600; }
+.empty-state p { max-width: 46ch; }
 /* 처리 중 2단(live-typing.js): 왼쪽 실시간 미리보기는 자기만 스크롤하고, 오른쪽 방울이는 제자리에 둔다. */
 .subtitle-body.has-live-preview { overflow: hidden; }
 .subtitle-body.has-live-preview > #subtitle-rows { flex: 1 1 0; min-height: 0; padding-block: 8px; }
@@ -102,39 +93,24 @@
   .processing-live > .empty-state > .processing-mascot { width: 88px; margin-bottom: 0; }
   .processing-live > .empty-state p { display: none; }
 }
-.dialog-header { background: var(--color-surface); padding: 16px 20px; }
 .diff-toolbar { padding: 10px 20px; gap: 12px; flex-wrap: wrap; }
 .diff-toolbar div { flex-wrap: wrap; }
 .diff-column-head { padding: 10px 20px; }
 .diff-body { padding: 0 20px; }
 .diff-cell { padding: 14px 12px; }
-select:focus-visible, input:focus-visible { outline-offset: 1px; }
 .notice { background: var(--color-selected); border-color: var(--color-border); color: var(--color-primary-active); }
-#upload-rejections { padding: 8px 10px; border-left: 3px solid var(--color-warning); background: var(--color-surface-subtle); }
+#upload-rejections { padding: 8px 10px; border-left: 3px solid var(--color-warning); }
 #upload-rejections summary { cursor: pointer; font-weight: 600; }
-#toast { border-radius: 6px; background: var(--color-toast-surface); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
+#toast { background: var(--color-toast-surface); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
 #toast.error { background: var(--color-toast-error); }
-@media (max-width: 1100px) {
-  .actions { gap: 6px; }
-}
 @media (max-width: 900px) {
-  .workspace { height: auto; display: flex; flex-direction: column; }
-  .settings-section { max-height: none; overflow: visible; }
-  .settings-body { overflow: visible; }
+  .workspace { flex-direction: column; }
   .setup .queue-section { flex: none; height: 240px; }
-  .results { height: 80vh;height: 80dvh; min-height: 540px; }
 }
 @media (max-width: 480px) {
-  .result-top { padding: 12px 12px 0; }
-  .file-navigation { padding: 8px; gap: 6px; }
-  .file-title { gap: 6px; }
-  .file-title strong { font-size: 14px; }
-  .subtitle-body { min-height: 120px; padding: 8px 12px; }
   .segment { grid-template-columns: 26px minmax(0,1fr); gap: 8px; }
-  .result-bottom { padding: 10px 12px; }
   .actions button { padding: 0 10px; }
   .empty-state { padding: 24px 12px; }
-  .dialog-header { padding: 12px; }
   .diff-column-head, .diff-toolbar { padding: 8px 12px; }
   .diff-column-head span { display: block; margin: 0; }
   .diff-body { padding: 0 8px; }

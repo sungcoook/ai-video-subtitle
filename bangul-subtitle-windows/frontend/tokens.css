@@ -5,7 +5,6 @@
  * 테마: theme.js가 <html data-theme="dark">를 붙이면 아래 :root[data-theme="dark"] 값이 덮어쓴다.
  *   다크 테마는 색만 바꾸고, 크기·글꼴은 라이트와 같다. 라이트 색은 토스 디자인 시스템(TDS) 팔레트를 따른다(DESIGN.md).
  */
-/* Shared palette, typography, and control roles for the blue workspace. */
 /* ─── 글꼴 파일 (앱에 포함된 Pretendard 가변 글꼴) ─── */
 @font-face {
   font-family: 'Pretendard Variable';
@@ -56,10 +55,8 @@
   --font-ui: 'Pretendard Variable', 'Malgun Gothic', 'Segoe UI', sans-serif;
   --font-code: Consolas, 'Pretendard Variable', monospace;
   --color-primary: #1065cc;
-  --color-primary-hover: #0d56bc;
   --color-primary-active: #0d56bc;
   --color-selected: #e8f3ff;
-  --color-accent: #0e8cb5;
   --color-canvas: #f2f4f6;
   --color-surface: #ffffff;
   /* Resolve at the theme root, before sidebar controls remap surface/border. */
@@ -73,12 +70,18 @@
   --color-divider: #f2f4f6;
   --color-success: #1065cc;
   --color-workflow-done: #1065cc;
-  --color-processing-active-surface: #e8f3ff;
   --color-progress: #3182f6;
   --color-wave: #b0b8c1;
   --color-stage-pulse: var(--color-progress);
   --color-warning: #946200;
   --color-danger: #b42318;
+  --color-shutdown-alert: #ff0000;
+  /* 라이트 헤더의 테마 스위치(회색 트랙·흰 손잡이·회색 해 아이콘) */
+  --color-switch-track: #d1d6db;
+  --color-switch-border: #8b95a1;
+  --color-switch-hover: #c4cad1;
+  --color-switch-thumb: #ffffff;
+  --color-switch-icon: #4e5968;
   --color-stop-mark: #f04452; /* TDS red-500: 작업 중단 아이콘의 네모 */
   --color-disabled-bg: #f2f4f6;
   --color-disabled-text: #b0b8c1;
@@ -100,11 +103,9 @@
   --color-control: #f2f4f6;
   --color-control-hover: #e5e8eb;
   --color-control-border: #d1d6db;
-  --color-tab-track: #f2f4f6;
   --color-tab-active: #e8f3ff;
   --color-disabled-border: #e5e8eb;
   --color-sidebar-progress: var(--color-sidebar);
-  --color-sidebar-progress-fill: var(--color-sidebar-accent);
   --color-sidebar-accent: #1065cc;
   --color-sidebar-selected-hover: #e5e8eb;
   --color-sidebar-disabled-bg: #f2f4f6;
@@ -115,7 +116,6 @@
   --color-sidebar-danger: #b42318;
   --color-sidebar-stage: transparent;
   --color-sidebar-active-surface: #e8f3ff;
-  --color-sidebar-active-ink: #191f28;
   --color-sidebar-error-surface: #ffe9ed;
   --color-sidebar-error-ink: #a11b32;
   --color-sidebar-action-surface: #1065cc;
@@ -134,13 +134,10 @@
   --ease-interface: cubic-bezier(.23, 1, .32, 1);
   --shadow-menu: 0 4px 12px rgb(1 10 37 / 6%), 0 1px 2px rgb(1 10 37 / 4%);
   --shadow-toast: 0 8px 24px rgb(1 10 37 / 16%);
-  --overlay-dialog: rgb(31 41 55 / 40%);
   /* ─── 간격·모서리·제어 높이 ─── */
-  --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 20px;
   --space-6: 24px;
   /* TDS 모서리 사다리: 조작 M(36~40px) 12, S(≤32px) 10, 카드 20, 칩·배지 999 */
   --radius-control: 12px;
@@ -148,17 +145,13 @@
   --radius-panel: 20px;
   --radius-pill: 999px;
   --control-height: 36px;
-  --primary-height: 40px;
   /* ─── 글자 크기·굵기·줄 높이 ─── */
-  --text-title: 20px;
   --text-section: 16px;
-  --text-file: 15px;
   --text-body: 14px;
   --text-label: 13px;
   --text-caption: 12px;
   --text-subtitle: 15px;
   --weight-regular: 400;
-  --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
   --leading-body: 1.5;
@@ -166,21 +159,15 @@
   --leading-subtitle: 1.8;
 
   /* Existing selectors use these aliases; a single palette governs both CSS files. */
-  --bg: var(--color-canvas);
   --paper: var(--color-surface);
   --text: var(--color-ink);
   --muted: var(--color-muted);
   --border: var(--color-border);
   --blue: var(--color-primary);
-  --blue-light: var(--color-selected);
-  --sky: var(--color-accent);
-  --success: var(--color-success);
   --warning: var(--color-warning);
-  --danger: var(--color-danger);
   --radius: var(--radius-control);
   /* ─── 사이드바 바탕·칩 테두리·선택 글자·선택 상자 화살표 ─── */
   --color-sidebar-well: #f9fafb;
-  /* Light-only roles: visible chip edges and body-ink text on light-blue selections (Toss reference). */
   /* TDS 컴포넌트 색(라이트): 단계 표시·상태 배지·개수 배지·앱 바 경계 */
   --color-step-idle: #d1d6db;
   --color-step-glow: rgb(49 130 246 / 28%);
@@ -190,7 +177,6 @@
   --color-badge-active-ink: #ffffff;
   --color-badge-wait-bg: #f2f4f6;
   --color-badge-wait-ink: #4e5968;
-  --color-badge-fail-bg: #fff0f1;
   --color-count-bg: #f2f4f6;
   --color-count-ink: #4e5968;
   --color-header-line: #e5e8eb;
@@ -199,20 +185,16 @@
   --color-on-selected: #191f28;
   --color-sidebar-pressed: #d1d6db;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235b6b80' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-sidebar-hover: #f2f4f6;
 }
 
-/* Colors change by role; geometry, typography and waveform colors stay shared. */
 /* ─── 다크 테마 ─── */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ui-color-scheme: dark;
   --color-primary: #f1f1f1;
-  --color-primary-hover: #ffffff;
   --color-primary-active: #f1f1f1;
   --color-selected: #1b2f47;
-  --color-accent: #b8b8b8;
   --color-canvas: #0f0f0f;
   --color-surface: #202020;
   --color-surface-subtle: #222222;
@@ -224,7 +206,6 @@
   --color-success: #78afff;
   --color-stage-pulse: #78afff;
   --color-workflow-done: var(--color-success);
-  --color-processing-active-surface: #1b2f47;
   --color-warning: #efd091;
   --color-danger: #ffb4b0;
   --color-stop-mark: #f45452; /* TDS 다크 red-500 */
@@ -249,10 +230,8 @@
   --color-control: #292929;
   --color-control-hover: #333333;
   --color-control-border: #767676;
-  --color-tab-track: #181818;
   --color-tab-active: #1b2f47;
   --color-sidebar-progress: var(--color-panel-surface);
-  --color-sidebar-progress-fill: var(--color-action);
   --color-sidebar-accent: #f1f1f1;
   --color-sidebar-selected-hover: #333333;
   --color-sidebar-disabled-bg: #242424;
@@ -263,7 +242,6 @@
   --color-sidebar-danger: #ffb4b0;
   --color-sidebar-stage: #262626;
   --color-sidebar-active-surface: #1b2f47;
-  --color-sidebar-active-ink: #78afff;
   --color-sidebar-error-surface: #462b32;
   --color-sidebar-error-ink: #ffbfc0;
   --color-sidebar-action-surface: #1965d3;
@@ -321,7 +299,6 @@
   --color-badge-active-ink: #ffffff;
   --color-badge-wait-bg: #2a2a2a;
   --color-badge-wait-ink: #b8b8b8;
-  --color-badge-fail-bg: #442c32;
   --color-count-bg: #2a2a2a;
   --color-count-ink: #d4d4d4;
   --color-header-line: #262626;
@@ -332,7 +309,6 @@
   --color-sidebar-well: #262626;
   --color-sidebar-action-active: #0d4ba9;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --select-chevron-sidebar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23b8b8b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* ─── ::backdrop 직접 값 ─── */

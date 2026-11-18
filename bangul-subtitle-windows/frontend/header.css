@@ -4,10 +4,8 @@
 /* Product and institution share the blue workspace frame. */
 .app-header {
   height: 64px;
-  padding-inline: var(--space-6);
   background: var(--color-header);
   border-top: 0;
-  border-bottom: 0;
 }
 .header-inner {
   width: 100%;
@@ -66,28 +64,18 @@
   line-height: 18px;
   color: var(--color-label);
 }
-.connection-status { display: flex; align-items: center; gap: 6px; }
+.connection-status { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
-.connection-status { white-space: nowrap; }
 .connection .server-shutdown {
-  min-height: 32px;
-  padding: 5px 10px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-label);
-  font-size: inherit;
   white-space: nowrap;
 }
-.connection .server-shutdown:hover:not(:disabled) { color: var(--color-danger); border-color: #ff0000; background: var(--color-danger-surface); }
+.connection .server-shutdown:hover:not(:disabled) { color: var(--color-danger); border-color: var(--color-shutdown-alert); background: var(--color-danger-surface); }
 .connection .server-shutdown:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
 .connection .server-shutdown:disabled { opacity: 1; color: var(--color-muted); cursor: default; }
 body.server-stopping main { pointer-events: none; }
-body.server-stopping .connection .dot { background: #ff0000; }
-body.server-stopping .connection .server-shutdown { border-color: #ff0000; color: var(--color-danger); }
-@media(max-width:1000px) {
-  .app-header { padding-inline: var(--space-3); }
-}
+body.server-stopping .connection .dot { background: var(--color-shutdown-alert); }
+body.server-stopping .connection .server-shutdown { border-color: var(--color-shutdown-alert); color: var(--color-danger); }
 @media(max-width:760px) {
   .header-inner { gap: var(--space-3); }
   .brand { gap: var(--space-2); }
@@ -100,7 +88,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 /* 6자 제목 '방울스튜디오'가 421~425px에서 24px로 잘리므로 440px부터 20px로 줄인다. */
 @media(max-width:440px) { .brand h1 { font-size: 20px; } }
 @media(max-width:420px) {
-  .connection { max-width: 110px; row-gap: 4px; }
   .brand-character { width: 50px; height: 54px; }
   .brand h1 { font-size: 20px; }
   .brand .subtitle { white-space: normal; font-size: 11px; }
@@ -112,7 +99,20 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 /* Fixed-size track and translating thumb: theme state never changes header geometry. */
 .connection .theme-toggle { position:relative; width:56px; height:36px; padding:0; flex-shrink:0; border:0; border-radius:18px; background:transparent; color:var(--color-label); }
 .theme-toggle::before { content:''; position:absolute; inset:3px 0; border:1px solid var(--color-control-border); border-radius:16px; background:var(--color-control); }
-.theme-toggle .theme-thumb { position:absolute; left:3px; top:5px; width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:50%; background:var(--color-theme-thumb); color:var(--color-on-action); transition:transform 180ms cubic-bezier(.22,1,.36,1),background-color 140ms ease; }
+.theme-toggle .theme-thumb {
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-theme-thumb);
+  color: var(--color-on-action);
+  transition: transform 180ms cubic-bezier(.22,1,.36,1),background-color 140ms ease;
+}
 .theme-toggle svg { width:17px; height:17px; }
 .theme-toggle .theme-moon { display:none; }
 [data-theme=dark] .theme-toggle .theme-sun { display:none; }
@@ -122,29 +122,27 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
 .connection .theme-toggle:hover::before { background:var(--color-control-hover); }
 .connection .theme-toggle:active:not(:disabled) { transform:none; }
 @media(max-width:420px) {
- .connection { display:grid; grid-template-columns:56px auto; max-width:none; gap:2px 8px; }
+ .connection { grid-template-columns:56px auto; }
  .connection-status { grid-column:2; font-size:11px; }
  .connection .theme-toggle { grid-row:1 / 3; grid-column:1; }
- .connection .server-shutdown { grid-column:2; min-height:26px; height:26px; padding:2px 8px; }
+ .connection .server-shutdown { grid-column:2; }
  .brand .subtitle { max-width:100%; }
 }
 
 @media(max-width:360px) {
- .app-header { padding-inline:8px; }
  .header-inner { gap:8px; }
  .brand-character { width:40px; height:46px; }
  .brand h1 { font-size:17px; }
 }
 
 /* Status reads as a chip; the destructive shutdown stands apart behind a divider and stays quiet until hovered. */
-@media(min-width:761px) { .connection-status { padding: 4px 10px; border-radius: 999px; background: var(--color-surface); } }
-.connection .server-shutdown { position: relative; border-color: transparent; }
+@media(min-width:761px) { .connection-status { padding: 4px 10px; border-radius: 999px; } }
+.connection .server-shutdown { position: relative; }
 .connection .server-shutdown::before { content: ''; position: absolute; left: -9px; top: 50%; width: 1px; height: 20px; margin-top: -10px; background: var(--color-border); }
 /* Phones: one row of dot, switch and shutdown; the status words stay available to screen readers. */
 @media(max-width:420px) {
  .connection { display:flex; max-width:none; gap:8px; }
  #connection-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
- .connection .server-shutdown { min-height:32px; height:32px; padding:5px 6px; }
  .connection .server-shutdown::before { left:-5px; }
 }
 /* Narrowest phones keep the stacked switch | dot over shutdown so the caption stays two lines. */
@@ -152,8 +150,6 @@ body.server-stopping .connection .server-shutdown { border-color: #ff0000; color
  .connection { display:grid; grid-template-columns:56px auto; gap:2px 8px; }
  .connection .theme-toggle { grid-row:1 / 3; grid-column:1; }
  .connection-status,.connection .server-shutdown { grid-column:2; }
- .connection .server-shutdown { height:26px; min-height:26px; padding:2px 6px; }
- .connection .server-shutdown::before { display:none; }
 }
 
 /* 서버 종료: 다른 보조 버튼(수정·원본 비교·보기 칩)과 같은 회색 버튼(면·1px 테두리·보조 글자색)으로 보이게 한다.

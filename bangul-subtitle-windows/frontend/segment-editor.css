@@ -1,5 +1,44 @@
 /*
  * segment-editor.css - 수정 모드 구간 편집: 행 메뉴·경고·추천 버튼·공백 행·편집 대화상자·미리보기 모양. segment-editor.js가 그린다.
- *   한 줄로 압축된 상태이며 선택자·값은 그대로 둔다.
  */
-.segment-actions{margin:6px 0;min-width:0}.segment-warning{color:var(--color-danger);font-size:12px;line-height:1.6;margin:5px 0}.segment-action{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:30px;margin:3px 5px 3px 0;padding:4px 8px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-control);color:var(--color-primary-active);font:inherit;font-size:12px;cursor:pointer}.segment-action:hover{background:var(--color-selected)}.segment-action:disabled{opacity:.5;cursor:default}.segment-action svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7}.segment-menu{margin-top:4px}.segment-menu>summary{cursor:pointer;color:var(--color-primary-active);font-size:12px;padding:4px 0}.segment-gap{padding:8px 12px;margin:8px 0;border:1px dashed var(--color-border);border-radius:8px}.segment-dialog{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow:auto;border:1px solid var(--color-border,#ccd6df);border-radius:12px;padding:20px;font-family:inherit}.segment-dialog::backdrop{background:var(--backdrop-segment)}.segment-dialog p{white-space:pre-wrap;overflow-wrap:anywhere}.segment-dialog textarea{box-sizing:border-box;width:100%;min-height:100px;font:inherit;line-height:1.6}.edit-field{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.edit-field input{min-width:0;max-width:100%;font:inherit;padding:6px;border:1px solid var(--color-border,#ccd6df)}.edit-preview{margin-top:14px;padding:12px;border:1px solid var(--color-control-border);background:var(--color-surface-subtle)}.structural-comparison{white-space:pre-wrap;overflow-wrap:anywhere}
+.segment-actions { margin: 6px 0; min-width: 0; }
+.segment-warning { color: var(--color-danger); font-size: 12px; line-height: 1.6; margin: 5px 0; }
+.segment-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 30px;
+  margin: 3px 5px 3px 0;
+  padding: 4px 8px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 8px;
+  background: var(--color-control);
+  color: var(--color-primary-active);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.segment-action:hover { background: var(--color-selected); }
+.segment-action:disabled { opacity: .5; cursor: default; }
+.segment-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.segment-menu { margin-top: 4px; }
+.segment-menu>summary { cursor: pointer; color: var(--color-primary-active); font-size: 12px; padding: 4px 0; }
+.segment-gap { padding: 8px 12px; margin: 8px 0; border: 1px dashed var(--color-border); border-radius: 8px; }
+.segment-dialog {
+  width: min(640px,calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 20px;
+  font-family: inherit;
+}
+.segment-dialog::backdrop { background: var(--backdrop-segment); }
+.segment-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.segment-dialog textarea { box-sizing: border-box; width: 100%; min-height: 100px; font: inherit; line-height: 1.6; }
+.edit-field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.edit-field input { min-width: 0; max-width: 100%; font: inherit; padding: 6px; border: 1px solid var(--color-border); }
+.edit-preview { margin-top: 14px; padding: 12px; border: 1px solid var(--color-control-border); background: var(--color-surface-subtle); }
+.structural-comparison { white-space: pre-wrap; overflow-wrap: anywhere; }

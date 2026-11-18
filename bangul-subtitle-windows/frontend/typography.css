@@ -12,9 +12,7 @@ body {
 button, input, textarea, select { font-family: var(--font-ui); }
 button { font-size: var(--text-label); font-weight: var(--weight-semibold); }
 h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weight-semibold); line-height: 24px; }
-.file-title strong { font-size: var(--text-file); font-weight: var(--weight-semibold); line-height: 22px; }
-.field-label, .model-field legend, .interval-field legend { font-size: var(--text-label); line-height: 20px; color: var(--color-label); }
-.model-field legend, .interval-field legend { font-weight: var(--weight-semibold); }
+.field-label, .model-field legend, .interval-field legend { line-height: 20px; }
 .model-grid button, .batch-row select, .interval-controls select { font-size: var(--text-label); }
 .help, .small-label, .brand .subtitle, .connection, .drop-zone span, .queue-number, .status, .queue-name small, .result-info, .download-menu p, .smi-encoding-label, .smi-encoding-label select {
   font-size: var(--text-caption);
@@ -42,8 +40,6 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
 /* Inactive controls stay readable instead of fading their entire contents. */
 button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-border); }
 button.primary:disabled { color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-border); }
-.model-grid button:disabled { color: var(--color-disabled-text); background: var(--color-disabled-bg); }
-.model-grid button[aria-checked=true]:disabled { border-color: var(--color-primary); background: var(--color-selected); color: var(--color-primary); }
 .queue-name:disabled { background: transparent; }
 .interval-controls :disabled { background: var(--color-disabled-bg); color: var(--color-disabled-text); }
 @media(max-width:760px) {

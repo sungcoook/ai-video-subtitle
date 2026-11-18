@@ -30,8 +30,8 @@ textarea,input { caret-color:var(--color-primary); }
 .file-navigation .icon-button:hover:not(:disabled) { background-color:var(--color-quick-action-hover); border-color:transparent; }
 .file-navigation .icon-button:active:not(:disabled) { background-color:var(--color-quick-action-active); transform:none; }
 .results .file-navigation .icon-button:disabled { color:var(--color-disabled-text); background-color:var(--color-disabled-bg); border-color:transparent; }
-.view-controls { display:flex; align-items:center; flex-shrink:0; gap:2px; padding:4px; border-radius:10px; background:var(--color-tab-track); }
-.view-controls button { height:30px; padding:0 8px; gap:6px; border:1px solid var(--color-view-border); border-radius:7px; color:var(--color-view-ink); background:var(--color-view-surface); font-size:12px; font-weight:600; }
+.view-controls { display:flex; align-items:center; flex-shrink:0; border-radius:10px; }
+.view-controls button { gap:6px; border:1px solid var(--color-view-border); color:var(--color-view-ink); background:var(--color-view-surface); font-size:12px; font-weight:600; }
 .view-controls button svg { width:14px; height:14px; }
 .view-controls button::after { content:''; width:5px; height:5px; border-right:1px solid currentColor; border-bottom:1px solid currentColor; transform:translateY(-1px) rotate(45deg); }
 .view-controls button[aria-expanded=true] { color:var(--color-primary-active); background:var(--color-tab-active); border-color:var(--color-view-active-border); }
@@ -40,7 +40,6 @@ textarea,input { caret-color:var(--color-primary); }
 .results .view-controls button:disabled { color:var(--color-disabled-text); background:var(--color-disabled-bg); border-color:var(--color-disabled-border); }
 #review-player.player-collapsed { display:none; }
 .review-player { padding:14px 20px; background:var(--color-surface-subtle); border-color:var(--color-border); }
-.review-media,#review-video { border-radius:10px; }
 #review-video { background:var(--color-video-surface); }
 .player-options button { background:var(--color-control); border-color:var(--color-control-border); }
 
@@ -49,21 +48,21 @@ textarea,input { caret-color:var(--color-primary); }
 /* Extend row backgrounds to the scrollport; one shared inset owns cue spacing. */
 #subtitle-body .segment { margin-inline:calc(0px - var(--subtitle-gutter)); padding:7px var(--subtitle-gutter); gap:10px; border-color:var(--color-divider); }
 #subtitle-body .segment:hover { background:var(--color-surface-subtle); }
-#subtitle-body .cue-jump { color:var(--color-primary-active); background:var(--color-surface-subtle); border-color:transparent; border-radius:7px; font-family:var(--font-ui); font-variant-numeric:tabular-nums; }
+#subtitle-body .cue-jump { color:var(--color-primary-active); border-color:transparent; font-family:var(--font-ui); font-variant-numeric:tabular-nums; }
 #subtitle-body .cue-jump:hover:not(:disabled) { background:var(--color-selected); border-color:var(--color-control-border); }
 #subtitle-body .segment.active-caption { background:var(--color-selected); box-shadow:inset 1px 0 var(--color-selected-edge); }
 .segment-text,.segment textarea { line-height:1.8; }
-.segment textarea { min-height:44px; padding:6px 10px; resize:none; overflow-y:hidden; background:var(--color-control); border-color:var(--color-control-border); border-radius:8px; }
+.segment textarea { min-height:44px; padding:6px 10px; resize:none; overflow-y:hidden; background:var(--color-control); border-color:var(--color-control-border); }
 .transcript-chapter { margin:12px 0 3px; padding:5px 0; border-color:var(--color-border); }
-.transcript-chapter .chapter-jump { background:var(--color-chapters-surface); border-radius:8px; }
-.review-overview { padding:16px 18px; border-radius:12px; border-color:var(--color-border); box-shadow:none; }
+.transcript-chapter .chapter-jump { background:var(--color-chapters-surface); }
+.review-overview { padding:16px 18px; box-shadow:none; }
 #overview { background:var(--color-summary-surface); }
 .overview-head { padding-bottom:10px; margin-bottom:10px; border-color:var(--color-border); }
 .overview-head h3 { color:var(--color-ink); font-size:14px; }
 .whole-summary-content { line-height:1.85; max-width:78ch; }
 .overview-state { color:var(--color-muted); }
-.overview-close { border:0; border-radius:7px; color:var(--color-label); background:transparent; }
-.chapter-jump { border:0; border-radius:7px; background:transparent; color:var(--color-label); }
+.overview-close { border:0; color:var(--color-label); }
+.chapter-jump { border:0; background:transparent; color:var(--color-label); }
 .chapter-jump.active { background:var(--color-selected); color:var(--color-primary-active); }
 .overview-section[data-ready=true] .analysis-actions,
 #whole-summary[data-ready=true] #whole-summary-status,
@@ -73,7 +72,7 @@ textarea,input { caret-color:var(--color-primary); }
 .result-bottom { padding:8px 20px 14px; background:var(--color-toolbar-surface); border-color:var(--color-border); }
 .result-info { margin-bottom:8px; color:var(--color-muted); font-size:12px; }
 .actions { align-items:center; gap:8px; }
-.actions>button,.actions .download-wrap>button { height:36px; border-radius:8px; border-color:var(--color-control-border); background:var(--color-control); color:var(--color-label); font-size:13px; }
+.actions>button,.actions .download-wrap>button { border-color:var(--color-control-border); background:var(--color-control); color:var(--color-label); font-size:13px; }
 #compare { margin-right:auto; }
 .actions #cancel { margin-right:auto; }
 .actions #save:not([hidden])~.download-wrap>#download-toggle:not(:disabled) { color:var(--color-label); background:var(--color-control); border-color:var(--color-control-border); }
@@ -83,14 +82,14 @@ textarea,input { caret-color:var(--color-primary); }
 .actions #download-toggle:not(:disabled),.actions #save:not(:disabled) { color:var(--color-on-action); background:var(--color-action); border-color:var(--color-action); }
 .actions #download-toggle:hover:not(:disabled),.actions #save:hover:not(:disabled) { background:var(--color-action-hover); border-color:var(--color-action-hover); }
 .actions .download-wrap { flex-shrink:0; }
-.download-menu { width:280px; max-width:calc(100vw - 48px); max-height:min(560px,calc(100vh - 160px)); overflow-y:auto; overscroll-behavior:contain; padding:6px 6px 10px; border-radius:12px; background:var(--color-menu-surface); border-color:var(--color-border); box-shadow:var(--shadow-menu); }
-.download-menu button { height:36px; justify-content:flex-start; border:0; border-radius:7px; background:transparent; color:var(--color-label); }
+.download-menu { width:280px; max-width:calc(100vw - 48px); max-height:min(560px,calc(100vh - 160px)); overflow-y:auto; overscroll-behavior:contain; padding:6px 6px 10px; background:var(--color-menu-surface); border-color:var(--color-border); box-shadow:var(--shadow-menu); }
+.download-menu button { height:36px; justify-content:flex-start; border:0; background:transparent; color:var(--color-label); }
 .download-menu button:hover:not(:disabled) { background:var(--color-selected); }
 .results button:disabled { opacity:1; color:var(--color-disabled-text); border-color:var(--color-disabled-border); background:var(--color-disabled-bg); }
 .actions #download-toggle:disabled,.actions #save:disabled { color:var(--color-disabled-text); border-color:var(--color-disabled-border); background:var(--color-disabled-bg); }
 
 /* Menus and dialogs use the same ink, surfaces, and action hierarchy. */
-dialog { color:var(--color-ink); background:var(--color-surface); border-color:var(--color-border); border-radius:16px; box-shadow:var(--shadow-dialog); }
+dialog { color:var(--color-ink); background:var(--color-surface); border-color:var(--color-border); box-shadow:var(--shadow-dialog); }
 dialog::backdrop { background:var(--backdrop-dialog); }
 .dialog-header { padding:20px 24px; background:var(--color-toolbar-surface); border-color:var(--color-border); }
 .dialog-header h2 { font-size:18px; letter-spacing:-.01em; }
@@ -104,7 +103,6 @@ dialog::backdrop { background:var(--backdrop-dialog); }
 .batch-confirm-actions { border-color:var(--color-border); }
 .empty-state h3 { color:var(--color-ink); font-size:17px; }
 .empty-state p { color:var(--color-muted); }
-#toast { border-radius:10px; }
 .setup .wave-hint { font-size:11px; line-height:16px; }
 
 button { transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease; }
@@ -127,14 +125,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 }
 @media(max-width:760px) {
  .workspace { display:flex; flex-direction:column; height:auto; padding:12px; gap:12px; }
- .panel { border-radius:16px; }
  .results { height:100vh; min-height:760px; }
  .result-top { flex-direction:column; align-items:stretch; gap:12px; padding:14px 12px; }
  .file-title strong { font-size:15px; }
  .view-controls { justify-content:space-between; }
- .view-controls button { flex:1; padding:0 7px; }
+ .view-controls button { flex:1; }
  .review-player { padding:12px; }
- .player-content { grid-template-columns:minmax(0,1fr); }
  .subtitle-body { --subtitle-gutter:12px; --review-time-width:100px; }
  #subtitle-body .segment { gap:6px; padding-block:6px; }
  .review-overview { padding:14px 12px; }
@@ -159,12 +155,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  .setup .batch-row { margin-bottom:6px; }
  .setup .model-field { margin-top:4px; }
  .setup .model-field legend { margin-bottom:5px; }
- .setup .model-grid button { min-height:34px; }
  .setup .interval-field { margin-top:8px; }
- .setup .interval-controls select { height:32px; }
  .setup .progress-section { padding-top:10px; padding-bottom:6px; }
- .setup .workflow-stages { gap:2px; --stage-gap:2px; margin-block:6px; }
- .setup .workflow-stages li { line-height:16px; }
 }
 
 /* 테마 전환 색 transition. UI 모션은 동작 줄이기(Windows '애니메이션 효과' 끔)에서도 끄지 않는다(사용자 결정, 2026-11-11: 어느 PC에서나 같은 전환). */
@@ -183,8 +175,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 /* Layout refinement, both themes: one 36px header axis, quiet time chips, divider-free rows, and the cue count in the action row. */
 .view-controls { gap: 4px; padding: 0; background: transparent; }
-.view-controls button { height: 36px; padding: 0 12px; border-radius: 8px; }
-.player-content { align-items: start; }
+.view-controls button { height: 36px; padding: 0 12px; }
 .review-overview { border-color: transparent; }
 .overview-close { height: 28px; padding: 0 10px; background: var(--color-control); }
 .overview-close:hover:not(:disabled) { background: var(--color-control-hover); }
@@ -216,11 +207,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 :root[data-theme=light] .view-controls button[aria-expanded=true],:root[data-theme=light] .result-top .overview-active,
 :root[data-theme=light] .chapter-jump.active,:root[data-theme=light] .player-options button[aria-pressed=true],
 :root[data-theme=light] .actions #batch-download-start,:root[data-theme=light] .notice { color: var(--color-on-selected); }
-:root[data-theme=light] .app-header { --color-control: #d1d6db; --color-control-border: #8b95a1; --color-control-hover: #c4cad1; --color-theme-thumb: #ffffff; --color-on-action: #4e5968; }
+:root[data-theme=light] .app-header { --color-control: var(--color-switch-track); --color-control-border: var(--color-switch-border); --color-control-hover: var(--color-switch-hover); --color-theme-thumb: var(--color-switch-thumb); --color-on-action: var(--color-switch-icon); }
 /* 라이트 테마 스위치: TDS 스위치처럼 회색 트랙 위 흰 손잡이(그림자로 띄움), 해 아이콘은 회색 */
 :root[data-theme=light] .theme-toggle .theme-thumb { box-shadow: 0 1px 3px rgb(1 10 37 / 24%); }
 /* 라이트 도움말 말풍선: TDS 툴팁(grey-900 면, 흰 글자, shadow-2) */
-:root[data-theme=light] .model-tooltip { color: #ffffff; background: #191f28; border-color: #191f28; box-shadow: 0 4px 12px rgb(1 10 37 / 6%), 0 1px 2px rgb(1 10 37 / 4%); }
+:root[data-theme=light] .model-tooltip { color: var(--color-surface); background: var(--color-ink); border-color: var(--color-ink); box-shadow: var(--shadow-menu); }
 :root[data-theme=light] .overview-close { box-shadow: inset 0 0 0 1px var(--color-chip-border); }
 /* Unavailable export rows read as muted text, not stacked gray tiles. */
 .download-menu button:disabled { background: transparent; }
@@ -338,8 +329,7 @@ dialog { border-radius: 20px; }
 .setup section.progress-section { border-top: 1px solid var(--color-divider); }
 /* 하단 실행 버튼(시작·일시중지·작업 중단) 아이콘은 TDS 아이콘 20px. 작업 중단의 빨간 네모가 작아 보이지 않게 한 쌍을 함께 키운다. */
 .setup .settings-action button svg { width: 20px; height: 20px; }
-/* 빈 화면 설명의 두 문장은 줄바꿈(
-)으로 나눈다(마침표 없이). */
+/* 빈 화면 설명의 두 문장은 줄바꿈 문자로 나눈다(마침표 없이). */
 .empty-state p { white-space: pre-line; }
 /* 작업 중단 아이콘의 빨간 네모. CSP가 인라인 style을 막으므로 클래스로 칠한다(<use> 복제본에도 적용됨). */
 .stop-mark { fill: var(--color-stop-mark); stroke: none; }
@@ -380,7 +370,7 @@ dialog { border-radius: 20px; }
 .player-tools .player-options { margin-top: 0; }
 @media (max-width: 760px) { .player-content { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 /* 단계 상태 글자(같은 13px): 진행 중이 가장 또렷하고(파랑·700), 완료는 파랑·500, 대기는 보조색·500으로 물러선다(TDS 강조 위계). */
-.setup .workflow-stages li small { font-weight: 500; color: var(--color-sidebar-muted); }
+.setup .workflow-stages li small { font-weight: 500; color: var(--color-sidebar-muted); min-width: 44px; justify-content: flex-end; }
 .setup .workflow-stages li[data-state=done] small { color: var(--color-sidebar-success); }
 .setup .workflow-stages li[data-state=active] small { color: var(--color-sidebar-success); font-weight: 700; }
 
@@ -388,24 +378,35 @@ dialog { border-radius: 20px; }
 .setup .workflow-stages li { align-items: baseline; }
 .setup .workflow-stages .stage-time { margin-left: auto; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--color-sidebar-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .setup .workflow-stages .stage-time:empty { display: none; }
-.setup .workflow-stages li small { min-width: 44px; justify-content: flex-end; }
 
 /* 결과 JSON 보기: 보기 칩 줄 끝의 { } JSON 칩(누름 상태는 다른 보기 칩의 펼침 상태와 같은 색, 화살표 없음).
    켜면 곁 패널에 선택 영상의 AI 분석 JSON을 고정폭 글꼴 카드로 보인다. */
 .view-controls #json-toggle::after, .view-controls #table-toggle::after, .view-controls #question-toggle::after { content: none; }
 .view-controls button[aria-pressed=true] { color: var(--color-primary-active); background: var(--color-tab-active); border-color: var(--color-view-active-border); }
 :root[data-theme=light] .view-controls button[aria-pressed=true] { color: var(--color-on-selected); }
-.json-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.json-view[hidden] { display: none; }
-.json-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
-.json-code { flex: 1; min-height: 0; margin: 0; padding: 16px; overflow: auto; border: 1px solid var(--color-panel-border); border-radius: 12px; background: var(--color-surface-subtle); color: var(--color-ink); font-family: var(--font-code); font-size: 12px; line-height: 1.6; tab-size: 2; white-space: pre; }
+.json-view, .question-view, .result-table { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.json-status, .question-status, .result-table-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.json-code {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+  color: var(--color-ink);
+  font-family: var(--font-code);
+  font-size: 12px;
+  line-height: 1.6;
+  tab-size: 2;
+  white-space: pre;
+}
 .json-code:empty { display: none; }
 /* 문제 보기(question-view.js, toss.md): 목차마다 제목 아래 상·중·하 문항 카드. 카드는 radius-xl(16)·1px 헤어라인의 평면이고,
    질문은 15px·600, 보기는 body-2(15px/1.5)다. 강조색은 정답 보기 하나에만 쓴다(blue-50 면 + blue-500 번호·배지).
    난이도·유형 배지는 TDS badge(22px·radius 6)의 무채색 변형이다. 그림자·그라데이션·좌측 색띠는 쓰지 않는다. */
-.question-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.question-view[hidden] { display: none; }
-.question-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.question-view { gap: 12px; }
 .question-list { display: flex; flex-direction: column; gap: 24px; }
 .question-list:empty { display: none; }
 .question-chapter { display: flex; flex-direction: column; gap: 12px; }
@@ -415,12 +416,28 @@ dialog { border-radius: 20px; }
 .question-empty { margin: 0; padding: 16px; border-radius: 16px; background: var(--color-surface-subtle); font-size: 13px; line-height: 1.5; color: var(--color-muted); }
 .question-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--color-panel-border); border-radius: 16px; background: var(--color-surface); }
 .question-meta { display: flex; flex-wrap: wrap; gap: 6px; }
-.question-level, .question-kind { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-label); }
+.question-level, .question-kind, .question-review { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-label); }
 .question-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; letter-spacing: -.005em; color: var(--color-ink); word-break: keep-all; }
 .question-number { margin-right: 6px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .question-choices { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .question-choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--color-surface-subtle); font-size: 15px; line-height: 1.5; color: var(--color-ink); }
-.question-choice-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--color-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-label); font-variant-numeric: tabular-nums; }
+.question-choice-number {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-label);
+  font-variant-numeric: tabular-nums;
+}
 .question-choice-text { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .question-choice[data-answer=true] { background: var(--color-selected); }
 .question-choice[data-answer=true] .question-choice-number { background: var(--color-progress); border-color: var(--color-progress); color: #ffffff; }
@@ -435,12 +452,9 @@ dialog { border-radius: 20px; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .question-evidence[data-open] .question-evidence-text { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
 /* 자동 검증에 걸린 문항: 배지와 사유 줄만 경고색으로 둔다(카드 자체는 그대로, 지우지 않고 사람이 본다). */
-.question-review { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--color-warning-surface); border: 1px solid var(--color-warning-border); font-size: 12px; font-weight: 600; line-height: 1; color: var(--color-warning-ink); }
+.question-review { background: var(--color-warning-surface); border: 1px solid var(--color-warning-border); color: var(--color-warning-ink); }
 .question-review-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-warning-surface); font-size: 13px; line-height: 1.5; color: var(--color-warning-ink); word-break: keep-all; overflow-wrap: anywhere; }
 /* 결과 표 보기: 표 칩을 켜면 선택 영상의 결과 표를 보인다. 첫 행(영상 전체)은 면색으로 구분하고, 폭이 모자라면 칸 안에서 가로로 스크롤한다. */
-.result-table { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.result-table[hidden] { display: none; }
-.result-table-status { margin: 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
 .result-table-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--color-panel-border); border-radius: 12px; }
 .result-table-scroll:empty { display: none; }
 .result-table-scroll table { width: 100%; min-width: 860px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 1.5; color: var(--color-ink); }
@@ -464,7 +478,7 @@ dialog { border-radius: 20px; }
    자막은 늘 보이고, 패널을 열고 닫아도 자막 스크롤 위치는 바뀌지 않는다. 아무 패널도 열지 않으면 곁 패널을 숨긴다.
    목차/요약·JSON은 자막과 1:1로 나눈다(사용자 지시, 2026-11-04). 폭 50%가 패딩·경계까지 포함한 값이라 자막 칸과 정확히 반씩이다.
    보기 칩: [영상] 다음에 간격을 두고 [목차/요약][CSV][JSON]이 곁 패널 선택 묶음이다(펼침 화살표 없음). */
-.review-main { flex: 1; min-height: 0; display: flex; }
+.review-main { flex: 1; display: flex; }
 .review-main > #subtitle-body { flex: 1; min-width: 0; }
 .review-side { flex: none; width: 50%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--color-divider); }
 /* 표는 열이 7개라 곁 패널 폭에서는 요약 열이 밀려난다. 켜 있는 동안만 자막 칸 자리까지 쓴다(자막 스크롤 위치는 result-table.js 가 되돌린다). */
@@ -523,7 +537,19 @@ dialog { border-radius: 20px; }
 .stage-slider[data-value="2"] .stage-slider-dot:is([data-stage="1"], [data-stage="2"]), .stage-slider[data-value="3"] .stage-slider-dot:not([data-stage="4"]), .stage-slider[data-value="4"] .stage-slider-dot { fill: #ffffff; opacity: .75; }
 /* 손잡이: 흰 원(트랙 안쪽 3px 여백)과 그림자. 확대는 원 중심 기준(fill-box)이라 커져도 중심이 그대로다.
    끄는 중의 파란 고리는 바깥쪽 절반만 보이는 테두리(paint-order: stroke)로 그린다. */
-.stage-slider-thumb { cx: calc(var(--stage-edge) + var(--stage-ratio) * (100% - var(--stage-edge) * 2)); cy: 50%; r: calc(var(--stage-edge) - 3px); fill: #ffffff; stroke: rgb(49 130 246 / 22%); stroke-width: 0; paint-order: stroke; transform-box: fill-box; transform-origin: center; filter: drop-shadow(0 1px 1.5px rgb(1 10 37 / 18%)) drop-shadow(0 1px .5px rgb(1 10 37 / 8%)); transition: cx var(--stage-move), transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface); }
+.stage-slider-thumb {
+  cx: calc(var(--stage-edge) + var(--stage-ratio) * (100% - var(--stage-edge) * 2));
+  cy: 50%;
+  r: calc(var(--stage-edge) - 3px);
+  fill: #ffffff;
+  stroke: rgb(49 130 246 / 22%);
+  stroke-width: 0;
+  paint-order: stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 1px 1.5px rgb(1 10 37 / 18%)) drop-shadow(0 1px .5px rgb(1 10 37 / 8%));
+  transition: cx var(--stage-move), transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface);
+}
 /* 이름 열은 1:2:2:1 이라 가운데 두 열의 중심이 단계 점(1/3·2/3)과 맞는다. 양 끝 이름은 트랙 끝에 붙인다. */
 .stage-slider-labels { display: grid; grid-template-columns: 1fr 2fr 2fr 1fr; white-space: nowrap; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--color-sidebar-muted); }
 .stage-slider-labels li { transition: color 200ms var(--ease-interface), transform 260ms var(--stage-spring); }
@@ -531,12 +557,24 @@ dialog { border-radius: 20px; }
 .stage-slider-labels li:nth-child(4) { text-align: right; }
 /* 고른 단계까지 포함되는 단계 이름은 진하게, 고른 단계 이름은 파랗게 살짝 떠오른다. */
 .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(-n+2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(-n+3), .stage-slider[data-value="4"] .stage-slider-labels li { color: var(--color-sidebar-ink); }
-.stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1), .stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2), .stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3), .stage-slider[data-value="4"] .stage-slider-labels li:nth-child(4) { color: var(--color-progress); font-weight: var(--weight-semibold); transform: translateY(-1px); }
+.stage-slider[data-value="1"] .stage-slider-labels li:nth-child(1),
+.stage-slider[data-value="2"] .stage-slider-labels li:nth-child(2),
+.stage-slider[data-value="3"] .stage-slider-labels li:nth-child(3),
+.stage-slider[data-value="4"] .stage-slider-labels li:nth-child(4) {
+  color: var(--color-progress);
+  font-weight: var(--weight-semibold);
+  transform: translateY(-1px);
+}
 /* 마우스를 올리면 손잡이가 커지고 그림자가 깊어지며 채움이 한 톤 진해진다. 끄는 중에는 더 커지고 파란 고리가 생긴다. */
 .stage-slider:not([aria-disabled="true"]):hover .stage-slider-thumb { transform: scale(1.12); filter: drop-shadow(0 3px 5px rgb(1 10 37 / 22%)) drop-shadow(0 1px 1px rgb(1 10 37 / 10%)); }
 .stage-slider:not([aria-disabled="true"]):hover .stage-slider-fill { filter: brightness(.92); }
 .stage-slider[data-dragging="true"] { cursor: grabbing; }
-.stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb { transform: scale(1.2); stroke-width: 10px; filter: drop-shadow(0 6px 8px rgb(1 10 37 / 26%)); transition: transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface); }
+.stage-slider:not([aria-disabled="true"])[data-dragging="true"] .stage-slider-thumb {
+  transform: scale(1.2);
+  stroke-width: 10px;
+  filter: drop-shadow(0 6px 8px rgb(1 10 37 / 26%));
+  transition: transform 220ms var(--stage-spring), filter 200ms var(--ease-interface), stroke-width 200ms var(--ease-interface);
+}
 .stage-slider[data-dragging="true"] .stage-slider-fill { transition: filter 200ms var(--ease-interface); }
 /* 작업을 시작한 뒤에는 고른 범위가 보이도록 파란 채움을 흐리게만 하고 잠근다(사이드바의 비활성 글자색은 #4e5968이라 채움에 쓰면 너무 무겁다). */
 .stage-slider[aria-disabled="true"] { cursor: not-allowed; }
@@ -546,6 +584,5 @@ dialog { border-radius: 20px; }
 @media (max-height: 820px) and (min-width: 761px) {
   .setup .stage-field { margin-top: 8px; }
 }
-/* 자막만 생성하는 묶음에서 숨긴 단계 줄. style.css의 li{display:flex}가 hidden을 덮으므로 직접 끄고, 마지막으로 보이는 줄의 연결선도 지운다. */
-.setup .workflow-stages li[hidden] { display: none; }
+/* 자막만 생성하는 묶음에서는 숨긴 단계 줄 앞, 마지막으로 보이는 줄의 연결선을 지운다. */
 .setup .workflow-stages li[data-last-visible]::after { display: none; }

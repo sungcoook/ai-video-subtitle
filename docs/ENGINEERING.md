@@ -1117,6 +1117,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | R5 | 검사 명령의 대상 목록을 한 곳으로(`ruff check .`, `npm test`) | ruff 통과, Node 12 |
 | R6 | 백엔드 중복 병합(상태 묶음·정규식·시간 허용 오차·표 이름 조회·SHA256 사본, Worker의 작업 종류↔서비스 대응, 목차·요약 서비스의 끊김 처리). 순 −43줄 | unittest 843, ruff, Playwright 112 통과 |
 | R7 | 프런트 중복 병합과 죽은 일반화 제거(아래). 순 −112줄 | Node 12, Playwright 112 통과 |
+| R8 | CSS 덧칠 정리: 뒤 규칙에 덮인 선언·쓰이지 않는 토큰 20개 삭제, 한 줄로 압축된 `style.css`·`segment-editor.css`를 규칙마다 한 줄로 풀기, 하드코딩 `#ff0000`을 `--color-shutdown-alert`로. 선언 3,341→2,870개, CSS 149KB→132KB(줄 수는 풀어 쓴 탓에 +47) | `tests/css-snapshot.cjs`(아래)로 정리 전후 620개 화면 상태 비교: CSS 때문인 차이 0건(차이 486건은 모두 다크 실행 한 번에서 `#analysis-status`·`#whole-summary-status`에 JS가 붙인 `.error` 유무와 그 글 높이). Node 12, Playwright 112 통과 |
 
 R4에서 바꾼 동작(구현):
 - llama-server가 스스로 죽은 뒤에도 `LlamaTextModel.start`가 다시 띄운다. 예전에는 죽은 프로세스 객체가 남아 GPU 없는 PC에서 다른 작업이나 서버 재시작 전까지 같은 503이 반복됐다(코드 경로로 찾았고 실기 재현은 하지 않았다). 검사: `test_analysis_model.test_start_relaunches_a_server_that_died_on_its_own`(수정 전 코드에서 실패 확인).
@@ -1131,6 +1132,13 @@ R7에서 바꾼 구조(화면·요청은 같다):
 - `app.js`의 공용 도우미: `closeEvents`(실시간 연결을 닫고 `state.source`를 비운다), `runBusy`, `postAllowingRestart`, `clearDraft`, `draftText`, `icon`. `transcript.js`의 `segmentRows`.
 - 동작 변경 1건: 작업 열기에 실패하면 작업 선택칸이 '새 작업'으로 돌아간다(예전에는 열리지 않은 작업을 가리킨 채 남았다). 직접 단언하는 검사는 없고 코드로만 확인했다.
 - 브라우저에서 눈으로 보지는 않았다. Playwright(Chromium 157) 결과다.
+
+R8의 CSS 계산값 비교 도구 `tests/css-snapshot.cjs`(수동 실행, Playwright 프로젝트 아님):
+- 쓰는 법(`tests/`에서, `BANGUL_TEST_PYTHON` 지정): `node css-snapshot.cjs save before` → CSS 수정 → `node css-snapshot.cjs save after` → `node css-snapshot.cjs diff before after`. 저장 위치는 `.state/css-snapshot/`(Git 제외), 한 번 뜨는 데 이 PC에서 약 22분 걸렸다.
+- 보는 것: 합성 서버 5개 시나리오(검토·생성·이력·문제·목차)의 화면 상태 31개 × 라이트·다크 × 화면 크기 10개(340~1700px), 모든 요소와 `::before`·`::after`·`::backdrop`·`::placeholder`의 계산값 전체와 위치·크기, 조작 요소 종류별 hover·focus·active(CDP 강제).
+- 보지 못하는 것: 열지 않은 상태(예: 서버 종료 중 화면), 파형 그림, 스크롤바, `@keyframes`, 사용자 정의 속성 값. 그래서 지운 토큰은 따로 저장소 검색으로 참조 0건을 확인했다.
+- 실행마다 다를 수 있는 것: 합성 서버의 상태 확인 응답 시점에 따라 상태 줄의 `.error` 유무가 갈린다(R8 비교의 차이 486건 전부). 차이가 나오면 요소 존재 차이인지 속성 차이인지부터 본다.
+- 브라우저에서 눈으로 보지는 않았다.
 
 ## 9. 예정 작업
 

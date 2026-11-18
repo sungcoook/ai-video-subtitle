@@ -2,10 +2,10 @@
  * batch-download.css - 묶음 전체 ZIP 다운로드 버튼·형식 메뉴·진행 상태·확인 대화상자 모양. batch-download.js가 그린다.
  */
 /* Batch and single exports share the fixed results toolbar and portal tokens. */
-.actions #batch-download-start { height: var(--control-height); color: var(--color-primary-active); border-color: var(--color-border); background: var(--color-selected); }
+.actions #batch-download-start { color: var(--color-primary-active); border-color: var(--color-border); background: var(--color-selected); }
 .actions #batch-download-start:hover:not(:disabled), .actions #batch-download-start[aria-expanded=true] { border-color: var(--color-primary); background: var(--color-selected); }
 .actions #batch-download-start:disabled { color: var(--color-disabled-text); border-color: var(--color-border); background: var(--color-disabled-bg); }
-.batch-download-menu { width: 270px; max-width: calc(100vw - 32px); bottom: calc(var(--control-height) + 8px); max-height: min(400px,60vh);max-height: min(400px,60dvh); overflow-y: auto; }
+.batch-download-menu { bottom: calc(var(--control-height) + 8px); }
 #batch-download-job { padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .batch-download-actions button { height: 28px; padding: 0 10px; font-size: var(--text-caption); }
 .batch-download-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
@@ -21,5 +21,5 @@
 .batch-confirm-actions { display: flex; justify-content: flex-end; padding: 12px 24px; border-top: 1px solid var(--color-border); }
 #batch-confirm-excluded { color: var(--color-warning); }
 #batch-confirm-excluded ul { max-height: 180px; }
-@media (max-width:1280px) { .actions { gap: 6px; } .actions > button, .actions .download-wrap > button { padding-inline: 10px; } }
+@media (max-width:1280px) { .actions > button, .actions .download-wrap > button { padding-inline: 10px; } }
 @media (max-width:480px) { .batch-confirm-body { padding: 12px 16px; } }

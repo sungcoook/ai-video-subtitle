@@ -18,22 +18,17 @@
   --color-divider: var(--color-sidebar-divider);
   --color-selected: var(--color-sidebar-selected);
   --color-primary: var(--color-sidebar-accent);
-  --color-primary-hover: var(--color-sidebar-accent);
   --color-primary-active: var(--color-sidebar-accent);
   --color-success: var(--color-sidebar-success);
   --color-warning: var(--color-sidebar-warning);
   --color-danger: var(--color-sidebar-danger);
   --color-disabled-bg: var(--color-sidebar-disabled-bg);
   --color-disabled-text: var(--color-sidebar-disabled-text);
-  --select-chevron: var(--select-chevron-sidebar);
   --text: var(--color-ink);
   --muted: var(--color-muted);
   --border: var(--color-border);
   --blue: var(--color-primary);
-  --blue-light: var(--color-selected);
-  --success: var(--color-success);
   --warning: var(--color-warning);
-  --danger: var(--color-danger);
 
   background: var(--color-sidebar);
   color: var(--color-ink);
@@ -43,47 +38,65 @@
 }
 .setup-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .setup section { border: 0; }
-.setup .section-heading { min-height: 24px; margin-bottom: 10px; gap: 8px; }
-.setup .section-heading h2 { padding: 0; border: 0; font-size: 15px; color: var(--color-ink); }
-.setup .settings-section { flex: none; max-height: none; padding: 18px 20px 14px; overflow: visible; }
+.setup .section-heading { min-height: 24px; gap: 8px; }
+.setup .section-heading h2 { padding: 0; border: 0; color: var(--color-ink); }
+.setup .settings-section { flex: none; max-height: none; overflow: visible; }
 .setup .settings-body { padding: 0; margin: 0; overflow: visible; }
 .setup button { background: transparent; color: var(--color-ink); border-color: var(--color-border); }
 .setup button:hover:not(:disabled) { background: var(--color-selected); color: var(--color-ink); border-color: var(--color-primary); }
 .setup button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-sidebar-disabled-border); }
 .setup .queue-name:disabled { background: transparent; border: 0; }
-.setup select { color: var(--color-ink); background-color: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; }
+.setup select { color: var(--color-ink); background-color: var(--color-surface); border: 1px solid var(--color-border); }
 .setup select:disabled { color: var(--color-sidebar-muted); background-color: var(--color-sidebar-surface); opacity: 1; }
 .setup option { color: var(--color-option-ink); background: var(--color-option-surface); }
-.setup .batch-row { align-items: center; margin-bottom: 12px; gap: 12px; }
-.setup .batch-row .field-label { margin: 0; flex-shrink: 0; font-size: 12px; color: var(--color-sidebar-muted); }
-.setup .batch-row select { height: 34px; padding: 0 9px; }
+.setup .batch-row { align-items: center; }
+.setup .batch-row .field-label { margin: 0; flex-shrink: 0; }
+.setup .batch-row select { padding: 0 9px; }
 .upload-picker { position: relative; margin-bottom: 14px; }
-.setup .drop-zone { min-height: 56px; padding: 10px 12px; flex-direction: row; text-align: left; justify-content: flex-start; gap: 12px; border: 1px dashed var(--color-sidebar-border); border-radius: 10px; background: var(--color-sidebar-surface); }
+.setup .drop-zone { min-height: 56px; padding: 10px 12px; flex-direction: row; text-align: left; justify-content: flex-start; gap: 12px; border: 1px dashed var(--color-sidebar-border); background: var(--color-sidebar-surface); }
 .setup .drop-zone svg { color: var(--color-primary); width: 22px; height: 22px; }
 .setup .drop-zone strong { font-size: 13px; line-height: 20px; color: var(--color-ink); }
 .setup .drop-zone:hover,.setup .drop-zone.over { background: var(--color-selected); border-color: var(--color-primary); }
 .setup .drop-zone[aria-disabled=true] { cursor: not-allowed; border-style: solid; }
 .upload-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.upload-choice-menu { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 5px; margin-top: 6px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
-.upload-choice-menu button { width: 100%; height: 36px; border: 0; padding: 0 10px; font-size: 13px; }
-.setup .model-field { min-width: 0; margin: 10px 0 0; }
-.setup .model-field legend { margin-bottom: 7px; }
+.upload-choice-menu { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: 6px; }
+.upload-choice-menu button { width: 100%; padding: 0 10px; font-size: 13px; }
+.setup .model-field { min-width: 0; }
 .setup .model-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
-.setup .model-grid button { min-height: 36px; height: auto; padding: 5px; white-space: normal; font-size: 12px; line-height: 1.3; }
+.setup .model-grid button { height: auto; padding: 5px; white-space: normal; font-size: 12px; line-height: 1.3; }
 .setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-sidebar-selected-border); color: var(--color-primary); }
 .setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-sidebar-selected-hover); color: var(--color-ink); }
-.model-hint { display: inline-block; margin-left: 2px; color: #ff0000; font-size: 16px; font-weight: 700; line-height: 20px; cursor: help; }
-.model-tooltip { position: fixed; z-index: 40; width: 300px; max-width: calc(100vw - 24px); padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-label); box-shadow: 0 4px 12px rgb(31 41 55 / 8%); font-size: 12px; font-weight: 400; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(2px); transition: opacity 120ms ease-out,transform 120ms ease-out,visibility 0s linear 120ms; }
+.model-hint { cursor: help; }
+.model-tooltip {
+  position: fixed;
+  z-index: 40;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-label);
+  box-shadow: 0 4px 12px rgb(31 41 55 / 8%);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 120ms ease-out,transform 120ms ease-out,visibility 0s linear 120ms;
+}
 .model-tooltip.is-visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); transition-delay: 0s; }
-.setup .interval-field { border: 0; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: 94px minmax(0,1fr); align-items: center; gap: 0 8px; }
-.setup .interval-field legend { float: left; padding: 0; margin: 0; font-size: 12px; }
+.setup .interval-field { border: 0; padding: 0; margin: 12px 0 0; display: grid; align-items: center; gap: 0 8px; }
+.setup .interval-field legend { float: left; padding: 0; margin: 0; }
 .setup .interval-controls { display: flex; min-width: 0; margin: 0; }
-.setup .interval-controls select { min-width: 0; width: 100%; height: 34px; padding: 0 8px; font-size: 12px; }
+.setup .interval-controls select { min-width: 0; width: 100%; padding: 0 8px; font-size: 12px; }
 .setup #interval-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .setup .help { color: var(--color-muted); }
-.setup .queue-section { display: flex; flex-direction: column; flex: 1; min-height: 106px; padding: 14px 0 0; border-top: 1px solid var(--color-divider); }
+.setup .queue-section { display: flex; flex-direction: column; flex: 1; padding: 14px 0 0; border-top: 1px solid var(--color-divider); }
 .queue-section .section-heading { margin: 0 20px 8px; }
-.queue-section .count { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .queue-section .queue-completed { flex-shrink: 0; font-size: 11px; }
 .queue { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .setup .queue-row { min-height: 48px; padding: 8px 14px; gap: 8px; border: 0; border-bottom: 1px solid var(--color-divider); box-shadow: none; }
@@ -95,53 +108,41 @@
 .queue-row .queue-name span { font-size: 12px; font-weight: 500; }
 .setup .queue-row.selected .queue-name span { color: var(--color-ink); font-weight: 600; }
 .queue-row .queue-name small { font-size: 11px; }
-.queue-row .status { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 0; font-size: 11px; white-space: nowrap; background: transparent; }
+.queue-row .status { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 11px; white-space: nowrap; background: transparent; }
 .queue-row .status::before { content: none; }
 .queue-row .retry { height: 28px; padding: 0 6px; font-size: 11px; }
 .queue-empty { padding: 18px 20px; text-align: left; }
-.setup .progress-section { flex: none; padding: 14px 20px 12px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar-progress); }
-.progress-section .section-heading { margin-bottom: 6px; }
+.setup .progress-section { flex: none; padding: 14px 20px 12px; background: var(--color-sidebar-progress); }
 /* Same right-side label treatment as the queue heading's completed count. */
 .progress-section #elapsed { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
-.setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); border-radius: 6px; }
+.setup .processing-stage { background: var(--color-sidebar-stage); color: var(--color-ink); }
 .setup .processing-stage[data-error=true] { background: var(--color-sidebar-error-surface); color: var(--color-sidebar-error-ink); border: 0; }
-.setup .workflow-stages { margin: 8px 0; }
-.setup .workflow-stages li { font-size: 11px; }
-.setup .settings-action { flex: none; padding: 14px 20px 16px; border-top: 1px solid var(--color-divider); background: var(--color-sidebar); }
+.setup .settings-action { flex: none; border-top: 1px solid var(--color-divider); background: var(--color-sidebar); }
 .settings-action .generation-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; }
 .settings-action .generation-controls>button { width: 100%; min-width: 0; margin: 0; padding: 0 6px; min-height: 40px; height: auto; white-space: normal; font-size: 12px; line-height: 1.3; }
 .setup .settings-action button.primary:not(:disabled) { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); border-color: var(--color-sidebar-action-surface); }
 .setup .settings-action button.primary:hover:not(:disabled) { background: var(--color-sidebar-action-hover); border-color: var(--color-sidebar-action-hover); }
 .setup .settings-action button.primary:active:not(:disabled) { background: var(--color-sidebar-action-active); border-color: var(--color-sidebar-action-active); }
-.setup #start-reason { margin-top: 7px; font-size: 11px; line-height: 17px; }
+.setup #start-reason { font-size: 11px; line-height: 17px; }
 .setup #upload-rejections { background: var(--color-sidebar-surface); border-left-width: 1px; font-size: 12px; }
 .setup ::selection { background: var(--color-sidebar-action-surface); color: var(--color-sidebar-action-ink); }
 .setup :focus-visible { outline-color: var(--color-sidebar-focus); outline-offset: 2px; }
 @media (max-height: 760px) and (min-width: 761px) {
-  .setup-scroll { display: block; overflow-y: auto; overscroll-behavior: contain; }
-  .setup .queue-section { height: 174px; min-height: 174px; }
+  .setup-scroll { display: block; overscroll-behavior: contain; }
+  .setup .queue-section { height: 174px; }
 }
 @media (max-width: 760px) {
-  .setup-scroll { display: block; overflow: visible; }
-  .setup .queue-section { height: 192px; min-height: 106px; }
+  .setup-scroll { display: block; }
 }
 
 /* State wording and markers remain independent from the green waveform token. */
-.setup .workflow-stages li { color: var(--color-sidebar-muted); }
 .setup .workflow-stages [data-state=active],.setup .workflow-stages [data-state=done] { color: var(--color-success); }
 .setup .workflow-stages [data-state=failed],.setup .workflow-stages [data-state=blocked] { color: var(--color-warning); }
 
 /* Keep fixed progress and actions clear at standard laptop heights. */
 .setup-scroll { overflow-y: auto; }
-.setup .settings-section { padding-top: 14px; padding-bottom: 10px; }
-.setup .section-heading { margin-bottom: 8px; }
-.setup .batch-row { margin-bottom: 8px; }
-.setup .model-field { margin-top: 6px; }
-.setup .interval-field { margin-top: 10px; }
 .setup .progress-section { padding-top: 12px; padding-bottom: 8px; }
-.setup .workflow-stages { gap: 4px; }
-.setup .queue-section { min-height: 122px; padding-top: 10px; }
-.setup .settings-action { padding-top: 12px; padding-bottom: 12px; }
+.setup .queue-section { min-height: 122px; }
 @media (max-height:760px) and (min-width:761px) { .setup .queue-section { min-height: 174px; } }
 @media (max-width:760px) { .setup-scroll { overflow: visible; } }
 
@@ -153,9 +154,21 @@
 :root[data-theme=light] .setup select:hover:not(:disabled),:root[data-theme=light] .setup .drop-zone:hover { background-color:var(--color-sidebar-hover); border-color:var(--color-sidebar-accent); }
 :root[data-theme=light] .setup button:not(.primary):active:not(:disabled),:root[data-theme=light] .setup button:not(.primary):active:hover:not(:disabled) { background:var(--color-sidebar-pressed); border-color:var(--color-chip-border-hover); }
 :root[data-theme=light] .setup button:disabled { color:var(--color-sidebar-disabled-text); background:var(--color-sidebar-disabled-bg); border-color:var(--color-sidebar-disabled-border); }
-:root[data-theme=light] .setup button.queue-name,:root[data-theme=light] .setup button.queue-name:hover:not(:disabled),:root[data-theme=light] .setup button.queue-name:active:not(:disabled),:root[data-theme=light] .setup button.queue-name:disabled { background:transparent; border-color:transparent; }
+:root[data-theme=light] .setup button.queue-name,
+:root[data-theme=light] .setup button.queue-name:hover:not(:disabled),
+:root[data-theme=light] .setup button.queue-name:active:not(:disabled),
+:root[data-theme=light] .setup button.queue-name:disabled {
+  background: transparent;
+  border-color: transparent;
+}
 /* Selected model reads as a chosen chip whether or not the job is locked. */
-:root[data-theme=light] .setup .model-grid button[aria-checked=true],:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled { color:var(--color-on-selected); background:var(--color-sidebar-active-surface); border-color:var(--color-sidebar-accent); }
+:root[data-theme=light] .setup .model-grid button[aria-checked=true],
+:root[data-theme=light] .setup .model-grid button[aria-checked=true]:hover:not(:disabled),
+:root[data-theme=light] .setup .model-grid button[aria-checked=true]:disabled {
+  color: var(--color-on-selected);
+  background: var(--color-sidebar-active-surface);
+  border-color: var(--color-sidebar-accent);
+}
 :root[data-theme=light] .setup .settings-action button.primary:not(:disabled) { color:var(--color-sidebar-action-ink); background:var(--color-sidebar-action-surface); border-color:var(--color-sidebar-action-surface); }
 :root[data-theme=light] .setup .settings-action button.primary:hover:not(:disabled) { background:var(--color-sidebar-action-hover); border-color:var(--color-sidebar-action-hover); }
 :root[data-theme=light] .setup .settings-action button.primary:active:not(:disabled) { background:var(--color-sidebar-action-active); border-color:var(--color-sidebar-action-active); }
@@ -174,7 +187,7 @@
 :root[data-theme=light] .setup ::selection { background:var(--color-sidebar-active-surface); color:var(--color-sidebar-ink); }
 
 /* Uniform stage rows; only the status indicator animates, in either theme. */
-.setup .workflow-stages li,.setup .workflow-stages li small { font-size:12px; font-weight:400; }
+.setup .workflow-stages li,.setup .workflow-stages li small { font-weight:400; }
 .setup .workflow-stages li { color:var(--color-sidebar-ink); background:transparent; }
 .setup .workflow-stages li small { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
 
@@ -188,8 +201,7 @@
 .setup .interval-field { grid-template-columns: 84px minmax(0,1fr); margin-top: 12px; }
 .setup .queue-section { padding-top: 16px; }
 /* Rows are rounded tiles inset 4px inside the well, so selection and hover never cross its corners. */
-.setup .queue { margin: 4px 8px 12px; padding: 4px; border-radius: 12px; background: var(--color-sidebar-well); }
-.setup .queue .queue-row,.setup .queue .queue-row.selected,.setup .queue .queue-row.selected:hover { padding-inline: 8px; border-radius: 8px; border-bottom-color: transparent; }
+.setup .queue { margin: 4px 8px 12px; padding: 4px; background: var(--color-sidebar-well); }
+.setup .queue .queue-row,.setup .queue .queue-row.selected,.setup .queue .queue-row.selected:hover { padding-inline: 8px; border-bottom-color: transparent; }
 .setup .workflow-stages li[data-state] { color: var(--color-sidebar-ink); }
-.setup .workflow-stages li[data-state=done] small,.setup .workflow-stages li[data-state=active] small { color: var(--color-sidebar-success); }
 .setup .settings-action { padding: 16px 20px; }

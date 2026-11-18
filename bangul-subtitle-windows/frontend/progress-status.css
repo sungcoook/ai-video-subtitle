@@ -1,7 +1,6 @@
 /*
  * progress-status.css - 처리 현황의 현재 영상 오류 띠(.processing-stage)와 단계 표시(#workflow-stages) 모양. progress-status.js가 그린다.
  */
-.processing-stage { display: flex; align-items: center; gap: 7px; padding: 5px 8px; margin: 4px 0 6px; background: var(--color-selected); border-radius: 4px; color: var(--color-primary-active); font-size: 12px; line-height: 18px; font-weight: 600; }
-.processing-stage[data-error=true] { color: var(--color-danger); background: var(--color-surface); border: 1px solid var(--color-divider); }
+.processing-stage { display: flex; align-items: center; gap: 7px; padding: 5px 8px; margin: 4px 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; }
 /* Upload actions are disabled for a started batch; keep its selected parameters visible. */
 .setup[data-upload-locked=true] .drop-zone { display: none; }
