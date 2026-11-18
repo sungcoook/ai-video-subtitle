@@ -418,7 +418,7 @@ class _Caller:
     def ask(self, template, fields, variable, schema):
         """template.format(**fields, **{variable: text}) 로 요청한다.
 
-        PLAN 은 청크를 더 나누고(split_chunks fits), LABEL 은 조각으로 나눠 읽어(plan_chapters label) 넘치지 않게 한다.
+        PLAN 은 청크를 더 나누고(split_chunks fits), LABEL 은 조각으로 나눠 읽어(_label_in_parts) 넘치지 않게 한다.
         그래도 넘치면(더 나눌 수 없는 180초 미만 청크 등) 마지막 안전장치로 뒤를 3/4 씩 잘라 보내고 truncated 를 센다.
         """
         text = fields[variable]
@@ -447,6 +447,28 @@ def fallback_title(text, index):
     if not first:
         return f'구간 {index}'
     return first[:20].rstrip() + '...' if len(first) > 20 else first
+
+
+def _label_in_parts(caller, words, start, end, fields):
+    """구간 원문이 문맥보다 길 때: 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받고 하나로 합친다.
+    조각 수는 모든 조각의 LABEL 프롬프트가 문맥에 들 때까지 2, 3, … 로 늘린다(조각을 이으면 구간 원문 전체다)."""
+    span = [w for w in words if w.start < end and w.end > start]   # text_range 와 같은 단어들
+    if len(span) < 2:
+        return caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
+    for count in range(2, len(span) + 1):
+        size = -(-len(span) // count)
+        pieces = [span[i:i + size] for i in range(0, len(span), size)]
+        asks = [dict(fields, start=hhmmss(max(start, piece[0].start)), end=hhmmss(min(end, piece[-1].end)),
+                     seconds=int(min(end, piece[-1].end) - max(start, piece[0].start)), text=join_words(piece))
+                for piece in pieces]
+        if all(caller.fits(LABEL_PROMPT.format(**ask)) for ask in asks):
+            break
+    results = [caller.ask(LABEL_PROMPT, ask, 'text', LABEL_SCHEMA) for ask in asks]
+    lines = [f"{i}. [{ask['start']} ~ {ask['end']}] {str(result.get('title', '')).strip()}\n"
+             f"   소제목: {', '.join(str(s).strip() for s in result.get('subtitle', []))}\n"
+             f"   요약: {str(result.get('summary', '')).strip()}"
+             for i, (ask, result) in enumerate(zip(asks, results), 1)]
+    return caller.ask(LABEL_MERGE_PROMPT, dict(fields, text='\n'.join(lines)), 'text', LABEL_SCHEMA)
 
 
 def plan_chapters(words, duration, model, check, *, signal, settings, validate_title=None, report=None):
@@ -493,7 +515,7 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
         if caller.fits(LABEL_PROMPT.format(**fields)):
             answer = caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
         else:
-            answer = label_in_parts(start, end, fields)
+            answer = _label_in_parts(caller, words, start, end, fields)
         title = str(answer.get('title', '')).strip()[:settings.title_chars]
         try:
             if not title or _PLACEHOLDER.match(title):
@@ -508,27 +530,6 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
                      summary=clip_sentences(summary, settings.summary_chars))
         labels[key] = value
         return value
-
-    def label_in_parts(start, end, fields):
-        """구간 원문이 문맥보다 길 때: 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받고 하나로 합친다.
-        조각 수는 모든 조각의 LABEL 프롬프트가 문맥에 들 때까지 2, 3, … 로 늘린다(조각을 이으면 구간 원문 전체다)."""
-        span = [w for w in words if w.start < end and w.end > start]   # text_range 와 같은 단어들
-        if len(span) < 2:
-            return caller.ask(LABEL_PROMPT, fields, 'text', LABEL_SCHEMA)
-        for count in range(2, len(span) + 1):
-            size = -(-len(span) // count)
-            pieces = [span[i:i + size] for i in range(0, len(span), size)]
-            asks = [dict(fields, start=hhmmss(max(start, piece[0].start)), end=hhmmss(min(end, piece[-1].end)),
-                         seconds=int(min(end, piece[-1].end) - max(start, piece[0].start)), text=join_words(piece))
-                    for piece in pieces]
-            if all(caller.fits(LABEL_PROMPT.format(**ask)) for ask in asks):
-                break
-        results = [caller.ask(LABEL_PROMPT, ask, 'text', LABEL_SCHEMA) for ask in asks]
-        lines = [f"{i}. [{ask['start']} ~ {ask['end']}] {str(result.get('title', '')).strip()}\n"
-                 f"   소제목: {', '.join(str(s).strip() for s in result.get('subtitle', []))}\n"
-                 f"   요약: {str(result.get('summary', '')).strip()}"
-                 for i, (ask, result) in enumerate(zip(asks, results), 1)]
-        return caller.ask(LABEL_MERGE_PROMPT, dict(fields, text='\n'.join(lines)), 'text', LABEL_SCHEMA)
 
     def labelled(bounds):
         pairs = list(zip(bounds, bounds[1:]))

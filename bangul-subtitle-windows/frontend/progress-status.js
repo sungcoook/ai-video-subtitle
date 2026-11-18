@@ -24,6 +24,24 @@
   // 화면 단계(음성 추출·자막 생성·목차 구성·내용 요약·문제 생성)별 서버 시간 단계. 내용 요약은 목차별 제목과 전체 요약을 합친다.
   const STAGE_TIME_KEYS = [['audio'], ['subtitle'], ['chapter'], ['titles', 'summary'], ['questions']];
 
+  // 후속 분석 단계(workflow_phase)별 오류 띠 문구
+  const PHASE_ERRORS = {
+    chapter_titles_failed: '목차별 제목 생성 실패',
+    chapter_failed: '목차 구성 실패',
+    summary_failed: '전체 요약 생성 실패',
+    chapter_titles_cancelled: '목차별 제목 생성 취소',
+    chapter_cancelled: '목차 구성 취소',
+    summary_cancelled: '전체 요약 생성 취소',
+    chapter_blocked: '목차 모델 준비 필요',
+    summary_blocked: '요약 모델 준비 필요',
+    chapter_stale: '목차 갱신 필요',
+    summary_stale: '요약 갱신 필요',
+    question_failed: '문제 생성 실패',
+    question_cancelled: '문제 생성 취소',
+    question_blocked: '문제 모델 준비 필요',
+    question_stale: '문제 갱신 필요'
+  };
+
   let lastResponse = 0; // 마지막으로 서버 연결이 확인된 시각(ms)
   let connected = false;
 
@@ -79,6 +97,27 @@
   }
 
   /**
+   * 지금 보여 줄 '현재 영상'. 영상 목록에서 고른 영상 → 처리 중 → (실행 중이면) 후속 분석 대기 중인 완료 영상·대기 영상
+   * → (멈췄으면) 일시중지된 영상 → 후속 분석이 남은 완료 영상 → 마지막 완료/실패 영상. 없으면 undefined.
+   */
+  function pickCurrent(jobs, selectedId, processing, running) {
+    const chosen = jobs.find(job => job.id === selectedId) || processing;
+    if (chosen) return chosen;
+    if (running) return jobs.find(job => job.state === 'completed' && ['queued', 'blocked'].includes(job.workflow_state)) || jobs.find(job => job.state === 'queued');
+    const paused = jobs.find(job => ['stop_requested', 'stopped'].includes(job.state) && job.started);
+    return paused || jobs.find(job => job.state === 'completed' && job.workflow_state !== 'completed') || [...jobs].reverse().find(job => ['completed', 'failed'].includes(job.state));
+  }
+
+  /** 단계 목록에서 이 번호부터 숨긴다. 자막만 생성하면 목차 구성부터, 목차까지만 만들면 내용 요약부터, 문제를 만들지 않으면 문제 생성이 없다. */
+  function hiddenFromIndex(batch) {
+    // 시작 전(새 작업·draft)에는 아직 저장된 범위가 없으므로 생성 범위 슬라이더 값만큼 보인다(4단계면 문제 생성까지).
+    if (!batch || batch.state === 'draft') return (Number(el('output-stage')?.dataset.value) || 4) + 1;
+    if (batch.subtitles_only) return 2;
+    if (batch.skip_summary) return 3;
+    return batch.make_questions ? Infinity : 4;
+  }
+
+  /**
    * 묶음 상태로 현재 영상 진행 영역 전체를 다시 그린다.
    * 호출: app.js renderProgress (SSE 메시지·폴링 응답마다)
    * 입력: batch - GET /api/batches/{id} 응답(jobs 배열, state, workflow_completed, worker 등). 없으면 빈 상태.
@@ -87,15 +126,11 @@
    */
   function render(batch, selectedId) {
     // ── 1. 지금 보여 줄 '현재 영상' 고르기 ──
-    // 영상 목록에서 고른 영상. 고른 영상이 없으면 처리 중 → (실행 중이면) 후속 분석 대기 중인 완료 영상·대기 영상
-    // → (멈췄으면) 일시중지된 영상 → 마지막 완료/실패 영상
     const jobs = batch?.jobs || [];
     const isProcessing = job => job?.state === 'processing' || job?.workflow_state === 'processing';
     const processing = jobs.find(isProcessing);
     const running = batch?.state === 'running' || Boolean(processing);
-    const finished = [...jobs].reverse().find(job => ['completed', 'failed'].includes(job.state));
-    const paused = jobs.find(job => ['stop_requested', 'stopped'].includes(job.state) && job.started);
-    const current = jobs.find(job => job.id === selectedId) || processing || (running ? jobs.find(job => job.state === 'completed' && ['queued', 'blocked'].includes(job.workflow_state)) || jobs.find(job => job.state === 'queued') : paused || jobs.find(job => job.state === 'completed' && job.workflow_state !== 'completed') || finished);
+    const current = pickCurrent(jobs, selectedId, processing, running);
 
     // ── 2. 완료 개수 ──
     el('queue-completed').textContent = `${batch?.workflow_completed || 0}개 완료`;
@@ -103,74 +138,49 @@
     // ── 3. 경과 시간 문구 (고른 영상이 처리 중일 때만 경과 시간) ──
     const elapsed = isProcessing(current) && current.started ? clock((Date.now() / 1000) - current.started) : null;
     el('elapsed').textContent = elapsedText(batch, elapsed, processing && !isProcessing(current), running);
-    const stage = el('processing-stage');
-    stage.hidden = true;
-    stage.dataset.error = 'false';
     // 작업을 한 번 시작한 묶음에는 업로드 영역을 잠근다(CSS가 data-upload-locked로 표시).
     document.querySelector('.setup').dataset.uploadLocked = String(Boolean(batch && batch.state !== 'draft'));
     if (!elapsed && batch?.state === 'completed' && batch.workflow_completed !== jobs.length) el('elapsed').textContent = '분석 미완료';
 
     // ── 4. 단계 목록: 음성 추출(0) → 자막 생성(1) → 목차 구성(2) → 내용 요약(3) → 문제 생성(4) ──
-    if (el('workflow-stages')) {
-      // 영상이 없거나 등록만 한 작업도 단계 목록을 늘 보인다(모두 '대기').
-      const idle = !current || batch?.state === 'draft';
-      const phase = current?.workflow_phase || '';
-      const done = current?.workflow_state === 'completed';
-      // 음성 추출: 모델 준비·오디오 디코딩·음성 구간 검출(model_loading·audio_analysis). 모델 준비를 여기에 두어야
-      // 단계가 거꾸로 움직이지 않는다. 자막 생성: 인식 창이 진행되기 시작한 뒤. 멈추거나 실패한 영상은
-      // processing_phase 가 상태 이름이 되므로 progress>0(인식이 한 번이라도 진행됨)으로 가린다.
-      const transcribing = ['transcription', 'saving'].includes(current?.processing_phase) || current?.progress > 0;
-      let index = transcribing ? 1 : 0;
-      // 목차 구성: 경계 계산. 내용 요약: 목차별 제목과 영상 전체 요약(제목 실패·취소도 여기).
-      // 목차까지만 만드는 묶음(skip_summary)은 내용 요약 단계가 없으므로 목차별 제목도 목차 구성에 넣는다.
-      const skipSummary = Boolean(batch?.skip_summary);
-      const summaryPhase = phase.startsWith('summary') || (!skipSummary && phase.startsWith('chapter_titles'));
-      if (current?.state === 'completed') index = phase.startsWith('question') ? 4 : summaryPhase ? 3 : 2;
-      // 마지막으로 보이는 줄(다음 줄이 숨겨짐)의 연결선을 CSS가 지운다(:has() 없이 고르도록 표시).
-      // 시작 전(새 작업·draft)에는 아직 저장된 범위가 없으므로 생성 범위 슬라이더 값만큼 보인다(4단계면 문제 생성까지).
-      const level = !batch || batch.state === 'draft' ? Number(el('output-stage')?.dataset.value) || 4 : 0;
-      const hiddenFrom = level ? level + 1 : batch?.subtitles_only ? 2 : skipSummary ? 3 : batch?.make_questions ? Infinity : 4;
-      const timeKeys = skipSummary ? [...STAGE_TIME_KEYS.slice(0, 2), ['chapter', 'titles']] : STAGE_TIME_KEYS;
-      el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
-        // 자막만 생성하는 묶음에는 목차 구성부터, 목차까지만 만드는 묶음에는 내용 요약부터, 문제를 만들지 않는 묶음에는 문제 생성 단계가 없다.
-        stageItem.hidden = i >= hiddenFrom;
-        stageItem.toggleAttribute('data-last-visible', i === hiddenFrom - 1);
-        const pausedBatch = PAUSED_STATES.includes(batch?.state);
-        const status = idle ? 'waiting' : stageStatus(i, index, current, done, pausedBatch);
-        stageItem.dataset.state = status;
-        // 서버 응답이 최근에 있었을 때만 맥박 애니메이션을 켠다(연결이 끊겼는데 진행 중처럼 보이지 않게).
-        stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);
-        stageItem.querySelector('small').textContent = status === 'done' ? '완료' : status === 'active' ? '진행 중' : '대기';
-        // 아직 도달하지 않은 단계에는 지난 실행의 시간을 보이지 않는다.
-        stageItem.querySelector('.stage-time').textContent = !idle && (done || i <= index) ? stageTime(current, timeKeys[i]) : '';
-        stageItem.title = current?.workflow_error || current?.error || '';
-      });
-    }
+    // 영상이 없거나 등록만 한 작업도 단계 목록을 늘 보인다(모두 '대기').
+    const idle = !current || batch?.state === 'draft';
+    const phase = current?.workflow_phase || '';
+    const done = current?.workflow_state === 'completed';
+    // 음성 추출: 모델 준비·오디오 디코딩·음성 구간 검출(model_loading·audio_analysis). 모델 준비를 여기에 두어야
+    // 단계가 거꾸로 움직이지 않는다. 자막 생성: 인식 창이 진행되기 시작한 뒤. 멈추거나 실패한 영상은
+    // processing_phase 가 상태 이름이 되므로 progress>0(인식이 한 번이라도 진행됨)으로 가린다.
+    const transcribing = ['transcription', 'saving'].includes(current?.processing_phase) || current?.progress > 0;
+    let index = transcribing ? 1 : 0;
+    // 목차 구성: 경계 계산. 내용 요약: 목차별 제목과 영상 전체 요약(제목 실패·취소도 여기).
+    // 목차까지만 만드는 묶음(skip_summary)은 내용 요약 단계가 없으므로 목차별 제목도 목차 구성에 넣는다.
+    const skipSummary = Boolean(batch?.skip_summary);
+    const summaryPhase = phase.startsWith('summary') || (!skipSummary && phase.startsWith('chapter_titles'));
+    if (current?.state === 'completed') index = phase.startsWith('question') ? 4 : summaryPhase ? 3 : 2;
+    // 마지막으로 보이는 줄(다음 줄이 숨겨짐)의 연결선을 CSS가 지운다(:has() 없이 고르도록 표시).
+    const hiddenFrom = hiddenFromIndex(batch);
+    const timeKeys = skipSummary ? [...STAGE_TIME_KEYS.slice(0, 2), ['chapter', 'titles']] : STAGE_TIME_KEYS;
+    el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
+      stageItem.hidden = i >= hiddenFrom;
+      stageItem.toggleAttribute('data-last-visible', i === hiddenFrom - 1);
+      const pausedBatch = PAUSED_STATES.includes(batch?.state);
+      const status = idle ? 'waiting' : stageStatus(i, index, current, done, pausedBatch);
+      stageItem.dataset.state = status;
+      // 서버 응답이 최근에 있었을 때만 맥박 애니메이션을 켠다(연결이 끊겼는데 진행 중처럼 보이지 않게).
+      stageItem.dataset.pulsing = String(status === 'active' && running && connected && Date.now() - lastResponse < PULSE_FRESH_MS);
+      stageItem.querySelector('small').textContent = status === 'done' ? '완료' : status === 'active' ? '진행 중' : '대기';
+      // 아직 도달하지 않은 단계에는 지난 실행의 시간을 보이지 않는다.
+      stageItem.querySelector('.stage-time').textContent = !idle && (done || i <= index) ? stageTime(current, timeKeys[i]) : '';
+      stageItem.title = current?.workflow_error || current?.error || '';
+    });
 
     // ── 5. 오류 띠 ──
     const workerError = batch?.storage_error || (batch?.worker && !batch.worker.accepting ? batch.worker.error || '작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.' : null);
-    const phaseErrors = {
-      chapter_titles_failed: '목차별 제목 생성 실패',
-      chapter_failed: '목차 구성 실패',
-      summary_failed: '전체 요약 생성 실패',
-      chapter_titles_cancelled: '목차별 제목 생성 취소',
-      chapter_cancelled: '목차 구성 취소',
-      summary_cancelled: '전체 요약 생성 취소',
-      chapter_blocked: '목차 모델 준비 필요',
-      summary_blocked: '요약 모델 준비 필요',
-      chapter_stale: '목차 갱신 필요',
-      summary_stale: '요약 갱신 필요',
-      question_failed: '문제 생성 실패',
-      question_cancelled: '문제 생성 취소',
-      question_blocked: '문제 모델 준비 필요',
-      question_stale: '문제 갱신 필요'
-    };
-    const error = workerError || current?.workflow_error || current?.error || phaseErrors[current?.workflow_phase] || (['failed', 'partial', 'interrupted', 'reset_failed'].includes(batch?.state) ? '처리 중단 · 오류 확인 후 재시도해주세요.' : null);
-    if (error) {
-      stage.hidden = false;
-      stage.dataset.error = 'true';
-      el('processing-stage-text').textContent = error;
-    } else el('processing-stage-text').textContent = '';
+    const error = workerError || current?.workflow_error || current?.error || PHASE_ERRORS[current?.workflow_phase] || (['failed', 'partial', 'interrupted', 'reset_failed'].includes(batch?.state) ? '처리 중단 · 오류 확인 후 재시도해주세요.' : null);
+    const stage = el('processing-stage');
+    stage.hidden = !error;
+    stage.dataset.error = String(Boolean(error));
+    el('processing-stage-text').textContent = error || '';
     stage.title = error || '';
   }
 

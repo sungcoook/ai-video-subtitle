@@ -115,6 +115,7 @@ RETRY_REASONS = {'answer_mismatch', 'multiple_answers', 'no_answer', 'duplicate_
 # 문제 어댑터로 두 번 만들어도 남으면 원래 모델로 한 번 더 만드는 사유. 어댑터는 같은 질문을 되풀이하고(E001),
 # 부정형이 섞인 AIHub 데이터로 배워 지시를 어기고 부정형을 낸다(GPU 실측 2026-11-17: 12문항 중 4개가 남아 빠짐).
 FALLBACK_REASONS = {'duplicate_question', 'negative_question'}
+FALLBACK_ATTEMPT = 2   # 원래 모델로 만드는 시도 번호. 그 앞(0·1)은 첫 시도와 다시 만들기 1회다
 
 
 def fingerprint(model):
@@ -250,7 +251,9 @@ def validate_output(value, line_count):
             choices = [strip_banned(strip_number(text, index)) for index, text in enumerate(item['choices'], 1)]
             answer, start, end = item['answer'], item['evidence_start'], item['evidence_end']
             ok = (question and MIN_CHOICES <= len(choices) <= CHOICES and all(choices)
-                  and len(set(choices)) == len(choices) and isinstance(answer, int) and 1 <= answer <= len(choices) and item['kind'] in ('correct', 'incorrect')
+                  and len(set(choices)) == len(choices)
+                  and isinstance(answer, int) and 1 <= answer <= len(choices)
+                  and item['kind'] in ('correct', 'incorrect')
                   and isinstance(start, int) and isinstance(end, int) and 1 <= start <= end <= line_count)
         except (KeyError, TypeError, AttributeError):
             ok = False
@@ -332,52 +335,52 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
                 found.append(reason)
         return [to_aihub(item, level, lines, found) for item, (_, level), found in zip(items, pairs, reasons)], reasons
 
+    def chapter_questions(chapter):
+        """목차 하나 → (AIHub 항목 목록, 실패 코드 또는 None)."""
+        lines = chapter_lines(source, chapter)
+        prompt = INSTRUCTION.format(title=chapter['title'],
+                                    lines='\n'.join(f'[{n}] {row.text.strip()}' for n, row in enumerate(lines, 1)))
+        if not lines:
+            return [], 'QUESTION_NO_TEXT'
+        if measure(prompt) > cap:
+            return [], 'QUESTION_INPUT_TOO_LONG'
+        items, code, flagged, kept = [], None, None, []
+        # 형식 오류든 내용 검증 실패든 목차당 다시 만들기는 1회다. 문제 어댑터를 쓸 때 중복·부정형이 남으면
+        # 원래 모델로 한 번 더 만든다(FALLBACK_REASONS)
+        for attempt in range(FALLBACK_ATTEMPT + 1 if adapter else FALLBACK_ATTEMPT):
+            if attempt == FALLBACK_ATTEMPT:
+                if items and not any(FALLBACK_REASONS & set(found) for found in kept):
+                    break
+                review['fallback'].append(chapter['id'])
+            try:
+                pairs = validate_output(ask(prompt, attempt, use_adapter=attempt < FALLBACK_ATTEMPT), len(lines))
+            except DomainError as exc:
+                if getattr(exc, 'code', None) != 'OUTPUT_INVALID':
+                    raise
+                code = 'OUTPUT_INVALID'
+                continue
+            made, reasons = reviewed(pairs, lines, f"{binding['snapshot_hash']}:{chapter['id']}:{attempt}")
+            count = sum(bool(found) for found in reasons)
+            clean = not any(FALLBACK_REASONS & set(found) for found in reasons)
+            # 표시 문항이 적은 시도를 남긴다. 원래 모델 시도는 중복·부정형만 없으면 남긴다(그 때문에 만든 것이다)
+            if flagged is None or count < flagged or (attempt == FALLBACK_ATTEMPT and clean):
+                items, flagged, kept = made, count, reasons
+            if not any(RETRY_REASONS & set(found) for found in reasons):
+                break
+            if attempt == 0:
+                review['regenerated'].append(chapter['id'])
+        # 다시 만들어도 남은 부정형 문항은 보이지 않는다(검토 표시가 아니라 제외, 2026-11-17 사용자 지시)
+        kept_items = [item for item in items if 'negative_question' not in item['verification_reasons']]
+        review['negative_dropped'] += len(items) - len(kept_items)
+        if items and not kept_items:
+            return kept_items, 'QUESTION_NEGATIVE_ONLY'
+        return kept_items, None if kept_items else code
+
     for index, chapter in enumerate(chapters, 1):
         if chapter['id'] in done:
             continue
         notify('question_generation', part=index, part_count=len(chapters))
-        lines = chapter_lines(source, chapter)
-        prompt = INSTRUCTION.format(title=chapter['title'],
-                                    lines='\n'.join(f'[{n}] {row.text.strip()}' for n, row in enumerate(lines, 1)))
-        items, code = [], None
-        if not lines:
-            code = 'QUESTION_NO_TEXT'
-        elif measure(prompt) > cap:
-            code = 'QUESTION_INPUT_TOO_LONG'
-        else:
-            flagged, kept = None, []
-            # 형식 오류든 내용 검증 실패든 목차당 다시 만들기는 1회다. 문제 어댑터를 쓸 때 중복·부정형이 남으면
-            # 원래 모델로 한 번 더 만든다(FALLBACK_REASONS)
-            for attempt in range(3 if adapter else 2):
-                if attempt == 2:
-                    if items and not any(FALLBACK_REASONS & set(found) for found in kept):
-                        break
-                    review['fallback'].append(chapter['id'])
-                try:
-                    pairs = validate_output(ask(prompt, attempt, use_adapter=attempt < 2), len(lines))
-                except DomainError as exc:
-                    if getattr(exc, 'code', None) != 'OUTPUT_INVALID':
-                        raise
-                    code = 'OUTPUT_INVALID'
-                    continue
-                made, reasons = reviewed(pairs, lines, f"{binding['snapshot_hash']}:{chapter['id']}:{attempt}")
-                count = sum(bool(found) for found in reasons)
-                clean = not any(FALLBACK_REASONS & set(found) for found in reasons)
-                # 표시 문항이 적은 시도를 남긴다. 원래 모델 시도는 중복·부정형만 없으면 남긴다(그 때문에 만든 것이다)
-                if flagged is None or count < flagged or (attempt == 2 and clean):
-                    items, flagged, kept = made, count, reasons
-                if not any(RETRY_REASONS & set(found) for found in reasons):
-                    break
-                if attempt == 0:
-                    review['regenerated'].append(chapter['id'])
-            # 다시 만들어도 남은 부정형 문항은 보이지 않는다(검토 표시가 아니라 제외, 2026-11-17 사용자 지시)
-            kept_items = [item for item in items if 'negative_question' not in item['verification_reasons']]
-            review['negative_dropped'] += len(items) - len(kept_items)
-            if items and not kept_items:
-                code = 'QUESTION_NEGATIVE_ONLY'
-            elif kept_items:
-                code = None
-            items = kept_items
+        items, code = chapter_questions(chapter)
         if code:
             failures[chapter['id']] = code
         done[chapter['id']] = items

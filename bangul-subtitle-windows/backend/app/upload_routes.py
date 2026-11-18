@@ -106,19 +106,18 @@ def register_upload_routes(app, *, settings, control, model_factory):
                 display = upload.filename or '이름 없는 파일'
                 try:
                     relative = safe_relative(paths[index] if paths else display)
-                    name = display
-                    if PurePosixPath(relative).name != name:
+                    if PurePosixPath(relative).name != display:
                         raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
-                    extension = PurePosixPath(name).suffix.lower()
+                    extension = PurePosixPath(display).suffix.lower()
                     if extension not in EXTENSIONS:
                         raise DomainError('지원하지 않는 파일 확장자입니다.')
                     job_id = uuid.uuid4().hex
-                    path = storage.create(job_id, name)
+                    path = storage.create(job_id, display)
                     digest = hashlib.sha256()
                     with path.open('xb') as output:
                         budget.copy(upload.file, output, digest)
                     duration = probe(path)
-                    entries.append({'id': job_id, 'name': name, 'relative_path': relative,
+                    entries.append({'id': job_id, 'name': display, 'relative_path': relative,
                                     'path': path, 'duration': duration,
                                     'digest': digest.hexdigest()})
                 except (DomainError, OSError) as exc:
@@ -145,11 +144,9 @@ def register_upload_routes(app, *, settings, control, model_factory):
                 committed = True
             return {'batch': store.batch(registered_batch_id), 'accepted': len(entries),
                     'rejected': rejected}
-        except Exception as exc:
+        except UploadLimit as exc:
             # 요청 전체 용량 초과는 업로드 도중에 알게 되므로 여기서 화면용 오류로 바꾼다.
-            if isinstance(exc, UploadLimit):
-                raise DomainError(str(exc), exc.status) from None
-            raise
+            raise DomainError(str(exc), exc.status) from None
         finally:
             # 등록에 실패했거나 아무것도 받지 않았으면 이번 요청이 만든 파일·폴더를 지운다.
             if storage is not None:

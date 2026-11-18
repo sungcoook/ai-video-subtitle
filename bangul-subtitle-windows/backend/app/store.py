@@ -214,14 +214,13 @@ class Store:
                 if old.is_file() or not SAFE_IDENTIFIER.fullmatch(job['id']):
                     continue
                 grouped = (job['batch_id'], job['id'], job['name'])
-                if old.parts[-3:] == grouped and SAFE_IDENTIFIER.fullmatch(job['batch_id']):
-                    try:
-                        validate_upload_name(job['name'])
-                    except DomainError:
-                        continue
-                    target = uploads.joinpath(*grouped)
-                else:
+                if old.parts[-3:] != grouped or not SAFE_IDENTIFIER.fullmatch(job['batch_id']):
                     continue
+                try:
+                    validate_upload_name(job['name'])
+                except DomainError:
+                    continue
+                target = uploads.joinpath(*grouped)
                 if _moved_file(target):
                     db.execute('UPDATE jobs SET path=? WHERE id=?', (str(target), job['id']))
                     changed += 1
@@ -728,24 +727,10 @@ class Store:
             if db.execute('SELECT 1 FROM segments WHERE job_id=?', (job_id,)).fetchone():
                 raise DomainError('기존 원본 자막을 덮어쓸 수 없습니다.', 409)
             # ── 3. 분할 판단 기록 (실패하면 원구간으로 되돌림) ──
-            if mode in ADAPTIVE_MODES:
-                target = self.segmentation_metadata_dir / (job_id + '.json')
-                partial = target.with_suffix('.' + uuid.uuid4().hex + '.tmp')
-                try:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    partial.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
-                    # 위에서 이 영상의 자막이 없음을 확인했다. 남아 있는 기록은 실패한 이전 저장의 것이다.
-                    partial.replace(target)
-                except (OSError, TypeError, ValueError):
-                    # 판단 기록이 없는 변환 결과는 받아들이지 않는다.
-                    canonical, timing = segments, mode + '-original'
-                    note = '분할 판단 내역을 보존하지 못해 원구간을 유지했습니다. 자막 구간을 확인해주세요.'
-                finally:
-                    try:
-                        if partial.exists():
-                            partial.unlink()
-                    except OSError:
-                        pass
+            if mode in ADAPTIVE_MODES and not self._write_segmentation_audit(job_id, audit):
+                # 판단 기록이 없는 변환 결과는 받아들이지 않는다.
+                canonical, timing = segments, mode + '-original'
+                note = '분할 판단 내역을 보존하지 못해 원구간을 유지했습니다. 자막 구간을 확인해주세요.'
             # ── 4. 원본·자막 줄 저장, 완료 표시 ──
             db.execute('INSERT INTO recognition_originals VALUES (?,?)',
                        (job_id, json.dumps(segments, ensure_ascii=False)))
@@ -769,6 +754,25 @@ class Store:
                 from .question_service import register as register_questions
                 register_questions(db, job_id, self.question_registration())
             db.execute('DELETE FROM inference_checkpoints WHERE job_id=?', (job_id,))
+
+    def _write_segmentation_audit(self, job_id, audit):
+        """complete 의 쓰기 잠금 안에서 분할 판단 기록을 임시 파일을 거쳐 쓴다. 쓰지 못하면(OSError·TypeError·ValueError) False."""
+        target = self.segmentation_metadata_dir / (job_id + '.json')
+        partial = target.with_suffix('.' + uuid.uuid4().hex + '.tmp')
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding='utf-8')
+            # complete 가 이 영상의 자막이 없음을 확인했다. 남아 있는 기록은 실패한 이전 저장의 것이다.
+            partial.replace(target)
+            return True
+        except (OSError, TypeError, ValueError):
+            return False
+        finally:
+            try:
+                if partial.exists():
+                    partial.unlink()
+            except OSError:
+                pass
 
     def finish_batch(self, batch_id, keep_queued=False):
         """Worker 가 묶음의 마지막 영상을 처리한 뒤 묶음 상태를 정한다.
