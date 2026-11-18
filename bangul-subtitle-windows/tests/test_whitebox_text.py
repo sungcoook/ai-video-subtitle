@@ -642,8 +642,7 @@ class AdaptiveContractTests(unittest.TestCase):
     def test_validate_candidate_each_rejection(self):
         from backend.app.adaptive_segmentation import validate_candidate
         sources = [cue(0, 1, '가나'), cue(1, 2, '다')]
-        ok = [cue(0, 0.5, '가'), cue(0.5, 2, '나 다', [(0, 1, 2), (1, 0, 1)])]
-        ok[0]['source_spans'] = [dict(source_index=0, char_start=0, char_end=1)]
+        ok = [cue(0, 0.5, '가', [(0, 0, 1)]), cue(0.5, 2, '나 다', [(0, 1, 2), (1, 0, 1)])]
         validate_candidate(sources, [0, 1], ok)
         cases = {
             'index outside': [cue(0, 2, '가나', [(5, 0, 2)])],
@@ -684,6 +683,22 @@ class AdaptiveContractTests(unittest.TestCase):
 # --------------------------------------------------------------------------
 def src(start, end, text, **extra):
     return dict(start=start, end=end, text=text, **extra)
+
+
+def long_timed_source():
+    # 나눠야 하는 긴 원문: 글, 낱말마다 0.6초씩 준 시각 목록, 끝 시각
+    text = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
+    words, moment = [], 0.0
+    for index, part in enumerate(text.split(' ')):
+        words.append(dict(word=('' if index == 0 else ' ') + part, start=round(moment, 2), end=round(moment + 0.6, 2)))
+        moment += 0.6
+    return text, words, round(moment, 2)
+
+
+def whole_atoms(sources):
+    # 원본 한 줄을 통째로 atom 하나로 본다
+    return [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=len(s['text']))
+            for i, s in enumerate(sources)]
 
 
 class ReflowHelperTests(unittest.TestCase):
@@ -829,13 +844,8 @@ class ReflowPartitionTests(unittest.TestCase):
     def test_single_atom_and_word_split(self):
         sources = [src(0, 1, '가')]
         self.assertEqual(self.partition(self.atoms_for(sources[0]), sources)[0]['text'], '가')
-        words = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
-        text = words
-        ws, t = [], 0.0
-        for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
-            t += 0.6
-        source = src(0, round(t, 2), text, words=ws)
+        text, ws, end = long_timed_source()
+        source = src(0, end, text, words=ws)
         cues = self.partition(self.atoms_for(source), [source], FakeKiwi({'보겠습니다': 'EF', '설명하고': 'EC'}))
         self.assertGreater(len(cues), 1)
         self.assertEqual(''.join(c['text'] for c in cues), text)          # exact slices keep separators
@@ -844,32 +854,30 @@ class ReflowPartitionTests(unittest.TestCase):
     def test_hard_and_reading_limits(self):
         # Two atoms separated by a hard pause are never joined.
         sources = [src(0, 1.5, '가나다라마바'), src(3, 4.5, '사아자차카타')]
-        atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=6) for i, s in enumerate(sources)]
+        atoms = whole_atoms(sources)
         self.assertEqual(len(self.partition(atoms, sources)), 2)
         # Every partition exceeds the reading limit -> no path.
         fast = [src(0, 0.1, '가나다라마바사'), src(0.1, 0.2, '아자차카타파하')]
-        atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=7) for i, s in enumerate(fast)]
+        atoms = whole_atoms(fast)
         with self.assertRaises(ValueError):
             self.partition(atoms, fast, limit=18)
 
     def test_protected_boundaries_and_oversized_atoms(self):
         # Protected boundary (count words) forces joining; oversized single atom still allowed (+20).
         sources = [src(0, 0.8, '하나'), src(0.8, 1.6, '둘'), src(1.6, 10.6, 'x' * 50)]
-        atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=len(s['text']))
-                 for i, s in enumerate(sources)]
+        atoms = whole_atoms(sources)
         cues = self.partition(atoms, sources, limit=100)
         self.assertEqual([c['text'] for c in cues], ['하나 둘', 'x' * 50])
         # All internal boundaries protected and the joined span is oversized: allowed to continue.
         long = [src(0, 5, '하나'), src(5, 10, '둘')]
-        atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=len(s['text']))
-                 for i, s in enumerate(long)]
+        atoms = whole_atoms(long)
         self.assertEqual([c['text'] for c in self.partition(atoms, long)], ['하나 둘'])
 
     def test_duration_penalty_bands(self):
         # 0.5 s, 1.5 s and 3 s cues exercise <1, <2 and >=2 duration terms.
         for length in (0.5, 1.5, 3.0):
             sources = [src(0, length, '가나'), src(length, 2 * length, '다라')]
-            atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=2) for i, s in enumerate(sources)]
+            atoms = whole_atoms(sources)
             with self.subTest(length=length):
                 self.assertEqual(' '.join(c['text'] for c in self.partition(atoms, sources, limit=100)), '가나 다라')
 
@@ -900,12 +908,8 @@ class ReadableRegroupTests(unittest.TestCase):
         self.assertIsNone(self.regroup(sources, 20, None, mode='auto')[2] and None)  # report None path
 
     def test_long_cue_split_and_unsafe_kept(self):
-        text = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
-        ws, t = [], 0.0
-        for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
-            t += 0.6
-        timed = src(0, round(t, 2), text, words=ws)
+        text, ws, end = long_timed_source()
+        timed = src(0, end, text, words=ws)
         report = {}
         out, timing, note = self.regroup([timed], 20, report)
         self.assertEqual((timing, report['decisions'][0]['action']), ('adaptive-reflow', 'split'))
@@ -934,10 +938,7 @@ class ReadableRegroupTests(unittest.TestCase):
     def test_quality_regression_guards(self):
         from backend.app import subtitle_reflow as rf
         base = [src(0, 9, '가나다라마바 사아자차')]
-        def spans(a, b):
-            return [dict(source_index=0, char_start=a, char_end=b)]
-        candidate = [dict(start=0, end=0.1, text='가나다라마바', source_spans=spans(0, 6)),
-                     dict(start=0.1, end=9, text='사아자차', source_spans=spans(7, 11))]
+        candidate = [cue(0, 0.1, '가나다라마바', [(0, 0, 6)]), cue(0.1, 9, '사아자차', [(0, 7, 11)])]
         report = {}
         with patch.object(rf, '_partition', return_value=candidate), patch.object(rf, 'validate_candidate'):
             self.regroup(base, report=report)
@@ -974,8 +975,7 @@ class ReadableRegroupTests(unittest.TestCase):
     def test_reflow_action_and_neighbor_selection(self):
         from backend.app import subtitle_reflow as rf
         sources = [src(0, 1.5, '가' * 20), src(1.5, 3, '나' * 20)]      # adaptive: cps 13.3 > 12, < 2 s
-        candidate = [dict(start=0, end=1.7, text='가' * 20, source_spans=[dict(source_index=0, char_start=0, char_end=20)]),
-                     dict(start=1.7, end=3, text='나' * 20, source_spans=[dict(source_index=1, char_start=0, char_end=20)])]
+        candidate = [cue(0, 1.7, '가' * 20, [(0, 0, 20)]), cue(1.7, 3, '나' * 20, [(1, 0, 20)])]
         report = {}
         with patch.object(rf, '_partition', return_value=candidate):
             out, timing, _ = self.regroup(sources, report=report)
@@ -1052,8 +1052,7 @@ class ReadableRegroupTests(unittest.TestCase):
         # oversized penalty from characters alone (duration <= 8 s)
         from backend.app.subtitle_reflow import _partition
         sources = [src(0, 1, '가나'), src(1, 5, 'x' * 50)]
-        atoms = [dict(start=s['start'], end=s['end'], text=s['text'], source=i, lo=0, hi=len(s['text']))
-                 for i, s in enumerate(sources)]
+        atoms = whole_atoms(sources)
         self.assertEqual(len(_partition(atoms, sources, FakeKiwi(), 100)), 2)
 
     def test_point_word_count_and_fallback_note(self):
@@ -1104,12 +1103,7 @@ class ReflowPreviewTests(TempDB):
         self.assertEqual((value['revision'], value['note']), (4, '현재 자막은 추가 정리가 필요하지 않습니다.'))
 
     def test_split_single_source_becomes_drafts_with_same_owner(self):
-        text = '오늘은 새로운 교육의 기본 내용과 필요한 절차를 차근차근 설명하고 함께 확인해 보겠습니다 그리고 다음 시간에는 실습을 진행합니다'
-        ws, t = [], 0.0
-        for k, part in enumerate(text.split(' ')):
-            ws.append(dict(word=('' if k == 0 else ' ') + part, start=round(t, 2), end=round(t + 0.6, 2)))
-            t += 0.6
-        end = round(t, 2)
+        text, ws, end = long_timed_source()
         rows = [dict(id='a', start=0, end=end, saved_text=text, original_text=text, source_ids=['a'])]
         from backend.app import sentence_segmentation as ss
         with patch.object(ss, 'kiwi_analyzer', return_value=FakeKiwi()):

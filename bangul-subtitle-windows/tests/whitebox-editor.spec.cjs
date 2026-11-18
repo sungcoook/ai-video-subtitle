@@ -6,57 +6,26 @@
 // 서버: run_review_browser.py(재인식·사전 API 는 route 로 대체).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path'),
-  cp = require('node:child_process');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const fs = require('node:fs');
+const path = require('node:path');
+const cp = require('node:child_process');
+const {test, expect} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, stubReview, useTheme} = require('./support/browser.cjs');
+const out = path.join(root, '.state/whitebox-editor');
+fs.mkdirSync(out, {recursive: true});
 for (const theme of ['light', 'dark']) test(`undoing every structure edit still saves the text edits (${theme})`, async () => {
   // 회귀: 문구를 고치고 병합한 뒤 실행 취소로 구조를 처음과 같게 되돌리면 저장 본문이 빈 수정({changes: []})이
   // 되어 고친 문구가 저장되지 않았다(구조 편집이 행의 saved_text 를 그때의 초안으로 바꿔 두기 때문).
-  const out = path.join(root, '.state/whitebox-editor');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir: fs.mkdtempSync(path.join(out, 'undo-')),
-    polls: 300
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.route('**/api/videos/*/review', r => r.fulfill({
-      json: {
-        dictionary_version: 'qa',
-        items: r.request().postDataJSON().segments.map(s => ({
-          ...s,
-          issues: []
-        }))
-      }
-    }));
-    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await stubReview(page);
+    await useTheme(page, theme);
     await page.goto(server.url);
     await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
     await page.locator('#edit').click();
@@ -84,48 +53,20 @@ for (const theme of ['light', 'dark']) test(`undoing every structure edit still 
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });
 for (const theme of ['light', 'dark']) test(`actual edit controls preserve source mapping through merge and split (${theme})`, async () => {
-  const out = path.join(root, '.state/whitebox-editor');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir,
-    polls: 300
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.route('**/api/videos/*/review', r => {
-      const d = r.request().postDataJSON();
-      return r.fulfill({
-        json: {
-          dictionary_version: 'qa',
-          items: d.segments.map(s => ({
-            ...s,
-            issues: []
-          }))
-        }
-      });
-    });
-    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await stubReview(page);
+    await useTheme(page, theme);
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -599,44 +540,20 @@ for (const theme of ['light', 'dark']) test(`actual edit controls preserve sourc
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });
 for (const theme of ['light', 'dark']) test(`find and replace changes only the chosen places in the draft (${theme})`, async () => {
   // 찾아 바꾸기(find-replace.js): 수정 모드에서만 열리고, 한 곳 바꾸기·체크한 곳만 모두 바꾸기·실행 취소가
   // 초안(state.draft)에만 들어가며, '변경 저장'의 PUT 본문 changes 로 그대로 저장되는지 고정한다.
-  const out = path.join(root, '.state/whitebox-editor');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir: fs.mkdtempSync(path.join(out, 'find-')),
-    polls: 300
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.route('**/api/videos/*/review', r => r.fulfill({
-      json: {
-        dictionary_version: 'qa',
-        items: r.request().postDataJSON().segments.map(s => ({
-          ...s,
-          issues: []
-        }))
-      }
-    }));
+    await stubReview(page);
     await page.route('**/api/videos/*/dictionary-candidates', r => r.fulfill({
       json: {
         dictionary_version: 'qa',
@@ -644,7 +561,7 @@ for (const theme of ['light', 'dark']) test(`find and replace changes only the c
         candidates: []
       }
     }));
-    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await useTheme(page, theme);
     await page.goto(server.url);
     await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
     const bar = page.locator('#find-replace'),
@@ -743,6 +660,6 @@ for (const theme of ['light', 'dark']) test(`find and replace changes only the c
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

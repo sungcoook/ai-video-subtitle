@@ -24,6 +24,7 @@ from backend.app.clip_retry import ClipRetries, decode_clip
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.main import create_app
+from support.store_fixtures import register_videos
 
 
 class FakeStore:
@@ -177,9 +178,7 @@ class ClipRetryTests(unittest.TestCase):
         model = fixed_model('실제 후보', [word(1.1, 1.8, ' 실제 후보')])
         with TestClient(create_app(Settings(root=Path(self.temp.name)), model_factory=lambda _: model)) as client:
             store = client.app.state.store
-            batch_id = store.register([dict(id='job-a', name='합성.mp4', relative_path='합성.mp4', path=self.path,
-                                            digest='a' * 64, duration=5)])
-            store.start(batch_id, 'turbo')
+            batch_id = register_videos(store, self.path, {'job-a': '합성.mp4'}, duration=5)
             store.complete('job-a', [dict(start=1, end=2, text='원래 자막')])
             store.finish_batch(batch_id)
             before = store.result('job-a')

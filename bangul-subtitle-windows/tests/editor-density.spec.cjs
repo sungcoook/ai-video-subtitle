@@ -4,20 +4,12 @@
 // 서버: run_review_browser.py(합성 작업 폴더, 모델 추론 없음).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, stubReview} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/ui-refinements'), 'editor-contracts');
 test('content-sized editors preserve text and selection, with shared dark panels', async () => {
   const checks = [],
@@ -34,38 +26,15 @@ test('content-sized editors preserve text and selection, with shared dark panels
     recursive: true
   });
   try {
-    const dir = path.join(out, 'fixture-' + Date.now());
-    fs.mkdirSync(dir);
-    server = await startServer({
-      script: 'run_review_browser.py',
-      dir,
-      polls: 200
-    });
+    server = await startServer({script: 'run_review_browser.py', polls: 200});
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     const context = await browser.newContext({
-      viewport: {
-        width: 1440,
-        height: 900
-      },
+      viewport: DESKTOP,
       reducedMotion: 'reduce'
     });
     await stillTransitions(context);
-    await context.route('**/api/videos/*/review', async route => {
-      const d = route.request().postDataJSON();
-      await route.fulfill({
-        json: {
-          dictionary_version: 'qa',
-          items: d.segments.map(s => ({
-            ...s,
-            issues: []
-          }))
-        }
-      });
-    });
+    await stubReview(context);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on('pageerror', e => errors.push(String(e)));
@@ -241,7 +210,7 @@ test('content-sized editors preserve text and selection, with shared dark panels
       measurements
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
   console.log(JSON.stringify({
     checks: checks.length,

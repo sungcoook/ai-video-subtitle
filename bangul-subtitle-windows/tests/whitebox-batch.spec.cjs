@@ -5,49 +5,21 @@
 // 서버: run_review_browser.py, run_analysis_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path'),
-  cp = require('node:child_process');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const cp = require('node:child_process');
+const {test, expect} = require('playwright/test');
+const {startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, useTheme} = require('./support/browser.cjs');
 for (const theme of ['light', 'dark']) for (const fixture of ['review', 'analysis']) test(`batch downloads ${fixture} (${theme})`, async () => {
-  const out = path.join(root, '.state/whitebox-batch');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: `run_${fixture}_browser.py`,
-    dir,
-    polls: 400
-  });
+  const server = await startServer({script: `run_${fixture}_browser.py`, polls: 400});
   let browser;
   const errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.setDefaultTimeout(30000);
     page.on('pageerror', e => errors.push(String(e)));
-    await page.addInitScript(value => localStorage.setItem('bangul-ui-theme', value), theme);
+    await useTheme(page, theme);
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length && !state.busy);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -156,6 +128,6 @@ for (const theme of ['light', 'dark']) for (const fixture of ['review', 'analysi
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

@@ -17,6 +17,7 @@ from backend.app import stage_times
 from backend.app.config import Settings
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 
 class StageTimesTests(unittest.TestCase):
@@ -26,9 +27,7 @@ class StageTimesTests(unittest.TestCase):
         root = Path(folder.name)
         self.settings = Settings(root=root)
         self.store = Store(self.settings.data / 'workspace.sqlite3')
-        batch = self.store.register([dict(id='job', name='a.mp4', relative_path='a.mp4', path=root / 'a.mp4',
-                                          digest='d' * 64, duration=60)])
-        self.store.start(batch, 'turbo')
+        register_videos(self.store, root / 'a.mp4', {'job': 'a.mp4'}, digest='d' * 64, duration=60)
 
     def at(self, moment, action, *args):
         """시각을 moment 로 고정하고 stage_times 함수를 부른다."""

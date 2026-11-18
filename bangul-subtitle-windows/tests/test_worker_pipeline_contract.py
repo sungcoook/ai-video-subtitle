@@ -21,6 +21,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError, JobStopped
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 
 def trace_case(policy):
@@ -33,9 +34,7 @@ def trace_case(policy):
         store = Store(root / 'data/workspace.sqlite3')
         settings = Settings(root=root)
         count = 2 if policy in ('success', 'stop') else 1
-        batch_id = store.register([dict(id=f'job-{index}', name=f'영상{index}.mp4', relative_path=f'영상{index}.mp4',
-                                        path=source, digest='a' * 64, duration=1) for index in range(count)])
-        store.start(batch_id, 'turbo')
+        batch_id = register_videos(store, source, {f'job-{index}': f'영상{index}.mp4' for index in range(count)})
         worker = Worker(store, settings)
         original_set_phase = worker.set_phase
 

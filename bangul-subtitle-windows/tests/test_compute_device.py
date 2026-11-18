@@ -23,6 +23,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 GPU = {'name': 'NVIDIA GeForce RTX 5070', 'total_mib': 12227, 'free_mib': 11000, 'driver': '591.44'}
 
@@ -238,9 +239,7 @@ class SpeechModelTests(SpeechCase):
         force('whisper')
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
-        batch_id = self.store.register([dict(id='job', name='영상.mp4', relative_path='영상.mp4', path=source,
-                                             digest='a' * 64, duration=1)])
-        self.store.start(batch_id, 'small')
+        register_videos(self.store, source, {'job': '영상.mp4'}, model='small')
         calls = []
 
         class Checkpoint:
@@ -271,9 +270,7 @@ class SpeechModelTests(SpeechCase):
     def test_cpu_error_is_not_retried(self):
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
-        batch_id = self.store.register([dict(id='job', name='영상.mp4', relative_path='영상.mp4', path=source,
-                                             digest='a' * 64, duration=1)])
-        self.store.start(batch_id, 'small')
+        register_videos(self.store, source, {'job': '영상.mp4'}, model='small')
         checkpoint = MagicMock()
         checkpoint.transcribe.side_effect = RuntimeError('decode error')
         with patch('backend.app.checkpoints.checkpoint_manager', return_value=checkpoint), \

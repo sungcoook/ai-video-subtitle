@@ -313,10 +313,9 @@ async function save(name, only) {
   let props;
   const browser = await chromium.launch({channel: 'chrome', headless: true});
   const runScenario = async (theme, scenarioName, scenario) => {
-    const dir = fs.mkdtempSync(path.join(outDir, 'server-'));
     let server;
     try {
-      server = await startServer({script: scenario.script, dir, polls: 900});
+      server = await startServer({script: scenario.script, polls: 900});
       const context = await browser.newContext({viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'});
       await context.addInitScript(themeName => {
         localStorage.setItem('bangul-ui-theme', themeName);
@@ -350,13 +349,12 @@ async function save(name, only) {
         await page.evaluate(() => window.__cssSnapshotRelease());
         process.stdout.write(`\r${Object.keys(dumps).length} states`);
       };
-      await scenario.run({page, shot, dir, url: server.url});
+      await scenario.run({page, shot, dir: server.dir, url: server.url});
     } catch (error) {
       error.message = `${theme}/${scenarioName}: ${error.message}`;
       throw error;
     } finally {
-      stopServer(server);
-      fs.rmSync(dir, {recursive: true, force: true, maxRetries: 20, retryDelay: 200});
+      await stopServer(server);
     }
   };
   const jobs = ['light', 'dark'].flatMap(theme => Object.entries(SCENARIOS).filter(([scenarioName]) => !only || only === scenarioName).map(([scenarioName, scenario]) => runScenario(theme, scenarioName, scenario)));

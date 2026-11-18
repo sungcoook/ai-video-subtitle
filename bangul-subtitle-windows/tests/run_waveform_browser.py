@@ -4,19 +4,19 @@
 실제 앱(FastAPI)을 모델 추론 없이 합성 데이터로 띄우며 운영 DB·실제 영상·모델 호출은 쓰지 않는다.
 (격리 Chrome CDP 검사 모드는 2026-11-02 코드 다이어트 2단계에서 삭제, 그 검사는 tests/*.spec.cjs 가 맡는다.)
 """
-from contextlib import asynccontextmanager
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
+from support.synthetic_server import run, serve_app  # noqa: E402
+
 
 def serve(folder, port):
     """32초 실제 오디오 영상(a·b), 오디오 없는 영상(c), 3시간 초과로 등록한 영상(d)을 가진 서버를 띄운다."""
     import av
     import numpy as np
-    import uvicorn
     from backend.app.config import Settings
     from backend.app.main import create_app
     from test_media_probe import media_bytes
@@ -49,26 +49,16 @@ def serve(folder, port):
             out.mux(packet)
     no_audio = folder / 'no-audio.mp4'
     no_audio.write_bytes(media_bytes(audio=False))
-    app = create_app(Settings(root=folder), model_factory=lambda _: None)
-    original = app.router.lifespan_context
     videos = [('a', '수자원 AI 전략.mp4', source, 32), ('b', '현장 안전교육.mp4', source, 32),
               ('c', '오디오 없는 파일.mp4', no_audio, 1), ('d', '3시간 초과 영상.mp4', source, 10801)]
 
-    # 앱이 뜬 직후(lifespan 안에서) 합성 영상 네 개를 등록해 둔다.
-    @asynccontextmanager
-    async def bootstrap(application):
-        async with original(application):
-            store = application.state.store
-            store.register([dict(id='wave-' + suffix, name=name, relative_path=name, path=path, digest=suffix * 64,
-                                 duration=duration) for suffix, name, path, duration in videos])
-            yield
-    app.router.lifespan_context = bootstrap
-    runner = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=int(port), log_level='warning',
-                                           access_log=False))
-
-    runner.run()
+    # 앱이 뜬 직후 합성 영상 네 개를 등록해 둔다.
+    async def seed(application):
+        application.state.store.register([dict(id='wave-' + suffix, name=name, relative_path=name, path=path,
+                                               digest=suffix * 64, duration=duration)
+                                          for suffix, name, path, duration in videos])
+    serve_app(create_app(Settings(root=folder), model_factory=lambda _: None), port, seed)
 
 
 if __name__ == '__main__':
-    assert sys.argv[1:2] == ['--serve'], '사용법: run_waveform_browser.py --serve <폴더> <포트>'
-    serve(sys.argv[2], sys.argv[3])
+    run(serve)

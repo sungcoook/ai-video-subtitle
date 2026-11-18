@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 from backend.app.errors import DomainError, JobStopped
 from backend.app.store import Store
+from support.store_fixtures import register_videos
 
 INVALID_OUTPUT = '생성 자막의 텍스트·시간 정합성이 올바르지 않아 저장하지 않았습니다.'
 SEGMENTATION_FAILURE = ('Whisper 원본의 시간·영상 길이 정합성을 확인할 수 없어 새 결과를 저장하지 않았습니다. '
@@ -28,9 +29,7 @@ class CompletionTests(unittest.TestCase):
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
         self.store = Store(self.root / 'data/workspace.sqlite3')
-        batch_id = self.store.register([dict(id='job', name=source.name, relative_path=source.name,
-                                             path=source, digest='f' * 64, duration=2)])
-        self.store.start(batch_id, 'turbo')
+        register_videos(self.store, source, {'job': source.name}, digest='f' * 64, duration=2)
         self.store.claim_job('job')
         self.raw = [dict(start=.1, end=.9, text='원본 문구')]
 

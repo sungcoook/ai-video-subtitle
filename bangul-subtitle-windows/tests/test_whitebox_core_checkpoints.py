@@ -24,6 +24,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError, JobStopped
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 
 class StoreFixture(unittest.TestCase):
@@ -37,9 +38,7 @@ class StoreFixture(unittest.TestCase):
         self.source.write_bytes(b'synthetic source')
 
     def claimed(self, model='turbo', duration=10):
-        bid = self.store.register([dict(id='job', name='source.mp4', relative_path='source.mp4',
-                                        path=self.source, digest='a' * 64, duration=duration)])
-        self.store.start(bid, model)
+        register_videos(self.store, self.source, {'job': 'source.mp4'}, model=model, duration=duration)
         self.assertTrue(self.store.claim_job('job'))
         return self.store.job('job')
 

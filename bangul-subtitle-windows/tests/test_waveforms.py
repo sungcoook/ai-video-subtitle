@@ -32,6 +32,7 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.errors import DomainError
 from backend.app.waveforms import Waveforms, BINS, CACHE_SIZE
+from support.store_fixtures import register_videos
 from test_media_probe import media_bytes
 
 
@@ -375,9 +376,7 @@ class WaveformTests(unittest.TestCase):
         path.write_bytes(media_bytes())
         with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
             store = client.app.state.store
-            batch_id = store.register([dict(id='render', path=path, name=path.name, relative_path=path.name,
-                                            duration=1.064, digest='fixture')])
-            store.start(batch_id, 'turbo')
+            batch_id = register_videos(store, path, {'render': path.name}, digest='fixture', duration=1.064)
             store.claim_job('render')
             store.complete('render', [dict(start=.1, end=.8, text='합성 자막입니다.')])
             store.finish_batch(batch_id)

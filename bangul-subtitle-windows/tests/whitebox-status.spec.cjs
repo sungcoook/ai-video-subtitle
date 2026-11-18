@@ -4,47 +4,20 @@
 // 서버: run_generation_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const path = require('node:path');
+const {test, expect} = require('playwright/test');
+const {startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, useTheme} = require('./support/browser.cjs');
 for (const theme of ['light', 'dark']) test(`header copy and elapsed time in the progress heading (${theme})`, async () => {
-  const out = path.join(root, '.state/whitebox-status');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_generation_browser.py',
-    dir,
-    polls: 300
-  });
+  const server = await startServer({script: 'run_generation_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+    await useTheme(page, theme);
     await page.goto(url);
     await page.waitForFunction(() => state.config && !state.busy);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -60,8 +33,7 @@ for (const theme of ['light', 'dark']) test(`header copy and elapsed time in the
         s = document.querySelector('.progress-section').getBoundingClientRect();
       return {
         sameRow: Math.abs((h.top + h.bottom) / 2 - (e.top + e.bottom) / 2) < 4,
-        rightAligned: Math.abs(s.right - e.right) < 40 && e.left > h.right,
-        color: getComputedStyle(document.querySelector('#elapsed')).color
+        rightAligned: Math.abs(s.right - e.right) < 40 && e.left > h.right
       };
     });
     expect(geometry.sameRow).toBe(true);
@@ -72,7 +44,7 @@ for (const theme of ['light', 'dark']) test(`header copy and elapsed time in the
     await page.locator('#drop-zone').click();
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#pick-video').click();
-    await (await chooser).setFiles(path.join(dir, 'review.mp4'));
+    await (await chooser).setFiles(path.join(server.dir, 'review.mp4'));
     await page.waitForFunction(() => state.batch?.jobs?.length === 1 && !state.busy);
     await expect(page.locator('#elapsed')).toHaveText('작업 시작 전');
     await page.locator('#start').click();
@@ -100,6 +72,6 @@ for (const theme of ['light', 'dark']) test(`header copy and elapsed time in the
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

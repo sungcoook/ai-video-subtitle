@@ -4,21 +4,13 @@
 // 서버: run_history_browser.py(검사 전용 영상 생성, /api/qa/history-seed 로 기록 채움, 모델 추론 없음).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path'),
-  crypto = require('node:crypto');
-const {
-    test
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {test} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {launchChrome} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/history'), 'history');
 test.setTimeout(240000);
 test('history supports cancel, individual delete, bulk delete and recoverable restore', async () => {
@@ -35,13 +27,7 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
     recursive: true
   });
   try {
-    const dir = path.join(out, 'fixture-' + Date.now());
-    fs.mkdirSync(dir);
-    server = await startServer({
-      script: 'run_history_browser.py',
-      dir,
-      polls: 200
-    });
+    server = await startServer({script: 'run_history_browser.py', polls: 200});
     const url = server.url;
     const config = await (await fetch(url + '/api/config')).json(),
       headers = {
@@ -52,12 +38,9 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
       headers
     })).json();
     await seed();
-    const source = path.join(dir, 'review.mp4'),
+    const source = path.join(server.dir, 'review.mp4'),
       originalHash = hash(source);
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     for (const theme of ['light', 'dark']) for (const [width, height] of [[1440, 900], [390, 844]]) {
       const ids = await seed(),
         c = await browser.newContext({
@@ -195,7 +178,7 @@ test('history supports cancel, individual delete, bulk delete and recoverable re
       errors
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
   console.log(JSON.stringify({
     checks: checks.length,

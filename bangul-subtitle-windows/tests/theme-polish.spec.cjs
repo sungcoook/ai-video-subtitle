@@ -5,19 +5,11 @@
 // 서버: run_review_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome} = require('./support/browser.cjs');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/theme-polish'), 'parity');
 test('themes share geometry and typography with an accessible sun moon switch', async () => {
   const checks = [],
@@ -33,23 +25,11 @@ test('themes share geometry and typography with an accessible sun moon switch', 
     recursive: true
   });
   try {
-    const dir = path.join(out, 'fixture-' + Date.now());
-    fs.mkdirSync(dir);
-    server = await startServer({
-      script: 'run_review_browser.py',
-      dir,
-      polls: 200
-    });
+    server = await startServer({script: 'run_review_browser.py', polls: 200});
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     const c = await browser.newContext({
-        viewport: {
-          width: 1440,
-          height: 900
-        },
+        viewport: DESKTOP,
         deviceScaleFactor: 1,
         reducedMotion: 'reduce'
       }),
@@ -224,9 +204,6 @@ test('themes share geometry and typography with an accessible sun moon switch', 
     check('Space toggles the native switch and retains focus', await page.locator('#theme-toggle').evaluate(e => e.matches(':focus-visible') && e.getAttribute('aria-checked') === 'true'));
     await page.keyboard.press('Enter');
     check('Enter toggles back to light', (await page.locator('#theme-toggle').getAttribute('aria-checked')) === 'false');
-    await page.emulateMedia({
-      reducedMotion: 'reduce'
-    });
     check('reduced motion keeps thumb travel animation', await page.locator('.theme-thumb').evaluate(e => getComputedStyle(e).transitionDuration !== '0s'));
     const icon = await page.evaluate(async () => {
       const e = document.querySelector('link[rel=icon]'),
@@ -249,7 +226,7 @@ test('themes share geometry and typography with an accessible sun moon switch', 
       metrics
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
   console.log(JSON.stringify({
     checks: checks.length,

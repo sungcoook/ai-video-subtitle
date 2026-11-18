@@ -4,46 +4,24 @@
 // 서버: run_generation_browser.py(가짜 작업 진행, 모델 추론 없음).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test, expect} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const out = path.join(root, '.state/generation-state');
+fs.mkdirSync(out, {recursive: true});
 test('generation availability, action emphasis and pause feedback agree', async () => {
-  const out = path.join(root, '.state/generation-state');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_generation_browser.py',
-    dir,
-    polls: 200
-  });
+  const server = await startServer({script: 'run_generation_browser.py', polls: 200});
   let browser;
   const phases = [],
     errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      },
+      viewport: DESKTOP,
       reducedMotion: 'reduce'
     });
     await stillTransitions(page);
@@ -95,7 +73,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       await page.locator('#new-batch').click();
       await page.waitForFunction(() => !state.batch && !state.busy);
       await phase(theme, 'empty', false, false, false);
-      await page.locator('#files-input').setInputFiles(path.join(dir, 'review.mp4'));
+      await page.locator('#files-input').setInputFiles(path.join(server.dir, 'review.mp4'));
       await page.waitForFunction(() => state.batch?.state === 'draft' && state.batch.jobs.length === 1 && !state.busy);
       const initial = await phase(theme, 'uploaded', true, false, false);
       await page.route('**/api/batches/*/start', r => r.fulfill({
@@ -212,7 +190,7 @@ test('generation availability, action emphasis and pause feedback agree', async 
       // 두 번째 실제 업로드·시작으로 최종 실패와 다시 시도 버튼을 확인한다.
       await page.locator('#new-batch').click();
       await page.waitForFunction(() => !state.batch && !state.busy);
-      await page.locator('#files-input').setInputFiles(path.join(dir, 'review.mp4'));
+      await page.locator('#files-input').setInputFiles(path.join(server.dir, 'review.mp4'));
       await page.waitForFunction(() => state.batch?.state === 'draft' && !state.busy);
       await start.click();
       await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
@@ -259,6 +237,6 @@ test('generation availability, action emphasis and pause feedback agree', async 
       errors
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

@@ -4,59 +4,31 @@
 // 서버: run_review_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test, expect} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {launchChrome, stubReview} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..'),
-  measure = process.env.BANGUL_MEASURE_ONLY === '1';
+const measure = process.env.BANGUL_MEASURE_ONLY === '1';
 test('header copy and full-width caption selection preserve shared row geometry', async () => {
   const out = path.join(root, '.state/row-layout', measure ? 'before' : 'after');
   fs.mkdirSync(out, {
     recursive: true
   });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir,
-    polls: 200
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 200});
   let browser;
   const samples = [],
     errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     const page = await browser.newPage({
       reducedMotion: 'reduce'
     });
     await stillTransitions(page);
     page.on('pageerror', e => errors.push(String(e)));
-    await page.route('**/api/videos/*/review', async r => {
-      const d = r.request().postDataJSON();
-      await r.fulfill({
-        json: {
-          dictionary_version: 'qa',
-          items: d.segments.map(s => ({
-            ...s,
-            issues: []
-          }))
-        }
-      });
-    });
+    await stubReview(page);
     for (const theme of ['light', 'dark']) for (const [width, height] of [[1440, 900], [1024, 768], [390, 844], [320, 844]]) {
       await page.setViewportSize({
         width,
@@ -172,6 +144,6 @@ test('header copy and full-width caption selection preserve shared row geometry'
       errors
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

@@ -8,67 +8,31 @@
 //   MP4 상태 확인 실패 알림 1회.
 // 서버: run_review_browser.py 등 합성 데이터 서버만 쓴다(격리된 임시 DB). 만들기 어려운 서버 상태는 page.route 로 흉내 낸다.
 // 라이트·다크 두 테마에서 같은 검사를 돌린다.
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test, expect} = require('playwright/test');
+const {startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, fakeReview, useTheme, patchJson} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..'),
-  out = path.join(root, '.state/whitebox-frontend');
 const servers = {};
 let browser;
 // 데이터 종류·테마마다 서버를 따로 띄운다 — 한 테마에서 저장한 편집이 다른 테마 검사로 새지 않게.
 async function server(kind, theme) {
-  const key = kind + ':' + theme;
-  if (servers[key]) return servers[key];
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  servers[key] = await startServer({
-    script: `run_${kind}_browser.py`,
-    dir: fs.mkdtempSync(path.join(out, kind + '-'))
-  });
-  return servers[key];
+  servers[kind + ':' + theme] ??= await startServer({script: `run_${kind}_browser.py`});
+  return servers[kind + ':' + theme];
 }
 test.beforeAll(async () => {
-  browser = await chromium.launch({
-    channel: 'chrome',
-    headless: true
-  });
+  browser = await launchChrome();
 });
 test.afterAll(async () => {
   if (browser) await browser.close();
-  for (const s of Object.values(servers)) stopServer(s);
+  for (const s of Object.values(servers)) await stopServer(s);
 });
-const fakeReview = r => {
-  const d = r.request().postDataJSON();
-  return r.fulfill({
-    json: {
-      dictionary_version: 'qa',
-      items: d.segments.map(s => ({
-        ...s,
-        issues: []
-      }))
-    }
-  });
-};
 // 검사마다 격리된 브라우저 문맥을 연다. `ready` 는 첫 묶음·결과를 기다리는 조건, `setup` 은 페이지 이동 전에 route 를 더할 수 있다.
 async function open(kind, theme, {
   setup,
   ready = () => state.result?.segments?.length === 24,
-  viewport = {
-    width: 1440,
-    height: 900
-  },
+  viewport = DESKTOP,
   deviceScaleFactor = 1,
   storage
 } = {}) {
@@ -94,7 +58,7 @@ async function open(kind, theme, {
       if (sessionStorage.getItem('qa-init')) return;
       sessionStorage.setItem('qa-init', '1');
       localStorage.setItem('bangul-ui-theme', theme);
-      for (const [k, v] of Object.entries(storage || {})) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+      for (const [k, v] of Object.entries(storage || {})) localStorage.setItem(k, v);
     } catch {}
   }, {
     theme,
@@ -110,10 +74,7 @@ async function open(kind, theme, {
     errors,
     context,
     url: s.url,
-    dir: s.dir,
-    dialog: fn => {
-      page.__dialog = fn;
-    }
+    dir: s.dir
   };
 }
 const toast = (page, text) => page.waitForFunction(t => document.querySelector('#toast').textContent.includes(t), text);
@@ -129,9 +90,40 @@ async function step(page, url, mode) {
   });
   expect(r.ok()).toBe(true);
 }
-async function freshUpload(page, dir) {
+// 새 작업(빈 목록)으로 바꾼다.
+async function newBatch(page) {
   await page.locator('#new-batch').click();
   await page.waitForFunction(() => !state.batch && !state.busy);
+}
+// 등록한 영상의 생성을 시작하고 처리 중이 될 때까지 기다린다.
+async function startBatch(page) {
+  await page.locator('#start').click();
+  await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+}
+// 이전·다음 영상 버튼으로 jobId 를 고르고 결과를 다 불러올 때까지 기다린다.
+async function selectJob(page, button, jobId) {
+  await page.locator(button).click();
+  await page.waitForFunction(id => state.selected === id && !state.loading, jobId);
+}
+// 수정 중인 초안을 확인 창에서 '확인'으로 버리고 편집을 끝낸다.
+async function discardDraft(page) {
+  page.__dialog = d => d.accept();
+  await page.locator('#cancel').click();
+}
+// 사용자가 친 것처럼 index 번째 자막 칸 값을 바꾼다(input 이벤트로 초안에 들어간다).
+async function typeDraft(page, index, text) {
+  await page.evaluate(([i, value]) => {
+    const t = document.querySelectorAll('.segment textarea')[i];
+    t.value = value;
+    t.dispatchEvent(new Event('input', {bubbles: true}));
+  }, [index, text]);
+}
+// 실서버 SSE 를 끈다(204). 주입한 state 를 다음 이벤트가 덮어쓰지 않게 한다.
+function quietEvents(page) {
+  return page.route('**/api/batches/*/events', r => r.fulfill({status: 204}));
+}
+async function freshUpload(page, dir) {
+  await newBatch(page);
   await page.locator('#files-input').setInputFiles(path.join(dir, 'review.mp4'));
   await page.waitForFunction(() => state.batch?.state === 'draft' && state.batch.jobs.length === 1 && !state.busy);
 }
@@ -253,8 +245,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#download-smi').click();
       expect((await req).url()).toContain('encoding=cp949');
       expect((await file).suggestedFilename()).toBe('subtitles.smi');
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -315,14 +306,8 @@ for (const theme of ['light', 'dark']) {
           }
         });
       });
-      await page.route('**/api/config', async r => {
-        const res = await r.fetch(),
-          c = await res.json();
+      await patchJson(page, '**/api/config', c => {
         c.token = 'new-token';
-        return r.fulfill({
-          response: res,
-          json: c
-        });
       });
       expect(await page.evaluate(() => api('/api/qa/save', {
         method: 'POST',
@@ -371,8 +356,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#upload-choice-menu')).toBeHidden();
       await page.evaluate(() => chooseUpload('video'));
       await expect(page.locator('#upload-choice-menu')).toBeHidden();
-      await page.locator('#new-batch').click();
-      await page.waitForFunction(() => !state.batch && !state.busy);
+      await newBatch(page);
       // 모델: 이동 tabindex 가 방향키·Home·End 를 따라가며 끝에서 돌아간다. 다른 키와 초점 없는 대상은 무시한다.
       const checked = () => page.evaluate(() => document.querySelector('#models [aria-checked=true]').dataset.model);
       await page.locator('#models [data-model=turbo]').focus();
@@ -545,14 +529,13 @@ for (const theme of ['light', 'dark']) {
       ready: () => true
     });
     try {
-      const folder = fs.mkdtempSync(path.join(out, 'upload-')),
+      const folder = fs.mkdtempSync(path.join(dir, 'upload-')),
         inner = path.join(folder, '강의 폴더');
       fs.mkdirSync(inner);
       fs.copyFileSync(path.join(dir, 'review.mp4'), path.join(inner, '첫 영상.mp4'));
       fs.copyFileSync(path.join(dir, 'review.mp4'), path.join(inner, '둘째 영상.mp4'));
       fs.writeFileSync(path.join(inner, '메모.txt'), 'not video');
-      await page.locator('#new-batch').click();
-      await page.waitForFunction(() => !state.batch && !state.busy);
+      await newBatch(page);
       // 개수 제한 검사는 요청 전에 한다.
       await page.evaluate(() => {
         state.config.max_files = 1;
@@ -695,8 +678,7 @@ for (const theme of ['light', 'dark']) {
       await page.evaluate(() => {
         droppedFiles = window.__dropped;
       });
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       await drop();
       await page.waitForTimeout(300);
       expect(await page.evaluate(() => state.batch.jobs.length)).toBe(4);
@@ -805,8 +787,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('.stage-slider-labels li', {hasText: '자막 생성'}).click();
       await level(1);
       expect(await page.evaluate(() => [...document.querySelectorAll('.stage-slider-labels li')].map(li => getComputedStyle(li).fontWeight))).toEqual(['600', '400', '400', '400']);
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       expect(bodies[0].output_stage).toBe('subtitles');
       expect(bodies[0]).not.toHaveProperty('subtitles_only');
       // 시작 뒤에는 잠겨 클릭·키보드를 받지 않는다.
@@ -846,8 +827,7 @@ for (const theme of ['light', 'dark']) {
       // 2단계(목차 구성까지): 내용 요약 단계와 전체 요약 칸이 없다.
       await page.locator('.stage-slider-labels li', {hasText: '목차 구성'}).click();
       await level(2);
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       expect(bodies[1].output_stage).toBe('chapters');
       await expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/]);
       expect(await stages.nth(2).evaluate(li => getComputedStyle(li, '::after').display)).toBe('none');
@@ -947,8 +927,7 @@ for (const theme of ['light', 'dark']) {
       expect(await ring()).toEqual({own: 'none', track: 'solid', color: true});
       // 4단계(문제 생성까지)로 시작하면 output_stage questions가 서버로 간다.
       await page.keyboard.press('End');
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       expect(bodies.map(body => body.output_stage)).toEqual(['questions']);
       // 공용 데이터 서버를 실행 중인 묶음 없이 남겨 둔다.
       await step(page, url, 'fail');
@@ -991,8 +970,7 @@ for (const theme of ['light', 'dark']) {
       await level(2);
       // 시작 전(draft) 조작은 시작 요청에 실려 가며 범위 변경 API를 부르지 않는다.
       expect(bodies).toEqual([]);
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       await shown(2);
       // 처리 중: 잠기고, 왜 잠겼는지 알려 준다. 눌러도·키를 눌러도 바뀌지 않는다.
       await step(page, url, 'claim');
@@ -1106,8 +1084,7 @@ for (const theme of ['light', 'dark']) {
       await saved(3);
       // 합성 영상은 체크포인트가 없어 재시작이 '처음부터'를 묻는다. 수락한다.
       page.__dialog = d => d.accept();
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       await expect(slider).toHaveAttribute('aria-disabled', 'true');
       await level(3);
       await shown(3);
@@ -1145,8 +1122,7 @@ for (const theme of ['light', 'dark']) {
         return page.__answer === false ? d.dismiss() : d.accept();
       };
       await freshUpload(page, dir);
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       await step(page, url, 'fail');
       await page.waitForFunction(() => state.batch?.state === 'failed');
       // 다시 시도: '처음부터' 충돌이면 묻는다. 취소하면 원래 오류를, 수락하면 allow_from_beginning 으로 다시 보낸다.
@@ -1195,8 +1171,7 @@ for (const theme of ['light', 'dark']) {
       })).toBe(true);
       // 일시중지된 묶음의 재시작도 같은 '처음부터' 절차를 따른다.
       await freshUpload(page, dir);
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       await page.locator('#generation-control').click();
       await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
       const restarts = [];
@@ -1216,8 +1191,7 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => state.batch.state)).toBe('stopped');
       restarts.length = 0;
       page.__answer = true;
-      await page.locator('#start').click();
-      await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
+      await startBatch(page);
       expect(JSON.parse(restarts[1])).toEqual({
         allow_from_beginning: true
       });
@@ -1597,17 +1571,11 @@ for (const theme of ['light', 'dark']) {
     let renderState = ['queued', 'rendering', 'completed'],
       polls = 0;
     const setup = async page => {
-      await page.route('**/api/config', async r => {
-        const res = await r.fetch(),
-          c = await res.json();
+      await patchJson(page, '**/api/config', c => {
         c.ffmpeg = {
           available: true,
           reason: ''
         };
-        return r.fulfill({
-          response: res,
-          json: c
-        });
       });
       await page.route('**/api/videos/*/render', r => r.fulfill({
         json: {
@@ -1770,7 +1738,6 @@ for (const theme of ['light', 'dark']) {
       await page.reload();
       await resumed;
       // 회귀 F11: 계속되는 상태 확인 실패는 1초마다가 아니라 한 번만 알리고, 회복하면 다시 알릴 수 있다.
-      renderState = ['down'];
       await page.route('**/api/renders/render-1', r => r.fulfill({
         status: 500,
         json: {
@@ -1880,8 +1847,7 @@ for (const theme of ['light', 'dark']) {
       await send('event: history-deleted\ndata: {}\n\n', null);
       await toast(page, '다른 화면에서 이 기록을 휴지통으로');
       expect(await page.evaluate(() => state.editing && dirty())).toBe(true);
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 다른 곳에서 삭제 + 초안 없음: 화면이 새 묶음으로 초기화된다.
       await send('event: history-deleted\ndata: {}\n\n', () => state.batch === null && !state.busy);
       // 다시 열고 종료 알림을 받으면 작업 공간이 잠기고 폴링이 멈춘다.
@@ -2084,15 +2050,9 @@ for (const theme of ['light', 'dark']) {
       context
     } = await open('review', theme);
     try {
-      await page.route('**/api/config', async r => {
-        const res = await r.fetch(),
-          c = await res.json();
+      await patchJson(page, '**/api/config', c => {
         delete c.code_version;
         delete c.capabilities.live_preview;
-        return r.fulfill({
-          response: res,
-          json: c
-        });
       });
       await page.reload();
       await page.waitForFunction(() => state.batch?.jobs?.length && !state.busy);
@@ -2207,8 +2167,7 @@ for (const theme of ['light', 'dark']) {
       })).toEqual(['v', null, 'dark', null]);
       await page.locator('#theme-toggle').click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      await page.locator('#next').click();
-      await page.waitForFunction(() => state.selected === 'review-b' && !state.loading);
+      await selectJob(page, '#next', 'review-b');
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -2280,13 +2239,11 @@ for (const theme of ['light', 'dark']) {
       await compare('player open');
       await page.locator('#overview-toggle').click();
       await compare('overview open');
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       await page.locator('#compare').click();
       await compare('compare dialog');
       await page.locator('#close-compare').click();
-      await page.locator('#new-batch').click();
-      await page.waitForFunction(() => !state.batch && !state.busy);
+      await newBatch(page);
       await page.locator('#drop-zone').click();
       await compare('draft sidebar with chooser');
       await page.setViewportSize({
@@ -2328,9 +2285,7 @@ for (const theme of ['light', 'dark']) {
           json: b
         });
       });
-      await page.route('**/api/batches/*/events', r => r.fulfill({
-        status: 204
-      }));
+      await quietEvents(page);
     };
     const {
       page,
@@ -2367,8 +2322,7 @@ for (const theme of ['light', 'dark']) {
       await page.waitForFunction(() => state.selected === 'many-5' && !state.loading);
       await expect(page.locator('#file-position')).toHaveText('6 / 80');
       await page.locator('#queue .queue-row').nth(5).locator('.queue-name').click();
-      await page.locator('#previous').click();
-      await page.waitForFunction(() => state.selected === 'many-4' && !state.loading);
+      await selectJob(page, '#previous', 'many-4');
       // 작업을 지우면 그 행도 사라진다.
       await page.evaluate(() => {
         state.batch.jobs = state.batch.jobs.slice(0, 3);
@@ -2560,8 +2514,7 @@ for (const theme of ['light', 'dark']) {
       await page.evaluate(() => document.querySelector('#overview-toggle').click());
       await page.locator('#overview .overview-close').click();
       expect(await page.evaluate(() => document.activeElement.matches('.segment textarea'))).toBe(true);
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 1100px 이하에서는 곁 패널이 자막 자리를 모두 쓴다. 수정을 눌러도 열린 곁 패널을 닫아 자막 입력칸이 보이고, 목차 입력칸은 버튼으로 연다.
       await page.setViewportSize({
         width: 1024,
@@ -2908,8 +2861,7 @@ for (const theme of ['light', 'dark']) {
       // 문구만 고친 자막 초안은 요약을 낡게 하지 않으므로 '준비 완료' 그대로다.
       await expect(badge).toHaveText('준비 완료');
       await expect(status).not.toContainText('저장되지 않은 자막 수정은 반영되지 않습니다');
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       await set({
         status: 'completed',
         available: true,
@@ -3161,13 +3113,7 @@ for (const theme of ['light', 'dark']) {
       };
       await tidy.click();
       await page.waitForFunction(() => document.querySelector('.segment-dialog[open] [role=status]'));
-      await page.evaluate(() => {
-        const t = document.querySelector('.segment textarea');
-        t.value = '정리 중 바뀐 초안';
-        t.dispatchEvent(new Event('input', {
-          bubbles: true
-        }));
-      });
+      await typeDraft(page, 0, '정리 중 바뀐 초안');
       releaseReflow();
       await page.waitForTimeout(300);
       await expect(page.locator('.segment-dialog[open] [role=status]')).toHaveText('자막 구간을 정리하고 있습니다.');
@@ -3202,13 +3148,7 @@ for (const theme of ['light', 'dark']) {
         name: '다음과 병합',
         exact: true
       }).click();
-      await page.evaluate(() => {
-        const t = document.querySelectorAll('.segment textarea')[1];
-        t.value = '미리보기 후 바뀐 문구';
-        t.dispatchEvent(new Event('input', {
-          bubbles: true
-        }));
-      });
+      await typeDraft(page, 1, '미리보기 후 바뀐 문구');
       await apply();
       await toast(page, '편집 내용이 바뀌었습니다');
       await dialogButton('닫기').click();
@@ -3319,8 +3259,7 @@ for (const theme of ['light', 'dark']) {
         return n;
       });
       expect(depth).toBe(30);
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // review-b 의 품질 제안·공백 행과 그 버튼들.
       await page.locator('#next').click();
       await page.waitForFunction(() => state.selected === 'review-b' && state.result?.segments.length === 7 && !state.loading);
@@ -3369,8 +3308,7 @@ for (const theme of ['light', 'dark']) {
       // 입력하면 품질 갱신을 예약하고, 고친 자막의 제안은 사라진다.
       await page.locator('#subtitle-rows .segment').nth(2).locator('textarea').fill('짧게');
       await expect(suggested(2).getByRole('button')).toHaveCount(0);
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 기능 정보로 구조 편집이 꺼짐: 편집기 버튼 없이 일반 글자 초안만.
       await page.evaluate(() => {
         state.config.capabilities.structural_editing = 0;
@@ -3467,13 +3405,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('.segment-dialog[open]')).toContainText('정렬된 단어가 없습니다');
       await expect(page.locator('.segment-dialog[open]')).toContainText('인식된 문구가 없습니다.');
       // 초안이 바뀐 뒤의 미리보기는 거부한다.
-      await page.evaluate(() => {
-        const t = document.querySelectorAll('.segment textarea')[5];
-        t.value = '재인식 중 바뀐 초안';
-        t.dispatchEvent(new Event('input', {
-          bubbles: true
-        }));
-      });
+      await typeDraft(page, 5, '재인식 중 바뀐 초안');
       await page.getByRole('button', {
         name: '후보 미리보기',
         exact: true
@@ -3501,13 +3433,7 @@ for (const theme of ['light', 'dark']) {
         }
       }];
       await open1(3);
-      await page.evaluate(() => {
-        const t = document.querySelectorAll('.segment textarea')[6];
-        t.value = '폴링 중 바뀐 초안';
-        t.dispatchEvent(new Event('input', {
-          bubbles: true
-        }));
-      });
+      await typeDraft(page, 6, '폴링 중 바뀐 초안');
       await expect(status).toHaveText('편집 내용이 바뀌었습니다. 다시 선택해주세요.', {
         timeout: 8000
       });
@@ -3559,8 +3485,7 @@ for (const theme of ['light', 'dark']) {
       }).click();
       await open1(2);
       await toast(page, '구간 구조 변경을 저장한 뒤');
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 구조 비교: 병합·분할·삭제·추가 묶음과 빈 저장 목록.
       const groups = await page.evaluate(() => {
         const o = (id, start, end, t) => ({
@@ -3624,8 +3549,7 @@ for (const theme of ['light', 'dark']) {
   });
   test(`dictionary review hints: keyboard apply, stale text, length limit, fallbacks, retries and errors (${theme})`, async () => {
     let mode = 'issues',
-      version = 'v1',
-      calls = 0;
+      version = 'v1';
     const issue = (text, original, suggestion, extra = {}) => {
       const start = text.indexOf(original),
         end = start + original.length;
@@ -3646,7 +3570,6 @@ for (const theme of ['light', 'dark']) {
     const setup = async page => {
       await page.unroute('**/api/videos/*/review');
       await page.route('**/api/videos/*/review', async r => {
-        calls++;
         const d = r.request().postDataJSON();
         if (mode === '429') {
           mode = 'issues';
@@ -3914,8 +3837,7 @@ for (const theme of ['light', 'dark']) {
       await expect(panel).toContainText('추가할 표현만 선택해주세요.');
       await page.locator('#edit').click();
       await expect(panel).toBeHidden();
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 후보를 불러오는 중에 다른 영상을 고르면 낡은 응답은 버린다.
       let hold;
       await page.route('**/api/videos/*/dictionary-candidates', async r => {
@@ -3929,8 +3851,7 @@ for (const theme of ['light', 'dark']) {
         });
       });
       await saveEdit('학습 넷째 저장');
-      await page.locator('#next').click();
-      await page.waitForFunction(() => state.selected === 'review-b' && !state.loading);
+      await selectJob(page, '#next', 'review-b');
       hold();
       await page.waitForTimeout(300);
       await expect(panel).toBeHidden();
@@ -4032,17 +3953,11 @@ for (const theme of ['light', 'dark']) {
         },
         body: 'PK'
       }));
-      await page.route('**/api/config', async r => {
-        const res = await r.fetch(),
-          c = await res.json();
+      await patchJson(page, '**/api/config', c => {
         c.ffmpeg = {
           available: true,
           reason: ''
         };
-        return r.fulfill({
-          response: res,
-          json: c
-        });
       });
     };
     const {
@@ -4076,8 +3991,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#batch-confirm-excluded li')).toHaveText('c.mp4: 추론 미완료');
       await expect(page.locator('#batch-confirm-submit')).toHaveText('가능한 2개만 ZIP 준비');
       await page.locator('#batch-confirm-close').click();
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       await start.click();
       await page.locator('#batch-download-encoding').selectOption('cp949');
       const plan = page.waitForRequest('**/download-plan?*');
@@ -4444,8 +4358,7 @@ for (const theme of ['light', 'dark']) {
       await expect(cc).toBeEnabled({
         timeout: 10000
       });
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // play() 거부는 직접 재생 안내를 남기고, 모르는 자막으로의 이동은 아무 일 없다.
       await page.evaluate(() => {
         window.__play = HTMLMediaElement.prototype.play;
@@ -4501,18 +4414,13 @@ for (const theme of ['light', 'dark']) {
   });
   test(`progress: waveform animation, fallback progress, clock, worker errors and stages (${theme})`, async () => {
     const s = await server('review', theme),
-      context = await browser.newContext({
-        viewport: {
-          width: 1440,
-          height: 900
-        }
-      }),
+      context = await browser.newContext({viewport: DESKTOP}),
       page = await context.newPage(),
       errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     try {
       await page.route('**/api/videos/*/review', fakeReview);
-      await context.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+      await useTheme(context, theme);
       let waveform = 'ok';
       await page.route('**/api/videos/*/waveform', r => waveform === 'abort' ? r.abort('connectionrefused') : waveform === '429' ? r.fulfill({
         status: 429,
@@ -4526,9 +4434,7 @@ for (const theme of ['light', 'dark']) {
         status: 500,
         body: ''
       }) : r.continue());
-      await page.route('**/api/batches/*/events', r => r.fulfill({
-        status: 204
-      }));
+      await quietEvents(page);
       await page.goto(s.url);
       await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
       const t0 = Date.now() / 1000 - 3700,
@@ -4855,18 +4761,13 @@ for (const theme of ['light', 'dark']) {
   });
   test(`waveform: a busy server (429) is asked again at a steady pace until the waveform arrives (${theme})`, async () => {
     const s = await server('review', theme),
-      context = await browser.newContext({
-        viewport: {
-          width: 1440,
-          height: 900
-        }
-      }),
+      context = await browser.newContext({viewport: DESKTOP}),
       page = await context.newPage(),
       errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     try {
       await page.route('**/api/videos/*/review', fakeReview);
-      await context.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+      await useTheme(context, theme);
       // 처리 중 새로고침하면 서버는 버려진 추출을 끝낼 때까지 429 를 준다. 그동안 진행 상황(sync)이 자주 와도
       // 간격을 지켜 다시 묻고 포기하지 않아야 한다(예전: 2초 안에 3번을 쓰고 '파형을 표시할 수 없습니다'로 굳음).
       const asked = [];
@@ -4877,9 +4778,7 @@ for (const theme of ['light', 'dark']) {
           body: ''
         }) : r.continue();
       });
-      await page.route('**/api/batches/*/events', r => r.fulfill({
-        status: 204
-      }));
+      await quietEvents(page);
       await page.goto(s.url);
       await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
       await page.evaluate(() => {
@@ -4958,13 +4857,7 @@ for (const theme of ['light', 'dark']) {
       });
       await page.locator('#save').click();
       await page.waitForFunction(() => state.busy);
-      await page.evaluate(() => {
-        const t = document.querySelector('.segment textarea');
-        t.value = '저장 중 추가 입력';
-        t.dispatchEvent(new Event('input', {
-          bubbles: true
-        }));
-      });
+      await typeDraft(page, 0, '저장 중 추가 입력');
       release();
       await toast(page, '이후 입력은 초안으로 유지됩니다');
       expect(await page.evaluate(() => state.editing && dirty())).toBe(true);
@@ -4973,8 +4866,7 @@ for (const theme of ['light', 'dark']) {
       page.__dialog = d => d.dismiss();
       await page.locator('#cancel').click();
       expect(await page.evaluate(() => state.editing)).toBe(true);
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 일반(구조 편집 아닌) 저장 경로.
       await page.evaluate(() => {
         state.config.capabilities.structural_editing = 0;
@@ -5061,15 +4953,13 @@ for (const theme of ['light', 'dark']) {
         AnalysisUI.sync();
       });
       expect(await page.evaluate(() => document.querySelector('#analysis-generate').disabled)).toBe(true);
-      await page.locator('#next').click();
-      await page.waitForFunction(() => state.selected === 'review-b' && !state.loading);
+      await selectJob(page, '#next', 'review-b');
       holds.analysis();
       await page.waitForTimeout(200);
       // 요약 동작: 같은 보호(영상을 바꾸면 패널이 닫히므로 다시 연다).
       await page.locator('#overview-toggle').click();
       await page.locator('#summary-generate').click();
-      await page.locator('#previous').click();
-      await page.waitForFunction(() => state.selected === 'review-a' && !state.loading);
+      await selectJob(page, '#previous', 'review-a');
       holds.summary();
       await page.waitForTimeout(200);
       // 요청 중 영상이 바뀐 분석 다운로드.
@@ -5086,8 +4976,7 @@ for (const theme of ['light', 'dark']) {
       await page.evaluate(() => {
         document.querySelector('#download-analysis-txt').onclick();
       });
-      await page.locator('#next').click();
-      await page.waitForFunction(() => state.selected === 'review-b' && !state.loading);
+      await selectJob(page, '#next', 'review-b');
       release();
       await page.waitForTimeout(200);
       // 이동 보호: 잘못된 id, 없는 목차.
@@ -5104,8 +4993,7 @@ for (const theme of ['light', 'dark']) {
       expect(await page.locator('#batch-select').inputValue()).toBe(before);
       await page.locator('#previous').click();
       expect(await page.evaluate(() => state.selected)).toBe('review-b');
-      page.__dialog = d => d.accept();
-      await page.locator('#cancel').click();
+      await discardDraft(page);
       // 선택기의 모르는 묶음 상태 표시, 묶음 없는 connectEvents, 더 새 선택 뒤에 도착한 loadResult 응답.
       expect(await page.evaluate(async () => {
         const f = window.fetch;
@@ -5168,17 +5056,12 @@ for (const theme of ['light', 'dark']) {
   });
   test(`startup failure, empty batch, hidden-tab motion and waveform teardown (${theme})`, async () => {
     const s = await server('review', theme),
-      context = await browser.newContext({
-        viewport: {
-          width: 1440,
-          height: 900
-        }
-      }),
+      context = await browser.newContext({viewport: DESKTOP}),
       page = await context.newPage(),
       errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     try {
-      await context.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+      await useTheme(context, theme);
       // 시작 시 설정 실패: 연결 끊김 상태와 오류 알림.
       await page.route('**/api/config', r => r.fulfill({
         status: 503,
@@ -5268,9 +5151,7 @@ for (const theme of ['light', 'dark']) {
           json: b
         });
       });
-      await page.route('**/api/batches/*/events', r => r.fulfill({
-        status: 204
-      }));
+      await quietEvents(page);
       await page.reload();
       await page.waitForFunction(() => state.config && state.batch && !state.busy);
       await expect(page.locator('#queue .queue-empty')).toBeVisible();

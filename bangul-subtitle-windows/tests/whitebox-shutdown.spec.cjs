@@ -4,45 +4,17 @@
 // 서버: run_review_browser.py(종료 API 는 route 로 대체해 실제 서버는 끄지 않는다).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const {test, expect} = require('playwright/test');
+const {startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, stubReview, useTheme} = require('./support/browser.cjs');
 for (const theme of ['light', 'dark']) test(`shutdown confirmation and error handling (${theme})`, async () => {
-  const out = path.join(root, '.state/whitebox-shutdown');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir,
-    polls: 300
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
     let stopped = false,
       requests = 0;
@@ -72,19 +44,8 @@ for (const theme of ['light', 'dark']) test(`shutdown confirmation and error han
         }
       });
     });
-    await page.route('**/api/videos/*/review', r => {
-      const d = r.request().postDataJSON();
-      return r.fulfill({
-        json: {
-          dictionary_version: 'qa',
-          items: d.segments.map(s => ({
-            ...s,
-            issues: []
-          }))
-        }
-      });
-    });
-    await page.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+    await stubReview(page);
+    await useTheme(page, theme);
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -119,6 +80,6 @@ for (const theme of ['light', 'dark']) test(`shutdown confirmation and error han
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

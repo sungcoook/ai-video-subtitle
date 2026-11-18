@@ -3,20 +3,12 @@
 // 서버: run_review_browser.py(격리된 합성 작업 폴더).
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, allModelsReady} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/light-sidebar'), 'sidebar-contracts');
 test('light sidebar separates labels, selection, hover, disabled and processing', async () => {
   const checks = [],
@@ -33,35 +25,15 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
     recursive: true
   });
   try {
-    const dir = path.join(out, 'fixture-' + Date.now());
-    fs.mkdirSync(dir);
-    server = await startServer({
-      script: 'run_review_browser.py',
-      dir,
-      polls: 200
-    });
+    server = await startServer({script: 'run_review_browser.py', polls: 200});
     const url = server.url;
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
+    browser = await launchChrome();
     const c = await browser.newContext({
-      viewport: {
-        width: 1440,
-        height: 900
-      },
+      viewport: DESKTOP,
       reducedMotion: 'reduce'
     });
     await stillTransitions(c);
-    await c.route('**/api/config', async route => {
-      const r = await route.fetch(),
-        d = await r.json();
-      for (const m of d.models) m.available = true;
-      await route.fulfill({
-        response: r,
-        json: d
-      });
-    });
+    await allModelsReady(c);
     const page = await c.newPage();
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => {
@@ -343,7 +315,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       metrics
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
   console.log(JSON.stringify({
     checks: checks.length,

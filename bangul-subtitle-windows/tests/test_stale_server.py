@@ -20,6 +20,7 @@ from backend.app import code_version as fingerprint
 from backend.app.config import Settings
 from backend.app.main import create_app
 from backend.app.store import Store
+from support.store_fixtures import register_videos
 import run_windows
 
 
@@ -58,9 +59,7 @@ class ConfigTests(unittest.TestCase):
         store: Store = self.client.app.state.store
         source = self.root / 'clip.mp4'
         source.write_bytes(b'synthetic')
-        batch_id = store.register([dict(id='j1', name='clip.mp4', relative_path='clip.mp4',
-                                        path=source, digest='a' * 64, duration=2)])
-        store.start(batch_id, 'turbo')
+        register_videos(store, source, {'j1': 'clip.mp4'}, duration=2)
         self.assertTrue(self.client.get('/api/config').json()['busy'])
 
 

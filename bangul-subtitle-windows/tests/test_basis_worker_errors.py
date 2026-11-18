@@ -14,6 +14,7 @@ from unittest.mock import patch
 from backend.app.config import Settings
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 
 class WorkerErrorBasisTests(unittest.TestCase):
@@ -25,9 +26,7 @@ class WorkerErrorBasisTests(unittest.TestCase):
         source.write_bytes(b'fixture')
         self.settings = Settings(root=root)
         self.store = Store(root / 'data/workspace.sqlite3')
-        self.batch_id = self.store.register([dict(id='job', name='fixture.mp4', relative_path='fixture.mp4',
-                                                  path=source, digest='a' * 64, duration=10)])
-        self.store.start(self.batch_id, 'turbo')
+        self.batch_id = register_videos(self.store, source, {'job': 'fixture.mp4'}, duration=10)
         self.store.claim_job('job')
         self.worker = Worker(self.store, self.settings)
         self.job = self.store.job('job')

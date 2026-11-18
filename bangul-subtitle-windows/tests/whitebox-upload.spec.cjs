@@ -5,57 +5,31 @@
 // 서버: run_generation_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path'),
-  crypto = require('node:crypto');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {test, expect} = require('playwright/test');
+const {startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, useTheme} = require('./support/browser.cjs');
 for (const theme of ['light', 'dark']) test(`folder registration and reset (${theme})`, async () => {
-  const out = path.join(root, '.state/whitebox-upload');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_generation_browser.py',
-    dir,
-    polls: 300
-  });
+  const server = await startServer({script: 'run_generation_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
     const url = server.url;
-    const source = path.join(dir, 'review.mp4'),
+    const source = path.join(server.dir, 'review.mp4'),
       before = crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex');
-    const folder = path.join(dir, 'folder-fixture');
+    const folder = path.join(server.dir, 'folder-fixture');
     fs.mkdirSync(path.join(folder, 'nested'), {
       recursive: true
     });
     fs.copyFileSync(source, path.join(folder, 'one.mp4'));
     fs.copyFileSync(source, path.join(folder, 'nested', 'two.mp4'));
     fs.writeFileSync(path.join(folder, 'ignore.txt'), 'synthetic unsupported file');
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.addInitScript(t => localStorage.setItem('bangul-ui-theme', t), theme);
+    await useTheme(page, theme);
     await page.goto(url);
     await page.waitForFunction(() => state.config && !state.busy && state.batch);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -144,27 +118,24 @@ for (const theme of ['light', 'dark']) test(`folder registration and reset (${th
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });
 
 // 작업 대기열(사용자 지시 2026-11-09): 처리 중인 작업이 있어도 + 새 작업에서 업로드·시작하면 거절하지 않고
 // 앞 작업 뒤에 줄을 세운다. 그동안 영상은 '대기', 작업은 '대기 중'으로 보이고 앞 작업이 끝나면 대기가 풀린다.
 test('second batch queues behind the running one', async () => {
-  const out = path.join(root, '.state/whitebox-upload');
-  fs.mkdirSync(out, { recursive: true });
-  const dir = fs.mkdtempSync(path.join(out, 'queue-'));
-  const server = await startServer({ script: 'run_generation_browser.py', dir, polls: 300 });
+  const server = await startServer({script: 'run_generation_browser.py', polls: 300});
   let browser;
   const errors = [];
   try {
-    const source = path.join(dir, 'review.mp4');
-    const folder = path.join(dir, '신규 전입자 온보딩');
+    const source = path.join(server.dir, 'review.mp4');
+    const folder = path.join(server.dir, '신규 전입자 온보딩');
     fs.mkdirSync(folder, { recursive: true });
     fs.copyFileSync(source, path.join(folder, 'one.mp4'));
     fs.copyFileSync(source, path.join(folder, 'two.mp4'));
-    browser = await chromium.launch({ channel: 'chrome', headless: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
     const step = (id, mode) => page.evaluate(([batch, value]) => api(`/api/qa/generation-step?batch_id=${batch}&mode=${value}`, { method: 'POST' }), [id, mode]);
     const pick = async (button, files) => {
@@ -207,6 +178,6 @@ test('second batch queues behind the running one', async () => {
     expect(errors).toEqual([]);
   } finally {
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

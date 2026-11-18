@@ -23,6 +23,7 @@ from backend.app.batch_download import archive_names
 from backend.app.api_models import SaveBody, StartBody
 from backend.app.main import create_app
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/behavior_baseline.json').read_text(encoding='utf-8'))
 
@@ -92,9 +93,7 @@ class RetiredModelTests(unittest.TestCase):
         source = root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
         store = Store(root / 'data/workspace.sqlite3')
-        batch_id = store.register([dict(id='history', name=source.name, relative_path=source.name,
-                                        path=source, digest='a' * 64, duration=1)])
-        store.start(batch_id, model)
+        batch_id = register_videos(store, source, {'history': source.name}, model=model)
         store.claim_job('history')
         store.complete('history', [dict(start=.1, end=.8, text='과거 원문')])
         store.finish_batch(batch_id)

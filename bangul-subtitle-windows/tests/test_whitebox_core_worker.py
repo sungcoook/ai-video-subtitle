@@ -20,6 +20,7 @@ from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.store import Store
 from backend.app.worker import Worker
+from support.store_fixtures import register_videos
 
 
 class WorkerFixture(unittest.TestCase):
@@ -34,10 +35,7 @@ class WorkerFixture(unittest.TestCase):
         self.worker = Worker(self.store, self.settings)
 
     def batch(self, *ids, duration=10):
-        bid = self.store.register([dict(id=i, name=f'{i}.mp4', relative_path=f'{i}.mp4', path=self.source,
-                                        digest='a' * 64, duration=duration) for i in ids])
-        self.store.start(bid, 'turbo')
-        return bid
+        return register_videos(self.store, self.source, {i: f'{i}.mp4' for i in ids}, duration=duration)
 
     def completed(self):
         bid = self.batch('job')

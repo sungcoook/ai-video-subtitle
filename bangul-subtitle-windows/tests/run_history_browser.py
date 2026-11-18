@@ -64,4 +64,5 @@ def serve(folder, port):
 
 
 if __name__ == '__main__':
-    serve(sys.argv[-2], sys.argv[-1])
+    from support.synthetic_server import run
+    run(serve)

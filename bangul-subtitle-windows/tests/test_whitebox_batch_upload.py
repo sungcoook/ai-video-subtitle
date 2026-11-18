@@ -48,6 +48,8 @@ FFMPEG = os.getenv('SUBTITLE_FFMPEG', '')
 
 
 def junction(target, link):
+    if os.name != 'nt':
+        raise unittest.SkipTest('NTFS 정션은 Windows 에서만 만든다')
     import _winapi
     _winapi.CreateJunction(str(target), str(link))
 
@@ -230,12 +232,15 @@ class BuildPlanTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------------- file safety
-class FileSafetyTests(unittest.TestCase):
+class TempRootCase(unittest.TestCase):
     def setUp(self):
+        # 검사마다 새 임시 폴더를 root 로 쓰고 끝나면 지운다
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+
+class FileSafetyTests(TempRootCase):
     def test_regular_file_paths(self):
         video = self.root / 'v.mp4'
         video.write_bytes(b'v')
@@ -290,11 +295,10 @@ class UploadNameTests(unittest.TestCase):
             self.assertEqual(validate_upload_name(name), name)
 
 
-class UploadStorageTests(unittest.TestCase):
+class UploadStorageTests(TempRootCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name) / 'uploads'
+        super().setUp()
+        self.root = self.root / 'uploads'
         self.root.mkdir()
 
     def test_orphan_upload_folders_are_removed_at_startup(self):
@@ -400,13 +404,11 @@ class UploadBudgetTests(unittest.TestCase):
 
 
 # -------------------------------------------------------------------- upload guard
-class UploadGuardTests(unittest.TestCase):
+class UploadGuardTests(TempRootCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        root = Path(self.temp.name)
+        super().setUp()
         self.settings = SimpleNamespace(upload_max_bytes=10, upload_reserve_bytes=0,
-                                        uploads=root, data=root)
+                                        uploads=self.root, data=self.root)
 
     def test_route_path(self):
         self.assertEqual(route_path({'path': '/api/uploads'}), '/api/uploads')
@@ -558,13 +560,11 @@ class UploadGuardTests(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ app fixtures
-class AppCase(unittest.TestCase):
+class AppCase(TempRootCase):
     analysis_factory = None
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        super().setUp()
         self.settings = Settings(root=self.root)
         kwargs = dict(model_factory=lambda _: None)
         if self.analysis_factory:
@@ -602,6 +602,28 @@ class AppCase(unittest.TestCase):
             elif len(complete) == len(ids):
                 self.store.finish_batch(bid)
         return bid, ids
+
+    def stopped(self, names=('a.mp4', 'b.mp4'), **kw):
+        return self.batch(names, complete=(0,), stop=True, **kw)
+
+    def generate(self, jid):
+        response = self.client.post(f'/api/videos/{jid}/analysis', headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.app.state.worker.queue.join()
+
+    def reset(self, bid, key=None):
+        key = key or self.client.get(f'/api/batches/{bid}/reset-plan').json()['plan_key']
+        return self.client.post(f'/api/batches/{bid}/reset', headers=self.headers, json=dict(plan_key=key, confirm=True))
+
+    def shrink_when_zipping(self, limit):
+        # ZIP 단계에 들어서는 순간 한도를 줄여, 스트리밍 중 용량 검사를 타게 하는 patch
+        original = self.manager._update
+
+        def shrink(task, **fields):
+            original(task, **fields)
+            if fields.get('state') == 'zipping':
+                self.settings.batch_max_bytes = limit
+        return patch.object(self.manager, '_update', side_effect=shrink)
 
     def sql(self, statement, *args):
         with self.store.connection() as db:
@@ -703,7 +725,7 @@ class BatchDownloadTests(AppCase):
         self.assertEqual(self.plan(bid).status_code, 410)
 
     def test_start_guards(self):
-        bid, ids = self.batch(('a.mp4', 'b.mp4'), complete=(0,), stop=True)
+        bid, ids = self.stopped()
         self.assertEqual(self.start(bid, key='0' * 64).status_code, 409)
         self.assertEqual(self.start(bid).status_code, 409)  # excluded without allow_partial
         self.app.state.ffmpeg = {'available': False}
@@ -797,13 +819,7 @@ class BatchDownloadTests(AppCase):
             status = self.ready(bid)
         self.assertIn('디스크 여유 공간', status['error'])
         self.settings.batch_reserve_bytes = 0
-        original = self.manager._update
-
-        def shrink(task, **fields):
-            original(task, **fields)
-            if fields.get('state') == 'zipping':
-                self.settings.batch_max_bytes = 1
-        with patch.object(self.manager, '_update', side_effect=shrink), self.assertLogs(level='ERROR'):
+        with self.shrink_when_zipping(1), self.assertLogs(level='ERROR'):
             status = self.ready(bid)
         self.assertIn('ZIP 파일 용량 제한', status['error'])
         self.settings.batch_max_bytes = 1 << 40
@@ -1013,6 +1029,17 @@ class Mp4DownloadTests(AppCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def cancel_while_rendering(self, bid):
+        # 음성 인식이 길게 돌아 렌더가 아직 Worker 큐에 있을 때 일괄 MP4 를 취소하고 끝나기를 기다린다
+        self.behaviour = 'pending'
+        rid = self.start(bid, 'mp4').json()['id']
+        deadline = time.time() + 5
+        while self.manager.status(rid)['state'] != 'rendering' and time.time() < deadline:
+            time.sleep(.02)
+        self.manager.cancel(rid)
+        self.manager.queue.join()
+        return rid
+
     def test_render_reuse_and_zip_stored(self):
         bid, ids = self.batch(('a.mp4', 'b.mp4'), complete=(0, 1))
         status = self.ready(bid, 'mp4')
@@ -1068,13 +1095,7 @@ class Mp4DownloadTests(AppCase):
     def test_zip_growth_is_checked_while_streaming(self):
         bid, _ = self.batch(('a.mp4',))
         self.behaviour = 'big'
-        original = self.manager._update
-
-        def shrink(task, **fields):
-            original(task, **fields)
-            if fields.get('state') == 'zipping':
-                self.settings.batch_max_bytes = 64 * 1024
-        with patch.object(self.manager, '_update', side_effect=shrink), self.assertLogs(level='ERROR'):
+        with self.shrink_when_zipping(64 * 1024), self.assertLogs(level='ERROR'):
             status = self.ready(bid, 'mp4')
         self.assertEqual(status['state'], 'failed')
         self.assertIn('ZIP 파일 용량 제한', status['error'])
@@ -1098,13 +1119,7 @@ class Mp4DownloadTests(AppCase):
         """취소한 일괄 MP4 의 렌더가 Worker 큐에서 '대기'로 남으면 다음 일괄·단일 MP4 가 그 행을 재사용했고,
         차례가 오면 취소한 작업의 신호 때문에 사용자가 취소하지 않은 요청까지 '취소됨'으로 실패했다."""
         bid, ids = self.batch(('a.mp4',))
-        self.behaviour = 'pending'   # 음성 인식이 길게 돌아 렌더가 아직 Worker 큐에 있는 상황
-        rid = self.start(bid, 'mp4').json()['id']
-        deadline = time.time() + 5
-        while self.manager.status(rid)['state'] != 'rendering' and time.time() < deadline:
-            time.sleep(.02)
-        self.manager.cancel(rid)
-        self.manager.queue.join()
+        self.cancel_while_rendering(bid)
         self.assertEqual([row['state'] for row in self.sql('SELECT state FROM renders WHERE job_id=?', ids[0])],
                          ['failed'])
         render, srt = self.store.create_render(ids[0], 0)
@@ -1112,13 +1127,7 @@ class Mp4DownloadTests(AppCase):
 
     def test_render_cancel_and_size_limit(self):
         bid, ids = self.batch(('a.mp4',))
-        self.behaviour = 'pending'
-        rid = self.start(bid, 'mp4').json()['id']
-        deadline = time.time() + 5
-        while self.manager.status(rid)['state'] != 'rendering' and time.time() < deadline:
-            time.sleep(.02)
-        self.manager.cancel(rid)
-        self.manager.queue.join()
+        rid = self.cancel_while_rendering(bid)
         self.assertEqual(self.manager.status(rid)['state'], 'cancelled')
         # The cancel event is observed inside the wait as well.
         self.sql("UPDATE renders SET state='failed'")
@@ -1138,11 +1147,6 @@ class Mp4DownloadTests(AppCase):
 
 class AnalysisDownloadTests(AppCase):
     analysis_factory = AnalysisModel
-
-    def generate(self, jid):
-        response = self.client.post(f'/api/videos/{jid}/analysis', headers=self.headers)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.app.state.worker.queue.join()
 
     def test_analysis_plan_reasons_snapshot_and_zip(self):
         self.app.state.analyses.auto_enabled = False
@@ -1268,13 +1272,6 @@ class DownloadRouteTests(AppCase):
 
 # ------------------------------------------------------------------------ reset
 class ResetTests(AppCase):
-    def stopped(self, names=('a.mp4', 'b.mp4'), **kw):
-        return self.batch(names, complete=(0,), stop=True, **kw)
-
-    def reset(self, bid, key=None):
-        key = key or self.client.get(f'/api/batches/{bid}/reset-plan').json()['plan_key']
-        return self.client.post(f'/api/batches/{bid}/reset', headers=self.headers, json=dict(plan_key=key, confirm=True))
-
     def assert_refused(self, bid, status=409):
         with self.assertRaises(DomainError) as error:
             self.resetter.manifest(bid)
@@ -1622,12 +1619,9 @@ class ResetWithDerivedDataTests(AppCase):
     analysis_factory = AnalysisModel
 
     def test_reset_deletes_completed_analysis_rows(self):
-        bid, ids = self.batch(('a.mp4', 'b.mp4'), complete=(0,), stop=True)
-        response = self.client.post(f'/api/videos/{ids[0]}/analysis', headers=self.headers)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.app.state.worker.queue.join()
-        key = self.client.get(f'/api/batches/{bid}/reset-plan').json()['plan_key']
-        response = self.client.post(f'/api/batches/{bid}/reset', headers=self.headers, json=dict(plan_key=key, confirm=True))
+        bid, ids = self.stopped()
+        self.generate(ids[0])
+        response = self.reset(bid)
         self.assertEqual(response.status_code, 200, response.text)
         for table in ('analysis_runs', 'analysis_requests'):
             self.assertEqual(self.sql(f'SELECT * FROM {table} WHERE job_id=?', ids[0]), [])

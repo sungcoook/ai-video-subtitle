@@ -7,18 +7,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const {
-  test
-} = require('playwright/test');
-const {
-  chromium
-} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const {test} = require('playwright/test');
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, allModelsReady} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const label = process.env.BANGUL_DESIGN_CAPTURE || 'after';
 const out = process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/web-redesign', label);
 fs.mkdirSync(out, {
@@ -33,17 +26,7 @@ const failures = [],
 function check(name, value) {
   (value ? checks : failures).push(name);
 }
-async function serve(name) {
-  const dir = path.join(out, name + '-' + Date.now());
-  fs.mkdirSync(dir, {
-    recursive: true
-  });
-  return startServer({
-    script: name + '.py',
-    dir,
-    polls: 200
-  });
-}
+const serve = name => startServer({script: name + '.py', polls: 200});
 test('blue workspace visual and interaction contracts', async () => {
   const servers = [];
   let browser;
@@ -56,22 +39,11 @@ test('blue workspace visual and interaction contracts', async () => {
       args: ['--autoplay-policy=no-user-gesture-required']
     });
     const context = await browser.newContext({
-      viewport: {
-        width: 1440,
-        height: 900
-      },
+      viewport: DESKTOP,
       reducedMotion: 'reduce'
     });
     await stillTransitions(context);
-    await context.route('**/api/config', async route => {
-      const response = await route.fetch();
-      const data = await response.json();
-      for (const model of data.models) model.available = true;
-      await route.fulfill({
-        response,
-        json: data
-      });
-    });
+    await allModelsReady(context);
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => {
@@ -406,6 +378,6 @@ test('blue workspace visual and interaction contracts', async () => {
     assert.equal(failures.length, 0, failures.join('\n'));
   } finally {
     if (browser) await browser.close();
-    for (const server of servers) stopServer(server);
+    for (const server of servers) await stopServer(server);
   }
 });

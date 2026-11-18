@@ -4,59 +4,24 @@
 // 서버: run_review_browser.py(합성 영상·자막, 모델 추론 없음). 결과는 .state/compare-structure 에 남긴다.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test,
-    expect
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test, expect} = require('playwright/test');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, launchChrome, stubReview} = require('./support/browser.cjs');
+const out = path.join(root, '.state/compare-structure');
+fs.mkdirSync(out, {recursive: true});
 test('saved structural edits keep source-aligned comparison rows', async () => {
-  const out = path.join(root, '.state/compare-structure');
-  fs.mkdirSync(out, {
-    recursive: true
-  });
-  const dir = fs.mkdtempSync(path.join(out, 'fixture-'));
-  const server = await startServer({
-    script: 'run_review_browser.py',
-    dir,
-    polls: 200
-  });
+  const server = await startServer({script: 'run_review_browser.py', polls: 200});
   const url = server.url;
   let browser;
   const scenarios = [],
     errors = [];
   try {
-    browser = await chromium.launch({
-      channel: 'chrome',
-      headless: true
-    });
-    const page = await browser.newPage({
-      viewport: {
-        width: 1440,
-        height: 900
-      }
-    });
+    browser = await launchChrome();
+    const page = await browser.newPage({viewport: DESKTOP});
     page.on('pageerror', e => errors.push(String(e)));
-    await page.route('**/api/videos/*/review', async r => {
-      const d = r.request().postDataJSON();
-      await r.fulfill({
-        json: {
-          dictionary_version: 'qa',
-          items: d.segments.map(s => ({
-            ...s,
-            issues: []
-          }))
-        }
-      });
-    });
+    await stubReview(page);
     await page.goto(url);
     await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
     const original = await page.evaluate(() => JSON.stringify([state.result.original_segments.map(s => [s.id, s.start, s.end, s.original_text]), state.result.recognition_original]));
@@ -217,6 +182,6 @@ test('saved structural edits keep source-aligned comparison rows', async () => {
       errors
     }, null, 2));
     if (browser) await browser.close();
-    stopServer(server);
+    await stopServer(server);
   }
 });

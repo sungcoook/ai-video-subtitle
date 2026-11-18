@@ -25,13 +25,16 @@ function freePort() {
 /**
  * 검사용 서버를 띄우고 /api/config 가 응답할 때까지 100 ms 간격으로 기다린다.
  * script: tests/ 아래 서버 스크립트 이름(예: 'run_review_browser.py').
- * dir: 호출자가 만든 작업 폴더. 서버 데이터와 server.log 가 여기에 생긴다.
- * port: 생략하면 빈 포트를 받는다. polls: 최대 확인 횟수(기본 300 = 약 30초).
- * 돌려주는 값 { proc, url, port, log, dir } 는 끝날 때 stopServer 에 넘긴다.
+ * 작업 폴더(합성 영상·DB·server.log)는 .state/test-fixtures 아래 새로 만들고 stopServer 가 지운다.
+ * polls: 최대 확인 횟수(기본 300 = 약 30초).
+ * 돌려주는 값 { proc, url, log, dir } 는 끝날 때 stopServer 에 넘긴다.
  */
-async function startServer({ script, dir, port, polls = 300 }) {
+async function startServer({ script, polls = 300 }) {
   const python = process.env.BANGUL_TEST_PYTHON || 'python';
-  const serverPort = port ?? await freePort();
+  const fixtures = path.join(root, '.state/test-fixtures');
+  fs.mkdirSync(fixtures, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(fixtures, path.basename(script, '.py') + '-'));
+  const serverPort = await freePort();
   const logPath = path.join(dir, 'server.log');
   const log = fs.openSync(logPath, 'w');
   const proc = cp.spawn(python, ['-B', path.join(root, 'tests', script), '--serve', dir, String(serverPort)], {
@@ -39,7 +42,12 @@ async function startServer({ script, dir, port, polls = 300 }) {
     windowsHide: true,
     stdio: ['ignore', log, log]
   });
-  const server = { proc, url: `http://127.0.0.1:${serverPort}`, port: serverPort, log, dir };
+  // python 을 못 찾으면 'exit' 없이 'error' 만 온다.
+  const exited = new Promise(resolve => {
+    proc.once('exit', resolve);
+    proc.once('error', resolve);
+  });
+  const server = { proc, exited, url: `http://127.0.0.1:${serverPort}`, log, dir };
   try {
     for (let i = 0; i < polls; i++) {
       if (proc.exitCode !== null) {
@@ -54,24 +62,27 @@ async function startServer({ script, dir, port, polls = 300 }) {
     }
     throw new Error('fixture timeout\n' + fs.readFileSync(logPath, 'utf8'));
   } catch (error) {
-    // 시작에 실패하면 호출자의 finally 에 닿기 전이므로 여기서 정리한다.
-    stopServer(server);
+    // 시작에 실패하면 호출자의 finally 에 닿기 전이므로 여기서 정리한다. 로그 내용은 이미 오류 문구에 담겼다.
+    await stopServer(server);
     throw error;
   }
 }
 
-/** 아직 살아 있는 서버 프로세스를 끝내고 로그 파일을 닫는다. 두 번 불러도 안전하다. */
-function stopServer(server) {
+/** 서버 프로세스를 끝내고 로그 파일을 닫은 뒤 작업 폴더를 지운다. 두 번 불러도 안전하다. */
+async function stopServer(server) {
   if (!server) {
     return;
   }
-  if (server.proc.exitCode === null) {
+  if (server.proc.exitCode === null && server.proc.signalCode === null) {
     server.proc.kill();
   }
+  // 프로세스가 끝나야 Windows 가 DB·로그 파일을 놓아 폴더를 지울 수 있다.
+  await server.exited;
   if (server.log !== undefined) {
     fs.closeSync(server.log);
     server.log = undefined;
   }
+  fs.rmSync(server.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
-module.exports = { root, freePort, startServer, stopServer };
+module.exports = { root, startServer, stopServer };

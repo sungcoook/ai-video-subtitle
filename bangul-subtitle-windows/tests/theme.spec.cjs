@@ -5,20 +5,13 @@
 // 서버: run_review_browser.py, run_analysis_browser.py, run_waveform_browser.py.
 'use strict';
 
-const fs = require('node:fs'),
-  path = require('node:path');
-const {
-    test
-  } = require('playwright/test'),
-  {
-    chromium
-  } = require('playwright');
-const {
-  startServer,
-  stopServer
-} = require('./support/server.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('playwright/test');
+const {chromium} = require('playwright');
+const {root, startServer, stopServer} = require('./support/server.cjs');
+const {DESKTOP, allModelsReady} = require('./support/browser.cjs');
 const {stillTransitions} = require('./support/still-transitions.cjs');
-const root = process.env.BANGUL_APP_ROOT || path.resolve(__dirname, '..');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/light-dark'), 'theme-regression');
 // 상호작용 검사 뒤 Windows Chrome 프로필이 닫힐 시간을 정해진 한도 안에서 준다.
 test.setTimeout(240000);
@@ -35,17 +28,7 @@ function check(name, value, detail) {
     detail
   } : name);
 }
-async function serve(name) {
-  const dir = path.join(out, name + '-' + Date.now());
-  fs.mkdirSync(dir, {
-    recursive: true
-  });
-  return startServer({
-    script: name + '.py',
-    dir,
-    polls: 200
-  });
-}
+const serve = name => startServer({script: name + '.py', polls: 200});
 async function ready(page, url) {
   await page.goto(url);
   await page.waitForFunction(() => typeof state !== 'undefined' && state.result?.job.state === 'completed' && document.querySelector('#subtitle-rows .segment'));
@@ -118,10 +101,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
     };
     async function context(prefs = {}) {
       const c = await browser.newContext({
-        viewport: {
-          width: 1440,
-          height: 900
-        },
+        viewport: DESKTOP,
         reducedMotion: 'reduce',
         colorScheme: prefs.os || 'light'
       });
@@ -147,15 +127,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
           body: (await r.text()) + `;window.__themeFirst={afterScript:document.documentElement.dataset.theme};document.addEventListener('DOMContentLoaded',()=>{window.__themeFirst.dom=document.documentElement.dataset.theme;requestAnimationFrame(()=>window.__themeFirst.frame=document.documentElement.dataset.theme);},{once:true});`
         });
       });
-      await c.route('**/api/config', async route => {
-        const r = await route.fetch(),
-          d = await r.json();
-        for (const m of d.models) m.available = true;
-        await route.fulfill({
-          response: r,
-          json: d
-        });
-      });
+      await allModelsReady(c);
       const page = await c.newPage();
       page.setDefaultTimeout(15000);
       watch(page);
@@ -264,8 +236,6 @@ test('themes preserve workspace state and restore explicit preferences', async (
     })));
     page.once('dialog', d => d.accept());
     await page.locator('#cancel').click();
-    // 취소는 확인 창을 쓴다. 실제 사용자 데이터에 영향 없이 비동기 대체 확인도 수락한다.
-    if (await page.locator('#cancel').isVisible()) await page.locator('#cancel').click();
     await ready(page, servers[0].url);
     await page.locator('#download-toggle').click();
     await page.locator('#theme-toggle').click();
@@ -531,7 +501,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       browser: browser ? browser.version() : null
     }, null, 2));
     if (browser) await browser.close();
-    for (const s of servers) stopServer(s);
+    for (const s of servers) await stopServer(s);
   }
   console.log(JSON.stringify({
     checks: checks.length,

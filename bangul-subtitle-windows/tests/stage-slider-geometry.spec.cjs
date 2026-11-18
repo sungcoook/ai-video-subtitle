@@ -35,13 +35,12 @@ const TOLERANCE_DEVICE_PX = 0.35;
 let server;
 let browser;
 test.beforeAll(async () => {
-  const dir = fs.mkdtempSync(path.join(__dirname, '../.state/stage-geometry-'));
-  server = await startServer({script: 'run_review_browser.py', dir});
+  server = await startServer({script: 'run_review_browser.py'});
   browser = await chromium.launch();
 });
 test.afterAll(async () => {
   await browser?.close();
-  if (server) await stopServer(server);
+  await stopServer(server);
 });
 
 /** 스크린숏(PNG)에서 손잡이(자홍)·트랙(초록) 색 비율로 실제 그려진 위치를 잰다. 결과는 스크린숏의 장치 픽셀 좌표. */

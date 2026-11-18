@@ -656,7 +656,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 | Python unittest | `.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` |
 | Node 단위 | `tests`에서 `npm test`(검사 파일 목록은 `tests/package.json` 한 곳) |
 | 정적 검사 | `.venv\Scripts\python.exe -m ruff check .`(제외 폴더는 `pyproject.toml`. 2026-11-18부터 앱 루트의 모든 `.py`가 대상이다. 그 전에는 로컬 스크립트가 `prepare_gpu.py`를, 모든 곳이 `prepare_ffmpeg.py`를 빠뜨렸다). GitHub CI(`.github/workflows/test.yml`)는 ruff 0.17.3으로 고정해 이것과 Node 단위만 돈다(2026-11-03 고정) |
-| 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다 |
+| 브라우저 | `tests/*.spec.cjs`: Playwright 1.62.1. `tests`에서 `npm install` 후 `npx playwright test --project <design|ui|whitebox|whitebox-frontend|whitebox-batch>`(설정은 `tests/playwright.config.cjs` 하나, 파일 이름으로 하나만 돌릴 수도 있다). spec 이 `tests/support/server.cjs`로 `tests/run_*_browser.py --serve`(합성 데이터 서버)를 띄운다. 서버 작업 폴더는 `.state/test-fixtures/` 아래 새로 만들고 `stopServer`가 지운다(시간 초과로 끝난 검사는 남는다). 브라우저 쪽 공용 준비는 `tests/support/browser.cjs`, 합성 서버 뼈대는 `tests/support/synthetic_server.py`, Python 테스트의 가짜 영상 등록은 `tests/support/store_fixtures.py` |
 | 실제 모델 통합(수동) | `tests`에서 `BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>`. 실제 진입점(`run_windows.py --serve`)과 Whisper·Harrier·Qwen으로 전체 처리, 자막만 생성, 일시중지·재시작, 구간 다시 인식, Small·Medium, 파형 미리 만들기, 작업 중단을 확인한다. 약 15~20분이고, 도는 동안 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다 |
 
 브라우저 검사 실행 조건:
@@ -1118,6 +1118,7 @@ Playwright 3건 실패는 코드 변경 전 상태다. `editor-density`(1440 라
 | R6 | 백엔드 중복 병합(상태 묶음·정규식·시간 허용 오차·표 이름 조회·SHA256 사본, Worker의 작업 종류↔서비스 대응, 목차·요약 서비스의 끊김 처리). 순 −43줄 | unittest 843, ruff, Playwright 112 통과 |
 | R7 | 프런트 중복 병합과 죽은 일반화 제거(아래). 순 −112줄 | Node 12, Playwright 112 통과 |
 | R8 | CSS 덧칠 정리: 뒤 규칙에 덮인 선언·쓰이지 않는 토큰 20개 삭제, 한 줄로 압축된 `style.css`·`segment-editor.css`를 규칙마다 한 줄로 풀기, 하드코딩 `#ff0000`을 `--color-shutdown-alert`로. 선언 3,341→2,870개, CSS 149KB→132KB(줄 수는 풀어 쓴 탓에 +47) | `tests/css-snapshot.cjs`(아래)로 정리 전후 620개 화면 상태 비교: CSS 때문인 차이 0건(차이 486건은 모두 다크 실행 한 번에서 `#analysis-status`·`#whole-summary-status`에 JS가 붙인 `.error` 유무와 그 글 높이). Node 12, Playwright 112 통과 |
+| R9 | 테스트 준비 코드 공용화: spec 18개의 Chrome 띄우기·가짜 응답·테마 지정, 합성 서버 3개의 뼈대, Python 테스트 11개의 가짜 영상 등록·시작을 `tests/support/`로. 합성 서버 작업 폴더를 검사가 끝나면 지운다(예전에는 `.state/`에 쌓였다). `_winapi` 쓰는 헬퍼는 Windows가 아니면 SKIP. 테스트 코드만 순 약 −600줄 | unittest 843(건너뜀 2), ruff, Node 12, Playwright 112 통과. `whitebox-upload`의 'folder registration and reset'은 첫 실행에서 2건 시간 초과, 재실행 통과(수정 전 spec으로도 8번 중 3번 같은 실패라 기존 흔들림) |
 
 R4에서 바꾼 동작(구현):
 - llama-server가 스스로 죽은 뒤에도 `LlamaTextModel.start`가 다시 띄운다. 예전에는 죽은 프로세스 객체가 남아 GPU 없는 PC에서 다른 작업이나 서버 재시작 전까지 같은 503이 반복됐다(코드 경로로 찾았고 실기 재현은 하지 않았다). 검사: `test_analysis_model.test_start_relaunches_a_server_that_died_on_its_own`(수정 전 코드에서 실패 확인).
