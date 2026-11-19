@@ -45,6 +45,17 @@ class CpuConfigurationTests(unittest.TestCase):
                 self.assertEqual(os.environ['SUBTITLE_MODEL_TURBO'], str(root / 'mine'))
                 self.assertEqual(os.environ['SUBTITLE_MODEL_SMALL'], str(root / 'models' / 'small'))
 
+    def test_allowed_hosts_default_and_operator_override(self):
+        """기본은 이 PC 주소만 허용하고, 역방향 프록시용으로 운영자가 준 값은 덮어쓰지 않는다."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.dict(os.environ, {}, clear=True):
+                self.configure(root)
+                self.assertEqual(Settings().allowed_hosts, ('localhost', '127.0.0.1', '[::1]'))
+            with patch.dict(os.environ, {'SUBTITLE_ALLOWED_HOSTS': 'bangul.local,127.0.0.1'}, clear=True):
+                self.configure(root)
+                self.assertEqual(Settings().allowed_hosts, ('bangul.local', '127.0.0.1'))
+
     def test_explicit_operator_override_survives_launcher(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.dict(os.environ, {'SUBTITLE_CPU_THREADS': '6'}, clear=True):

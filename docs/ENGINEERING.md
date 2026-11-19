@@ -135,6 +135,18 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
 - 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. 폐쇄망 Rocky는 인터넷이 되는 PC(Windows도 됨)에서 `python prepare_ffmpeg.py --platform linux`로 받은 `tools/ffmpeg`를 반입한다. `start_linux.sh`는 없으면 받기를 시도하고, `PIP_NO_INDEX`가 있으면(폐쇄망 설치) 시도하지 않는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(함께 받은 글꼴 또는 시스템 글꼴)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
+역방향 프록시(nginx) 뒤에 두기(내부망 공개 준비, 2026-11-19 리허설):
+- 구성: `외부 → nginx(HTTPS) → 앱(127.0.0.1:포트)`. 앱은 계속 127.0.0.1에만 열고, 외부에는 nginx 포트만 연다. 앱 코드는 바꾸지 않는다.
+- 앱 쪽: `SUBTITLE_ALLOWED_HOSTS`에 접속 주소를 더해 띄운다(예: `localhost,127.0.0.1,[::1],10.10.10.161`). Windows 실행기는 운영자가 준 값을 덮어쓰지 않는다(`run_windows.configure_environment`, 주지 않으면 이 PC 주소만).
+- nginx에서 꼭 넣을 것(이유):
+  - `proxy_set_header Host $http_host` — 포트까지 넘긴다. 같은 출처 검사가 Origin의 `host:port`와 Host를 비교하므로 `$host`(포트 없음)를 쓰면 기본 포트가 아닐 때 쓰기 요청이 403이다.
+  - `proxy_set_header X-Forwarded-For $remote_addr`, `X-Forwarded-Proto $scheme` — uvicorn이 127.0.0.1에서 온 이 헤더를 믿어 접속자 IP·https를 복원한다. 빠뜨리면 모든 요청이 loopback으로 보여 외부에서 '서버 종료'가 열린다. 사용자가 보낸 값을 덧붙이지 않도록 `$proxy_add_x_forwarded_for`가 아니라 `$remote_addr`를 쓴다.
+  - `location = /api/server/shutdown { return 403; }` — 앱의 loopback 검사와 이중으로 막는다.
+  - `client_max_body_size`를 `SUBTITLE_UPLOAD_MAX_MB`(기본 8192MB)에 맞추고 `proxy_request_buffering off`. nginx 기본 1MB면 영상 업로드가 모두 413이다.
+  - `/api/batches/{id}/events`(SSE)는 `proxy_buffering off`. 긴 다운로드·렌더를 위해 `proxy_read_timeout`을 넉넉히(리허설 1시간).
+  - 로그인을 만들기 전까지 `auth_basic`으로 임시 잠금. 사용자 구분은 없다(로그인·소유자 검사 설계는 [MULTI_USER_READINESS](MULTI_USER_READINESS.md) 2.1).
+- 리허설 파일(저장소 밖, 이 PC 전용): `C:\bangul-nginx\nginx-1.30.7\conf\bangul.conf`, 자체 서명 인증서(30일), 임시 비밀번호 `C:\bangul-nginx\basic-auth.txt`. 결과는 8.2.
+
 ### 3.2 서버 종료
 - 헤더의 `서버 종료` 버튼은 `POST /api/server/shutdown`을 호출한다.
   - 토큰과 same-origin 검사에 더해 loopback 클라이언트인지 확인한다.
@@ -667,6 +679,11 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-11-19, 이 PC에서 nginx 앞단 리허설, 3.1):** 임대 GPU 서버는 반납했고 작업은 개발 PC(CPU)로 돌아왔다. 내부망 공개 전 구성을 확인하려고 nginx 1.30.7 Windows판(nginx.org, 공식 키 서명 확인)을 저장소 밖 `C:\bangul-nginx`에 두고 `nginx(8443 HTTPS, auth_basic) → 실제 실행기 run_windows.py로 띄운 앱(127.0.0.1:8000)`으로 시험했다.
+  - 코드 변경: Windows 실행기가 `SUBTITLE_ALLOWED_HOSTS`를 항상 이 PC 주소로 덮어써 프록시 뒤에서는 모든 요청이 400이었다. 모델 경로처럼 운영자 값을 남기도록(`setdefault`) 바꾸고 `tests/test_cpu_configuration.py`에 기본값·운영자 값 테스트를 더했다.
+  - 통과(`https://127.0.0.1:8443` 경유): 비밀번호 없음·틀림 401, http 8080 → https 301, 화면 200·정적 JS `text/javascript`, `/api/config` 토큰, 다른 사이트 Origin 403, 토큰 없는 쓰기 403, 정상 쓰기는 앱까지 닿음(없는 묶음 404), `/api/server/shutdown` nginx 403, 위조 Host 400, 앱 보안 헤더(CSP·nosniff·no-referrer·no-store) 유지, SSE가 약 1초 간격으로 바로 도착, 원본 영상 Range 206, 30MB 업로드 본문이 앱까지 도달(확장자 거부, 묶음 생성 없음). 앱에 직접 `X-Forwarded-For: 10.10.10.161`로 종료를 보내면 앱이 403(nginx 차단이 뚫려도 막힌다).
+  - 검사: Python unittest 844건 통과(건너뜀 2), ruff 통과(바꾼 두 파일).
+  - 미실행: 다른 기기에서 LAN 주소(`10.10.10.161:8443`) 접속 — Windows 방화벽이 nginx 수신을 막아 연결 시간 초과(방화벽 허용은 사용자가 한다). 실제 영상 업로드·처리 전체, 큰 파일(GB) 업로드·ZIP 다운로드, 브라우저 화면 조작, Rocky Linux nginx.
 - **관측 (2026-11-17, GPU 서버 터널에서 영상 3개 동시 업로드가 끊김):** 사용자가 공개 터널 화면에서 영상 3개를 한 번에 올리자 '전송 연결이 끊겼습니다'가 떴다. 화면은 고른 영상을 모두 한 multipart 요청(`POST /api/uploads`)에 담아 보낸다(앱 한도: 파일당 2GB, 요청당 8GB).
   - 원인: cloudflared quick tunnel(trycloudflare) 앞단의 요청 본문 한도. 서버에서 같은 터널로 크기별 요청을 보냈다: 90·120·450MB는 앱까지 닿았고(토큰 없는 요청이라 앱의 403), 520·700MB는 약 0.85MB를 보낸 뒤 Cloudflare가 413 `Payload Too Large`로 끊었다. 한도는 약 500MB다. 앞서 터널로 성공한 업로드는 384MB(2개)·224MB(1개)였다. 강의 영상 3개(각 약 200MB)는 한도를 넘는다. 앱·GPU와는 상관없다.
   - 조치(사용자 선택, 코드 변경 없음): 터널 대신 vast 공개 포트로 앱을 직접 연다. 앱을 `0.0.0.0:10100`(vast 외부 포트 55253)에 띄우고 `SUBTITLE_ALLOWED_HOSTS`에 서버 공인 IP를 더했다. 주소는 `http://<공인 IP>:55253`이며 HTTPS가 아니다. 외부 접속은 앱에 실제 공인 IP로 보여 '서버 종료'는 계속 막히고, 앱에 로그인이 없어 주소를 아는 누구나 쓸 수 있다. 같은 서버의 Jupyter는 토큰 없이 403이다. 인스턴스를 다시 켜면 외부 포트가 바뀔 수 있고, 앱이 `/dev/shm`(메모리)에 있어 앱·DB·작업 파일이 사라진다.
