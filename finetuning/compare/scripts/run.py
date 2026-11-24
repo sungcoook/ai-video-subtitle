@@ -27,6 +27,7 @@ from backend.app.analysis_model import LlamaTextModel  # noqa: E402
 from backend.app.analysis_model_spec import DEFAULT_SPEC  # noqa: E402
 from backend.app.analysis_schema import validate_source  # noqa: E402
 from backend.app.config import Settings  # noqa: E402
+from backend.app.errors import DomainError  # noqa: E402
 from backend.app.summary_context import prepare_chapters  # noqa: E402
 
 TEXT_DIR = APP / 'models/text-analysis'
@@ -214,10 +215,14 @@ class Runner:
                 snap = self.snapshots[clip]
                 before = dict(model.metrics)
                 began = time.perf_counter()
-                if technique == 'twostage':
-                    result = twostage(snap['source'], model, snap['chapters'], self.choice_prompt)
-                else:
-                    result = qg.generate(snap['source'], model, lambda: None, chapters=snap['chapters'])
+                try:
+                    if technique == 'twostage':
+                        result = twostage(snap['source'], model, snap['chapters'], self.choice_prompt)
+                    else:
+                        result = qg.generate(snap['source'], model, lambda: None, chapters=snap['chapters'])
+                except DomainError as exc:   # 모든 목차 실패(QUESTION_ALL_FAILED): 빈 목차로 남겨 보고서가 '빈 목차'로 센다
+                    print('all failed', name, technique, clip, exc, flush=True)
+                    result = dict(chapters=[dict(chapter_id='all', question_answer=[])], diagnostics=dict(error=str(exc)))
                 target = self.path(name, technique, clip, seed_offset)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(json.dumps(dict(result=result, seconds=time.perf_counter() - began, metrics_before=before,
