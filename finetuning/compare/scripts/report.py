@@ -75,6 +75,8 @@ def bootstrap(by_clip, base_by_clip, names, rounds=10000):
         base = blind_mean([row for clip in pick for row in base_by_clip[clip]], names)
         if mine is not None and base is not None:
             diffs.append(mine - base)
+    if not diffs:   # 판정이 아직 없는 설정
+        return None
     diffs.sort()
     return diffs[int(.025 * len(diffs))], diffs[int(.975 * len(diffs)) - 1]
 
