@@ -9,3 +9,15 @@ experiments/*/checkpoints/
 # 실측 결과(사용자 강의 자막·생성 문항 원문)
 realtest/*/*.json
 realtest/*/compare.md
+
+# 모델 비교 실험(compare/): 영상·자막·생성 문항 원문·가중치·작업 폴더
+compare/videos/
+compare/clips/
+compare/snapshots/
+compare/out/
+compare/out-rehearsal/
+compare/samples/
+compare/models/
+compare/tools/
+compare/app-workspace/
+compare/*.log
