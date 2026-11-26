@@ -15,6 +15,7 @@ upload_guard.py - 업로드 요청 본문이 디스크에 쌓이기 전에 크�
 
 의존: starlette(MultiPartException, JSONResponse), shutil.disk_usage
 """
+import asyncio
 import shutil
 import tempfile
 import threading
@@ -29,6 +30,10 @@ BUSY_MESSAGE = '다른 영상 업로드를 처리 중입니다. 완료 후 다�
 TOO_LARGE_MESSAGE = '요청 전체 업로드 용량 제한을 초과했습니다. 파일을 나누어 등록해주세요.'
 NO_SPACE_MESSAGE = '업로드 저장공간이 부족합니다. 임시 폴더와 작업 폴더의 여유 공간을 확인해주세요.'
 SPACE_UNKNOWN_MESSAGE = '업로드 저장공간을 확인할 수 없습니다. 경로·권한을 확인해주세요.'
+STALLED_MESSAGE = '업로드가 멈춰 중단했습니다. 다시 등록해주세요.'
+
+# 본문 조각이 이 시간(초) 동안 오지 않으면 끊긴 업로드로 보고 잠금을 푼다.
+UPLOAD_IDLE_SECONDS = 120
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +113,12 @@ class UploadGuard:
             # ── 2. 본문 조각마다: 누적 크기와 여유 공간 ──
             async def bounded_receive():
                 nonlocal received, fault
-                message = await receive()
+                try:
+                    # 브라우저가 FIN 없이 사라지면(모바일 망 전환 등) receive 가 영원히 기다려 잠금이 안 풀린다.
+                    message = await asyncio.wait_for(receive(), UPLOAD_IDLE_SECONDS)
+                except asyncio.TimeoutError:
+                    fault = UploadLimit(STALLED_MESSAGE, 408)
+                    raise MultiPartException(str(fault)) from None
                 if message['type'] == 'http.request':
                     size = len(message.get('body', b''))
                     received += size

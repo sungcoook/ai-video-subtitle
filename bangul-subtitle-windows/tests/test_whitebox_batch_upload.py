@@ -475,6 +475,21 @@ class UploadGuardTests(TempRootCase):
         self.assertEqual(self.status(starts), [200])
         self.assertFalse(guard.lock.locked())
 
+    def test_stalled_upload_times_out_and_releases_lock(self):
+        guard = UploadGuard(self.reading_app, self.settings)
+        sent = []
+
+        async def receive():   # 브라우저가 사라진 연결: 조각이 영영 오지 않는다
+            await asyncio.sleep(3600)
+
+        async def send(message):
+            sent.append(message)
+        scope = {'type': 'http', 'method': 'POST', 'path': '/api/uploads', 'headers': []}
+        with patch('backend.app.upload_guard.UPLOAD_IDLE_SECONDS', 0.01):
+            asyncio.run(guard(scope, receive, send))
+        self.assertEqual([m['status'] for m in sent if m['type'] == 'http.response.start'], [408])
+        self.assertFalse(guard.lock.locked())
+
     def test_content_length_conditions(self):
         for value, code in ((b'abc', 400), (b'-1', 400), (b'11', 413), (b'10', 200), (b'0', 200)):
             guard, starts, _ = self.run_guard(self.reading_app, headers=[(b'content-length', value)])
