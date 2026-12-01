@@ -51,12 +51,13 @@ from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, is_link, safe_directory
 from .history import History, ensure_batch_visible, validate_batch_ids
 from .json_text import canonical_json
 from .media_probe import MIME_BY_SUFFIX
+from .subtitle_import import SUBTITLE_SUFFIXES
 from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted
 from .states import BUSY_JOB_STATES, BUSY_RENDER_STATES
 from .store_schema import table_names
 from .upload_storage import validate_upload_name
 
-VIDEO_SUFFIXES = tuple(MIME_BY_SUFFIX)          # 업로드 영상으로 인정하는 확장자
+VIDEO_SUFFIXES = (*MIME_BY_SUFFIX, *sorted(SUBTITLE_SUFFIXES))   # 업로드 영상·자막으로 인정하는 확장자
 DB_TABLES_BY_JOB = ('inference_checkpoints', 'revisions', 'segments', 'renders', 'recognition_originals',
                     'job_stage_times')
 PLAN_WARNING = '현재 작업의 영상·부분/완료 자막·수정본·MP4·ZIP·체크포인트·작업 기록이 영구 삭제됩니다. 다른 작업·모델·공용 사전·백업·PC 원본은 대상이 아닙니다. 복구할 수 없습니다.'

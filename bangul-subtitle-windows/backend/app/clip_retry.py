@@ -26,6 +26,7 @@ import time
 import uuid
 
 from .errors import DomainError, JobStopped
+from .subtitle_import import SUBTITLE_MEDIA_MESSAGE
 from .worker import Worker
 
 CONTEXT_SECONDS = 15          # 앞뒤로 붙이는 문맥 길이(초)
@@ -109,6 +110,8 @@ class ClipRetries:
         """요청한 자막 구간을 지금 저장본에서 다시 찾는다. 저장본이 바뀌었으면 409."""
         result = self.store.result(job_id)
         job = result['job']
+        if job.get('subtitle_source'):
+            raise DomainError(SUBTITLE_MEDIA_MESSAGE, 409)
         if job['state'] != 'completed' or job['revision'] != revision:
             raise DomainError('저장된 자막이 변경됐습니다. 새로고침하고 다시 선택해주세요.', 409)
         row = next((segment for segment in result['segments'] if segment['id'] == segment_id), None)

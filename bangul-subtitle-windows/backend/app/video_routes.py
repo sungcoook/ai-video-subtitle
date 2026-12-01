@@ -33,6 +33,7 @@ from .download_names import attachment_header
 from .errors import DomainError
 from .history import ensure_job_visible
 from .media_probe import MIME_BY_SUFFIX as VIDEO_MIME_TYPES
+from .subtitle_import import SUBTITLE_MEDIA_MESSAGE, is_subtitle_source
 from .segment_edits import DRAFT_ID
 from .subtitle_exports import export_text, preview_labels
 
@@ -56,12 +57,14 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
     @app.get('/api/videos/{job_id}/waveform')
     async def video_waveform(job_id: str, request: Request):
         job = app.state.store.job(job_id)
+        _require_media(job)
         return await app.state.waveforms.response(job, request)
 
     @app.api_route('/api/videos/{job_id}/source', methods=['GET', 'HEAD'])
     def video_source(job_id: str):
         """원본 영상 파일을 재생용으로 보낸다. 링크·특수 파일은 regular_media_file 이 막는다."""
         job = app.state.store.job(job_id)
+        _require_media(job)
         from .file_safety import regular_media_file
         path = regular_media_file(job['path'])
         if not path.is_file():
@@ -239,3 +242,9 @@ def _subtitle_mime(format, encoding):
 def _public_render(render):
     """렌더 행에서 서버 내부 파일 경로(path)를 뺀 화면용 사전."""
     return {key: value for key, value in render.items() if key != 'path'}
+
+
+def _require_media(job):
+    """자막 파일로 만든 작업은 재생·파형에 쓸 영상·음성이 없어 409 로 거절한다."""
+    if is_subtitle_source(job['name']):
+        raise DomainError(SUBTITLE_MEDIA_MESSAGE, 409)

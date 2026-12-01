@@ -41,6 +41,7 @@ from .errors import DomainError, JobStopped
 from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, atomic_write_bytes, is_link
 from .history import ensure_batch_visible, ensure_job_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
+from .subtitle_import import SUBTITLE_RENDER_MESSAGE, is_subtitle_source
 from .segment_edits import current_segments, normalize_changes, normalize_structure
 from .segmentation import segment_subtitles, validate_mode
 from .states import (ACTIVE_BATCH_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES, DERIVED_TABLES, PAUSED_BATCH_STATES,
@@ -367,6 +368,8 @@ class Store:
         public = {key: value for key, value in job.items() if key not in ('path', 'digest')}
         if 'name' in job:
             public['audio_only'] = is_audio_only(job['name'])
+            # 자막 파일로 만든 작업(영상·음성 없음). 화면이 플레이어·파형·음성 단계를 숨긴다.
+            public['subtitle_source'] = is_subtitle_source(job['name'])
         return self._with_model_metadata(public)
 
     def job(self, job_id):
@@ -377,8 +380,9 @@ class Store:
     def waveform_jobs(self):
         """파형을 미리 만들 영상 목록. 최근에 끝난 영상부터 준다(Waveforms.start_backfill)."""
         with self.connection() as db:
-            rows = db.execute('SELECT id, path, digest, duration FROM jobs ORDER BY finished DESC').fetchall()
-        return [dict(row) for row in rows]
+            rows = db.execute('SELECT id, name, path, digest, duration FROM jobs ORDER BY finished DESC').fetchall()
+        # 자막 파일 작업은 오디오가 없어 파형을 만들지 않는다.
+        return [dict(row) for row in rows if not is_subtitle_source(row['name'])]
 
     def segments(self, job_id):
         """지금 저장본의 자막 줄 목록(segment_edits.current_segments)."""
@@ -714,9 +718,14 @@ class Store:
         # ── 1. 자막 분할 (트랜잭션 밖: 오래 걸릴 수 있다) ──
         mode = 'time' if job['interval_seconds'] is not None else job.get('segmentation_mode', 'auto')
         audit = {}
-        canonical, timing, note = prepare_generated_segments(
-            segments, job['interval_seconds'], mode, duration=job['duration'],
-            report=audit, segmenter=segment_subtitles)
+        if is_subtitle_source(job['name']):
+            # 업로드한 자막 파일은 사람이 나눈 줄이라 다시 나누지 않는다(분할 판단 기록도 없다).
+            mode = 'imported'
+            canonical, timing, note = segments, 'imported', None
+        else:
+            canonical, timing, note = prepare_generated_segments(
+                segments, job['interval_seconds'], mode, duration=job['duration'],
+                report=audit, segmenter=segment_subtitles)
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             # ── 2. 잠금을 잡은 뒤 상태·기존 결과 재확인 ──
@@ -913,6 +922,8 @@ class Store:
                 raise DomainError('최신 저장본을 불러온 뒤 렌더링해주세요.', 409)
             if is_audio_only(job['name']):
                 raise DomainError(AUDIO_RENDER_MESSAGE, 409)
+            if is_subtitle_source(job['name']):
+                raise DomainError(SUBTITLE_RENDER_MESSAGE, 409)
             if _is_resetting(db, job['batch_id']):
                 raise DomainError('작업 초기화 중에는 렌더링할 수 없습니다.', 409)
             existing = db.execute(f'SELECT * FROM renders WHERE job_id=? AND revision=? '

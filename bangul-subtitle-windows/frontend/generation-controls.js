@@ -63,6 +63,20 @@ function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1))
   if (changed && (!state.batch || state.batch.state === 'draft')) renderProgress();
 }
 
+/**
+ * 묶음의 영상이 모두 자막 파일(job.subtitle_source)인가. 이때는 음성 인식을 하지 않으므로
+ * 모델·분할 방식이 필요 없고, 생성 범위는 목차 구성(2단계)부터 고른다.
+ */
+function subtitleOnlyBatch() {
+  const jobs = state.batch?.jobs || [];
+  return jobs.length > 0 && jobs.every(job => job.subtitle_source);
+}
+
+/** 슬라이더로 고를 수 있는 가장 낮은 단계. 자막 파일만 있는 작업은 '자막 생성'을 고를 수 없다. */
+function minimumOutputLevel() {
+  return subtitleOnlyBatch() ? 2 : 1;
+}
+
 /** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. */
 function outputStage() {
   return OUTPUT_STAGES[Number($('output-stage').dataset.value) - 1];
@@ -132,7 +146,7 @@ async function commitOutputStage() {
     const edge = box.height / 2;
     return Math.min(1, Math.max(0, (clientX - box.left - edge) / (box.width - edge * 2)));
   }
-  const nearest = ratio => Math.round(ratio * (last - 1)) + 1;
+  const nearest = ratio => Math.max(minimumOutputLevel(), Math.round(ratio * (last - 1)) + 1);
 
   slider.addEventListener('pointerdown', event => {
     if (locked() || event.button !== 0) return;
@@ -170,7 +184,7 @@ async function commitOutputStage() {
     const target = {ArrowLeft: level - 1, ArrowDown: level - 1, ArrowRight: level + 1, ArrowUp: level + 1, Home: 1, End: last}[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    setOutputStage(Math.min(last, Math.max(1, target)));
+    setOutputStage(Math.min(last, Math.max(minimumOutputLevel(), target)));
     commitOutputStage();
   });
 })();
@@ -278,6 +292,7 @@ function startReason(workerError, flags, interval) {
   if (active) return state.batch?.waiting_turn ? '앞 작업이 끝나면 자동으로 시작합니다.' : '처리 중입니다. 새 작업을 만들어 시작하면 이 작업 뒤에 이어서 처리합니다.';
   // 이미 시작한 작업은 안내 문구 없이 둔다(사용자 지시로 '새 작업을 만들어주세요' 안내 삭제).
   if (!draft) return '';
+  if (subtitleOnlyBatch()) return `${state.batch.jobs.length}개 · 자막 파일 · 음성 인식 없이 목차 구성부터 처리합니다.`;
   if (!selectedModel) return '모델을 선택해주세요.';
   if (!available) return `${selectedModel.label} 모델의 로컬 파일이 없습니다. download_models.bat으로 준비해주세요.`;
   if (Number.isNaN(interval)) return '자막 구간 단위를 1~60초로 입력해주세요.';
@@ -302,8 +317,12 @@ function updateControls() {
   $('new-batch').disabled = state.busy;
   window.HistoryUI?.update();
   updateQueueControls();
-  updateModelControls(draft);
-  $('interval-select').disabled = !draft || state.busy;
+  // 자막 파일만 있는 작업은 음성 인식을 하지 않으므로 모델·분할 방식을 끄고, 모델 파일이 없어도 시작한다.
+  const subtitleOnly = subtitleOnlyBatch();
+  updateModelControls(draft && !subtitleOnly);
+  $('interval-select').disabled = !draft || state.busy || subtitleOnly;
+  $('interval-select').title = subtitleOnly ? '자막 파일은 음성 인식을 하지 않습니다.' : '';
+  if (draft && Number($('output-stage').dataset.value) < minimumOutputLevel()) setOutputStage(minimumOutputLevel());
   // 생성 범위는 시작 전과 일시중지 중에만 바꾼다. 처리 중·일시중지 요청 중·완료 묶음은 잠근다.
   const paused = state.batch?.state === 'stopped';
   const stageLocked = !(draft || paused) || state.busy;
@@ -317,7 +336,7 @@ function updateControls() {
   const worker = state.batch?.worker || state.config?.worker;
   let workerError = state.batch?.storage_error;
   if (!workerError) workerError = worker && !worker.accepting ? (worker.error || '작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.') : null;
-  $('start').disabled = Boolean(workerError) || state.busy || !draft || !state.batch?.jobs.length || !available || Number.isNaN(interval);
+  $('start').disabled = Boolean(workerError) || state.busy || !draft || !state.batch?.jobs.length || !(available || subtitleOnly) || Number.isNaN(interval);
   $('start-reason').textContent = startReason(workerError, flags, interval);
   updateGenerationControls(workerError);
 
@@ -337,11 +356,13 @@ function updateControls() {
 
   // ── 다운로드 ──
   $('download-toggle').disabled = !ready || blocked;
-  // 음성 파일은 화면이 없어 MP4를 만들지 않는다(서버 store.create_render 도 409로 막는다).
+  // 음성 파일·자막 파일은 화면이 없어 MP4를 만들지 않는다(서버 store.create_render 도 409로 막는다).
   const audioOnly = Boolean(state.batch?.jobs[index]?.audio_only);
-  $('download-mp4').disabled = !state.config?.ffmpeg.available || audioOnly || state.render?.pending || state.editing;
+  const subtitleSource = Boolean(state.batch?.jobs[index]?.subtitle_source);
+  $('download-mp4').disabled = !state.config?.ffmpeg.available || audioOnly || subtitleSource || state.render?.pending || state.editing;
   if (state.config) {
-    $('ffmpeg-help').textContent = audioOnly ? '음성 파일은 화면이 없어 자막 입힌 MP4를 만들 수 없습니다.'
+    $('ffmpeg-help').textContent = subtitleSource ? '자막 파일은 영상이 없어 자막 입힌 MP4를 만들 수 없습니다.'
+      : audioOnly ? '음성 파일은 화면이 없어 자막 입힌 MP4를 만들 수 없습니다.'
       : state.config.ffmpeg.available ? '마지막 저장본을 영상에 삽입합니다.' : state.config.ffmpeg.reason;
   }
   $('download-version').textContent = dirty() ? '미저장 변경은 제외 · 마지막 저장본 다운로드' : '모든 형식은 마지막 저장본 기준';

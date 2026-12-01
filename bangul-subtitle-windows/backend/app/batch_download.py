@@ -41,6 +41,7 @@ from .errors import DomainError
 from .file_safety import MIB, UUID_HEX_NAME
 from .history import ensure_batch_visible
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
+from .subtitle_import import SUBTITLE_RENDER_MESSAGE, is_subtitle_source
 from .states import RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES
 from .subtitle_exports import EXPORT_FORMATS, export_text
 
@@ -155,6 +156,9 @@ class BatchDownloads:
                 continue
             if fmt == 'mp4' and is_audio_only(job['name']):
                 excluded.append(_excluded(job, AUDIO_RENDER_MESSAGE))
+                continue
+            if fmt == 'mp4' and is_subtitle_source(job['name']):
+                excluded.append(_excluded(job, SUBTITLE_RENDER_MESSAGE))
                 continue
             if fmt == 'analysis':
                 reason = self._attach_analysis(db, job)

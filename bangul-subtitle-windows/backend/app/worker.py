@@ -53,6 +53,7 @@ from . import compute_device, stage_times
 from .errors import DomainError, JobStopped
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
+from .subtitle_import import is_subtitle_source, parse_subtitle
 from .states import DERIVED_PENDING_STATES, DERIVED_TABLES
 from .store_schema import table_names
 
@@ -635,8 +636,12 @@ class Worker:
                 if not self._batch_running(batch_id):
                     break
                 if public['state'] == 'queued' and self.store.claim_job(public['id']):
-                    self.release_text_models()
-                    self._process_job(self.store.job(public['id']))
+                    if is_subtitle_source(public['name']):
+                        # 자막 파일 작업은 음성 인식 없이 자막을 저장하고 곧바로 목차 단계로 간다.
+                        self._import_subtitles(self.store.job(public['id']))
+                    else:
+                        self.release_text_models()
+                        self._process_job(self.store.job(public['id']))
                 if self.store.job(public['id'])['state'] == 'completed':
                     if not self._finish_video(public['id'], batch_id):
                         self.release_text_models()
@@ -795,6 +800,30 @@ class Worker:
         if stopped or self.store.job(job['id'])['state'] == 'stop_requested':
             self.store.acknowledge_stop(job['id'])
             self.set_phase(job['id'], 'stopped')
+
+    def _import_subtitles(self, job):
+        """claim 한 자막 파일 작업의 자막을 읽어 저장한다(음성 인식·모델·체크포인트 없음).
+
+        호출: batch (단일 Worker 스레드)
+        출력: store.complete(job_id, cues) → 검토 화면 자막과 생성 범위에 맞는 목차·요약·문제 요청.
+              실패하면 store.fail_job 에 화면용 문구, 일시중지 요청이면 stopped.
+        주의: set_phase('saving' 등)를 부르지 않는다. 그 단계는 stage_times 의 '자막 생성' 시간을 여는데,
+              이 작업의 처리 현황에는 그 단계가 없다. 그래서 단계 시간도 닫을 것이 없다.
+        """
+        stopped = False
+        try:
+            if self.store.job(job['id'])['state'] == 'stop_requested':
+                raise JobStopped()
+            cues, _ = parse_subtitle(job['path'])
+            self.store.complete(job['id'], cues)
+        except JobStopped:
+            stopped = True
+        except Exception as exc:
+            logging.error('Subtitle import failed (%s)', describe(exc))
+            message = str(exc) if isinstance(exc, DomainError) else '자막 파일을 읽지 못했습니다. 파일을 확인하고 재시도해주세요.'
+            self.store.fail_job(job['id'], message)
+        if stopped or self.store.job(job['id'])['state'] == 'stop_requested':
+            self.store.acknowledge_stop(job['id'])
 
     def _collect_iterator_segments(self, job, generator, info, checkpoint, segments):
         """주입된 테스트 모델의 segment generator 를 끝까지 읽어 segments 에 원본 자막을 담는다.

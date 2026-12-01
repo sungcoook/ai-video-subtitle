@@ -306,7 +306,9 @@ window.SegmentEditor = (() => {
     const line = node('label', 'edit-field', label), input = node('input');
     input.value = stamp(value);
     input.setAttribute('aria-label', label);
-    line.append(input, button('현재 영상 시각 사용', 'time', () => {
+    line.append(input);
+    // 자막 파일 작업은 재생할 영상이 없어 '현재 영상 시각 사용'을 두지 않는다.
+    if (!state.result?.job?.subtitle_source) line.append(button('현재 영상 시각 사용', 'time', () => {
       const player = $('review-video');
       if (player.readyState < 1 || !Number.isFinite(player.currentTime)) throw Error('영상을 먼저 불러와주세요.');
       input.value = stamp(player.currentTime);
@@ -413,7 +415,8 @@ window.SegmentEditor = (() => {
     menu.append(summary);
     const list = rows();
     menu.append(button('이전과 병합', 'merge', () => merge(segment.id, -1)), button('다음과 병합', 'merge', () => merge(segment.id, 1)), button('자막 분할', 'split', () => split(segment.id)), button('시간 수정', 'time', () => timeEdit(segment.id)), button('앞에 추가', 'add', () => add(index ? list[index - 1].end : 0, segment.start)), button('뒤에 추가', 'add', () => add(segment.end, list[index + 1]?.start ?? state.result.job.duration)));
-    if (state.config?.capabilities?.clip_retry === 1) menu.append(button('구간 다시 인식', 'time', () => retryClip(segment.id)));
+    // 구간 다시 인식은 음성이 필요하다. 자막 파일 작업에는 두지 않는다(서버도 409).
+    if (state.config?.capabilities?.clip_retry === 1 && !state.result.job.subtitle_source) menu.append(button('구간 다시 인식', 'time', () => retryClip(segment.id)));
     const warning = node('p', 'segment-warning');
     warning.hidden = true;
     const suggested = node('div', 'segment-suggested');

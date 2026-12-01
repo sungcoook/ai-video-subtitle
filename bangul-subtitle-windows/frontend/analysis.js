@@ -462,6 +462,8 @@ window.AnalysisUI = (() => {
       }
     };
     scrollToCue();
+    // 자막 파일 작업은 재생할 영상이 없어 자막 목록만 옮긴다.
+    if (state.result?.job?.subtitle_source) return;
     if (video.readyState < 1 && !video.error) {
       pending = { ms, id, chapterId };
       $('analysis-status').textContent = '영상을 불러온 뒤 선택한 목차로 이동합니다.';

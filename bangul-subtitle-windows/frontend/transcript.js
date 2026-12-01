@@ -378,7 +378,8 @@ function showCompare() {
   const job = state.result.job;
   // 자동 분할이고 재구성(reflow)도 안 했으면 원본이 곧 인식 결과다. 아니면 분할 방식으로 재구성한 원본과 비교한다.
   const plainOriginal = job.interval_seconds == null && job.segmentation_mode !== 'adaptive' && !job.segmentation_timing?.includes('reflow');
-  $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${intervalLabel(job.interval_seconds,job.segmentation_mode)}로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
+  if (job.subtitle_source) $('diff-basis').textContent = '업로드한 자막 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시';
+  else $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${intervalLabel(job.interval_seconds,job.segmentation_mode)}로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
   for (const segment of state.result.segments) {
     const changed = segment.original_text !== segment.saved_text;
     const row = node('div', `diff-row${changed?' changed':''}`);
@@ -413,6 +414,8 @@ function showRecognition() {
     body.append(row);
   }
   if (!original.length) body.append(node('p', 'diff-empty', '원본 인식 구간이 없습니다.'));
+  // 자막 파일 작업의 원본은 음성 인식 결과가 아니라 업로드한 자막이다.
+  $('recognition-dialog').querySelector('h2').textContent = state.result?.job?.subtitle_source ? '업로드한 자막 원본' : 'AI 인식 원본 인식 결과';
   $('recognition-dialog').showModal();
 }
 

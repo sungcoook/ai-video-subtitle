@@ -27,6 +27,7 @@ from backend.app.main import create_app
 from backend.app.media_probe import (AUDIO_RENDER_MESSAGE, CONTAINERS_BY_SUFFIX, DEMUXER_BY_SUFFIX, NO_AUDIO_MESSAGE,
                                      probe)
 from backend.app.reset_jobs import VIDEO_SUFFIXES
+from backend.app.subtitle_import import SUBTITLE_SUFFIXES
 from backend.app.upload_routes import EXTENSIONS
 from backend.app.video_routes import VIDEO_MIME_TYPES
 from backend.app.worker import Worker
@@ -175,9 +176,12 @@ class MediaProbeTests(unittest.TestCase):
         """등록·형식 확인·재생 MIME·초기화 소유 확인·파일 선택 창의 확장자 목록이 서로 같다."""
         html = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
         accept = set(re.search(r'id="files-input" type="file" accept="([^"]+)"', html).group(1).split(','))
-        for other in (set(DEMUXER_BY_SUFFIX), set(CONTAINERS_BY_SUFFIX), set(VIDEO_MIME_TYPES),
-                      set(VIDEO_SUFFIXES), accept):
+        # 미디어(재생·형식 확인) 목록은 서로 같고, 등록·초기화·파일 선택 창은 여기에 자막 확장자를 더한 것이다.
+        for other in (set(DEMUXER_BY_SUFFIX), set(CONTAINERS_BY_SUFFIX)):
+            self.assertEqual(other, set(VIDEO_MIME_TYPES))
+        for other in (set(VIDEO_SUFFIXES), accept):
             self.assertEqual(other, EXTENSIONS)
+        self.assertEqual(EXTENSIONS, set(VIDEO_MIME_TYPES) | SUBTITLE_SUFFIXES)
 
     def test_audio_only_retains_missing_video_error(self):
         result = self.upload([('audio.mp4', self.audio_only)])

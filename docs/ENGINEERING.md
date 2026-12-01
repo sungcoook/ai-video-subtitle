@@ -188,7 +188,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
-| 입력 | `media_probe.py`, `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
+| 입력 | `media_probe.py`, `subtitle_import.py`(자막 파일 읽기, 5.6), `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
 | 묶음·다운로드 | `batch_routes.py`, `batch_download*.py`, `batch_export_plan.py`, `download_names.py`, `history.py`, `reset_jobs.py`, `workflow_status.py` |
@@ -234,7 +234,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 ## 5. 처리 순서와 음성 인식
 
 ### 5.1 영상별 처리 순서 (구현)
-단일 Worker가 영상 하나를 끝까지 처리한 뒤 다음 영상을 시작한다.
+단일 Worker가 영상 하나를 끝까지 처리한 뒤 다음 영상을 시작한다. 자막 파일로 등록한 작업은 1을 건너뛰고 올린 자막을 그대로 저장한 뒤 2부터 한다(5.6).
 
 1. 음성 인식
 2. 목차 창 신호(Harrier)
@@ -334,7 +334,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 기본값은 논리 프로세서 전체(`os.cpu_count()`)이고, `SUBTITLE_CPU_THREADS`를 지정하면 그 값을 쓴다.
   - `/api/config`의 `worker.cpu`는 논리 수, 설정값, 로드된 모델에 실제로 적용된 값을 따로 보여 준다.
   - 전체 스레드 사용은 코어 제한을 없애 달라는 사용자 요청을 반영한 것이다. 가장 빠른 값이라는 실험 결론은 아니다. 근거: [CTranslate2 병렬 처리](https://opennmt.net/CTranslate2/parallel.html)
-- **등록 형식:** 영상 `.mp4`·`.mov`·`.mkv`·`.avi`·`.webm`·`.wmv`, 음성 `.mp3`·`.m4a`·`.wav`·`.flac`·`.ogg`. 확장자로 고른 demuxer로만 열고, 실제 컨테이너 이름이 확장자 계열과 다르면 거부한다(`media_probe.py`, WMV는 `asf`, M4A는 `mov` 계열).
+- **등록 형식:** 영상 `.mp4`·`.mov`·`.mkv`·`.avi`·`.webm`·`.wmv`, 음성 `.mp3`·`.m4a`·`.wav`·`.flac`·`.ogg`, 자막 `.srt`·`.smi`·`.vtt`(음성 인식을 건너뜀, 5.6). 확장자로 고른 demuxer로만 열고, 실제 컨테이너 이름이 확장자 계열과 다르면 거부한다(`media_probe.py`, WMV는 `asf`, M4A는 `mov` 계열).
   - WMV(2026-11-10, 사용자 지시): 번들 PyAV 18.1의 FFmpeg에 ASF 형식과 WMV1·2·3·VC-1·WMA 디코더가 있어 추가 설치 없이 길이 확인·음성 인식·파형·구간 다시 인식이 같은 경로로 돈다.
   - 음성 파일(2026-11-11, 사용자 지시, 형식은 사용자 선택): 음성 확장자(`media_probe.AUDIO_SUFFIXES`)는 영상 스트림 없이 오디오만 있으면 받는다. 길이는 첫 오디오 스트림의 마지막 패킷 끝 시각으로 잰다(디코딩 없이 패킷 머리만 읽음, 10분 MP3 약 40ms). 패킷 시각이 없으면 컨테이너 길이, 그다음 오디오 스트림 길이를 쓴다.
     - 근거: Xing 헤더 없는 VBR MP3는 파일 머리 길이가 첫 프레임 비트레이트로 계산한 추정이다. 실제 강의 음성 60초가 54.45초로 등록되어, 그 뒤 자막이 길이 검사(`subtitle_results.validate_generated_segments`)에 걸려 처리 실패했다(2026-11-11 관측). 패킷 끝으로 잰 뒤 60.03초로 등록되어 완료했다. 영상 확장자는 지금처럼 컨테이너 길이를 쓴다. 음성 인식·파형·구간 다시 인식·편집·자막 다운로드·목차·요약은 영상과 같은 경로다. 검토 화면은 같은 `<video>`로 재생하고 빈 화면에 '음성 파일 · 화면 없음'을 표시한다.
@@ -414,7 +414,26 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - GPU는 첫 번째 것(0번)만 쓴다. `nvidia-smi`가 없는 NVIDIA PC, AMD·Intel GPU는 CPU로 돈다.
   - Linux는 같은 코드가 돌지만 llama.cpp CUDA 실행기를 직접 빌드해야 하고 검증하지 않았다(3.1 Rocky Linux).
 
+### 5.6 자막 파일 등록 (구현, 2026-12-01, 사용자 지시)
+이미 자막이 있는 강의는 자막 파일만 올려 음성 인식 없이 목차 구성부터 처리한다.
+- **사용자 확정(2026-12-01):** 자막 파일 단독 업로드(영상과 짝짓지 않음). 형식은 SRT·SMI·VTT. 같은 폴더에 확장자만 다른 영상·음성이 있으면 자막 파일은 등록하지 않는다. 작업 길이는 마지막 자막 끝 + 10초다.
+- **판정:** 등록 이름의 확장자로 가른다(`subtitle_import.is_subtitle_source`, 음성 파일의 `audio_only`와 같은 방식, DB 칸 없음). 묶음·영상 응답에 `subtitle_source`를 싣는다. 확장자 목록은 `subtitle_import.SUBTITLE_SUFFIXES`이고 등록(`upload_routes.EXTENSIONS`)·초기화 소유 확인(`reset_jobs.VIDEO_SUFFIXES`)·파일 선택 창이 미디어 목록과 합쳐 쓴다. 재생 MIME(`media_probe.MIME_BY_SUFFIX`)에는 넣지 않는다(`test_supported_extension_lists_agree`).
+- **읽기(`subtitle_import.parse_subtitle`, 표준 라이브러리만):**
+  - 인코딩: BOM(UTF-8·UTF-16) → UTF-8 → CP949 순. 10MB 넘는 파일은 거부한다.
+  - SRT·VTT: 빈 줄로 나눈 블록의 `-->` 줄 시각(`,`·`.` 모두, `MM:SS.mmm`·cue 설정 허용)과 그 아래 줄. 번호 줄·cue 이름·`WEBVTT` 머리·`NOTE`·`STYLE`·`REGION` 블록은 건너뛴다.
+  - SMI: `<SYNC Start=ms>`마다 문구, 끝은 다음 SYNC 시작. `&nbsp;`만 있는 SYNC는 끝 표시다. 여러 언어 `Class`가 있으면 처음 나온 Class만 쓴다. 끝이 없는 마지막 자막은 3초(`SMI_LAST_CUE_SECONDS`, 경험적 값)다.
+  - 정리: 태그 제거·HTML 문자 풀기·여러 줄은 공백으로 잇기, 빈 자막·길이 0 이하·완전히 같은 자막 빼기, 시작순 정렬, 겹치면 앞 자막 끝을 뒤 자막 시작으로 자르고 그래서 길이가 0이 되면(같은 시각 시작) 앞 문구를 뒤 자막 앞에 붙인다. 결과는 저장 검사(`validate_generated_segments`)를 늘 통과한다. 1만 자 넘는 자막이나 자막이 하나도 없으면 그 파일만 거부한다.
+  - 길이: 마지막 자막 끝 + 10초(`SUBTITLE_TAIL_SECONDS`). 시간 편집의 상한이 작업 길이라, 마지막 자막 뒤 추가·끝 늘리기를 이 범위 안에서 할 수 있게 둔 여유다.
+- **등록(`POST /api/uploads`):** 자막 파일은 `probe` 대신 `parse_subtitle`로 검사하고 길이를 받는다. 이번 요청의 파일과 이 묶음에 이미 등록된 영상 중 같은 폴더·같은 이름(확장자 제외, 대소문자 무시)의 영상·음성이 있으면 '같은 폴더에 같은 이름의 영상·음성 파일이 있어 자막 파일은 등록하지 않았습니다.'로 제외한다. 같은 강의를 두 번 처리하고 다운로드 이름이 겹치는 것을 막는다.
+- **처리:** `Worker.batch`가 자막 작업이면 `_process_job` 대신 `_import_subtitles`로 파일을 다시 읽어 `Store.complete`에 넘긴다. 인식 모델·체크포인트·오디오 검사를 쓰지 않고, `set_phase`도 부르지 않아 '자막 생성' 단계 시간이 생기지 않는다. `Store.complete`는 자막 작업이면 다시 나누지 않고 그대로 저장한다(`segmentation_timing='imported'`, 분할 판단 기록 없음). 그 뒤 생성 범위에 맞는 목차·요약·문제 요청 등록, 일시중지·재시작·생성 범위 변경·초기화·영구 삭제는 영상과 같은 경로다. 인식 원본(`recognition_originals`)에는 올린 자막이 `words: []`로 들어가고, 목차 분석은 어절을 자막 시간에 고르게 나눠 쓴다(`analysis_anchor.words_from_cues`).
+- **시작·재시작·재시도:** 묶음의 영상이 모두 자막이면 인식 모델 파일이 없어도 시작한다. 재시작은 자막 작업의 모델·체크포인트를 검사하지 않고, 실패한 자막 작업의 재시도는 모델 없이 다시 읽는다.
+- **막는 것:** 원본 재생(`/source`)·파형(`/waveform`)·구간 다시 인식은 409, 자막 입힌 MP4는 409(일괄 MP4는 '자막 파일은 영상이 없어…'로 제외), 파형 미리 만들기 대상에서 뺀다.
+- **화면:** 6장 '자막 파일 작업'.
+- **한계:** 영상과 짝지어 재생·파형을 함께 쓰지 못한다. 단어 시각이 없어 '자막 자동 정리'는 짧은 자막 합치기만 하고 8초·48자 넘는 자막은 나누지 못한다(쪼갤 수 없는 원본으로 다룸, `subtitle_reflow`). 그런 줄은 직접 나눈다. ASS·SSA 등 다른 형식은 받지 않는다. 스타일·위치·화자 표시는 버린다. 자막 작업에도 시작할 때 고른 모델 이름이 기록되지만 쓰이지 않는다.
+
 ## 6. 검토 화면 (구현)
+
+- **자막 파일 작업(2026-12-01, 5.6):** 고른 영상이 `subtitle_source`면 플레이어·파형 칸(`#review-player`)을 숨기고 `영상 펼치기`를 끈다(원본을 요청하지 않음). 자막 행의 시각 버튼은 꺼진 채 시각만 보이고, 목차를 누르면 자막 목록만 그 자리로 옮긴다. 편집 창의 '현재 영상 시각 사용'과 구간 메뉴의 '구간 다시 인식'이 없다. 원본 비교·원본 보기는 '업로드한 자막 원본'이다. MP4 버튼은 꺼지고 '자막 파일은 영상이 없어 자막 입힌 MP4를 만들 수 없습니다.'를 보인다. 처리 현황은 음성 추출·자막 생성 줄을 숨기고 목차 구성부터 보이며, 완료 전 상태(대기·처리 중·실패·일시중지)도 목차 구성 줄에 표시한다. 묶음의 영상이 모두 자막이면 모델·자막 분할 방식이 꺼지고, 생성 범위는 목차 구성부터 고른다. 업로드 메뉴는 '영상·자막/폴더 선택'이다.
 
 - **영상 플레이어:**
   - 영상을 고르면(업로드 직후 포함) 펼친 상태로 시작한다. 자동 재생은 하지 않는다. 자막 시간 버튼을 누르면 그 시점으로 이동해 재생하고, 접혀 있었으면 펼친다.
@@ -679,6 +698,9 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-12-01, 자막 파일 등록, 5.6):**
+  - 검사: 새 `tests/test_subtitle_import.py` 7건(SRT 태그·여러 줄·빈 자막, VTT 머리·NOTE·짧은 시각, SMI CP949·첫 Class·`&nbsp;`·마지막 3초, BOM·UTF-16, 겹침 자르기·같은 시각 합치기·중복, 자막 없음·인코딩 오류 거부)과 `tests/test_subtitle_upload.py` 4건(인식 모델 파일 없이 시작해 모델을 올리지 않고 자막을 다시 나누지 않고 저장, 목차 구성 범위면 목차 요청 등록, 같은 이름 영상·음성이 있으면 자막 제외(이미 등록된 영상 포함), 재생·파형 409, 일괄 MP4 제외, 작업 초기화로 자막 파일 삭제). `test_supported_extension_lists_agree`는 미디어 목록과 '미디어 + 자막' 목록을 나눠 검사한다. Python unittest 856건 통과(건너뜀 3), ruff 통과(바꾼 파일), Node 단위 12건 통과. Playwright `whitebox-frontend`·`ui` 69건 중 68건 통과, 실패한 `history dialog`(라이트) 1건은 Python 전체 검사와 동시에 돌던 때였고 따로 다시 돌리자 양 테마 통과했다. `MP4 render polling…` 검사에 자막 작업(MP4 끔·안내 문구·플레이어 칸 숨김·처리 현황 앞 두 줄 숨김)을 더했다.
+  - 실제 실행(이 PC, CPU, Qwen3.5-4B·Harrier, 저장소 밖 격리 작업 폴더): 기존 작업 DB의 강의 자막을 읽기 전용으로 뽑아 마케팅 강의 SRT(UTF-8, 350줄)와 서양철학 강의 SMI(CP949, 416줄)를 만들어 한 묶음으로 올렸다. 줄 수가 그대로 등록됐고(길이 1,498.6초·1,850.56초), 화면은 모델·분할 방식이 꺼진 채 '2개 · 자막 파일 · 음성 인식 없이 목차 구성부터 처리합니다.'로 시작할 수 있었다. 생성 범위 내용 요약으로 시작하자 처리 현황이 목차 구성부터 보였고, 두 영상 모두 목차·전체 요약까지 완료했다(1,895초). 목차는 5개·6개, 단계 시간은 목차 구성 58·60초, 제목·구간 요약 633·1,027초, 전체 요약 55·69초. 문구만 고친 저장 뒤 목차는 '준비됨' 그대로였고, 마지막 자막 뒤(여유 10초 안)에 자막을 더한 구조 저장은 받아들여져 목차가 '갱신 필요'가 됐다(영상과 같은 규칙). SRT 다운로드 이름은 `마케팅의_정의_ko.srt`, 화면은 원본·파형을 요청하지 않았다. 목차 내용의 사람 평가와 문제 생성 범위는 실행하지 않았다.
 - **관측 (2026-11-19, 이 PC에서 nginx 앞단 리허설, 3.1):** 임대 GPU 서버는 반납했고 작업은 개발 PC(CPU)로 돌아왔다. 내부망 공개 전 구성을 확인하려고 nginx 1.30.7 Windows판(nginx.org, 공식 키 서명 확인)을 저장소 밖 `C:\bangul-nginx`에 두고 `nginx(8443 HTTPS, auth_basic) → 실제 실행기 run_windows.py로 띄운 앱(127.0.0.1:8000)`으로 시험했다.
   - 코드 변경: Windows 실행기가 `SUBTITLE_ALLOWED_HOSTS`를 항상 이 PC 주소로 덮어써 프록시 뒤에서는 모든 요청이 400이었다. 모델 경로처럼 운영자 값을 남기도록(`setdefault`) 바꾸고 `tests/test_cpu_configuration.py`에 기본값·운영자 값 테스트를 더했다.
   - 통과(`https://127.0.0.1:8443` 경유): 비밀번호 없음·틀림 401, http 8080 → https 301, 화면 200·정적 JS `text/javascript`, `/api/config` 토큰, 다른 사이트 Origin 403, 토큰 없는 쓰기 403, 정상 쓰기는 앱까지 닿음(없는 묶음 404), `/api/server/shutdown` nginx 403, 위조 Host 400, 앱 보안 헤더(CSP·nosniff·no-referrer·no-store) 유지, SSE가 약 1초 간격으로 바로 도착, 원본 영상 Range 206, 30MB 업로드 본문이 앱까지 도달(확장자 거부, 묶음 생성 없음). 앱에 직접 `X-Forwarded-For: 10.10.10.161`로 종료를 보내면 앱이 403(nginx 차단이 뚫려도 막힌다).

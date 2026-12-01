@@ -37,13 +37,14 @@ from .config import ACTIVE_MODELS, MODEL_REPOS
 from .errors import DomainError
 from .media_probe import MIME_BY_SUFFIX, probe
 from .store import safe_relative
+from .subtitle_import import SUBTITLE_SUFFIXES, is_subtitle_source, parse_subtitle
 from .upload_guard import UploadLimit, check_space
 from .upload_storage import UploadStorage
 from .upload_transfer import UploadBudget
 from .worker import Worker
 
 # 등록을 받는 영상 확장자. /api/config 로 화면에도 알려 파일 선택 창을 거른다.
-EXTENSIONS = frozenset(MIME_BY_SUFFIX)
+EXTENSIONS = frozenset(MIME_BY_SUFFIX) | SUBTITLE_SUFFIXES
 
 
 def register_upload_routes(app, *, settings, control, model_factory):
@@ -84,6 +85,12 @@ def register_upload_routes(app, *, settings, control, model_factory):
 
         entries, rejected = [], []
         storage = None
+        # 같은 폴더에 확장자만 다른 영상·음성이 있는 자막 파일은 받지 않는다(같은 강의를 두 번 처리하지 않게).
+        # 이번 요청의 파일과 이미 이 묶음에 등록된 영상을 함께 본다.
+        names = [paths[index] if paths else (upload.filename or '') for index, upload in enumerate(files)]
+        if batch_id:
+            names += [job['relative_path'] or job['name'] for job in store.batch(batch_id)['jobs']]
+        media_keys = {_same_name_key(name) for name in names if PurePosixPath(name).suffix.lower() in MIME_BY_SUFFIX}
         committed = False
         try:
             with control:
@@ -111,12 +118,15 @@ def register_upload_routes(app, *, settings, control, model_factory):
                     extension = PurePosixPath(display).suffix.lower()
                     if extension not in EXTENSIONS:
                         raise DomainError('지원하지 않는 파일 확장자입니다.')
+                    if is_subtitle_source(display) and _same_name_key(relative) in media_keys:
+                        raise DomainError(SAME_NAME_SUBTITLE_MESSAGE)
                     job_id = uuid.uuid4().hex
                     path = storage.create(job_id, display)
                     digest = hashlib.sha256()
                     with path.open('xb') as output:
                         budget.copy(upload.file, output, digest)
-                    duration = probe(path)
+                    # 자막 파일은 미디어로 열지 않고 자막으로 읽어 형식을 검사한다(길이 = 마지막 자막 끝 + 여유).
+                    duration = parse_subtitle(path)[1] if is_subtitle_source(display) else probe(path)
                     entries.append({'id': job_id, 'name': display, 'relative_path': relative,
                                     'path': path, 'duration': duration,
                                     'digest': digest.hexdigest()})
@@ -166,7 +176,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
         """
         if body.model not in ACTIVE_MODELS:
             raise DomainError('모델 선택이 유효하지 않습니다.')
-        if not model_factory and not settings.model_path(body.model):
+        needs_model = not all(is_subtitle_source(job['name']) for job in app.state.store.batch(batch_id)['jobs'])
+        if needs_model and not model_factory and not settings.model_path(body.model):
             location = f'models/{body.model} 또는 SUBTITLE_MODEL_{body.model.upper()}'
             raise DomainError(f'모델 파일이 없거나 불완전합니다: {MODEL_REPOS[body.model]}. {location}를 확인해주세요. 다른 모델로 대체하지 않습니다.', 409)
         with control:
@@ -235,7 +246,7 @@ def register_upload_routes(app, *, settings, control, model_factory):
             # ── 1. 중지된 영상이 쓰던 모델 파일이 아직 있는지 ──
             if batch['state'] == 'stopped' and not model_factory:
                 for public in batch['jobs']:
-                    if public['state'] == 'stopped':
+                    if public['state'] == 'stopped' and not is_subtitle_source(public['name']):
                         job = app.state.store.job(public['id'])
                         if not settings.model_path(job['model'], job['model_repo']):
                             raise DomainError('재시작할 로컬 인식 모델이 없습니다. 기존 모델 파일을 확인해주세요.', 409)
@@ -251,6 +262,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
                         (batch_id,))}
                 for public in batch['jobs']:
                     if public['state'] != 'stopped' or (public['started'] is None and public['id'] not in saved):
+                        continue
+                    if is_subtitle_source(public['name']):
                         continue
                     job = app.state.store.job(public['id'])
                     try:
@@ -271,6 +284,11 @@ def register_upload_routes(app, *, settings, control, model_factory):
         with control:
             app.state.worker.ensure_available()
             job = app.state.store.job(job_id)
+            if is_subtitle_source(job['name']):
+                # 자막 파일 작업은 인식 모델·체크포인트 없이 자막을 다시 읽는다.
+                job = app.state.store.retry(job_id)
+                app.state.worker.submit_batch(job['batch_id'])
+                return app.state.store.batch(job['batch_id'])
             if not model_factory and not settings.model_path(job['model'], job['model_repo']):
                 raise DomainError(f"로컬 모델 파일이 없습니다: {job['model_repo']}. 다른 모델로 대체하지 않습니다.", 409)
             from .checkpoints import RESTART_REQUIRED, checkpoint_manager
@@ -290,6 +308,15 @@ def register_upload_routes(app, *, settings, control, model_factory):
             job = app.state.store.retry(job_id, discard_checkpoint=discard)
             app.state.worker.submit_batch(job['batch_id'])
         return app.state.store.batch(job['batch_id'])
+
+
+SAME_NAME_SUBTITLE_MESSAGE = '같은 폴더에 같은 이름의 영상·음성 파일이 있어 자막 파일은 등록하지 않았습니다.'
+
+
+def _same_name_key(relative):
+    """폴더 + 확장자 뺀 이름(소문자). 같은 강의의 영상과 자막을 알아보는 열쇠다."""
+    path = PurePosixPath(relative)
+    return str(path.parent / path.stem).lower()
 
 
 def _segmentation_mode(body):

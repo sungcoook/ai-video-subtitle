@@ -234,7 +234,7 @@
     button.dataset.cue = segment.id;
     button.textContent = `▶ ${timecode(Math.round(segment.start)).slice(0, -4)}`;
     button.setAttribute('aria-label', `${segment.sequence}번 자막 구간 재생`);
-    button.title = '이 시점으로 이동하여 재생';
+    button.title = state.result?.job?.subtitle_source ? '자막 파일로 만든 작업이라 재생할 영상이 없습니다.' : '이 시점으로 이동하여 재생';
     return button;
   }
 
@@ -331,9 +331,12 @@
    * 플레이어는 펼친 상태로 시작하고(업로드 직후부터, 사용자 결정 2026-11-01), CC·따라가기 설정은 기본값(켜짐)으로 되돌린다.
    */
   function sync() {
-    const job = selectedJob();
+    const selected = selectedJob();
+    // 자막 파일 작업은 영상·음성이 없다. 플레이어·파형 칸을 통째로 숨기고 원본을 요청하지 않는다(서버도 409).
+    const job = selected?.subtitle_source ? null : selected;
     el('review-player').hidden = !job;
     el('player-toggle').disabled = !job;
+    el('player-toggle').title = selected?.subtitle_source ? '자막 파일로 만든 작업이라 재생할 영상이 없습니다.' : '';
     // 음성 파일은 같은 <video> 로 재생하되 빈 화면 가운데에 '음성 파일' 표시를 둔다(video-review.css).
     video.parentElement.classList.toggle('audio-only', Boolean(job?.audio_only));
     // 선택 영상의 파형: 같은 영상이어도 상태(처리 중 → 완료)가 바뀌면 칠하는 방식이 바뀐다.

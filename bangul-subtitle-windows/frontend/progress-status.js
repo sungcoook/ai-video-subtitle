@@ -3,6 +3,7 @@
  *
  * 화면에서 맡는 부분: #queue-completed(묶음 전체),
  *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 단계 목록).
+ *   자막 파일로 만든 영상(job.subtitle_source)은 음성 추출·자막 생성 줄을 숨기고 목차 구성부터 보인다.
  *   처리 현황(#elapsed·오류 띠·단계)은 영상 목록에서 고른 영상 기준이다(검토 영역과 같은 영상).
  * API 호출 없음. app.js가 SSE/폴링으로 받은 묶음(batch) 상태를 넘겨주면 그대로 그린다.
  *   단계 행의 소요 시간은 서버의 jobs[*].stage_times(backend/app/stage_times.py)로 그린다.
@@ -151,7 +152,11 @@
     // 단계가 거꾸로 움직이지 않는다. 자막 생성: 인식 창이 진행되기 시작한 뒤. 멈추거나 실패한 영상은
     // processing_phase 가 상태 이름이 되므로 progress>0(인식이 한 번이라도 진행됨)으로 가린다.
     const transcribing = ['transcription', 'saving'].includes(current?.processing_phase) || current?.progress > 0;
-    let index = transcribing ? 1 : 0;
+    // 자막 파일 작업(subtitle_source)은 음성 추출·자막 생성이 없다. 완료 전 상태(대기·처리 중·실패·일시중지)도
+    // 목차 구성에 두어야 숨긴 줄에 진행·오류가 붙지 않는다.
+    const subtitleSource = Boolean(current?.subtitle_source);
+    const hiddenBefore = subtitleSource ? 2 : 0;
+    let index = subtitleSource ? 2 : transcribing ? 1 : 0;
     // 목차 구성: 경계 계산. 내용 요약: 목차별 제목과 영상 전체 요약(제목 실패·취소도 여기).
     // 목차까지만 만드는 묶음(skip_summary)은 내용 요약 단계가 없으므로 목차별 제목도 목차 구성에 넣는다.
     const skipSummary = Boolean(batch?.skip_summary);
@@ -161,7 +166,7 @@
     const hiddenFrom = hiddenFromIndex(batch);
     const timeKeys = skipSummary ? [...STAGE_TIME_KEYS.slice(0, 2), ['chapter', 'titles']] : STAGE_TIME_KEYS;
     el('workflow-stages').querySelectorAll('li').forEach((stageItem, i) => {
-      stageItem.hidden = i >= hiddenFrom;
+      stageItem.hidden = i < hiddenBefore || i >= hiddenFrom;
       stageItem.toggleAttribute('data-last-visible', i === hiddenFrom - 1);
       const pausedBatch = PAUSED_STATES.includes(batch?.state);
       const status = idle ? 'waiting' : stageStatus(i, index, current, done, pausedBatch);

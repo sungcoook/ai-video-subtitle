@@ -1638,6 +1638,24 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#download-mp4')).toBeEnabled();
       await expect(page.locator('#ffmpeg-help')).toHaveText('마지막 저장본을 영상에 삽입합니다.');
       await expect(page.locator('.review-media')).not.toHaveClass(/audio-only/);
+      // 자막 파일 작업(subtitle_source)은 MP4를 끄고, 플레이어·파형 칸을 숨기며, 처리 현황은 목차 구성부터 보인다.
+      const markSubtitle = value => page.evaluate(flag => {
+        state.batch.jobs.find(job => job.id === state.selected).subtitle_source = flag;
+        state.result.job.subtitle_source = flag;
+        updateControls();
+        ReviewPlayer.sync();
+        renderProgress();
+      }, value);
+      await markSubtitle(true);
+      await expect(page.locator('#download-mp4')).toBeDisabled();
+      await expect(page.locator('#ffmpeg-help')).toHaveText('자막 파일은 영상이 없어 자막 입힌 MP4를 만들 수 없습니다.');
+      await expect(page.locator('#review-player')).toBeHidden();
+      await expect(page.locator('#player-toggle')).toBeDisabled();
+      expect(await page.locator('#workflow-stages li').evaluateAll(items => items.slice(0, 3).map(item => item.hidden))).toEqual([true, true, false]);
+      await markSubtitle(false);
+      await expect(page.locator('#review-player')).toBeVisible();
+      await expect(page.locator('#download-mp4')).toBeEnabled();
+      expect(await page.locator('#workflow-stages li').evaluateAll(items => items.slice(0, 2).map(item => item.hidden))).toEqual([false, false]);
       // 영상 칸은 실제 영상 비율에 딱 맞고(검은 여백 없음), 영상이 보이는 크기는 예전 칸(폭 clamp(300px,36%,520px)·
       // 높이 clamp(150px,24vh,220px)에 contain)과 같다: 폭 = min(예전 칸 폭, 높이 × 비율). 비율을 모르면 16:9.
       const fit = size => page.evaluate(([w, h]) => {
