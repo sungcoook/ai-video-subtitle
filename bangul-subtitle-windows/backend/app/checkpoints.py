@@ -3,8 +3,17 @@ checkpoints.py - 음성 인식을 "확정된 디코딩 창" 단위로 저장해,
 
 전체 흐름에서의 위치:
   Worker._process_job → checkpoint_manager(...).open() → transcribe() → 원본 인식 결과 → store.complete
-  main 의 이어하기·처음부터 재시작 라우트도 open() 으로 체크포인트가 유효한지 먼저 확인한다.
-  저장 위치: DB inference_checkpoints(content JSON·digest) + data/checkpoints/<job_id>/audio.npy
+  → cleanup_completed() (자막이 DB 에 저장된 뒤 audio.npy 삭제)
+  upload_routes 의 재시작(POST /api/batches/{id}/restart)·재시도(POST /api/videos/{id}/retry) 라우트도
+  open() 으로 체크포인트가 유효한지 먼저 확인한다. 쓸 수 없으면 화면이 '처음부터' 확인을 받는다.
+  저장 위치: DB inference_checkpoints(job_id·content JSON·digest) + data/checkpoints/<job_id>/audio.npy
+  화면에 나타나는 것: 처리 중 진행률(jobs.processed·progress)과 실시간 미리보기 글(phase 의 heard).
+
+핵심 원칙:
+  1. 저장하는 것은 "확정된 창"까지의 결과뿐이다. 디코딩 중인 창의 결과는 저장하지 않고, 재개하면 그 창을 다시 인식한다.
+  2. 조건이 하나라도 다르면 이어 하지 않는다(identity). 조용히 섞어 쓰지 않고 409 로 알려 사용자가 '처음부터'를 고르게 한다.
+  3. 읽을 때마다 검증한다. DB 내용의 해시(digest), 필드 형식, audio.npy 의 해시가 맞아야 쓴다.
+  4. 체크포인트는 처리 중인 작업에만 쓴다(write 가 jobs.state 를 같은 트랜잭션에서 확인한다).
 
 재개 원리("확정 디코딩 창"):
   1. 처음 시작할 때 원본을 16kHz 로 디코딩하고 VAD 로 음성 구간만 이어 붙인 '압축 음성'을 audio.npy 로 저장한다.
@@ -28,11 +37,26 @@ payload(DB content JSON) 필드:
   chunks             VAD 구간 [{'start': 샘플, 'end': 샘플}] (겹치지 않고 증가)
   audio_sha256       audio.npy 의 SHA-256 (바꿔치기·손상 검사)
 
+단위 정리(섞어 쓰면 재개 위치가 틀어진다):
+  샘플        cursor·samples·chunks 의 start/end. 16kHz 기준 정수(1초 = 16000)
+  압축 시각   압축 음성 위의 초. segment.start/end 에 offset(= cursor / 16000)을 더한 값
+  원본 시각   원본 영상 위의 초. raw 의 start/end, original_boundary, jobs.processed
+
+주요 공개 이름:
+  checkpoint_manager(store, settings, job)  관리자를 만든다(Worker·upload_routes 가 이 이름으로 부른다)
+  Checkpoints.open()               체크포인트를 열고 identity·음성 파일을 검증한다(create=True 면 새로 만든다)
+  Checkpoints.transcribe()         cursor 부터 인식하고 창마다 저장한다
+  Checkpoints.read() / write()     payload 를 DB 에서 읽고(검증 포함) 쓴다
+  Checkpoints.cleanup_completed()  끝난 작업의 audio.npy·임시 파일을 지운다
+  RESTART_REQUIRED                 '처음부터' 확인이 필요한 거절의 오류 코드
+
 의존:
     file_safety       - atomic_write_bytes, is_link, safe_directory, sha256_file, regular_media_file
     json_text         - canonical_json (digest 를 안정적으로 만들기 위한 고정 JSON)
     recognition_model - PROMPT_POLICY, subtitle_reflow - POLICY (identity 에 넣는 정책 이름)
+    config            - REQUIRED_MODEL_FILES, VOCABULARY_FILES (identity 에 넣는 모델 파일 목록)
     faster_whisper    - decode_audio, VAD, SpeechTimestampsMap, restore_speech_timestamps (지연 import)
+    쓰는 곳: worker(_process_job), upload_routes(재시작·재시도), 체크포인트 테스트들
 """
 import copy
 import hashlib
@@ -52,15 +76,21 @@ from .json_text import canonical_json
 # ---------------------------------------------------------------------------
 
 SAMPLE_RATE = 16000               # Whisper 입력 표준 샘플레이트(Hz)
+# payload 형식 번호. read 가 저장된 version 과 비교해 다르면 손상(409)으로 본다. 필드 구성을 바꾸면 올린다.
 PAYLOAD_VERSION = 1
 AUDIO_FILE = 'audio.npy'          # VAD 로 압축한 음성(float32, 1차원)
+# 부동소수 오차로 생기는 아주 작은 겹침·경계 넘김을 봐주는 폭. 경험적 값.
 TIME_TOLERANCE = .001             # 시각 비교 허용 오차(초)
 RESET_PROMPT_TEMPERATURE = .5     # 이보다 높은 temperature 로 나온 창 뒤에는 prompt 를 버린다(faster-whisper 와 같은 규칙)
 # identity 에 크기·수정 시각을 넣는 모델 파일. 바뀌면 같은 모델이라도 재개하지 않는다.
+#   model.bin, config.json, tokenizer.json, vocabulary.json, vocabulary.txt 중 실제로 있는 파일만 들어간다.
 MODEL_FILES = (*REQUIRED_MODEL_FILES, *VOCABULARY_FILES)
 
-# 이어 할 수 없어 '처음부터' 확인이 필요한 거절의 오류 코드. 화면(queue-view.js·generation-controls.js)이 이 코드로 확인 창을 띄운다.
+# 이어 할 수 없어 '처음부터' 확인이 필요한 거절의 오류 코드. DomainError 의 code 로 실려 응답 JSON 의 'code' 가 된다.
+# 화면(frontend/app.js 의 postAllowingRestart. queue-view.js·generation-controls.js 가 부른다)이 이 코드로 확인 창을 띄우고,
+# 사용자가 동의하면 allow_from_beginning=true 로 다시 요청한다.
 RESTART_REQUIRED = 'CHECKPOINT_RESTART_REQUIRED'
+# read 가 형식·해시 오류를 만났을 때 화면에 보이는 문구(원인 종류는 구분해 알리지 않는다).
 CORRUPTED = '체크포인트가 손상되었습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.'
 
 
@@ -71,8 +101,13 @@ CORRUPTED = '체크포인트가 손상되었습니다. 처음부터 재시작하
 def checkpoint_manager(store, settings, job):
     """체크포인트 관리자를 만든다.
 
-    worker·main 이 이 이름으로 호출하고 테스트가 이 이름을 바꿔 끼운다(patch 이음새).
+    worker·upload_routes 가 이 이름으로 호출하고 테스트가 이 이름을 바꿔 끼운다(patch 이음새).
     Checkpoints 도 호출 시점에 이름으로 찾으므로 테스트가 Checkpoints 를 patch 할 수 있다.
+    입력: store - Store, settings - Settings(data 폴더·model_path 를 쓴다)
+          job - 지금은 쓰지 않는다. 호출 형식을 지키려고 받는다(관리자는 영상마다 새로 만든다).
+    출력: Checkpoints 객체. 만드는 것만으로는 DB·파일을 건드리지 않는다.
+    주의: 호출자는 `from .checkpoints import checkpoint_manager` 를 함수 안에서 한다(호출 시점 import).
+          모듈 머리에서 import 하면 테스트의 patch('backend.app.checkpoints.checkpoint_manager') 가 통하지 않는다.
     """
     return Checkpoints(store, settings)
 
@@ -82,9 +117,21 @@ def checkpoint_manager(store, settings, job):
 # ---------------------------------------------------------------------------
 
 class Checkpoints:
-    """영상 하나의 재개 체크포인트를 열고·쓰고·검증하고·정리한다."""
+    """영상 하나의 재개 체크포인트를 열고·쓰고·검증하고·정리한다.
+
+    상태를 갖지 않는다. payload 는 메서드 사이에 인자로 오가고, 저장은 DB(write)와 audio.npy(prepare) 두 곳이다.
+    보통의 호출 순서: open(create=True) → transcribe(payload=...) → (store.complete) → cleanup_completed
+    재시작·재시도 라우트는 open(create=False) 만 불러 "이어 할 수 있는가"를 확인한다.
+    스레드: transcribe·prepare·write 는 Worker 스레드에서, 라우트의 open 은 API 스레드에서 돈다.
+            DB 연결은 호출마다 store.connection() 으로 새로 연다.
+    """
 
     def __init__(self, store, settings):
+        """store - Store(DB 연결·update_job), settings - Settings. root 는 data/checkpoints 폴더(Path)다.
+
+        root 폴더는 여기서 만들지 않는다. prepare 가 영상별 하위 폴더를 만들 때 함께 생긴다.
+        같은 폴더를 파형 저장(waveforms)도 쓴다(waveform-<SHA-256>.npy. cleanup_completed 는 그 파일을 지우지 않는다).
+        """
         self.store = store
         self.settings = settings
         self.root = settings.data / 'checkpoints'
@@ -98,15 +145,29 @@ class Checkpoints:
 
         포함: 원본 파일 SHA-256·크기, 모델 이름·revision·파일 크기·수정 시각,
               faster-whisper·CTranslate2 버전, 추론 옵션, 분할 방식·간격, prompt·분할 정책 이름
-        경로는 넣지 않는다. 작업 폴더를 옮기면 relocate_media 가 영상 경로를 고치는데, 경로가 다르다고
-        이어 하기를 거부해 처음부터 다시 인식해야 했다. 같은 파일인지는 SHA-256·크기로 확인한다.
+        경로는 넣지 않는다. 같은 파일인지는 SHA-256·크기로 확인한다.
+        막는 결함: 작업 폴더를 옮기면 relocate_media 가 영상 경로를 고치는데, identity 에 경로가 있으면
+                   경로가 다르다는 이유로 이어 하기를 거부해 처음부터 다시 인식해야 했다.
+        호출: open (열 때마다 지금 조건으로 다시 계산해 저장된 것과 통째로 비교한다)
+        입력: job - Store.job() 의 영상 사전(id·batch_id·path·model·model_repo·model_revision·
+                    segmentation_mode·interval_seconds 를 쓴다)
+              options - Worker.inference_options(job) 의 추론 옵션 dict
+        출력: JSON 으로 저장할 수 있는 dict(값은 문자열·숫자·목록·dict 뿐)
+        실패: 원본 영상이 링크·없음·권한 문제면 regular_media_file 의 DomainError(409·404·503),
+              일반 파일이 아니면 409
+        주의: 원본 영상 전체를 읽어 SHA-256 을 계산하므로 큰 영상은 시간이 걸린다. transcribe 가 payload 를
+              받아 쓰는 것은 이 계산을 두 번 하지 않기 위해서다.
+              모델 파일은 내용 해시가 아니라 크기·수정 시각(ns)으로 본다. 모델 폴더가 없으면 model_files 는 빈 dict 다.
+              장치(CPU·GPU)와 compute_type 은 넣지 않는다(ENGINEERING 5.5).
         """
+        # 정책 이름은 호출 시점에 import 한다(recognition_model·subtitle_reflow 를 이 모듈 import 때 끌어오지 않는다).
         from .file_safety import regular_media_file
         from .recognition_model import PROMPT_POLICY
         from .subtitle_reflow import POLICY
         source = regular_media_file(job['path'])
         if not source.is_file():
             raise DomainError('원본 입력 영상이 없습니다. 체크포인트 재개를 중단했습니다.', 409)
+        # 모델 폴더의 파일별 [크기(바이트), 수정 시각(ns)]. 같은 저장소라도 파일을 다시 받았으면 달라진다.
         model = self.settings.model_path(job['model'], job.get('model_repo'))
         files = {}
         if model:
@@ -115,6 +176,8 @@ class Checkpoints:
                 if path.is_file():
                     stat = path.stat()
                     files[name] = [stat.st_size, stat.st_mtime_ns]
+        # model 은 작업에 기록된 저장소 이름(model_repo)이고, 그 키가 없는 job 이면 모델 ID(job['model'])를 쓴다.
+        # segmentation 은 [분할 방식, 간격(초) 또는 None] 이다. 분할 방식이 달라도 이어 하지 않는다.
         return dict(job_id=job['id'], batch_id=job['batch_id'], source_sha256=sha256_file(source),
                     source_size=source.stat().st_size,
                     model=job.get('model_repo', job['model']), model_revision=job.get('model_revision'),
@@ -128,6 +191,12 @@ class Checkpoints:
 
         검사: digest 일치·version, status·cursor·prompt·original_boundary 형식, identity 의 job_id,
               chunks 가 겹치지 않고 증가, prepared 이후 cursor ≤ samples, raw 의 순서·내용(validate_raw)
+        호출: open, Worker._process_job(GPU 실패 뒤 CPU 로 다시 인식할 때 최신 payload 를 읽는다), 테스트
+        입력: job_id - 영상 ID
+        출력: payload dict(모듈 머리의 필드 표) 또는 None
+        실패: DomainError(CORRUPTED, 409, RESTART_REQUIRED). 어떤 검사에서 걸렸는지는 밖으로 알리지 않는다.
+        주의: 여기서는 identity 가 지금 조건과 같은지, audio.npy 가 온전한지는 보지 않는다(open 이 본다).
+              type(x) is not int 로 비교하는 것은 bool(True·False)을 정수로 받아들이지 않기 위해서다.
         """
         with self.store.connection() as db:
             row = db.execute('SELECT content,digest FROM inference_checkpoints WHERE job_id=?',
@@ -135,10 +204,13 @@ class Checkpoints:
         if not row:
             return None
         try:
+            # 1) 무결성: 저장된 문자열 그대로의 SHA-256 이 digest 와 같아야 한다(DB 를 직접 고쳤거나 깨진 경우).
             payload = json.loads(row['content'])
             if (hashlib.sha256(row['content'].encode('utf-8')).hexdigest() != row['digest']
                     or payload['version'] != PAYLOAD_VERSION):
                 raise ValueError('checksum/version')
+            # 2) 필드 형식: status 는 세 값 중 하나, cursor 는 0 이상 정수, 이 영상의 체크포인트,
+            #    raw·prompt 는 목록, prompt 는 정수 토큰 ID 뿐, original_boundary 는 0 이상의 유한한 수.
             if (payload['status'] not in ('initialized', 'prepared', 'eof')
                     or type(payload['cursor']) is not int or payload['cursor'] < 0
                     or payload['identity']['job_id'] != job_id
@@ -146,17 +218,24 @@ class Checkpoints:
                     or any(type(token) is not int for token in payload['prompt'])
                     or not math.isfinite(payload['original_boundary']) or payload['original_boundary'] < 0):
                 raise ValueError('shape')
+            # 3) VAD 구간 표: 각 구간은 start < end 이고, 앞 구간의 end 이후에서 시작해야 한다(샘플 단위 정수).
             end = 0
             for chunk in payload['chunks']:
                 if (type(chunk['start']) is not int or type(chunk['end']) is not int
                         or not end <= chunk['start'] < chunk['end']):
                     raise ValueError('chunks')
                 end = chunk['end']
+            # 4) 음성이 준비된 뒤(prepared·eof)에는 cursor 가 압축 음성 길이(samples)를 넘을 수 없다.
+            #    initialized 에는 samples 키가 아직 없어 이 검사를 건너뛴다.
             if payload['status'] != 'initialized' and not 0 <= payload['cursor'] <= payload['samples']:
                 raise ValueError('cursor')
+            # 5) 확정 결과(raw)의 내용·순서. 어긋나면 DomainError 가 나고 아래에서 손상으로 바뀐다.
             self.validate_raw(payload['raw'])
             return payload
+        # 위 ValueError 의 문구('checksum/version' 등)는 어디서 걸렸는지 코드에서 구분하기 위한 표시일 뿐이고
+        # 화면·로그로 나가지 않는다. 키가 없으면 KeyError, 타입이 틀리면 TypeError 가 난다.
         # W19: text 가 문자열이 아니면 AttributeError 가 난다 — 이것도 손상(409)이다
+        # (W19 는 docs/WHITE_BOX_TEST_PLAN.md 의 항목 번호다.)
         except (ValueError, KeyError, TypeError, AttributeError, DomainError):
             raise DomainError(CORRUPTED, 409, RESTART_REQUIRED) from None
 
@@ -165,13 +244,22 @@ class Checkpoints:
 
         주의: BEGIN IMMEDIATE 로 상태 확인과 쓰기를 한 트랜잭션에 묶어, 초기화·정지와 경합해도
               끝난 작업에 체크포인트가 다시 생기지 않게 한다.
+        호출: open(새로 만들 때), prepare(음성 준비 뒤), _save_window(창마다), transcribe(eof)
+        입력: job_id - 영상 ID, payload - 저장할 dict 전체(부분 갱신이 아니라 통째로 바꾼다)
+        부작용: inference_checkpoints 에 행을 넣거나(처음) content·digest 를 바꾼다(영상당 한 행).
+        실패: 영상이 없거나 processing·stop_requested 가 아니면 DomainError 409.
+              payload 에 NaN·무한대가 있으면 canonical_json 이 ValueError 를 낸다.
+        digest: 저장하는 JSON 문자열의 SHA-256. read 가 같은 문자열로 다시 계산해 비교한다.
+                canonical_json 은 키를 정렬하므로 같은 payload 는 언제나 같은 문자열·같은 digest 가 된다.
         """
         raw = canonical_json(payload)
         with self.store.connection() as db:
+            # 쓰기 잠금을 먼저 잡은 뒤 상태를 읽는다. 읽고 나서 쓰기 전에 다른 연결이 상태를 바꾸지 못한다.
             db.execute('BEGIN IMMEDIATE')
             job = db.execute('SELECT state FROM jobs WHERE id=?', (job_id,)).fetchone()
             if not job or job['state'] not in ('processing', 'stop_requested'):
                 raise DomainError('현재 작업 상태에서는 체크포인트를 기록할 수 없습니다.', 409)
+            # 열 순서는 (job_id, content, digest). 이미 행이 있으면(job_id 가 기본 키) content·digest 만 바꾼다.
             db.execute('INSERT INTO inference_checkpoints VALUES (?,?,?) ON CONFLICT(job_id) '
                        'DO UPDATE SET content=excluded.content,digest=excluded.digest',
                        (job_id, raw, hashlib.sha256(raw.encode('utf-8')).hexdigest()))
@@ -181,9 +269,19 @@ class Checkpoints:
 
         거부(409): 체크포인트 없음(create=False), identity 불일치, audio.npy 없음·링크·해시 불일치.
                    화면은 오류 코드 RESTART_REQUIRED 로 '처음부터 재시작' 확인을 받는다.
+        호출: Worker._process_job(create=True. 처음이면 만들고, 있으면 이어 한다),
+              upload_routes 의 재시작·재시도 라우트(create=False. 이어 할 수 있는지만 확인),
+              transcribe(payload 를 받지 못했을 때)
+        입력: job - 영상 사전, options - 추론 옵션(identity 에 들어간다), create - 없을 때 새로 만들지
+        출력: 검증된 payload dict. 새로 만든 것은 status='initialized'·cursor=0 이고 DB 에 이미 저장된 상태다.
+        부작용: create=True 이고 체크포인트가 없을 때만 DB 에 쓴다(write 의 상태 조건을 따른다).
+        주의: 열 때마다 원본 영상 전체(identity)와, 음성이 준비된 뒤라면 audio.npy 전체의 SHA-256 을 계산한다.
+              읽기 단계의 손상(read 의 409)도 같은 RESTART_REQUIRED 코드로 올라간다.
         """
+        # 1) 지금 조건의 identity 와 저장된 payload 를 구한다.
         identity = self.identity(job, options)
         payload = self.read(job['id'])
+        # 2) 없음: 만들거나(create) 거절한다.  3) 있음: identity 가 통째로 같아야 한다(dict 비교).
         if payload is None:
             if not create:
                 raise DomainError('이어하기 체크포인트가 없습니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409, RESTART_REQUIRED)
@@ -192,6 +290,8 @@ class Checkpoints:
             self.write(job['id'], payload)
         elif payload['identity'] != identity:
             raise DomainError('입력 파일·모델·추론 설정이 체크포인트와 다릅니다. 처음부터 재시작하려면 명시적으로 확인해주세요.', 409, RESTART_REQUIRED)
+        # 4) 음성이 준비된 체크포인트(prepared·eof)는 audio.npy 가 있어야 하고, 링크가 아니며, 해시가 같아야 한다.
+        #    cursor 는 이 파일 위의 위치이므로 파일이 바뀌면 cursor 가 뜻을 잃는다.
         if payload['status'] != 'initialized':
             path = safe_directory(self.root, job['id']) / AUDIO_FILE
             if is_link(path) or not path.is_file() or sha256_file(path) != payload['audio_sha256']:
@@ -207,6 +307,16 @@ class Checkpoints:
 
         initialized 이면: 16kHz 디코딩 → VAD 음성 구간(chunks) → 이어 붙이기 → audio.npy 원자적 저장
                           → status='prepared'·chunks·samples·audio_sha256 기록
+        prepared·eof 이면: 디코딩하지 않고 저장된 audio.npy 를 그대로 연다(재개가 빠른 이유).
+        호출: transcribe (Worker 스레드)
+        입력: job - 영상 사전(id·path), payload - open 이 돌려준 dict. initialized 이면 이 dict 를 제자리에서 고친다.
+        출력: numpy 메모리 매핑 배열(float32, 1차원, 16kHz). 파일 전체를 메모리에 올리지 않는다.
+        부작용: data/checkpoints/<job_id>/ 폴더 생성, audio.npy 생성, DB 의 payload 갱신.
+        왜 VAD 를 여기서 하는가: 음성 구간만 이어 붙인 음성을 한 번 저장해 두면 재개할 때 cursor 가 같은 음성 위의
+            같은 위치를 가리킨다. 그래서 transcribe 는 모델에 vad_filter=False 로 넘긴다.
+        주의: 원본 음성 전체를 16kHz float32 로 메모리에 올린다(영상 길이에 비례).
+              VAD 설정은 faster-whisper 의 기본값(VadOptions())이다.
+              말소리가 전혀 없는 영상(음성 구간 0개)은 np.concatenate 가 빈 목록을 받아 ValueError 를 낸다.
         """
         import numpy as np
         from faster_whisper.audio import decode_audio
@@ -215,10 +325,13 @@ class Checkpoints:
         folder.mkdir(parents=True, exist_ok=True)
         if payload['status'] == 'initialized':
             audio = decode_audio(job['path'], sampling_rate=SAMPLE_RATE)
+            # VAD 가 준 구간의 값(numpy 정수일 수 있다)을 파이썬 int 로 바꾼다. JSON 저장과 read 의 타입 검사에 필요하다.
             chunks = [{key: int(value) for key, value in chunk.items()}
                       for chunk in get_speech_timestamps(audio, VadOptions())]
+            # collect_chunks 는 구간별 음성 조각 목록을 준다(두 번째 반환값은 쓰지 않는다). 하나로 이어 붙인다.
             parts, _ = collect_chunks(audio, chunks)
             compressed = np.concatenate(parts)
+            # allow_pickle=False: 숫자 배열만 저장·로드한다(파일에서 임의 객체를 복원하지 않는다).
             atomic_write_bytes(folder / AUDIO_FILE,
                                lambda file: np.save(file, compressed, allow_pickle=False))
             payload.update(status='prepared', chunks=chunks, samples=len(compressed),

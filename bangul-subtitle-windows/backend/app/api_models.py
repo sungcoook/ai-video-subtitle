@@ -3,8 +3,9 @@ api_models.py - HTTP 요청 본문(JSON)의 모양을 정하는 Pydantic 모델 
 
 전체 흐름에서의 위치:
   frontend/*.js 가 보낸 JSON → FastAPI 가 여기 모델로 검사 → upload_routes·video_routes·
-  batch_download_routes 의 라우트 함수가 검사된 값을 받는다.
+  analysis_routes·batch_download_routes 의 라우트 함수가 검사된 값을 받는다.
   모양이 틀리면 FastAPI 가 422 로 거절하므로 라우트 함수까지 오지 않는다.
+  여기서는 모양(타입·범위·길이)만 본다. 저장 버전 충돌(409)·상태 검사 같은 내용 검사는 Store·서비스가 한다.
 
 원칙:
   1. 모든 모델은 extra='forbid' 다. 모르는 필드가 오면 조용히 버리지 않고 거절한다.
@@ -16,7 +17,18 @@ api_models.py - HTTP 요청 본문(JSON)의 모양을 정하는 Pydantic 모델 
   - 클래스에 docstring 을 달지 않는다. Pydantic 은 docstring 을 JSON 스키마의 description 으로
     넣는데, StartBody·SaveBody 스키마는 tests/fixtures/behavior_baseline.json 에 바이트 단위로
     고정되어 있다. 설명은 # 주석으로만 단다.
-  - StartBody·SaveBody 는 main.py 에서도 다시 내보낸다(테스트가 main 에서 import 한다).
+  - 필드를 더하거나 기본값·상한을 바꾸면 그 스키마도 바뀐다(tests/test_behavior_baseline.py 가 비교한다).
+    테스트는 StartBody·SaveBody 를 이 모듈에서 바로 import 한다.
+
+모델과 쓰는 곳:
+  upload_routes          StartBody, OutputStageBody, RestartBody, ResetBody
+  video_routes           SaveBody, RenderBody, ReflowBody, ClipRetryBody, ReviewBody,
+                         DictionaryCandidatesBody, DictionaryRegisterBody
+  analysis_routes        OverviewBody
+  batch_download_routes  BatchDownloadBody
+  Change·SegmentEdit·ChapterEdit·SummaryEdit·ReviewChange·DictionaryPair 는 위 모델 안에 들어가는 부품이다.
+
+단위: 시각(start·end·interval_seconds)은 초(float)다. revision 은 jobs.revision 과 같은 정수다.
 
 의존: pydantic, config.DEFAULT_MODEL
 """
@@ -36,8 +48,9 @@ SHA256_HEX_LENGTH = 64
 
 # POST /api/batches/{id}/start
 #   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
-#   interval_seconds: '시간 간격'(time) 분할의 간격(초).
-#   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다.
+#   interval_seconds: '시간 간격'(time) 분할의 간격(초). 1 이상 60 이하의 숫자만 받는다(문자열 "5" 는 422).
+#   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다
+#     (upload_routes._segmentation_mode).
 #   output_stage: 어디까지 만들지(subtitles=자막만, chapters=자막·목차, summary=요약까지, questions=문제까지).
 #     화면 슬라이더 값이다.
 #     None 이면 옛 화면·호출의 subtitles_only 로 정한다. 둘이 어긋나면 422 다.

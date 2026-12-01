@@ -11,8 +11,29 @@ config.py - 앱 전체 설정(환경 변수)과 음성 인식 모델 위치를 �
   3. model_path(): 선택한 모델의 로컬 파일이 "완전히" 있는지 확인하고 그 폴더를 돌려준다
   4. ffmpeg(): 자막 입힌 MP4 내보내기에 쓸 FFmpeg 실행 파일 위치(prepare_ffmpeg.py 가 tools/ffmpeg 에 받는다)
   5. ffmpeg_fonts(): Linux 렌더용 한국어 글꼴 폴더(prepare_ffmpeg.py --platform linux 가 받는다)
+  6. model_identity(): 작업을 시작할 때 기록하는 모델 신원(저장소·revision·장치)
 
-의존: 표준 라이브러리만 사용한다.
+핵심 원칙:
+  1. 모델을 몰래 바꾸지 않는다. 파일이 없거나 작업에 기록된 저장소가 지금 표와 다르면 model_path() 는
+     다른 모델을 대신 주지 않고 None 을 준다.
+  2. 이 모듈은 파일을 내려받지 않는다. 있는지 확인하고 경로만 돌려준다(받는 일은 download_models.py·prepare_ffmpeg.py).
+  3. 환경 변수 이름은 모두 SUBTITLE_ 로 시작한다. 용량은 MB(여기서 MiB 로 계산해 바이트로 바꾼다), 시간은 초다.
+
+폴더 두 개를 구분한다:
+  ROOT           앱 소스 폴더(bangul-subtitle-windows/). 모델(models/)·도구(tools/)·화면(frontend/)의 기준.
+  Settings.root  작업 데이터 폴더. data/(DB·잠금·체크포인트)·uploads/·outputs/ 가 이 아래에 생긴다.
+                 SUBTITLE_WORKSPACE_ROOT 로 정하고, 주지 않으면 ROOT 자체다.
+
+여기서 읽는 환경 변수(기본값):
+  SUBTITLE_WORKSPACE_ROOT(ROOT)  SUBTITLE_MAX_FILE_MB(2048)  SUBTITLE_MAX_FILES(200)
+  SUBTITLE_UPLOAD_MAX_MB(8192)  SUBTITLE_UPLOAD_RESERVE_MB(512)  SUBTITLE_CPU_THREADS(논리 프로세서 수)
+  SUBTITLE_BATCH_MAX_MB(10240)  SUBTITLE_BATCH_RESERVE_MB(512)  SUBTITLE_BATCH_TTL_SECONDS(3600)
+  SUBTITLE_ROOT_PATH('')  SUBTITLE_ALLOWED_HOSTS(localhost,127.0.0.1,[::1],testserver)
+  SUBTITLE_MODEL_SMALL·_MEDIUM·_TURBO(없음)  SUBTITLE_FFMPEG(없음)  HF_HUB_CACHE(~/.cache/huggingface/hub)
+  다른 SUBTITLE_* 변수(텍스트 모델·임베딩·장치 등)는 그 값을 쓰는 모듈이 직접 읽는다.
+
+의존: 표준 라이브러리만 사용한다. model_identity() 만 compute_device 를 호출 시점에 import 한다.
+      이 모듈은 main, store, checkpoints, api_models, 루트의 download_models.py 등이 import 한다.
 """
 import json
 import os
@@ -29,27 +50,38 @@ ROOT = Path(__file__).resolve().parents[2]
 # ---------------------------------------------------------------------------
 
 # 화면·DB에서 쓰는 모델 ID → Hugging Face 저장소. DB의 jobs.model 에는 저장소 이름이 기록된다.
+# 모두 CTranslate2 형식(faster-whisper 용)이다. 'turbo' 가 화면의 Large 이며 원래 Large-v3 저장소는 표에 없다.
+# 이 표에 없는 ID 는 model_path() 가 None 을 주고, 요청 본문(api_models.StartBody)도 422 로 거절한다.
 MODEL_REPOS = {
     'small':  'Systran/faster-whisper-small',
     'medium': 'Systran/faster-whisper-medium',
     'turbo':  'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
 }
+# 요청에 model 이 없을 때의 값이자 /api/config 의 default_model.
 DEFAULT_MODEL = 'turbo'
 ACTIVE_MODELS = ('small', 'medium', 'turbo')   # 화면 선택지 순서
+# 화면에 보이는 이름과 한 줄 설명. /api/config 의 models[].label·description 으로 나간다.
 MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Large'}
 MODEL_DESCRIPTIONS = {
     'small':  'Whisper Small · 적은 메모리와 빠른 처리를 우선',
     'medium': 'Whisper Medium · 처리 속도와 인식 정확도의 균형',
     'turbo':  'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
 }
-# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. download_models.missing() 과 checkpoints.MODEL_FILES 도 이 값을 쓴다.
+# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. 루트의 download_models.missing() 과 checkpoints.MODEL_FILES 도 이 값을 쓴다.
+#   model.bin(가중치)·config.json·tokenizer.json 은 모두 있고 크기가 0 보다 커야 한다(model_path 의 검사).
 REQUIRED_MODEL_FILES = ('model.bin', 'config.json', 'tokenizer.json')
 VOCABULARY_FILES = ('vocabulary.json', 'vocabulary.txt')   # 둘 중 하나만 있으면 된다
 
+# 1 MiB 의 바이트 수. 환경 변수의 "MB" 값은 이 값을 곱해 바이트로 바꾼다(2048 → 2 GiB).
 MIB = 1024 * 1024
 
 
 def _megabytes(variable, default):
+    """환경 변수 variable(MB 단위 정수 문자열)을 바이트로 바꾼다. 없으면 default(문자열)를 쓴다.
+
+    호출: Settings 의 필드 기본값(모듈을 import 할 때 한 번).
+    실패: 정수로 읽을 수 없는 값이면 ValueError 가 나고 이 모듈의 import 가 실패한다(서버가 뜨지 않는다).
+    """
     return int(os.getenv(variable, default)) * MIB
 
 
@@ -64,18 +96,27 @@ class Settings:
     필드의 기본값은 환경 변수에서 읽는다. 테스트는 Settings(root=임시폴더) 처럼 직접 넘겨 격리한다.
     주의: default_factory 가 없는 필드(용량 제한 등)는 이 모듈을 import 하는 순간 한 번만 환경 변수를 읽는다.
 
-    Attributes:
+    호출: main.create_app (settings 인자가 없을 때 Settings()), 테스트.
+          만든 객체 하나를 Worker·Checkpoints·BatchDownloads·ResetJobs·라우트 모듈이 함께 쓴다.
+
+    Attributes (괄호 안은 환경 변수와 기본값):
         root:                 작업 데이터 폴더(DB·업로드·출력). 런처는 ROOT/workspace 를 쓴다.
-        max_file_bytes:       업로드 파일 하나의 최대 크기
-        max_files:            한 작업 묶음에 등록할 수 있는 최대 영상 수
-        upload_max_bytes:     업로드 요청 하나의 전체 최대 크기
-        upload_reserve_bytes: 업로드 뒤에도 디스크에 남겨 둘 여유 공간
-        cpu_threads:          음성 인식에 쓸 CPU 스레드 수(기본: 논리 프로세서 전체, 사용자 요청)
-        batch_max_bytes:      일괄 다운로드 ZIP·MP4 하나의 최대 크기
-        batch_reserve_bytes:  일괄 다운로드 중 남겨 둘 디스크 여유 공간
-        batch_ttl_seconds:    만들어 둔 일괄 다운로드 파일을 보관하는 시간
-        root_path:            역방향 프록시 아래에서 서비스할 때의 URL 접두사(예: /subtitle)
-        allowed_hosts:        Host 헤더 허용 목록(DNS 재바인딩 공격 방지)
+                              (SUBTITLE_WORKSPACE_ROOT, 기본 ROOT. 절대 경로로 바꿔 둔다)
+        max_file_bytes:       업로드 파일 하나의 최대 크기, 바이트 (SUBTITLE_MAX_FILE_MB, 2048MB)
+        max_files:            한 작업 묶음에 등록할 수 있는 최대 영상 수 (SUBTITLE_MAX_FILES, 200)
+        upload_max_bytes:     업로드 요청 하나의 전체 최대 크기, 바이트 (SUBTITLE_UPLOAD_MAX_MB, 8192MB)
+        upload_reserve_bytes: 업로드 뒤에도 디스크에 남겨 둘 여유 공간, 바이트 (SUBTITLE_UPLOAD_RESERVE_MB, 512MB)
+        cpu_threads:          음성 인식에 쓸 CPU 스레드 수(기본: 논리 프로세서 전체, 사용자 요청, ENGINEERING 5.2).
+                              텍스트 모델·임베딩도 이 값을 쓴다. 1 보다 작은 값은 1 로 올린다. (SUBTITLE_CPU_THREADS)
+        batch_max_bytes:      일괄 다운로드 ZIP·MP4 하나의 최대 크기, 바이트 (SUBTITLE_BATCH_MAX_MB, 10240MB)
+        batch_reserve_bytes:  일괄 다운로드 중 남겨 둘 디스크 여유 공간, 바이트 (SUBTITLE_BATCH_RESERVE_MB, 512MB)
+        batch_ttl_seconds:    만들어 둔 일괄 다운로드 파일을 보관하는 시간, 초 (SUBTITLE_BATCH_TTL_SECONDS, 3600)
+        root_path:            역방향 프록시 아래에서 서비스할 때의 URL 접두사(예: /subtitle). 끝의 / 는 뗀다.
+                              모양 검사는 main.create_app 이 한다. (SUBTITLE_ROOT_PATH, 빈 문자열)
+        allowed_hosts:        Host 헤더 허용 목록(DNS 재바인딩 공격 방지). 쉼표로 나눈 이름의 튜플이며
+                              main 이 TrustedHostMiddleware 에 넘긴다. 'testserver' 는 테스트 클라이언트의 Host 다.
+                              다른 주소로 접속하게 하려면 그 주소를 더해야 한다(ENGINEERING 3.1). (SUBTITLE_ALLOWED_HOSTS)
+    용량 제한 값은 /api/config 로 화면에도 나간다(batch_reserve_bytes 는 제외).
     """
     root: Path = field(default_factory=lambda: Path(os.getenv('SUBTITLE_WORKSPACE_ROOT', str(ROOT))).resolve())
     max_file_bytes: int = _megabytes('SUBTITLE_MAX_FILE_MB', '2048')
@@ -122,6 +163,10 @@ class Settings:
 
     @property
     def summary_error_log(self):
+        """전체 요약 실패 진단 로그 경로(.state/summary-errors.jsonl, diagnostics.ErrorLog 형식).
+
+        main.build_services 가 Summaries 에 넘기고, 같은 폴더의 question-errors.jsonl(문제) 경로도 이 값에서 만든다.
+        """
         return self.state_dir / 'summary-errors.jsonl'
 
     # ── 모델과 외부 도구 위치 ──
@@ -137,24 +182,36 @@ class Settings:
           1. 환경 변수 SUBTITLE_MODEL_<NAME> (상대 경로면 ROOT 기준)
           2. <root>/models/<name>, ROOT/models/<name>  (download_models.py 가 받는 곳)
           3. Hugging Face 캐시의 snapshots (refs/main 이 가리키는 것 먼저, 그다음 최신순)
+        호출: /api/config(선택지의 available), upload_routes 의 시작·재시작·재시도 라우트, Worker(모델 로딩),
+              Checkpoints.identity, model_identity()
+        "완전하다"의 기준: REQUIRED_MODEL_FILES 가 모두 있고 크기가 0 보다 크며, VOCABULARY_FILES 중 하나가 있다.
+              받다가 끊긴 폴더(빈 model.bin 등)를 준비된 것으로 보지 않기 위해서다. 내용 해시는 검사하지 않는다.
+        주의: 환경 변수를 주면 그 경로만 본다(2·3 으로 넘어가지 않는다). 부를 때마다 파일 시스템을 다시 본다(캐시 없음).
         """
+        # 1) 표에 없는 모델 ID, 또는 작업에 기록된 저장소가 지금 표와 다름 → 찾지 않는다.
         if name not in ACTIVE_MODELS:
             return None
         repo_id = repo_id or MODEL_REPOS[name]
         if repo_id != MODEL_REPOS[name]:
             return None
+        # 2) 후보 폴더 목록을 만든다.
         override = os.getenv('SUBTITLE_MODEL_' + name.upper())
         if override:
             location = Path(override)
             candidates = [location if location.is_absolute() else ROOT / location]
         else:
+            # Hugging Face 캐시 구조: <cache>/models--<소유자>--<이름>/snapshots/<revision>/ 에 파일이 있고,
+            # refs/main 파일에 main 이 가리키는 revision 이 적혀 있다.
+            #   예) 'Systran/faster-whisper-small' → 'models--Systran--faster-whisper-small'
             cache = Path(os.getenv('HF_HUB_CACHE', str(Path.home() / '.cache/huggingface/hub')))
             snapshots = cache / ('models--' + repo_id.replace('/', '--')) / 'snapshots'
             main_ref = snapshots.parent / 'refs/main'
             candidates = [self.root / 'models' / name, ROOT / 'models' / name]
             if main_ref.is_file():
                 candidates.append(snapshots / main_ref.read_text().strip())
+            # 나머지 snapshot 은 수정 시각이 최신인 것부터. snapshots 폴더가 없으면 glob 이 비어 그냥 지나간다.
             candidates.extend(sorted(snapshots.glob('*'), key=lambda path: path.stat().st_mtime, reverse=True))
+        # 3) 앞에서부터 처음으로 완전한 폴더를 돌려준다(링크를 푼 절대 경로).
         for path in candidates:
             complete = all((path / file).is_file() and (path / file).stat().st_size for file in REQUIRED_MODEL_FILES)
             if complete and any((path / file).is_file() for file in VOCABULARY_FILES):
@@ -167,9 +224,19 @@ class Settings:
         출력은 outputs/model_metadata/<id>.json 에 저장되고(Store.start), 나중에 결과 화면의
         모델 이력과 체크포인트 재개 검사에 쓰인다. revision 은 아래 순서로 찾는다:
           source.json(download_models.py 가 남김) → HF 다운로드 메타데이터 → snapshots 폴더 이름
+        호출: upload_routes 의 시작 라우트(POST /api/batches/{id}/start)가 Store.start 에 넘긴다.
+        입력: name - 'small' | 'medium' | 'turbo' (표에 없는 값이면 KeyError)
+        출력: {'model_repo', 'model_revision'(못 찾으면 None), 'language': 'ko', 'task': 'transcribe',
+               'device': 'cuda' | 'cpu', 'compute_type': compute_device.WHISPER_COMPUTE_TYPE | 'int8'}
+        주의: 모델 폴더가 없어도(path 가 None) 예외 없이 revision=None 으로 돌려준다.
+              source.json 이 깨졌거나 'revision' 키가 없으면 예외가 그대로 올라간다.
         """
         path = self.model_path(name)
         revision = None
+        # revision 을 찾는 세 갈래. 앞의 것이 있으면 뒤는 보지 않는다.
+        #   1. <모델 폴더>/source.json 의 'revision'
+        #   2. <모델 폴더>/.cache/huggingface/download/model.bin.metadata 의 첫 줄
+        #   3. 폴더가 HF 캐시의 snapshots/<revision> 이면 그 폴더 이름
         if path:
             metadata = path / '.cache/huggingface/download/model.bin.metadata'
             if (path / 'source.json').is_file():
@@ -190,6 +257,10 @@ class Settings:
         """MP4 렌더에 쓸 FFmpeg 경로. 없으면 None (화면의 MP4 다운로드만 비활성화된다).
 
         순서: 환경 변수 SUBTITLE_FFMPEG → ROOT/tools/ffmpeg/bin/ffmpeg(.exe) → PATH
+        호출: main.ffmpeg_status (subtitles 필터가 있는지는 거기서 확인한다), Worker 의 MP4 렌더
+        출력: 실행 파일 경로 문자열 또는 None
+        주의: SUBTITLE_FFMPEG 를 줬는데 그 파일이 없으면 None 이다. 동봉본·PATH 로 넘어가지 않는다
+              (운영자가 지정한 것과 다른 FFmpeg 를 조용히 쓰지 않는다).
         """
         configured = os.getenv('SUBTITLE_FFMPEG')
         if configured:
@@ -202,6 +273,7 @@ class Settings:
         """FFmpeg(libass)가 자막 글꼴을 더 찾아볼 폴더. Linux 에서 받아 둔 글꼴이 있을 때만, 없으면 None.
 
         Windows 는 시스템 글꼴 맑은 고딕을 쓰므로 받지 않는다. Rocky 는 Noto Sans CJK 가 없으면 한글이 네모로 그려진다.
+        출력: ROOT/tools/ffmpeg/fonts (Path) 또는 None. Windows 에서는 폴더가 있어도 언제나 None 이다.
         """
         fonts = ROOT / 'tools/ffmpeg/fonts'
         return fonts if sys.platform != 'win32' and fonts.is_dir() else None

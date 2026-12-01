@@ -3,9 +3,29 @@ analysis_exports.py - 영상 하나의 목차 결과를 내려받을 파일(TXT�
 
 전체 흐름에서의 위치:
   검토 화면 "목차 다운로드" → GET /api/videos/{id}/analysis/download (analysis_routes)
-  일괄 다운로드 ZIP의 analysis 형식 → batch_download._build
+  일괄 다운로드 ZIP의 analysis 형식 → batch_download._write_analysis_entry
   둘 다 export_files() 의 결과를 그대로 쓴다. DB·파일을 바꾸지 않는 순수 함수만 있다.
   화면 결과 표(result-table.js)와 CSV 는 result_table() 하나로 만들어 내용이 어긋나지 않는다.
+  clock() 은 문제 생성(question_generation)도 AIHub 문항의 근거 시각(HH:MM:SS.mmm)을 만들 때 쓴다.
+
+입력 두 가지(ENGINEERING 7.1 내보내기):
+  result - analysis_runs.result 의 저장 형식 결과(schema v5). TXT·native JSON·VTT 의 재료다
+  compat - analysis_compat.saved_km101 이 만든 km101 사전. km101 JSON·CSV·화면 표의 재료다
+
+핵심 원칙:
+  - 결과 단위는 영상 한 개다. 일괄 ZIP 도 영상마다 이 함수들을 따로 부르고, 여러 영상을 합친 표·파일은 만들지 않는다.
+  - 파일 이름은 safe_stem(영상 이름) + 형식별 끝(.목차.txt·.analysis.json·.chapters.vtt·.json·.csv)이다.
+    analysis_routes.DOWNLOAD_FORMATS 가 같은 끝으로 파일을 찾으므로 둘을 함께 고쳐야 한다.
+  - CSV 는 Excel 에서 여는 파일이라 수식 주입을 막는다(FORMULA_START).
+
+주요 공개 함수:
+  export_files(result, compat) - {파일명: 바이트}      single_zip - 그 파일들을 ZIP 하나로
+  result_table(compat)         - 화면 표·CSV 공통 행    table_csv  - 표 → CSV 바이트
+  file_manifest                - 일괄 ZIP manifest.json 의 영상별 항목
+  safe_stem / clock            - 파일명 줄기 / ms → 'HH:MM:SS.mmm'
+
+의존: 표준 라이브러리만(csv·hashlib·io·json·re·zipfile).
+  이 파일을 쓰는 모듈: analysis_routes, batch_download, question_generation(clock)
 """
 import csv
 import hashlib
@@ -20,7 +40,11 @@ FORMULA_START = ('=', '+', '-', '@', '\t', '\r')   # Excel 이 수식으로 실�
 
 
 def clock(ms):
-    """정수 ms → WebVTT 시각 'HH:MM:SS.mmm'."""
+    """정수 ms → WebVTT 시각 'HH:MM:SS.mmm'.
+
+    예: 3723004 → '01:02:03.004'. 반올림 없이 ms 를 그대로 쓴다(km101 의 초 단위 시각은 analysis_compat.km101_clock).
+    쓰임: 목차 TXT 의 시작 시각, 목차 VTT 의 큐 시각, question_generation 의 audio_start_time·audio_end_time.
+    """
     seconds, milli = divmod(ms, 1000)
     minutes, second = divmod(seconds, 60)
     hours, minute = divmod(minutes, 60)
@@ -28,7 +52,15 @@ def clock(ms):
 
 
 def safe_stem(name):
-    """영상 파일명에서 확장자를 떼고 Windows 에서 쓸 수 없는 문자를 바꾼 다운로드 파일명 줄기."""
+    """영상 파일명에서 확장자를 떼고 Windows 에서 쓸 수 없는 문자를 바꾼 다운로드 파일명 줄기.
+
+    처리 순서: 마지막 '.' 뒤를 뗀다 → \\ / : * ? " < > | 와 제어 문자(0x00~0x1f)를 '_' 로 바꾼다
+               → 앞뒤 공백·점을 뗀다 → 70자로 자른다(경험적 값).
+    남은 것이 없거나 Windows 예약 이름(con·prn·aux·nul·com1~9·lpt1~9, 대소문자 무시)이면 '영상' 을 쓴다.
+    예: 'a:b?.mp4' → 'a_b_', 'con.mp4' → '영상', '.hidden' → '영상'.
+    호출: export_files, analysis_routes.download(응답 파일 이름), batch_download(ZIP 안 폴더 이름).
+    주의: 확장자가 없는데 이름 안에 점이 있으면 마지막 점 뒤가 잘린다. 영상 이름에는 확장자가 있다고 본다.
+    """
     stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', name.rsplit('.', 1)[0]).strip(' .')[:70]
     if not stem or re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])', stem):
         stem = '영상'
