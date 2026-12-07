@@ -49,28 +49,32 @@ analysis_service.py - 영상별 목차 생성 요청을 저장하고, 단일 Wor
     analysis_compat   - assemble (결과 조립·검증)
     analysis_status   - current (화면 상태), stored_json
     derived_runs      - RunService(잠금·취소 신호·claim·일시중지), RUNNABLE_JOB, blocked_reason, metric_delta
-    stage_times       - 단계별 소요 시간 기록(chapter·titles)
-  이 파일을 쓰는 모듈: main(생성·서버 시작 때 recover), worker(execute·recover·storage_failed),
-    analysis_routes(status·request·cancel), upload_routes(pause), analysis_overview, batch_download, workflow_status
+    stage_times       - 단계별 소요 시간 기록(chapter·titles, 새 실행 때 summary 까지 초기화)
+    analysis_model    - LlamaTextModel (model_factory 를 주지 않았을 때의 기본 모델)
+    history           - ensure_job_visible (없는 영상 404, 휴지통 영상 410), errors - DomainError
+  이 파일을 쓰는 모듈: main(생성·서버 시작 때 recover), worker(execute·recover·status·storage_failed·close·model),
+    analysis_routes(status·request·cancel·model), upload_routes(pause), analysis_overview(status·model),
+    batch_download(model), workflow_status(model)
 """
+# 표준 라이브러리: json(체크포인트·인식 원본 읽기), threading(취소 신호 Event), time(created 시각), uuid(실행 ID)
 import json
 import threading
 import time
 import uuid
 
-from . import stage_times
-from .analysis_compat import assemble
-from .analysis_model import LlamaTextModel
-from .analysis_requests import register_source
-from .analysis_schema import SourceContractError, ensure_request_schema, snapshot_hash, validate_source
-from .analysis_status import current, stored_json
-from .analysis_topics import PIPELINE_V2, analyze, fingerprint
-from .derived_runs import RUNNABLE_JOB, RunService, blocked_reason, metric_delta
-from .errors import DomainError
-from .history import ensure_job_visible
+from . import stage_times   # 영상별 단계 소요 시간(enter·reset·chapter_stage)
+from .analysis_compat import assemble   # 생성 결과에 실행 정보를 붙이고 schema v5 로 검증한다
+from .analysis_model import LlamaTextModel   # 기본 텍스트 모델(llama-server 소유, Harrier 임베딩 포함)
+from .analysis_requests import register_source   # 요청 행(analysis_requests) INSERT
+from .analysis_schema import SourceContractError, ensure_request_schema, snapshot_hash, validate_source   # 고정 입력 계약
+from .analysis_status import current, stored_json   # 화면용 목차 상태, 저장 JSON 형식
+from .analysis_topics import PIPELINE_V2, analyze, fingerprint   # 파이프라인 이름, 목차 생성 본체, 설정 지문
+from .derived_runs import RUNNABLE_JOB, RunService, blocked_reason, metric_delta   # 목차·요약·문제 공통 실행 뼈대
+from .errors import DomainError   # 화면 문구를 그대로 보여 주는 오류
+from .history import ensure_job_visible   # 없는 영상 404·휴지통 묶음의 영상 410
 
 class Analyses(RunService):
-    """영상별 목차 서비스. main.create_app 이 하나 만들어 app.state.analyses 와 worker.analyses 에 둔다.
+    """영상별 목차 서비스. main.build_services(lifespan 안)가 하나 만들어 app.state.analyses 와 worker.analyses 에 둔다.
 
     Attributes:
         model: 제목을 만드는 LlamaTextModel(Qwen). Harrier 임베딩도 model.embedding 으로 가진다.

@@ -12,28 +12,45 @@ analysis_overview.py - 수정 모드에서 사용자가 고친 목차·전체 �
   3. 전체 요약은 고친 목차의 해시(chapter_hash)로 다시 묶는다. 사용자가 수정 화면에서 보고 저장한 요약이기 때문이다.
   4. 목차·요약을 생성하는 중이면 덮어쓰지 않도록 409 로 거절한다.
 
-의존: analysis_status.current, analysis_compat.validate_result, summary_service.Summaries.saved_is_current
-"""
-import json
-import time
+왜 따로 있는가: 목차(analysis_runs)와 전체 요약(summary_runs) 두 표를 한 트랜잭션에서 함께 고친다.
+  목차·요약 어느 서비스의 실행 흐름에도 속하지 않는 사용자 수정 경로라 별도 모듈로 둔다.
+  문제(question_runs)의 chapter_hash 는 다시 묶지 않으므로, 목차 문구를 고치면 그 목차로 만든 문제는 낡은 것이 된다.
 
-from .analysis_compat import USER_EDITED, validate_result
-from .analysis_schema import validate_source
-from .analysis_status import current, stored_json
-from .analysis_topics import fingerprint as chapter_fingerprint
-from .errors import DomainError
-from .history import ensure_job_visible
-from .summary_context import chapter_digest
-from .summary_generation import fingerprint as summary_fingerprint
-from .summary_service import Summaries
+의존: analysis_status.current·stored_json, analysis_compat.validate_result·USER_EDITED, analysis_schema.validate_source,
+      analysis_topics.fingerprint, summary_generation.fingerprint, summary_context.chapter_digest,
+      summary_service.Summaries.saved_is_current, history.ensure_job_visible, errors.DomainError
+  이 파일을 쓰는 모듈: analysis_routes(overview_save)
+"""
+import json   # summary_runs.result 읽기·쓰기
+import time   # edited_at(수정 시각, 초)
+
+from .analysis_compat import USER_EDITED, validate_result   # 사용자 수정 표시값, 결과 형식·고정 입력 대응 검사
+from .analysis_schema import validate_source   # 요청 행에 저장된 고정 입력 JSON → SourceSnapshot
+from .analysis_status import current, stored_json   # 현재 목차 판정, analysis_runs 저장 JSON 형식
+from .analysis_topics import fingerprint as chapter_fingerprint   # 목차 설정 지문
+from .errors import DomainError   # 화면 문구를 그대로 보여 주는 오류
+from .history import ensure_job_visible   # 없는 영상 404·휴지통 묶음의 영상 410
+from .summary_context import chapter_digest   # 목차 해시(요약이 어느 목차로 만들어졌는지 묶는 값)
+from .summary_generation import fingerprint as summary_fingerprint   # 요약 설정 지문
+from .summary_service import Summaries   # saved_is_current(저장된 요약이 지금도 유효한가)
 
 
 def save(store, analyses, summaries, job_id, body):
     """body(OverviewBody)의 목차·전체 요약을 저장하고 {'analysis', 'summary'} 최신 상태를 돌려준다.
 
+    호출: analysis_routes.overview_save (PUT /api/videos/{id}/overview)
+    입력: store - Store, analyses·summaries - 목차·요약 서비스(model 의 identity·fingerprint 와 status 를 쓴다),
+          job_id - 영상 ID, body - api_models.OverviewBody(analysis_run_id, chapters[id·title·subtitle·summary],
+          summary(None 이면 요약 문구는 그대로 두고 목차 해시만 다시 묶는다))
+    부작용: analysis_runs.result 와(현재 요약이 있으면) summary_runs.result 를 같은 BEGIN IMMEDIATE 트랜잭션에서 고친다.
+            새 실행 행을 만들지 않으므로 analysis_revision·summary_revision 은 그대로다.
     실패(409): 목차가 지금 자막과 맞지 않음, 화면이 불러온 뒤 목차가 다시 생성됨, 목차 ID·순서가 다름,
                목차·요약 생성이 진행·대기 중, 현재 전체 요약이 없는데 요약을 보냄. 빈 제목·빈 요약은 400.
+               없는 영상 404, 휴지통 묶음의 영상 410(ensure_job_visible).
+    주의: 검사가 실패하면 예외로 트랜잭션이 롤백되어 목차·요약 어느 쪽도 바뀌지 않는다.
+          문제(question_runs)는 여기서 다시 묶지 않는다.
     """
+    # BEGIN IMMEDIATE: 확인부터 두 표 수정까지 쓰기 잠금을 쥐어 그사이 생성 결과 저장이 끼지 못하게 한다.
     with store.connection() as db:
         db.execute('BEGIN IMMEDIATE')
         ensure_job_visible(db, job_id)

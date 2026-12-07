@@ -42,16 +42,20 @@ analysis_schema.py - 목차·요약이 읽는 "고정 입력(snapshot)"과 KM101
     analysis_topics, analysis_model(unique_object), summary_service, summary_generation, question_generation,
     workflow_status(layout_matches)
 """
-from __future__ import annotations
+from __future__ import annotations   # 타입 표기를 정의 시점에 평가하지 않고 문자열로 둔다(pydantic 이 필요할 때 해석한다)
 
+# 표준 라이브러리: hashlib(SHA256), json(저장된 JSON 읽기), math(NaN·무한대 확인), typing(필드 제약 표기)
 import hashlib
 import json
 import math
 from typing import Annotated, Literal
 
+# pydantic: 데이터 계약(스키마) 검증 라이브러리. 고정 입력과 KM101 출력의 형·범위·필드 사이 규칙을 검사한다.
+#   BaseModel(계약 클래스의 부모), ConfigDict(strict·frozen 설정), Field(길이·범위·정규식 제약),
+#   AfterValidator·field_validator·model_validator(사용자 정의 검사 훅)
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .json_text import canonical_json
+from .json_text import canonical_json   # 키 정렬·공백 없는 JSON 문자열(해시가 늘 같게 나오게 한다)
 
 
 # ---------------------------------------------------------------------------

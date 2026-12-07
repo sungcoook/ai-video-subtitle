@@ -29,12 +29,13 @@ analysis_status.py - 영상 하나의 목차 상태를 읽어 "지금 화면에 
     analysis_schema - layout_matches (지연 import)
     analysis_topics - PIPELINE_V2 (지연 import)
     analysis_compat - SCHEMA_VERSION
+    errors          - DomainError (404·409)
   이 파일을 쓰는 모듈: analysis_service, analysis_routes, analysis_overview, batch_download
 """
-import json
+import json   # 저장된 result 열 읽기와 stored_json 형식
 
 from .analysis_compat import SCHEMA_VERSION as CURRENT_SCHEMA   # 화면에 보여 줄 수 있는 목차 결과 형식
-from .errors import DomainError
+from .errors import DomainError   # 화면 문구를 그대로 보여 주는 오류
 
 
 def stored_json(value):
@@ -53,6 +54,8 @@ def stored_json(value):
 def current(db, job_id, required=False, identity=None, config_fingerprint=None):
     """job_id 영상의 목차 상태 사전을 돌려준다.
 
+    호출: Analyses.status·request(화면 상태), analysis_routes.download(required=True),
+          analysis_overview.save(수정 저장 전 확인), batch_download(일괄 계획·ZIP 의 목차 포함 여부).
     입력: db - 열린 SQLite 연결(호출자가 BEGIN 으로 읽기 일관성을 잡는다)
           required - True 면 현재 결과가 없을 때 409 를 던진다(다운로드용)
           identity, config_fingerprint - 지금 모델의 신원·설정 지문. None 이면 비교하지 않는다

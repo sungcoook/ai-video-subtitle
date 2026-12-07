@@ -35,10 +35,10 @@ derived_runs.py - 목차(Analyses)·전체 요약(Summaries)·문제(Questions) 
 의존: states.UNRUNNABLE_BATCH_STATES·BUSY_JOB_STATES, stage_times.close_safely
       쓰는 곳: analysis_service, summary_service(question_service 는 Summaries 를 거쳐 쓴다)
 """
-import threading
+import threading   # 잠금(RLock)과 취소·종료 신호(Event)
 
-from . import stage_times
-from .states import BUSY_JOB_STATES, UNRUNNABLE_BATCH_STATES
+from . import stage_times   # 실행이 끝날 때 영상의 열린 단계 시간을 닫는다(close_safely)
+from .states import BUSY_JOB_STATES, UNRUNNABLE_BATCH_STATES   # 영상·묶음 상태 묶음(아래 SQL 조건에 들어간다)
 
 # 실행 중 측정치 중 "이번 실행에서 늘어난 양"만 결과에 남길 항목(모델의 누적 측정치에서 실행 전 값을 뺀다).
 #   calls(모델 호출 수)·prompt_tokens·completion_tokens(토큰 수)·generation_seconds·load_seconds(초).

@@ -15,19 +15,22 @@ analysis_routes.py - 영상 한 개의 목차·전체 요약 API.
     한 모듈에 둔다.
   - main.create_app 은 이 함수를 미들웨어 등록보다 먼저, 지연 import 로 부른다.
 
-의존: analysis_status.current, analysis_exports, analysis_compat.saved_km101, analysis_topics.fingerprint
+의존: analysis_status.current, analysis_exports, analysis_compat.saved_km101, analysis_topics.fingerprint,
+      analysis_overview.save, api_models.OverviewBody, download_names.attachment_header, errors.DomainError
+  서비스 객체(app.state.analyses·summaries·store)는 import 하지 않고 요청 때 app.state 에서 꺼낸다.
 """
 
+# fastapi: HTTP API 프레임워크. Response 는 파일 내용을 그대로 내려주는 응답(다운로드)에 쓴다.
 from fastapi.responses import Response
 
-from .analysis_compat import saved_km101
-from .analysis_exports import export_files, result_table, safe_stem, single_zip
-from .analysis_overview import save as save_overview
-from .api_models import OverviewBody
-from .download_names import attachment_header
-from .analysis_status import current
-from .analysis_topics import fingerprint
-from .errors import DomainError
+from .analysis_compat import saved_km101   # 저장된 목차·요약·문제로 만든 KM101 호환 투영
+from .analysis_exports import export_files, result_table, safe_stem, single_zip   # 내려받을 파일 내용 만들기
+from .analysis_overview import save as save_overview   # 수정 모드 저장
+from .api_models import OverviewBody   # PUT overview 본문 스키마(pydantic, 모르는 키 거부)
+from .download_names import attachment_header   # 한글 파일 이름을 담은 Content-Disposition 머리말
+from .analysis_status import current   # 현재 목차 판정(낡은 결과는 내려주지 않는다)
+from .analysis_topics import fingerprint   # 목차 설정 지문
+from .errors import DomainError   # 화면 문구를 그대로 보여 주는 오류(main 이 JSON 응답으로 바꾼다)
 
 # 목차 다운로드 형식 → (영상 이름 뒤에 붙는 export_files 파일 이름의 끝, Content-Type). zip 은 따로 만든다.
 # table 은 파일이 아니라 화면 결과 표에 쓰는 JSON 이다.
@@ -42,12 +45,19 @@ DOWNLOAD_FORMATS = {
 
 
 def register_analysis_routes(app):
-    """목차·요약 라우트를 등록한다. 서비스는 app.state.analyses·summaries 다."""
+    """목차·요약 라우트를 등록한다. 서비스는 app.state.analyses·summaries 다.
+
+    호출: main.create_app (모든 라우트 중 가장 먼저).
+    입력: app - FastAPI 앱. 라우트 함수는 요청 때 app.state 의 store·analyses·summaries 를 읽는다
+          (lifespan 이 만든 뒤라야 하므로 등록 시점에는 꺼내지 않는다).
+    """
 
     def refuse_subtitles_only(job_id, summary=False):
         """자막만 생성하는 묶음(요약이면 목차까지만 만드는 묶음도)의 영상이면 409.
 
         화면은 버튼을 숨기지만 직접 온 요청도 막는다.
+        호출: generate(목차 요청), summary_generate(요약 요청, summary=True).
+        주의: 영상 행이 없으면 통과시킨다. 없는 영상의 404 는 뒤의 서비스 호출이 낸다.
         """
         with app.state.store.connection() as db:
             row = db.execute('SELECT b.subtitles_only,b.skip_summary FROM jobs j JOIN batches b ON b.id=j.batch_id '
@@ -57,28 +67,34 @@ def register_analysis_routes(app):
         if row and summary and row['skip_summary']:
             raise DomainError('목차까지만 생성한 작업에는 전체 요약을 만들 수 없습니다.', 409)
 
+    # 목차 상태(검토 화면이 주기적으로 읽는다). 응답은 Analyses.status: current() 사전 + resource(모델 준비 상태).
     @app.get('/api/videos/{job_id}/analysis')
     def status(job_id: str):
         return app.state.analyses.status(job_id)
 
+    # 목차 생성·갱신 요청. 같은 자막·설정의 결과가 이미 있으면 새로 만들지 않는다(Analyses.request).
     @app.post('/api/videos/{job_id}/analysis')
     def generate(job_id: str):
         refuse_subtitles_only(job_id)
         return app.state.analyses.request(job_id)
 
+    # 전체 요약 상태(Summaries.status).
     @app.get('/api/videos/{job_id}/summary')
     def summary_status(job_id: str):
         return app.state.summaries.status(job_id)
 
+    # 전체 요약 생성·갱신 요청(Summaries.request). 목차까지만 만드는 묶음은 refuse_subtitles_only 가 막는다.
     @app.post('/api/videos/{job_id}/summary')
     def summary_generate(job_id: str):
         refuse_subtitles_only(job_id, summary=True)
         return app.state.summaries.request(job_id)
 
+    # 요약 취소. 실행 중이면 llama-server 를 닫아 바로 멈춘다(Summaries.cancel).
     @app.post('/api/videos/{job_id}/summary/cancel')
     def summary_cancel(job_id: str):
         return app.state.summaries.cancel(job_id)
 
+    # 목차 취소. 대기 요청·실행을 cancelled 로 바꾸고, 완료된 이전 결과는 그대로 둔다(Analyses.cancel).
     @app.post('/api/videos/{job_id}/analysis/cancel')
     def cancel(job_id: str):
         return app.state.analyses.cancel(job_id)

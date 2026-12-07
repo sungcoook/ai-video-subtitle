@@ -14,18 +14,22 @@ analysis_requests.py - "이 자막으로 목차를 만들어 달라"는 요청 �
 
 의존:
     analysis_schema - capture_source(자막 snapshot), source_hash, snapshot_hash
+  이 파일을 쓰는 모듈: store(Store.complete), analysis_service(Analyses.request), output_stage
 """
+# 표준 라이브러리: hashlib(dedupe_key SHA256), json(키 재료 직렬화), time(created 시각), uuid(요청 ID)
 import hashlib
 import json
 import time
 import uuid
 
-from .analysis_schema import capture_source, source_hash, snapshot_hash
+from .analysis_schema import capture_source, source_hash, snapshot_hash   # 자막 고정 입력과 그 해시들
 
 
 def register_source(db, job_id, config_fingerprint, *, parent=None):
     """지금 저장된 자막으로 pending 요청을 남긴다(이미 있으면 그대로 둔다).
 
+    호출: Store.complete(STT 저장 트랜잭션, 생성 범위가 자막만이 아닐 때), Analyses.request(사용자 요청),
+          output_stage(일시중지 중 생성 범위를 목차 이상으로 올릴 때). 셋 다 BEGIN 한 트랜잭션 안에서 부른다.
     입력: db - 호출자가 연 트랜잭션의 연결, config_fingerprint - analysis_topics.fingerprint 결과
           parent - 이 요청이 잇는 직전 요청 ID(사용자 갱신 요청·생성 범위 변경일 때). 자동 등록은 None
     출력: 없음. 부작용: analysis_requests 에 pending 행 하나(커밋은 호출자의 트랜잭션이 한다).
