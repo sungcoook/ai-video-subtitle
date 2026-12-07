@@ -53,13 +53,20 @@ waveforms.py - 검토 영역에서 선택한 영상 한 개의 실제 오디오 
   + 작업 초기화 스레드(release). 디코딩 자체는 언제나 자식 프로세스 하나다(lock).
 
 의존:
-    av(PyAV)    - 디코딩(자식 프로세스 안). 테스트는 subprocess.Popen·child_command 를 patch 한다.
+    av(PyAV)    - 디코딩(decode_levels. 실제로 디코딩하는 것은 자식 프로세스지만 모듈 머리에서 import 하므로
+                  부모 서버도 이 모듈을 불러올 때 함께 불러온다). 테스트는 subprocess.Popen·child_command 를 patch 한다.
     subprocess  - 자식 프로세스 실행·종료
-    numpy       - 버킷 음량 계산
-    file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, media_probe - LOCAL_FILE_ONLY, NO_AUDIO_MESSAGE
-  이 모듈을 쓰는 곳: main(생성·미리 만들기 시작·종료), video_routes(response), reset_jobs(release),
-      store.waveform_jobs(미리 만들기 대상 목록을 주는 쪽)
+    numpy       - 버킷 음량 계산, 저장본(.npy) 읽기·쓰기
+    file_safety - regular_media_file, safe_directory, atomic_write_bytes, is_link, SAFE_IDENTIFIER
+    media_probe - LOCAL_FILE_ONLY(로컬 파일만 열기), NO_AUDIO_MESSAGE(오디오 없음 문구, 여기서는 422)
+    diagnostics - describe (예상 밖 실패를 경로 없이 로그에 남긴다), errors - DomainError
+  이 모듈을 쓰는 곳: main(build_services 가 생성, lifespan 이 start_backfill(store.waveform_jobs), 종료·서버 종료 라우트가 close),
+      video_routes(response), reset_jobs(ResetJobs.finish 가 release. main 이 resetter.waveforms 로 연결),
+      store.waveform_jobs(미리 만들기 대상 목록을 주는 쪽), run_windows.py(create_app(waveform_backfill=True) 로 미리 만들기를 켠다)
 """
+# 표준 라이브러리: asyncio(연결 끊김 감시 코루틴), logging(실패 로그), math(길이 유한성 검사), os(OS 판별),
+# subprocess(디코딩 자식 프로세스), sys(자식의 Python 경로·argv·바이트 stdout), threading(잠금·취소 신호·미리 만들기 스레드),
+# time(release 대기 마감 시각), OrderedDict(LRU 캐시), Path(경로 비교·패키지 위치)
 import asyncio
 import logging
 import math
@@ -71,13 +78,15 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
+# PyAV: FFmpeg 라이브러리 바인딩(오디오 디코딩·리샘플). numpy: 칸별 제곱합·RMS 계산과 .npy 저장
 import av
 import numpy as np
 
-from .diagnostics import describe
-from .errors import DomainError
+from .diagnostics import describe       # 예외 종류·위치 한 줄 요약(로그용)
+from .errors import DomainError         # 화면용 오류(문구 + HTTP 상태 422·429·499)
+# 안전한 이름 검사·원자적 쓰기·링크 검사·일반 파일 확인·작업 ID 하위 폴더 경로
 from .file_safety import SAFE_IDENTIFIER, atomic_write_bytes, is_link, regular_media_file, safe_directory
-from .media_probe import LOCAL_FILE_ONLY, NO_AUDIO_MESSAGE
+from .media_probe import LOCAL_FILE_ONLY, NO_AUDIO_MESSAGE   # 로컬 파일만 여는 옵션, 오디오 없음 문구
 
 # ── 상수 ──
 # 모양·한도(ENGINEERING 6 에 적힌 값): RATE, BINS, CACHE_SIZE, MAX_DURATION, BACKFILL_SCAN_SECONDS
@@ -235,6 +244,7 @@ class Waveforms:
     """
 
     def __init__(self, root=None):
+        """호출: main.build_services(root = settings.data / 'checkpoints'), 테스트(root 없이 만들면 저장본을 쓰지 않는다)."""
         self.root = root
         self.lock = threading.Lock()
         self.cache_lock = threading.Lock()

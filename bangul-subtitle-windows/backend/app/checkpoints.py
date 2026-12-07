@@ -51,13 +51,24 @@ payload(DB content JSON) 필드:
   RESTART_REQUIRED                 '처음부터' 확인이 필요한 거절의 오류 코드
 
 의존:
-    file_safety       - atomic_write_bytes, is_link, safe_directory, sha256_file, regular_media_file
-    json_text         - canonical_json (digest 를 안정적으로 만들기 위한 고정 JSON)
-    recognition_model - PROMPT_POLICY, subtitle_reflow - POLICY (identity 에 넣는 정책 이름)
+  모듈 수준 import
     config            - REQUIRED_MODEL_FILES, VOCABULARY_FILES (identity 에 넣는 모델 파일 목록)
-    faster_whisper    - decode_audio, VAD, SpeechTimestampsMap, restore_speech_timestamps (지연 import)
-    쓰는 곳: worker(_process_job), upload_routes(재시작·재시도), 체크포인트 테스트들
+    errors            - DomainError (409 거절과 RESTART_REQUIRED 코드를 응답으로 싣는다)
+    file_safety       - ATOMIC_TEMP_NAME, atomic_write_bytes, is_link, safe_directory, sha256_file
+    json_text         - canonical_json (digest 를 안정적으로 만들기 위한 고정 JSON)
+  함수 안에서 늦게 import
+    file_safety       - regular_media_file (identity)
+    recognition_model - PROMPT_POLICY, subtitle_reflow - POLICY (identity 에 넣는 정책 이름)
+    numpy             - 압축 음성 배열 저장·메모리 매핑(prepare)
+    faster_whisper    - decode_audio·VadOptions·collect_chunks·get_speech_timestamps (prepare),
+                        SpeechTimestampsMap·restore_speech_timestamps (transcribe)
+  쓰는 곳: worker(Worker._process_job 이 open·transcribe·read·cleanup_completed),
+      upload_routes(재시작·재시도 라우트가 open(create=False) 과 RESTART_REQUIRED. 둘 다 함수 안에서 import),
+      체크포인트 테스트들
+  같은 data/checkpoints 폴더를 waveforms 도 쓴다(파형 캐시. 이 모듈은 그 파일을 건드리지 않는다).
 """
+# 표준 라이브러리: copy(raw·segment 깊은 복사), hashlib(digest SHA-256), json(content 읽기),
+# logging(창 경계 경고), math(유한한 수 검사), importlib.metadata.version(faster-whisper·CTranslate2 버전을 identity 에)
 import copy
 import hashlib
 import json
@@ -65,11 +76,11 @@ import logging
 import math
 from importlib.metadata import version
 
-from .config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
-from .errors import DomainError
+from .config import REQUIRED_MODEL_FILES, VOCABULARY_FILES   # Whisper 모델 폴더에 있어야 하는 파일 이름들
+from .errors import DomainError                             # 화면용 오류(문구·HTTP 상태·오류 코드)
 # 테스트가 backend.app.checkpoints.safe_directory·sha256_file 을 patch 하므로 모듈 이름으로 조회한다.
 from .file_safety import ATOMIC_TEMP_NAME, atomic_write_bytes, is_link, safe_directory, sha256_file
-from .json_text import canonical_json
+from .json_text import canonical_json                       # 키 정렬·고정 형식 JSON(같은 값 → 같은 문자열)
 
 # ---------------------------------------------------------------------------
 # 상수
@@ -161,6 +172,7 @@ class Checkpoints:
               장치(CPU·GPU)와 compute_type 은 넣지 않는다(ENGINEERING 5.5).
         """
         # 정책 이름은 호출 시점에 import 한다(recognition_model·subtitle_reflow 를 이 모듈 import 때 끌어오지 않는다).
+        # regular_media_file 도 호출 시점에 file_safety 에서 찾는다.
         from .file_safety import regular_media_file
         from .recognition_model import PROMPT_POLICY
         from .subtitle_reflow import POLICY
@@ -316,7 +328,9 @@ class Checkpoints:
             같은 위치를 가리킨다. 그래서 transcribe 는 모델에 vad_filter=False 로 넘긴다.
         주의: 원본 음성 전체를 16kHz float32 로 메모리에 올린다(영상 길이에 비례).
               VAD 설정은 faster-whisper 의 기본값(VadOptions())이다.
-              말소리가 전혀 없는 영상(음성 구간 0개)은 np.concatenate 가 빈 목록을 받아 ValueError 를 낸다.
+              말소리가 전혀 없는 영상(음성 구간 0개)도 실패하지 않는다. faster-whisper 1.2.1 의 collect_chunks 는
+              구간이 없으면 빈 배열 하나를 돌려주므로 samples=0 인 audio.npy 가 저장되고, transcribe 는 디코딩 없이
+              빈 결과로 eof 를 적는다(2026-12-07 설치본으로 확인).
         """
         import numpy as np
         from faster_whisper.audio import decode_audio
@@ -344,6 +358,10 @@ class Checkpoints:
 
         지우지 않는 것: 다른 이름의 파일, 심볼릭 링크, 하드 링크가 걸린 파일(st_nlink≠1).
         폴더가 비면 폴더도 지운다.
+        호출: Worker._process_job (store.complete 뒤. OSError·DomainError 는 경고만 남기고 넘어간다)
+        왜 DB 행은 지우지 않는가: inference_checkpoints 행은 store.complete 가 자막 저장 트랜잭션에서 함께 지운다.
+            이 함수는 그 뒤에 남는 디스크 파일만 맡는다.
+        지우는 이름: audio.npy 와 atomic_write_bytes 가 남겼을 수 있는 임시 파일(file_safety.ATOMIC_TEMP_NAME 형식).
         """
         folder = safe_directory(self.root, job_id)
         if not folder.is_dir():
@@ -364,11 +382,17 @@ class Checkpoints:
     def transcribe(self, model, job, options, check, phase, payload=None):
         """cursor 부터 압축 음성을 인식하고, 확정된 창마다 체크포인트를 저장한 뒤 전체 원본 결과를 돌려준다.
 
-        입력: check - 정지·종료 확인(JobStopped·InterruptedError 를 던질 수 있음)
+        호출: Worker._process_job (Worker 스레드. GPU 실패 뒤 CPU 로 다시 부를 때는 read 로 다시 읽은 payload 를 넘긴다)
+        입력: model - recognition_model.create_whisper_model 이 만든 faster-whisper 모델
+                      (feature_extractor·max_length·transcribe, 있으면 prompt_context 를 쓴다)
+              job - 영상 사전(id·path·duration 등), options - Worker.inference_options(job)
+              check - 정지·종료 확인(JobStopped·InterruptedError 를 던질 수 있음)
               phase - Worker.set_phase(job_id, ...) 를 감싼 함수(화면 진행 표시, heard= 실시간 미리보기 글)
               payload - 방금 open 한 체크포인트. 없으면 여기서 연다(원본 영상 전체 해시를 다시 계산).
         출력: [{'start': 초, 'end': 초, 'text', 'words'?}] (원본 영상 시각, 완료된 결과만)
+        부작용: 창마다 DB 의 체크포인트와 jobs.processed·progress 를 갱신한다. 처음이면 prepare 가 audio.npy 를 쓴다.
         주의: 진행률(processed·progress)은 원본 영상 시각 기준이며 완료 전에는 0.99 를 넘지 않는다.
+              이미 eof 인 체크포인트는 디코딩 없이 저장된 raw 를 돌려준다.
         """
         from faster_whisper.transcribe import restore_speech_timestamps
         from faster_whisper.vad import SpeechTimestampsMap
@@ -402,6 +426,8 @@ class Checkpoints:
                 for segment in generator:
                     # seek 는 완전히 디코딩된 특징 창의 시작이지 segment 의 끝이 아니다.
                     # 새 seek 가 나왔다는 것은 앞 창의 결과가 모두 반환되었다는 증거다.
+                    # 단위 변환: segment.seek(특징 프레임 수) × time_per_frame(초/프레임) × 16000 = 샘플 수.
+                    # audio[cursor:] 위의 위치이므로 cursor 를 더해 압축 음성 전체 기준 샘플 위치로 만든다.
                     seek = cursor + round(segment.seek * model.feature_extractor.time_per_frame * SAMPLE_RATE)
                     if group_seek is not None and seek != group_seek:
                         prompt = self._save_window(model, job, payload, pending, raw, prompt, offset,
@@ -430,6 +456,7 @@ class Checkpoints:
         finally:
             if generator is not None and hasattr(generator, 'close'):
                 generator.close()
+            # 메모리 매핑 참조를 놓는다. 열린 매핑이 남아 있으면 Windows 에서 cleanup_completed 가 audio.npy 를 지우지 못한다.
             del audio
 
     def _save_window(self, model, job, payload, pending, raw, prompt, offset, seek, group_seek, mapping,
@@ -445,6 +472,10 @@ class Checkpoints:
         prompt: 앞 창 토큰을 이어 붙이고, 높은 temperature 창 뒤에는 비우고, 모델 어댑터(prompt_context)로
                 timestamp 토큰을 뺀 뒤, faster-whisper get_prompt 처럼 마지막 (max_length//2 - 1)개만 남긴다.
                 (timestamp 를 뺀 뒤에 자르므로 같은 텍스트 문맥이 보존된다. SEGMENTATION_REPAIR 문서)
+        호출: transcribe (새 seek 가 나타날 때마다)
+        입력: pending - 앞 창의 segment 목록, raw·prompt - 지금까지의 확정 결과·문맥(raw 는 제자리에서 늘린다),
+              offset - 이번 디코딩의 압축 시각 기준(초), seek·group_seek - 새 창·앞 창의 시작(샘플),
+              mapping - SpeechTimestampsMap 또는 None, restore - restore_speech_timestamps
         """
         boundary = seek / SAMPLE_RATE
         crossing = [old for old in pending if old.end + offset > boundary + TIME_TOLERANCE]
@@ -478,6 +509,9 @@ class Checkpoints:
 
         offset(초)을 더해 압축 음성 전체 기준 시각으로 만든 뒤, chunks 가 있으면 restore 로
         VAD 로 잘라 낸 침묵을 되돌려 원본 영상 시각으로 옮긴다. 입력 segment 는 바꾸지 않는다.
+        호출: _save_window(확정된 창), transcribe(마지막 창)
+        입력: restore - faster_whisper 의 restore_speech_timestamps(지연 import 한 것을 호출자가 넘긴다)
+        출력: {'start', 'end', 'text'(앞뒤 공백 제거), 'words'?} — 단어 시각이 있을 때만 words 를 넣는다.
         """
         item = copy.deepcopy(segment)
         item.start += offset
@@ -495,7 +529,12 @@ class Checkpoints:
 
     @staticmethod
     def validate_raw(raw):
-        """원본 결과가 비어 있지 않은 문구·유한 시각·시작 < 끝·앞 구간과 겹치지 않음을 만족하는지 검사한다."""
+        """원본 결과가 비어 있지 않은 문구·유한 시각·시작 < 끝·앞 구간과 겹치지 않음을 만족하는지 검사한다.
+
+        호출: read(저장본 검증), _save_window·transcribe(저장 직전)
+        실패: DomainError 409. read 안에서는 CORRUPTED(손상)로 바뀌어 올라간다.
+        주의: 앞 구간 끝보다 TIME_TOLERANCE(0.001초) 이내로 이른 시작은 겹침으로 보지 않는다.
+        """
         previous = 0
         for item in raw:
             if (not item['text'].strip() or not all(math.isfinite(item[key]) for key in ('start', 'end'))

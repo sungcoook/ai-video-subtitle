@@ -26,17 +26,19 @@ media_probe.py - 영상 컨테이너를 열어 확장자·영상/오디오 스�
 의존:
     av(PyAV)    - 컨테이너 열기. 테스트가 backend.app.media_probe.av.open 을 patch 한다.
     file_safety - regular_media_file (링크·특수 파일 거부)
-  이 모듈을 쓰는 곳: upload_routes(probe·MIME_BY_SUFFIX), worker(require_audio_track),
-      waveforms(LOCAL_FILE_ONLY·NO_AUDIO_MESSAGE), video_routes(MIME_BY_SUFFIX),
-      store·batch_download(is_audio_only·AUDIO_RENDER_MESSAGE)
+    errors      - DomainError (화면용 한글 문구 + HTTP 상태, 기본 400)
+  이 모듈을 쓰는 곳: upload_routes(probe·MIME_BY_SUFFIX → EXTENSIONS), worker(require_audio_track),
+      waveforms(LOCAL_FILE_ONLY·NO_AUDIO_MESSAGE), video_routes(MIME_BY_SUFFIX 를 VIDEO_MIME_TYPES 로),
+      reset_jobs(MIME_BY_SUFFIX → VIDEO_SUFFIXES), store·batch_download(is_audio_only·AUDIO_RENDER_MESSAGE)
 """
-import math
-from pathlib import Path
+import math                 # isfinite: 길이가 무한·NaN 인지 검사
+from pathlib import Path    # 확장자(suffix) 추출
 
+# PyAV: FFmpeg 라이브러리(libavformat 등)의 파이썬 바인딩. 별도 ffmpeg 실행 파일 없이 컨테이너를 연다.
 import av
 
-from .errors import DomainError
-from .file_safety import regular_media_file
+from .errors import DomainError                  # 화면에 그대로 보이는 검증 오류
+from .file_safety import regular_media_file      # 링크·특수 파일이 아닌 일반 파일인지 확인
 
 # 오디오 스트림이 하나도 없을 때 화면에 그대로 보이는 문구(글자를 바꾸지 않는다).
 # probe·require_audio_track 은 400, waveforms.decode_levels 는 같은 문구를 422 로 쓴다.

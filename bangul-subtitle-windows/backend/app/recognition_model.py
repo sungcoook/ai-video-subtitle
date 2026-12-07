@@ -23,8 +23,12 @@ recognition_model.py - faster-whisper 모델에 prompt 정책 `text-context-v2` 
 
 의존:
     faster_whisper - WhisperModel (지연 import, 테스트는 설치 없이도 이 모듈을 import 한다)
-  이 파일을 쓰는 모듈: worker(create_whisper_model), checkpoints(PROMPT_POLICY, 모델의 prompt_context).
+  이 파일을 쓰는 모듈: worker(create_whisper_model. load_model 안에서 지연 import 해 _load_on_gpu 에도 넘긴다),
+      checkpoints(PROMPT_POLICY 는 identity 안에서 지연 import, 모델의 prompt_context 는 _save_window 가 부름).
+      테스트: test_whitebox_core_config(순수 함수·prompt_context), test_readable_cues, test_compute_device·
+      test_whitebox_core_worker(create_whisper_model 을 patch).
 """
+# cached_property: 처음 읽을 때 한 번 계산해 인스턴스에 저장하는 속성(쉼표 토큰 집합에 쓴다)
 from functools import cached_property
 
 # prompt 정책 이름. checkpoints 가 체크포인트 identity 의 prompt_policy 로 저장한다. 정책 내용을 바꾸면 이름도 바꾼다.
@@ -65,6 +69,7 @@ def create_whisper_model(path, **kwargs):
         # 어휘 전체를 훑는 계산이라 모델마다 한 번만 한다(cached_property).
         @cached_property
         def comma_tokens(self):
+            """이 모델 어휘에서 쉼표가 들어간 토큰 ID 집합(prompt_context·get_prompt 가 뺄 토큰)."""
             return comma_token_ids(self.hf_tokenizer.get_vocab())
 
         def prompt_context(self, tokens):

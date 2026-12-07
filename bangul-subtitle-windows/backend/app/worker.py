@@ -50,19 +50,42 @@ worker.py - 음성 인식·목차·요약·문제 생성·구간 다시 인식·
     render                        - 자막 입힌 MP4 만들기(FFmpeg)
     inference_options             - faster-whisper transcribe 옵션(체크포인트에도 함께 저장됨)
 
-의존:
-    store             - 작업·묶음·렌더 상태 저장
-    checkpoints       - 확정 디코딩 창 단위 재개(checkpoint_manager, _process_job 안에서 지연 import)
-    media_probe       - require_audio_track (모델 로딩 전 오디오 트랙 재검사)
-    recognition_model - create_whisper_model (load_model 안에서 지연 import)
-    compute_device    - GPU 사용 여부 조회(use)·끄기(disable)·진단 상태(state)
+의존(이 파일이 import 하는 모듈):
+  모듈 수준 import
+    diagnostics       - describe (로그에 경로·자막 없이 예외 종류·위치만 남기는 한 줄 요약)
+    compute_device    - GPU 사용 여부 조회(use)·끄기(disable)·진단 상태(state)·WHISPER_COMPUTE_TYPE
     stage_times       - 단계별 소요 시간 기록(set_phase 가 enter_safely, _process_job 이 close_safely)
-    workflow_status   - snapshot (처리 현황 화면용 진행 상태, 지연 import)
+    errors            - DomainError(화면용 문구 + HTTP 상태), JobStopped(사용자 정지 신호)
+    media_probe       - require_audio_track (모델 로딩 전 오디오 트랙 재검사)
+    subtitle_import   - is_subtitle_source·parse_subtitle (자막 파일 작업 판별과 읽기, batch·_import_subtitles)
     states·store_schema - 남은 목차·요약·문제 요청 확인에 쓰는 표 이름·상태 묶음(_derived_done)
-    file_safety       - regular_media_file (렌더 직전 입력 파일 검사, 지연 import)
-  이 파일을 쓰는 모듈: main(생성·종료), upload_routes·video_routes·batch_routes(제출·현황),
-    analysis_service·summary_service·question_service·clip_retry·batch_download(제출·모델 로드).
+  함수 안에서 늦게 import (테스트 patch 이음새이거나 무거운 라이브러리를 필요할 때만 불러오기 위해)
+    workflow_status   - snapshot (처리 현황 화면용 진행 상태, progress_snapshot)
+    config            - ACTIVE_MODELS·MODEL_REPOS (load_model 의 모델 이름 검사·기본 저장소 ID)
+    recognition_model - create_whisper_model (load_model)
+    checkpoints       - checkpoint_manager (확정 디코딩 창 단위 재개, _process_job)
+    file_safety       - regular_media_file (렌더 직전 입력 파일 검사, render)
+    numpy             - GPU 시험 인식용 무음 배열(_load_on_gpu)
+  import 하지 않고 생성자·속성으로 받는 객체(주입)
+    store(Store)      - 작업·묶음·렌더 상태 저장. main.lifespan 이 Worker(store, settings) 로 넘긴다.
+    settings          - config 의 설정 객체(모델 경로·스레드 수·출력 폴더·FFmpeg 위치)
+    analyses·summaries·questions·clip_retries - 텍스트 단계·구간 다시 인식 서비스. main.build_services 가 붙인다.
+  이 파일을 import 하는 모듈(from .worker import Worker):
+    main          - Worker 생성·start·stop·close, /api/config 의 health
+    upload_routes - Worker.inference_options (재시작·재시도 전 체크포인트 검사)
+    clip_retry    - Worker.inference_options (구간 다시 인식도 같은 옵션으로 인식)
+  Worker 객체를 넘겨받아 쓰는 모듈(주입, import 없음):
+    app.state.worker 로 쓰는 라우트 - upload_routes(submit_batch·progress_snapshot·ensure_available),
+        batch_routes(progress_snapshot), video_routes(submit_render·ensure_available)
+    생성자 인자로 받는 서비스 - analysis_service.Analyses·summary_service.Summaries·question_service.Questions
+        (submit_*·ensure_available·stop_event), clip_retry.ClipRetries(submit_clip_retry·load_model·
+        speech_gpu_failed·stop_event), batch_download.BatchDownloads(submit_render·ensure_available·analyses.model),
+        derived_runs.RunService(Analyses·Summaries 의 공통 뼈대. self.worker.stop_event 를 본다)
+    tests/run_gpu_check.py - Worker 를 직접 만들어 load_model 로 GPU 경로를 확인한다.
 """
+# 표준 라이브러리: gc(모델을 놓은 뒤 메모리 즉시 회수), logging(실패 로그), os(CPU 수·OS 판별·환경 변수),
+# queue(작업 큐), shutil(렌더 중 디스크 여유 확인), subprocess(FFmpeg 실행), threading(작업 스레드·락·종료 신호),
+# time(화면 단계 시각, epoch 초), deque(실시간 미리보기 최근 줄만 보관)
 import gc
 import logging
 import os
@@ -73,14 +96,14 @@ import threading
 import time
 from collections import deque
 
-from .diagnostics import describe
-from . import compute_device, stage_times
-from .errors import DomainError, JobStopped
+from .diagnostics import describe                  # 예외를 경로·내용 없이 한 줄로 요약(로그용)
+from . import compute_device, stage_times          # GPU/CPU 장치 판단, 단계별 소요 시간 기록
+from .errors import DomainError, JobStopped        # 화면용 오류(HTTP 상태 포함), 사용자 정지 신호
 # 테스트가 backend.app.worker.require_audio_track 을 patch 하므로 모듈 수준에서 import 해 둔다.
 from .media_probe import require_audio_track
-from .subtitle_import import is_subtitle_source, parse_subtitle
-from .states import DERIVED_PENDING_STATES, DERIVED_TABLES
-from .store_schema import table_names
+from .subtitle_import import is_subtitle_source, parse_subtitle   # 자막 파일(.srt·.smi·.vtt) 작업 판별·읽기
+from .states import DERIVED_PENDING_STATES, DERIVED_TABLES       # 남은 목차·요약·문제 요청을 찾을 상태·표 이름
+from .store_schema import table_names                            # DB 에 실제로 있는 표 이름 목록
 
 # ---------------------------------------------------------------------------
 # 큐 항목 종류와 상수
@@ -157,7 +180,7 @@ def render_environment(folder, fonts):
 class Worker:
     """추론과 영상 렌더를 직렬로 처리하는 단일 스레드 소유자.
 
-    호출: main.create_app (생성·start·close), API 라우트와 각 서비스(submit_*)
+    호출: main.create_app 의 lifespan (생성·start·close), API 라우트와 각 서비스(submit_*. 목록은 모듈 머리 참고)
     주의: 스레드 사이에 공유되는 activity·fault·recovering 은 activity_lock 으로 쓴다(읽기는 health·progress_snapshot 이
           락 안에서 사본을 뜬다. Worker 스레드 자신의 `if self.fault` 검사는 락 없이 읽는다).
           analyses·summaries·questions·clip_retries 는 생성 뒤 main 이 붙여 준다(None 일 수 있음).
@@ -167,6 +190,7 @@ class Worker:
     def __init__(self, store, settings, model_factory=None):
         """스레드는 아직 띄우지 않는다(start). 모델도 올리지 않는다(첫 load_model 에서 올린다).
 
+        호출: main.lifespan(Worker(store, settings, model_factory)), tests/run_gpu_check.py, Worker 를 쓰는 테스트들
         입력: store - Store, settings - config 의 설정 객체(cpu_threads·outputs·model_path·ffmpeg·ffmpeg_fonts 를 쓴다),
               model_factory - 테스트용. 주면 name 을 받아 가짜 STT 모델을 돌려주고, GPU 경로는 타지 않는다.
         """
