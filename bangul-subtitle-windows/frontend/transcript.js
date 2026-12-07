@@ -2,13 +2,19 @@
 //
 // 화면에서 맡는 부분: #file-name·#file-position·#segment-count, #subtitle-body/#subtitle-rows(자막 행 또는 빈 화면 안내),
 //   #edit·#save·#cancel·#compare 버튼, #compare-dialog(원본 비교), #recognition-dialog(인식 원본).
-// 부르는 API: PUT /api/videos/{id}/subtitles (저장. revision으로 다른 화면 저장과의 충돌을 서버가 확인한다)
+// 부르는 API: PUT /api/videos/{id}/subtitles (video_routes.py, 저장. revision으로 다른 화면 저장과의 충돌을 서버가 확인한다)
+//   PUT /api/videos/{id}/overview (analysis_routes.py, 목차·전체 요약 초안 저장)
 // 다른 파일과 주고받는 것:
-//   - app.js의 state·$·api·node·toast·timecode·dirty·draftChanges·editPayload, generation-controls.js의 updateControls·intervalLabel.
+//   - app.js의 state·$·api·appURL·node·toast·timecode·dirty·subtitleDirty·overviewDirty·overviewPayload·draftText·
+//     draftChanges·editPayload·selectedJob, generation-controls.js의 updateControls·intervalLabel.
 //   - 행마다 ReviewPlayer.jumpButton(영상 위치로 이동), 편집 입력은 window.KoreanReview.attach(맞춤법 검토),
-//     구간 나누기·합치기는 window.SegmentEditor가 덧붙인다. 그린 뒤 AnalysisUI·KoreanReview·DictionaryLearning·
-//     SegmentEditor·SubtitleInputSize에 알린다.
-//   - inlineDiff는 segment-editor.js도 부른다. renderResult는 테스트도 직접 부른다.
+//     구간 나누기·합치기는 window.SegmentEditor가 덧붙인다. 처리 중 빈 화면에는 window.LiveTyping.panel을 붙인다.
+//     그린 뒤 AnalysisUI·JsonView·QuestionView·ResultTable·KoreanReview·DictionaryLearning·SegmentEditor·FindReplace·
+//     SubtitleInputSize에 알린다. 깨진 문자 판정은 window.SubtitleQuality(quality-analysis.js)를 쓴다.
+//   - renderResult는 app.js(작업 열기·영상 선택·결과 도착·SSE), generation-controls.js(시작·생성 범위 변경),
+//     segment-editor.js가 부르고, 테스트도 직접 부른다.
+//   - inlineDiff는 segment-editor.js도 부른다. segmentRows는 analysis.js·video-review.js·segment-editor.js·find-replace.js가 부른다.
+// 전체 흐름에서의 위치: 서버 처리가 끝난 영상의 자막을 사람이 검토·수정해 다시 서버에 저장하는 단계.
 'use strict';
 
 // ─── 자막 목록 그리기 ───
@@ -17,7 +23,7 @@
 // quality-analysis.js의 suspicious()와 같은 패턴이지만, 여기서는 겹치는 인식 원본에 "같은 종류"의 징후가 있는지만 본다
 // (원본에 U+FFFD와 이 문자가 함께 있으면 suspicious()와 판정이 갈리므로 그 함수로 대신하지 않는다).
 const OTHER_SCRIPT_PATTERN = /[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ff]{2}/u;
-const MAX_CAPTION_LENGTH = 10000;  // 편집 입력 한 칸의 최대 글자 수
+const MAX_CAPTION_LENGTH = 10000;  // 편집 입력 한 칸의 최대 글자 수(textarea maxLength). 서버 api_models.py Change.text max_length=10000과 같다
 
 /**
  * 읽기 화면용 자막 문구 요소. 줄 앞 공백은 숨긴 span으로 감싸 보이지 않게만 하고,
@@ -26,6 +32,7 @@ const MAX_CAPTION_LENGTH = 10000;  // 편집 입력 한 칸의 최대 글자 수
 function reviewCaptionText(value) {
   const content = node('div', 'segment-text');
   let cursor = 0;
+  // \uc815\uaddc\uc2dd: \uac01 \uc904(m \ud50c\ub798\uadf8) \ub9e8 \uc55e\uc758 \uc904\ubc14\uafc8\uc774 \uc544\ub2cc \uacf5\ubc31 \ubb38\uc790 \ubb36\uc74c. \uadf8 \uc55e\uae4c\uc9c0\ub294 \uae00\uc790 \ub178\ub4dc, \uacf5\ubc31\uc740 \uc228\uae34 span\uc73c\ub85c \ub123\ub294\ub2e4.
   for (const match of value.matchAll(/^[^\S\r\n\u2028\u2029]+/gm)) {
     content.append(document.createTextNode(value.slice(cursor, match.index)));
     const space = node('span', 'review-leading-space', match[0]);
@@ -41,6 +48,7 @@ function reviewCaptionText(value) {
 /**
  * 결과가 없을 때 보일 빈 화면 제목·설명. 일시중지 계열 상태가 영상 상태 문구보다 우선한다.
  * 제목과 설명 모두 끝에 마침표를 두지 않는다(사용자 지시). 두 문장은 줄바꿈(\n)으로 나눈다.
+ * 입력: job - 선택 영상(없으면 undefined). 출력: 제목(title)과 설명(text) 두 문자열. 영상 오류(job.error)가 있으면 설명으로 쓴다.
  */
 function emptyStateText(job) {
   let title = '아직 검토할 자막이 없어요';
@@ -74,6 +82,7 @@ function emptyStateText(job) {
 /**
  * 빈 화면 방울이 그림. 처리 중이면 타이핑 애니메이션, 일시중지 계열이면 쉬는 모습, 그 밖에는 그리지 않는다.
  * 처리 중 그림은 <picture> 안의 WebP다. 동작 줄이기 설정에서도 움직인다(사용자 결정, 2026-11-11).
+ * 그림 주소의 ?v= 값은 그림을 바꿨을 때 브라우저 캐시를 피하려는 판 표시다. 그림 파일을 바꾸면 함께 바꾼다.
  */
 function emptyStateMascot(job) {
   if (job?.state === 'processing') {
@@ -102,6 +111,7 @@ function emptyStateMascot(job) {
  * 저장 자막에 깨진 문자 징후가 있으면 '문자 확인 필요' 표시를 만든다(없으면 null).
  * 같은 시간대의 인식 원본에도 같은 종류의 징후(U+FFFD 또는 다른 문자 체계)가 있는지 함께 알려,
  * 인식 단계에서 생긴 것인지 편집에서 생긴 것인지 가늠하게 한다.
+ * 호출: renderResult(읽기 화면 행마다). quality-analysis.js가 로드되지 않았으면 표시하지 않는다.
  */
 function garbledWarning(segment) {
   const issue = window.SubtitleQuality?.suspicious(segment.saved_text);
@@ -115,7 +125,11 @@ function garbledWarning(segment) {
   return note;
 }
 
-/** 편집 모드의 구간 한 칸: 입력창(맞춤법 검토 연결), 시각, 구간 편집 도구. */
+/**
+ * 편집 모드의 구간 한 칸: 입력창(맞춤법 검토 연결), 시각, 구간 편집 도구.
+ * 입력: content - 채울 .segment-content 요소, segment - 결과 구간, index - 구간 순번(SegmentEditor가 쓴다)
+ * 입력할 때마다 state.draft에 쓰고, 맞춤법 검토·구간 편집기·버튼·영상 미리보기 자막·찾아 바꾸기에 알린다.
+ */
 function editableSegment(content, segment, index) {
   const input = node('textarea');
   input.rows = 1;
@@ -137,7 +151,8 @@ function editableSegment(content, segment, index) {
 
 /**
  * 선택 영상의 검토 화면을 처음부터 다시 그린다.
- * 호출: 결과를 불러온 뒤, 영상·작업을 바꿀 때, 편집 시작·취소·저장 뒤, SSE에서 영상 상태가 바뀌었을 때
+ * 호출: 결과를 불러온 뒤, 영상·작업을 바꿀 때, 편집 시작·취소·저장 뒤, SSE에서 영상 상태가 바뀌었을 때,
+ *       시작·생성 범위 변경 뒤(generation-controls.js), 구간 구조 편집 뒤(segment-editor.js)
  * 출력:
  *   - 머리: 파일 이름·순번, 구간 수(분할 검토 필요 여부와 품질 지표는 title로)
  *   - 결과가 없으면 빈 화면 안내(처리 중이면 방울이 그림), 있으면 구간 행(읽기 또는 편집 입력)
@@ -155,6 +170,8 @@ function renderResult() {
   const rows = $('subtitle-rows');
   const scroll = body.scrollTop;
   rows.replaceChildren();
+  // 다른 모듈이 붙인 표시의 기준 키를 비워, 다음 갱신에서 다시 그리게 한다.
+  // chaptersKey - analysis.js가 목차 제목을 행 사이에 끼울 때, gapKey - segment-editor.js가 구간 사이 간격을 그릴 때 쓴다.
   rows.dataset.chaptersKey = '';
   body.dataset.gapKey = '';
   const segments = state.result?.segments || [];
@@ -215,7 +232,7 @@ function renderResult() {
   window.SubtitleInputSize?.fitAll();
 }
 
-/** 지금 그려진 자막 행: 구간 id → .segment 요소. analysis.js·video-review.js·segment-editor.js·find-replace.js도 부른다. */
+/** 지금 그려진 자막 행: 구간 id(문자열) → .segment 요소. analysis.js·video-review.js·segment-editor.js·find-replace.js도 부른다. */
 function segmentRows() {
   return new Map([...$('subtitle-rows').querySelectorAll('.segment')].map(row => [row.dataset.segment, row]));
 }
@@ -260,6 +277,7 @@ async function save() {
   try {
     let result = state.result;
     if (body) {
+      // 구조 편집 중이면 SegmentEditor가 응답으로 자기 상태를 맞추고 state.result도 바꾼다.
       result = await api(`/api/videos/${jobId}/subtitles`, {method: 'PUT', body: JSON.stringify({revision: state.result.job.revision, ...body})});
       if (window.SegmentEditor?.active()) SegmentEditor.accepted(result);
       else state.result = result;
@@ -284,6 +302,7 @@ async function save() {
       renderResult();
       toast('변경사항을 저장했습니다.');
     }
+    // 사전 학습 후보는 저장된 revision 기준으로 서버가 계산한다(POST /api/videos/{id}/dictionary-candidates).
     if (changes.length) window.DictionaryLearning?.afterSave(jobId, result.job.revision, excluded);
   } catch (error) {
     toast(error.message, true);
@@ -314,8 +333,8 @@ function inlineDiff(before, after) {
   if (before === after) return [[{text: before, changed: false}], [{text: after, changed: false}]];
   const beforeChars = Array.from(before);
   const afterChars = Array.from(after);
-  let prefix = 0;
-  let suffix = 0;
+  let prefix = 0;  // 앞에서부터 같은 글자 수
+  let suffix = 0;  // 뒤에서부터 같은 글자 수(앞 공통 부분과 겹치지 않게 센다)
   while (prefix < beforeChars.length && prefix < afterChars.length && beforeChars[prefix] === afterChars[prefix]) prefix++;
   while (
     suffix < beforeChars.length - prefix
@@ -326,6 +345,7 @@ function inlineDiff(before, after) {
   const y = afterChars.slice(prefix, afterChars.length - suffix);
   const left = [];
   const right = [];
+  // 조각 하나를 붙인다. 빈 글자는 버리고, 마지막 조각과 changed가 같으면 그 조각에 이어 붙인다.
   function append(parts, text, changed) {
     if (!text) return;
     if (parts.length && parts[parts.length - 1].changed === changed) parts[parts.length - 1].text += text;
@@ -344,6 +364,7 @@ function inlineDiff(before, after) {
         lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
       }
     }
+    // 표를 앞에서부터 따라간다. 같은 글자면 함께 진행, 다르면 LCS가 덜 줄어드는 쪽(왼쪽 우선)을 바뀜으로 넘긴다.
     let i = 0;
     let j = 0;
     while (i < x.length || j < y.length) {
@@ -368,6 +389,7 @@ function inlineDiff(before, after) {
  * 원본 비교 대화상자: 구간마다 AI 생성 원본(original_text)과 마지막 저장본(saved_text)을 나란히, 차이를 del/ins로 보인다.
  * 구조 편집(나누기·합치기)이 있으면 SegmentEditor.compare가 대신 그린다.
  * 바뀐 행은 state.changed에 모아 이전/다음 변경 버튼(moveDiff)이 오간다.
+ * 호출: #compare 버튼(편집 모드가 아니고 결과가 완료됐을 때만 켜진다). 서버 요청 없이 state.result만 쓴다.
  */
 function showCompare() {
   const root = $('diff-body');
@@ -376,6 +398,7 @@ function showCompare() {
   state.changed = [];
   state.diffIndex = -1;
   const job = state.result.job;
+  // 비교 기준 문구(#diff-basis): 자막 파일 작업 → 업로드한 자막, 그 밖에는 아래 plainOriginal로 고른다.
   // 자동 분할이고 재구성(reflow)도 안 했으면 원본이 곧 인식 결과다. 아니면 분할 방식으로 재구성한 원본과 비교한다.
   const plainOriginal = job.interval_seconds == null && job.segmentation_mode !== 'adaptive' && !job.segmentation_timing?.includes('reflow');
   if (job.subtitle_source) $('diff-basis').textContent = '업로드한 자막 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시';
@@ -433,6 +456,7 @@ function moveDiff(step) {
 
 $('view-recognition').onclick = showRecognition;
 $('close-recognition').onclick = () => $('recognition-dialog').close();
+// 편집 시작: 구조 편집기를 준비하고 목차/요약 수정 칸도 연 뒤 입력창으로 다시 그린다.
 $('edit').onclick = () => {
   state.editing = true;
   window.SegmentEditor?.begin();
@@ -442,6 +466,7 @@ $('edit').onclick = () => {
   $('subtitle-body').querySelector('textarea')?.focus();
 };
 $('save').onclick = save;
+// 편집 취소: 확인받은 뒤 초안을 저장본으로 되돌리고 읽기 화면으로 돌아간다(서버 요청 없음).
 $('cancel').onclick = () => {
   if (dirty() && !confirm('저장되지 않은 변경사항을 취소할까요?')) return;
   window.SegmentEditor?.cancel();

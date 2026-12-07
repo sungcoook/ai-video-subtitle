@@ -2,9 +2,12 @@
 //
 // 화면에서 맡는 부분: #drop-zone(누르면 선택 메뉴, 끌어다 놓기 대상), #upload-choice-menu(#pick-video·#pick-folder),
 //   숨은 #files-input·#folder-input, #upload-status(진행 막대), #upload-rejections(등록 제외 목록).
-// 부르는 API: POST /api/uploads (multipart: files, relative_paths, batch_id)
+// 부르는 API: POST /api/uploads (backend/app/upload_routes.py uploads, multipart: files, relative_paths(JSON 배열), batch_id)
+//   이 경로는 upload_guard.py 미들웨어가 먼저 검사한다. 응답: {batch(없으면 null), accepted, rejected[{name, reason}]}.
 // 다른 파일과 주고받는 것:
-//   - app.js의 state·$·appURL·node·toast·connectEvents·loadResult·refreshHistory, queue-view.js의 renderQueue·renderProgress.
+//   - app.js의 state·$·appURL·node·toast·refreshToken·connectEvents·loadResult·refreshHistory,
+//     queue-view.js의 renderQueue·renderProgress, generation-controls.js의 updateControls, theme.js의 window.BangulStorage.
+//   - setUploadChooser는 generation-controls.js updateControls가 등록할 수 없을 때 메뉴를 닫으려고 부른다.
 //   - updateControls(generation-controls.js)가 등록 가능 여부를 #drop-zone의 aria-disabled로 표시하면, 이 파일이 그 값을 읽는다.
 //   - uploadFiles는 테스트도 직접 부른다.
 // 폴더 업로드는 여러 영상을 한 작업에 등록하는 수단일 뿐이며, 결과(요약·목차·제목)는 영상마다 따로 만든다.
@@ -35,6 +38,7 @@ async function uploadFiles(items) {
     toast('선택한 폴더에 파일이 없습니다.');
     return;
   }
+  // multipart 본문: files[i]와 relative_paths[i]가 같은 파일을 가리킨다(서버가 순서로 짝짓는다).
   const form = new FormData();
   for (const item of items) form.append('files', item.file, item.file.name);
   form.append('relative_paths', JSON.stringify(items.map(item => item.path)));
@@ -47,6 +51,8 @@ async function uploadFiles(items) {
   const progress = status.querySelector('progress');
   progress.value = 0;
   try {
+    // 한 번 보내는 요청. 403 재시도에서 같은 form을 다시 보내야 하므로 함수로 둔다.
+    // 성공(2xx)이면 응답 JSON, 실패면 서버 detail 문구와 status를 붙인 Error로 끝난다.
     const send = () => new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', appURL('/api/uploads'));
@@ -78,10 +84,12 @@ async function uploadFiles(items) {
       if (error.status !== 403 || !await refreshToken()) throw error;
       result = await send();
     }
+    // 형식·크기·이름 검사에서 빠진 파일 목록. 하나도 없으면 접어 둔 목록(details)을 숨긴다.
     const rejected = $('upload-rejections');
     rejected.hidden = !result.rejected.length;
     rejected.querySelector('summary').textContent = `등록 제외 ${result.rejected.length}개`;
     rejected.querySelector('ul').replaceChildren(...result.rejected.map(rejection => node('li', '', `${rejection.name}: ${rejection.reason}`)));
+    // 하나라도 등록되면 서버가 묶음(새로 만들었거나 기존 draft)을 돌려준다. 그 묶음을 열린 작업으로 삼는다.
     if (result.batch) {
       state.batch = result.batch;
       window.BangulStorage.setItem('subtitle-batch', result.batch.id);
@@ -114,6 +122,7 @@ async function uploadFiles(items) {
  * readEntries는 한 번에 일부만 돌려주므로 빈 배열이 나올 때까지 되풀이해 읽는다.
  * 주의: 모은 파일이 config.max_files를 넘는 순간 예외를 던져 더 읽지 않는다(큰 폴더를 끝까지 훑지 않게).
  *       webkitGetAsEntry를 못 쓰는 브라우저는 dataTransfer.files(폴더 구조 없음)로 대신한다.
+ * 호출: #drop-zone drop 이벤트. 입력: dataTransfer - drop 이벤트의 DataTransfer. 출력: Promise<[{file, path}]>
  */
 async function droppedFiles(dataTransfer) {
   const result = [];
@@ -141,7 +150,11 @@ async function droppedFiles(dataTransfer) {
 
 // ─── 업로드 선택 메뉴 ───
 
-/** #drop-zone 아래 '영상 / 폴더' 선택 메뉴를 열고 닫는다. 등록할 수 없는 상태면 열지 않는다. */
+/**
+ * #drop-zone 아래 '영상 / 폴더' 선택 메뉴를 열고 닫는다. 등록할 수 없는 상태면 열지 않는다.
+ * 입력: open - 열지 여부, focus - 열 때 첫 항목(#pick-video)에 포커스를 줄지(키보드로 열었을 때)
+ * 호출: 이 파일의 이벤트들, generation-controls.js updateControls(등록 잠금 시 닫기).
+ */
 function setUploadChooser(open, focus = false) {
   const allowed = $('drop-zone').getAttribute('aria-disabled') !== 'true';
   const visible = open && allowed;
@@ -153,7 +166,10 @@ function setUploadChooser(open, focus = false) {
   }
 }
 
-/** 메뉴에서 고른 종류의 숨은 파일 입력을 연다. 메뉴를 닫고 포커스를 #drop-zone으로 돌린다. */
+/**
+ * 메뉴에서 고른 종류의 숨은 파일 입력을 연다. 메뉴를 닫고 포커스를 #drop-zone으로 돌린다.
+ * 입력: kind - 'folder'면 #folder-input(폴더 선택), 그 밖은 #files-input(파일 여러 개 선택)
+ */
 function chooseUpload(kind) {
   if ($('drop-zone').getAttribute('aria-disabled') === 'true') return;
   setUploadChooser(false);
@@ -163,7 +179,7 @@ function chooseUpload(kind) {
 
 // ─── 이벤트 연결 ───
 
-const MENU_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+const MENU_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];  // 선택 메뉴 안에서 항목을 옮기는 키
 
 $('pick-video').onclick = () => chooseUpload('video');
 $('pick-folder').onclick = () => chooseUpload('folder');
@@ -171,6 +187,7 @@ for (const id of ['files-input', 'folder-input']) {
   // 폴더 선택은 webkitRelativePath에 폴더 안 경로가 들어 있다.
   $(id).onchange = event => uploadFiles([...event.target.files].map(file => ({file, path: file.webkitRelativePath || file.name})));
 }
+// 누르면 메뉴를 열고 닫는다(열려 있으면 닫힘). Enter·Space는 같은 전환, ArrowDown은 항상 연다.
 $('drop-zone').onclick = () => setUploadChooser($('upload-choice-menu').hidden, true);
 $('drop-zone').onkeydown = event => {
   if (['Enter', ' ', 'ArrowDown'].includes(event.key)) {
@@ -192,6 +209,7 @@ $('upload-choice-menu').onkeydown = event => {
   }
   if (event.key === 'Tab') setUploadChooser(false);
 };
+// 메뉴 바깥을 누르거나 Esc를 누르면 메뉴를 닫는다.
 document.addEventListener('click', event => {
   if (!event.target.closest('.upload-picker')) setUploadChooser(false);
 });
@@ -201,6 +219,8 @@ document.addEventListener('keydown', event => {
     $('drop-zone').focus();
   }
 });
+// 끌어다 놓기: dragenter·dragover에서 기본 동작을 막아야 drop이 일어난다(브라우저가 파일을 여는 것도 막힌다).
+// 'over' 클래스는 놓을 수 있다는 강조 표시다.
 for (const type of ['dragenter', 'dragover']) {
   $('drop-zone').addEventListener(type, event => {
     event.preventDefault();
@@ -212,6 +232,7 @@ $('drop-zone').ondrop = async event => {
   event.preventDefault();
   $('drop-zone').classList.remove('over');
   setUploadChooser(false);
+  // 폴더를 훑기 전에 uploadFiles와 같은 조건으로 거른다(등록할 수 없으면 큰 폴더를 읽지 않는다).
   if (!state.config || state.busy || state.batch && state.batch.state !== 'draft') return;
   try {
     await uploadFiles(await droppedFiles(event.dataTransfer));

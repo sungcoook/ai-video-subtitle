@@ -2,7 +2,8 @@
  * progress-status.js - 처리 현황의 경과 시간·단계 표시·오류 문구와 영상 목록의 완료 개수를 그린다.
  *
  * 화면에서 맡는 부분: #queue-completed(묶음 전체),
- *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 단계 목록).
+ *   #elapsed, #processing-stage(오류 띠), #workflow-stages(음성 추출 → 자막 생성 → 목차 구성 → 내용 요약 → 문제 생성 단계 목록).
+ *   보이는 단계 수는 묶음의 생성 범위(subtitles_only·skip_summary·make_questions, 시작 전에는 #output-stage 슬라이더)를 따른다.
  *   자막 파일로 만든 영상(job.subtitle_source)은 음성 추출·자막 생성 줄을 숨기고 목차 구성부터 보인다.
  *   처리 현황(#elapsed·오류 띠·단계)은 영상 목록에서 고른 영상 기준이다(검토 영역과 같은 영상).
  * API 호출 없음. app.js가 SSE/폴링으로 받은 묶음(batch) 상태를 넘겨주면 그대로 그린다.
@@ -11,9 +12,11 @@
  * 로드 순서: app.js보다 먼저 로드된다(app.js가 window.ProgressStatus를 바로 쓴다).
  *   그래서 전역 $ 대신 document.getElementById를 쓴다.
  * 다른 파일과의 연결:
- *   window.ProgressStatus.render(batch, selectedId) - queue-view.js renderProgress가 부른다(영상을 고를 때·SSE·1초마다).
- *   window.ProgressStatus.connection(bool) - app.js SSE 연결/끊김, server-control.js 종료 시 부른다.
+ *   window.ProgressStatus.render(batch, selectedId) - queue-view.js renderProgress가 부른다(영상을 고를 때·SSE·1초마다,
+ *     generation-controls.js 슬라이더 변경·시작 뒤, upload.js 업로드 뒤).
+ *   window.ProgressStatus.connection(bool) - app.js setConnected(설정 수신·SSE 메시지·SSE 끊김), server-control.js 종료 시 부른다.
  *   진행률 숫자와 파형은 검토 영역의 선택 영상 파형(file-waveforms.js review)이 그린다. 사이드바에는 두지 않는다.
+ * 전체 흐름에서의 위치: 서버 Worker가 처리하는 단계(STT → 목차 → 요약 → 문제)를 사용자에게 보여 주는 표시 전용 모듈.
  */
 (() => {
   const el = id => document.getElementById(id);
@@ -23,9 +26,11 @@
   const PAUSED_STATES = ['stopped', 'stop_requested', 'resetting', 'reset_failed'];
 
   // 화면 단계(음성 추출·자막 생성·목차 구성·내용 요약·문제 생성)별 서버 시간 단계. 내용 요약은 목차별 제목과 전체 요약을 합친다.
+  // 키는 backend/app/stage_times.py의 stage 값(audio·subtitle·chapter·titles·summary·questions)과 같아야 한다.
   const STAGE_TIME_KEYS = [['audio'], ['subtitle'], ['chapter'], ['titles', 'summary'], ['questions']];
 
-  // 후속 분석 단계(workflow_phase)별 오류 띠 문구
+  // 후속 분석 단계(workflow_phase)별 오류 띠 문구. 키는 backend/app/workflow_status.py가 만드는 workflow_phase 값이다.
+  // 서버 오류 문구(workflow_error·error)가 있으면 그것이 먼저 보이고, 없을 때만 이 문구를 쓴다.
   const PHASE_ERRORS = {
     chapter_titles_failed: '목차별 제목 생성 실패',
     chapter_failed: '목차 구성 실패',
@@ -44,7 +49,7 @@
   };
 
   let lastResponse = 0; // 마지막으로 서버 연결이 확인된 시각(ms)
-  let connected = false;
+  let connected = false; // 마지막으로 알려 받은 연결 상태(connection). 끊겼으면 맥박을 끈다
 
   /** 초 → 'MM:SS' 또는 'HH:MM:SS' */
   function clock(seconds) {
@@ -64,7 +69,11 @@
     return minutes ? `${minutes}분 ${total % 60}초` : `${total}초`;
   }
 
-  /** 영상의 화면 단계 소요 시간 문구. 기록이 없으면 빈 문자열이다. */
+  /**
+   * 영상의 화면 단계 소요 시간 문구. 기록이 없으면 빈 문자열이다.
+   * 입력: job - 영상(stage_times: 키 → {seconds, started}), keys - 합칠 서버 시간 단계 목록
+   * 계산: 각 단계의 쌓인 초 + (열린 구간이면 지금 - started). started는 epoch 초라 Date.now()/1000과 뺀다.
+   */
   function stageTime(job, keys) {
     const records = keys.map(key => job?.stage_times?.[key]).filter(Boolean);
     if (!records.length) return '';
@@ -88,7 +97,11 @@
     return batch && batch.state !== 'draft' ? '처리 종료' : '작업 시작 전';
   }
 
-  /** 단계 줄(i번째)의 data-state. index는 현재 영상이 와 있는 단계, done은 그 영상의 후속 분석까지 끝났는지. */
+  /**
+   * 단계 줄(i번째)의 data-state. index는 현재 영상이 와 있는 단계, done은 그 영상의 후속 분석까지 끝났는지.
+   * 출력: 'done' | 'waiting' | 'active' | workflow_state 값(failed·cancelled·blocked·stale·unavailable·queued) | 'failed'.
+   *       CSS가 이 값으로 단계 아이콘·색을 고른다. 일시중지된 묶음(pausedBatch)의 현재 단계는 'waiting'이다.
+   */
   function stageStatus(i, index, current, done, pausedBatch) {
     if (done || i < index) return 'done';
     if (i > index || pausedBatch) return 'waiting';
@@ -120,7 +133,7 @@
 
   /**
    * 묶음 상태로 현재 영상 진행 영역 전체를 다시 그린다.
-   * 호출: app.js renderProgress (SSE 메시지·폴링 응답마다)
+   * 호출: queue-view.js renderProgress (SSE 메시지·폴링 응답·영상 선택·app.js 1초 주기마다)
    * 입력: batch - GET /api/batches/{id} 응답(jobs 배열, state, workflow_completed, worker 등). 없으면 빈 상태.
    *       selectedId - 영상 목록에서 고른 영상 id(app.js state.selected). 검토 영역과 같은 영상을 보인다.
    * 출력: 고른 영상(없으면 자동으로 고른 "현재 영상")의 경과 시간·단계별 상태·오류 문구.
@@ -180,6 +193,7 @@
     });
 
     // ── 5. 오류 띠 ──
+    // 우선순위: 저장소·작업 스레드 오류 → 영상의 후속 분석 오류 → 영상 오류 → 단계별 기본 문구 → 묶음이 실패 계열 상태.
     const workerError = batch?.storage_error || (batch?.worker && !batch.worker.accepting ? batch.worker.error || '작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.' : null);
     const error = workerError || current?.workflow_error || current?.error || PHASE_ERRORS[current?.workflow_phase] || (['failed', 'partial', 'interrupted', 'reset_failed'].includes(batch?.state) ? '처리 중단 · 오류 확인 후 재시도해주세요.' : null);
     const stage = el('processing-stage');

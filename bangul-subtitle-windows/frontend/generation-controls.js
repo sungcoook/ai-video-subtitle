@@ -3,11 +3,17 @@
 // 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #output-stage(생성 범위 슬라이더),
 //   #start·#start-label·#start-reason, #generation-control(일시중지/작업 초기화).
 //   updateControls는 화면 전체 버튼(업로드·이전/다음·편집·다운로드 등)의 사용 가능 여부를 한곳에서 정한다.
-// 부르는 API: POST /api/batches/{id}/start, /restart, /stop, GET /reset-plan, POST /reset
+// 부르는 API(모두 backend/app/upload_routes.py): POST /api/batches/{id}/start, /restart, /stop, /output-stage,
+//   GET /api/batches/{id}/reset-plan, POST /api/batches/{id}/reset
 // 다른 파일과 주고받는 것:
-//   - app.js의 state·$·api·toast·openBatch·refreshHistory, queue-view.js의 renderQueue·renderProgress·updateQueueControls,
-//     upload.js의 setUploadChooser, downloads.js의 setDownloadMenu·updateRenderLabel, transcript.js의 renderResult를 부른다.
-//   - updateControls는 거의 모든 파일이 상태를 바꾼 뒤 부르고, 끝에서 window.HistoryUI·BatchDownloadUI·AnalysisUI에 알린다.
+//   - app.js의 state·$·api·toast·node·dirty·runBusy·postAllowingRestart·clearDraft·closeEvents·openBatch·refreshHistory,
+//     queue-view.js의 renderQueue·renderProgress·updateQueueControls, upload.js의 setUploadChooser,
+//     downloads.js의 DOWNLOAD_FORMATS·setDownloadMenu·updateRenderLabel, transcript.js의 renderResult를 부른다.
+//   - setModelChoice·setIntervalChoice·setOutputStage·batchOutputLevel은 app.js openBatch가, intervalLabel은 transcript.js가 부른다.
+//   - updateControls는 거의 모든 파일이 상태를 바꾼 뒤 부르고, 안에서 window.HistoryUI·FindReplace·BatchDownloadUI·AnalysisUI에 알린다.
+//   - 이 파일은 app 조각이지만 upload.js·transcript.js·downloads.js보다 먼저 로드된다. 그 파일들의 함수는
+//     실행 시점(첫 init 이후)에만 부르므로 로드 순서와 무관하다.
+// 전체 흐름에서의 위치: 업로드 뒤 '시작'으로 서버 Worker 처리를 시작하고, 일시중지·재시작·초기화로 처리 흐름을 바꾸는 단계.
 'use strict';
 
 // ─── 모델 선택 ───
@@ -15,6 +21,9 @@
 /**
  * 작업에 기록된 모델(id 또는 저장소 이름)을 선택 모델로 정한다.
  * 모델이 없으면(새 작업) 서버 기본 모델, 서버가 모르는 모델이면 null(시작 불가)로 둔다.
+ * 입력: model - 'small'·'medium'·'turbo' 같은 id, 저장소 이름(repo_id), 또는 null
+ * 호출: app.js openBatch(작업을 열 때), 모델 버튼 클릭. 부수효과: state.model을 바꾼다(화면 반영은 updateControls).
+ * 주의: 설정(state.config)을 받기 전에는 match가 없다. 이때 model이 없으면 'turbo', 있으면 null이 된다.
  */
 function setModelChoice(model) {
   const match = state.config?.models.find(item => item.id === model || item.repo_id === model);
@@ -23,6 +32,8 @@ function setModelChoice(model) {
 
 /**
  * 모델 버튼의 선택·사용 가능 여부와 설명을 고친다.
+ * 입력: draft - 설정을 바꿀 수 있는 상태인가(시작 전이고 자막 파일만 있는 작업이 아님). 거짓이면 모두 끈다.
+ * 호출: updateControls. 서버가 모르는 모델(#models에 있지만 config.models에 없음)의 버튼도 끈다.
  * 접근성: 라디오 그룹처럼 선택된 버튼 하나만 tabIndex 0이고, 그 버튼이 꺼져 있으면 첫 사용 가능 버튼이 받는다.
  */
 function updateModelControls(draft) {
@@ -43,7 +54,7 @@ function updateModelControls(draft) {
 
 // ─── 생성 범위(4단계 슬라이더 #output-stage) ───
 
-const OUTPUT_STAGES = ['subtitles', 'chapters', 'summary', 'questions']; // 1~4단계가 서버 StartBody.output_stage 로 가는 값
+const OUTPUT_STAGES = ['subtitles', 'chapters', 'summary', 'questions']; // 1~4단계가 서버 StartBody·OutputStageBody의 output_stage 로 가는 값
 const OUTPUT_STAGE_NAMES = ['자막 생성', '목차 구성', '내용 요약', '문제 생성']; // 처리 현황(#workflow-stages)의 단계 이름과 같다
 const STAGE_DRAG_THRESHOLD_PX = 3; // 이보다 덜 움직인 누름은 끌기가 아니라 클릭으로 본다(경험적 값)
 
@@ -51,6 +62,8 @@ const STAGE_DRAG_THRESHOLD_PX = 3; // 이보다 덜 움직인 누름은 끌기�
  * 슬라이더를 level(1~4) 단계에 둔다.
  * 입력: ratio - 손잡이 위치(0~1). 끄는 중에만 주고, 생략하면 단계 자리에 맞춘다(CSS가 탄성 있게 옮긴다).
  * 주의: 끄는 중에도 data-value·aria 값은 가장 가까운 단계로 바꿔 단계 이름 강조가 손잡이를 따라간다.
+ *       서버에는 보내지 않는다. 시작 전에는 start가, 일시중지 중에는 commitOutputStage가 이 값을 읽어 보낸다.
+ * 호출: app.js openBatch, 슬라이더 조작(아래 즉시 실행 함수), commitOutputStage(결과 반영·되돌리기), updateControls(최소 단계 맞춤).
  */
 function setOutputStage(level, ratio = (level - 1) / (OUTPUT_STAGES.length - 1)) {
   const slider = $('output-stage');
@@ -77,7 +90,7 @@ function minimumOutputLevel() {
   return subtitleOnlyBatch() ? 2 : 1;
 }
 
-/** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. */
+/** 서버에 보낼 output_stage: 'subtitles' | 'chapters' | 'summary' | 'questions'. 슬라이더 data-value(1~4)에서 읽는다. */
 function outputStage() {
   return OUTPUT_STAGES[Number($('output-stage').dataset.value) - 1];
 }
@@ -85,6 +98,9 @@ function outputStage() {
 /**
  * 묶음에 저장된 범위(subtitles_only·skip_summary·make_questions)를 슬라이더 단계(1~4)로 바꾼다.
  * 새 작업(묶음 없음)과 시작 전 묶음(draft)은 범위가 아직 저장되지 않았으므로 기본값 4(문제 생성까지)다.
+ * 세 열은 서버 start 라우트가 output_stage로 정한다: subtitles → subtitles_only, chapters → skip_summary,
+ * questions → make_questions, summary → 세 열 모두 거짓.
+ * 호출: app.js openBatch, commitOutputStage. progress-status.js hiddenFromIndex도 같은 규칙으로 숨길 단계를 정한다.
  */
 function batchOutputLevel(batch) {
   if (!batch || batch.state === 'draft') return 4;
@@ -146,6 +162,7 @@ async function commitOutputStage() {
     const edge = box.height / 2;
     return Math.min(1, Math.max(0, (clientX - box.left - edge) / (box.width - edge * 2)));
   }
+  // 비율(0~1) → 가장 가까운 단계(1~4). 자막 파일만 있는 작업은 2단계 아래로 내려가지 않는다.
   const nearest = ratio => Math.max(minimumOutputLevel(), Math.round(ratio * (last - 1)) + 1);
 
   slider.addEventListener('pointerdown', event => {
@@ -166,6 +183,7 @@ async function commitOutputStage() {
     const ratio = ratioAt(event.clientX);
     setOutputStage(nearest(ratio), ratio);
   });
+  // 누름이 끝났다(손 뗌·취소·포인터 캡처 잃음). 세 이벤트가 겹쳐 와도 pressX로 한 번만 처리한다.
   function release() {
     if (pressX === null) return;
     pressX = null;
@@ -181,6 +199,7 @@ async function commitOutputStage() {
     delete slider.dataset.pointerFocus;
     if (locked()) return;
     const level = Number(slider.dataset.value);
+    // 방향키는 한 단계씩, Home·End는 양 끝으로. 그 밖의 키는 기본 동작(Tab 등)을 그대로 둔다.
     const target = {ArrowLeft: level - 1, ArrowDown: level - 1, ArrowRight: level + 1, ArrowUp: level + 1, Home: 1, End: last}[event.key];
     if (target === undefined) return;
     event.preventDefault();
@@ -191,17 +210,20 @@ async function commitOutputStage() {
 
 // ─── 자막 분할 방식 ───
 
-const INTERVAL_MIN_SECONDS = 1;   // 시간 단위 분할 목표의 허용 범위(서버 StartBody 검사와 같은 범위)
+const INTERVAL_MIN_SECONDS = 1;   // 시간 단위 분할 목표의 허용 범위(서버 api_models.py StartBody.interval_seconds ge=1·le=60과 같은 범위)
 const INTERVAL_MAX_SECONDS = 60;
 
-/** 분할 선택값의 목표 초. 자동·적응형이면 null, 범위를 벗어나면 NaN(시작 불가). */
+/**
+ * 분할 선택값(#interval-select)의 목표 초. 자동·적응형이면 null, 범위를 벗어나면 NaN(시작 불가).
+ * 호출: intervalMode, updateIntervalHelp, updateControls, start. NaN은 Number.isNaN으로 가려 시작 버튼을 끈다.
+ */
 function intervalValue() {
   if (['auto', 'adaptive'].includes($('interval-select').value)) return null;
   const value = Number($('interval-select').value);
   return Number.isFinite(value) && value >= INTERVAL_MIN_SECONDS && value <= INTERVAL_MAX_SECONDS ? value : NaN;
 }
 
-/** 서버에 보낼 segmentation_mode: 'adaptive' | 'auto' | 'time'. */
+/** 서버에 보낼 segmentation_mode: 'adaptive' | 'auto' | 'time'. 숫자 선택(범위 밖 NaN 포함)은 'time'이다. */
 function intervalMode() {
   const selected = $('interval-select').value;
   if (selected === 'adaptive') return selected;
@@ -209,7 +231,8 @@ function intervalMode() {
 }
 
 /**
- * 분할 방식의 짧은 이름(시작 안내, 원본 비교 제목에 쓴다).
+ * 분할 방식의 짧은 이름(시작 안내 startReason, transcript.js 원본 비교 기준 문구에 쓴다).
+ * 입력: value - 목표 초 또는 null, mode - 'adaptive' | 'auto' | 'time'
  * 주의: tests/test_frontend_values.cjs가 이 함수만 잘라 Node에서 실행한다.
  *       본문에 문자열·정규식·주석으로 중괄호를 넣지 말고, 다른 전역을 쓰지 않는다.
  */
@@ -223,6 +246,8 @@ function intervalLabel(value, mode) {
  * 열린 작업의 분할 설정을 선택 상자에 반영한다.
  * 지금 목록에 없는 과거 설정(목록에 없는 초)은 '과거 작업 설정' 항목을 임시로 붙여 보인다.
  * 그 임시 항목(data-legacy)은 다음 호출 때 지운다.
+ * 입력: value - 묶음의 interval_seconds(초 또는 null), mode - 묶음의 segmentation_mode
+ * 호출: app.js openBatch(작업 열기·새 작업)
  */
 function setIntervalChoice(value, mode) {
   for (const option of [...$('interval-select').options]) {
@@ -241,7 +266,7 @@ function setIntervalChoice(value, mode) {
   updateIntervalHelp();
 }
 
-/** 선택한 분할 방식의 설명 문구. */
+/** 선택한 분할 방식의 설명 문구(#interval-help). 입력은 intervalValue·intervalMode의 결과다. */
 function intervalHelpText(value, mode) {
   if (mode === 'adaptive') return '연속된 짧은 자막과 긴 자막을 문장·구절 단위로 정리합니다. 대화·긴 공백을 구분하며 확인이 필요한 구간은 표시합니다.';
   if (Number.isNaN(value)) return '분할 방식을 선택해주세요.';
@@ -249,6 +274,7 @@ function intervalHelpText(value, mode) {
   return `약 ${value}초로 단어를 묶습니다. 단어·무음 경계에 따라 길이가 달라질 수 있습니다.`;
 }
 
+// 분할 설명 문구를 지금 선택에 맞춘다. 호출: setIntervalChoice, updateControls.
 function updateIntervalHelp() {
   $('interval-help').textContent = intervalHelpText(intervalValue(), intervalMode());
 }
@@ -281,9 +307,10 @@ function controlState(state) {
 
 /**
  * 시작 버튼 아래 안내(#start-reason) 문구. 시작할 수 없는 이유를 먼저 찾은 순서대로 하나만 보인다:
- * 작업 스레드 오류 → 작업 진행 중 → 이미 시작한 작업 → 모델 없음 → 모델 파일 없음 → 분할 값 오류 → 영상 없음
- * → (모두 통과하면) 처리 요약.
- * 일시중지·초기화 상태의 문구는 updateGenerationControls가 이 문구를 덮어쓴다.
+ * 작업 스레드 오류 → 작업 진행 중 → 이미 시작한 작업 → (자막 파일만 있는 작업이면 그 안내로 끝) → 모델 없음
+ * → 모델 파일 없음 → 분할 값 오류 → 영상 없음 → (모두 통과하면) 처리 요약.
+ * 입력: workerError - 저장소·작업 스레드 오류 문구 또는 null, flags - controlState 결과, interval - intervalValue 결과
+ * 호출: updateControls. 일시중지·초기화 상태의 문구는 updateGenerationControls가 이 문구를 덮어쓴다.
  */
 function startReason(workerError, flags, interval) {
   const {active, draft, selectedModel, available} = flags;
@@ -305,6 +332,8 @@ function startReason(workerError, flags, interval) {
  * 호출: 상태를 바꾼 거의 모든 곳(요청 시작·끝, SSE 메시지, 입력, 결과 그리기). 여러 번 불러도 안전하다.
  * 출력: 업로드·기록·모델·분할·시작·이전/다음·편집/비교/저장/취소·다운로드·MP4 버튼, 다운로드 기준 문구,
  *       열린 메뉴 닫기. 마지막에 기록·일괄 다운로드·목차 모듈에 갱신을 알린다.
+ * 주의: 서버 요청을 보내지 않는 동기 함수다. DOM만 고치므로 SSE 메시지마다(1초) 불려도 된다.
+ *       index.html에 여기서 찾는 id(#start·#edit·#download-* 등)가 모두 있어야 한다(없으면 예외로 화면 갱신이 멈춘다).
  */
 function updateControls() {
   const flags = controlState(state);
@@ -333,6 +362,7 @@ function updateControls() {
   updateIntervalHelp();
 
   // ── 시작 버튼: 작업 스레드·저장소 오류가 있으면 시작하지 못한다 ──
+  // worker는 Worker.health() 결과다. 묶음 응답(progress_snapshot)에 있으면 그것을, 없으면 /api/config 값을 쓴다.
   const worker = state.batch?.worker || state.config?.worker;
   let workerError = state.batch?.storage_error;
   if (!workerError) workerError = worker && !worker.accepting ? (worker.error || '작업 스레드가 중단되었습니다. 서버 상태를 확인해주세요.') : null;
@@ -414,8 +444,9 @@ function updateGenerationControls(workerError) {
 
 /**
  * 시작 버튼. 일시중지된 작업이면 재시작으로 넘긴다.
- * 입력: 선택 모델, 분할 목표 초·방식 → POST /api/batches/{id}/start
+ * 입력: 선택 모델, 분할 목표 초·방식, 생성 범위 → POST /api/batches/{id}/start (본문 StartBody)
  * 출력: 받은 작업으로 목록·진행·검토 화면을 다시 그린다. 이후 진행은 SSE로 들어온다.
+ * 호출: #start 버튼. 시작 가능 여부는 updateControls가 버튼을 끄는 것으로 먼저 거른다.
  */
 async function start() {
   if (state.busy) return;
@@ -440,6 +471,7 @@ async function start() {
 /**
  * 일시중지된 작업을 마지막 확정 체크포인트부터 다시 생성한다.
  * 서버가 체크포인트를 쓸 수 없어 "처음부터"라고 답하면 사용자에게 물은 뒤 해당 영상만 처음부터 다시 요청한다.
+ * 호출: start(일시중지된 작업에서 시작 버튼을 누르면 이쪽으로 넘어온다). 서버: POST /api/batches/{id}/restart
  * 주의: 응답이 오기 전에 다른 작업으로 옮겼으면 화면에 반영하지 않는다.
  */
 async function restartGeneration() {
@@ -457,7 +489,7 @@ async function restartGeneration() {
   });
 }
 
-/** 일시중지 결과 알림 문구. */
+/** 일시중지 결과 알림 문구. result는 POST /api/batches/{id}/stop 응답(묶음)이다. */
 function stopResultText(result) {
   if (result.state === 'stop_requested') return '방울이가 지금 단계만 마무리하고 쉴게요.';
   if (result.state === 'stopped') return '일시중지되어 방울이가 쉬고 있어요.';
@@ -469,6 +501,9 @@ function stopResultText(result) {
  *   - 처리 중이면 일시중지를 요청한다.
  *   - 일시중지·초기화 실패 상태면 서버의 초기화 계획(대상 영상·경고)을 보여 확인을 받은 뒤 초기화한다.
  *     초기화가 끝나면 SSE를 닫고 새 작업 화면으로 돌아간다.
+ * 호출: #generation-control 버튼. 서버: POST .../stop, GET .../reset-plan → POST .../reset(본문 plan_key·confirm)
+ * 주의: reset 은 계획을 본 뒤 상태가 바뀌었으면 plan_key 불일치로 거절된다(reset_jobs.py). 그 문구는 오류 알림으로 보인다.
+ *       reset_complete 가 거짓이면(정리가 끝나지 않음) 화면을 그대로 두고, 묶음 상태(reset_failed 등)는 SSE가 알린다.
  */
 async function controlGeneration() {
   const id = state.batch?.id;
@@ -521,7 +556,7 @@ for (const button of $('models').querySelectorAll('[data-model]')) {
   };
 }
 
-const MODEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+const MODEL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];  // 모델 버튼 그룹이 받는 이동 키
 
 // 모델 버튼 그룹의 방향키 이동(라디오 그룹 방식: 옮기면 바로 선택된다). 꺼진 버튼은 건너뛴다.
 $('models').onkeydown = event => {

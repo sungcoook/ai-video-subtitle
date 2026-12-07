@@ -10,8 +10,14 @@
  *   connection(connected) - app.js가 SSE 연결이 바뀔 때 부른다. 종료 중이면 true를 돌려줘
  *     app.js가 연결 표시를 덮어쓰지 않게 한다.
  *   accepted() - 종료가 받아들여졌을 때(이 버튼 또는 다른 창의 종료 알림) 화면을 종료 상태로 바꾼다.
- *   stoppingRequested() - analysis.js·whole-summary.js·app.js가 폴링 전에 확인한다(종료 중엔 새 요청 금지).
- *   'server-shutdown' 이벤트 - 다른 파일들이 타이머·요청을 멈추는 신호.
+ *   stoppingRequested() - 종료 중엔 새 요청을 보내지 않도록 폴링·재연결 전에 확인한다. 직접 부르는 곳:
+ *     analysis.js statusPoller(목차와 whole-summary.js 전체 요약이 함께 쓰는 폴링), batch-download.js(준비 상태 확인),
+ *     app.js(SSE 재연결·applyBatch·1초 주기).
+ *   'server-shutdown' 이벤트 - 타이머·요청을 멈추는 신호. 받는 곳: analysis.js(두 폴링), korean-review.js(맞춤법 검사).
+ * 이 파일이 쓰는 전역: app.js의 $·state·api·appURL·toast·dirty·closeEvents, window.ProgressStatus.
+ * 로드 순서: downloads.js가 init()을 부른 뒤에 로드된다. init은 비동기라 이때 설정을 아직 받지 못했을 수 있으므로,
+ *   맨 끝 connection(Boolean(state.config))은 그 시점 값으로 버튼을 맞추고 이후 init의 setConnected가 다시 맞춘다.
+ * 전체 흐름에서의 위치: 앱 종료 단계. 서버 쪽은 main.py shutdown_server가 Worker를 멈추고 shutdown_callback으로 서버를 끝낸다.
  */
 'use strict';
 (() => {
@@ -25,7 +31,9 @@
 
   /**
    * SSE 연결 상태에 맞춰 버튼을 켜고 끈다.
+   * 입력: connected - 서버와 연결됐는지. 호출: app.js setConnected, 이 파일 맨 끝(로드 시 한 번).
    * 출력: 종료 중이거나 요청 중이면 true(호출한 쪽이 연결 표시를 바꾸지 않아야 함), 아니면 false.
+   * 주의: 서버 capabilities.server_shutdown이 0이면(실행기 없이 띄운 서버) 연결돼도 버튼을 끈다.
    */
   function connection(connected) {
     if (stopping || requesting) return true;
@@ -64,6 +72,7 @@
   /**
    * 종료가 받아들여졌다: 'server-shutdown' 이벤트를 보내고, SSE를 닫고, 화면 조작을 잠근다(main inert).
    * 여러 번 불려도 한 번만 처리한다.
+   * 호출: 이 파일의 종료 버튼(요청 성공 뒤), app.js connectEvents('server-shutdown' SSE 이벤트, 다른 창이 종료를 요청한 경우).
    */
   function accepted() {
     if (stopping) return;
@@ -107,6 +116,7 @@
     }
   };
 
+  // 다른 파일이 쓰는 창구. stoppingRequested는 종료 요청 중(requesting)이 아니라 받아들여진 뒤(stopping)에만 참이다.
   window.ServerControl = { connection, accepted, stoppingRequested: () => stopping };
   connection(Boolean(state.config));
 })();
