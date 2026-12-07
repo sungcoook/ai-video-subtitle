@@ -10,8 +10,9 @@
 //
 // 다른 파일과 주고받는 것:
 //   - 이 파일의 최상위 이름은 classic script 전역이라 다른 파일이 이름으로 부른다.
-//     `api`는 테스트(tests/*.spec.cjs 등)가 `api=async(...)=>...`로 바꿔 끼우므로
-//     반드시 재할당 가능한 `function api` 선언으로 두고, 다른 파일도 호출할 때마다 전역 `api`를 불러야 한다.
+//     `api`는 테스트가 전역을 바꿔 끼울 수 있게 재할당 가능한 `function api` 선언으로 둔다(ENGINEERING 4.3 규칙).
+//     다른 파일도 호출할 때마다 전역 `api`를 불러야 한다. 지금 tests/ 안에는 `api`를 재할당하는 코드가 없고
+//     (2026-12-07 확인), 브라우저 테스트는 page.route·window.fetch 교체로 응답을 바꾼다.
 //   - 로드 순서(index.html): theme.js(동기) → quality-analysis·segment-editor·file-waveforms·progress-status·
 //     video-review·subtitle-input-size·live-typing → app.js → queue-view.js → generation-controls.js
 //     → upload.js → transcript.js → find-replace.js → downloads.js → server-control.js → 나머지 모듈(analysis 등).
@@ -132,7 +133,7 @@ function appURL(path) {
  * 주의: 연결 자체가 실패하면 OFFLINE_MESSAGE 로 바꾼다. 단 AbortError 는 그대로 던진다(취소 무시 로직이 이름으로 가린다).
  *       서버를 다시 켜면 토큰이 바뀐다. 403 이면 새 토큰을 받아 한 번만 다시 보낸다(retried).
  *       새로고침을 안내하면 저장하지 않은 편집이 사라지기 때문이다.
- *       테스트가 전역 `api`를 바꿔 끼우므로 `function` 선언을 유지한다(const 금지).
+ *       테스트가 전역 `api`를 바꿔 끼울 수 있게 `function` 선언을 유지한다(const 금지, ENGINEERING 4.3).
  */
 async function api(path, options = {}, retried = false) {
   const headers = {'X-Workspace-Token': state.config?.token || '', ...options.headers};

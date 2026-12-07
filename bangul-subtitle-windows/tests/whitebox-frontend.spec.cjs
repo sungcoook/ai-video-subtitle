@@ -5,18 +5,56 @@
 // 키보드 경로, 구조 편집, 폴링, 늦게 도착한 응답 무시 등.
 // 결함 회귀(F1~F11, docs/WHITE_BOX_TEST_PLAN.md): 연결 끊김·JSON 아닌 오류 본문의 한국어 문구(api·download·용어 검토·파형),
 //   구조 편집 적용·실행 취소 후 초점, 늦은 일괄 ZIP 조회가 취소를 덮어쓰지 않음, 겹침 거부 문구, 요약 오류 문구,
-//   MP4 상태 확인 실패 알림 1회.
+//   MP4 상태 확인 실패 알림 1회. (F7 은 화면 코드가 아니라 tests/run_generation_browser.py 픽스처 수정이라 이 파일에 검사가 없다.)
+//   Chrome 94 대비 C1(inert 미지원 대체)·C2(::backdrop 직접 선언)도 여기서 확인한다.
 // 서버: run_review_browser.py 등 합성 데이터 서버만 쓴다(격리된 임시 DB). 만들기 어려운 서버 상태는 page.route 로 흉내 낸다.
 // 라이트·다크 두 테마에서 같은 검사를 돌린다.
+//
+// 덮는 화면 파일(검사가 직접 부르거나 분기를 지나게 하는 함수):
+//   app.js(api·appURL·refreshToken·postAllowingRestart·connectEvents·applyBatch·setConnected·refreshHistory·init),
+//   generation-controls.js(모델 라디오·분할 방식·생성 범위 슬라이더·commitOutputStage·updateControls·start·restartGeneration·controlGeneration),
+//   upload.js(uploadFiles·droppedFiles·chooseUpload), queue-view.js(renderQueue·renderProgress·retryJob),
+//   transcript.js(renderResult·showCompare·inlineDiff·moveDiff·save), downloads.js(download·renderMp4·pollRender·updateRenderLabel),
+//   analysis.js(AnalysisUI), whole-summary.js(WholeSummaryUI), question-view.js(QuestionView), json-view.js(JsonView),
+//   segment-editor.js(SegmentEditor), quality-analysis.js(SubtitleQuality), korean-review.js(KoreanReview),
+//   dictionary-learning.js(DictionaryLearning), batch-download.js(BatchDownloadUI), history.js(HistoryUI),
+//   video-review.js(ReviewPlayer), file-waveforms.js(FileWaveforms), progress-status.js(ProgressStatus), live-typing.js(LiveTyping),
+//   server-control.js(ServerControl), theme.js(BangulStorage·테마 전환), subtitle-input-size.js(SubtitleInputSize).
+//   화면 파일은 classic script 라 최상위 이름이 전역이다. 그래서 page.evaluate 안에서 함수·state 를 이름으로 바로 부른다.
+//
+// 가짜 응답·상태를 넣는 방법(이 파일은 전역 api 자체를 바꿔 끼우지 않는다):
+//   - 네트워크: page.route 로 특정 API 를 가로채 오류·가짜 JSON 을 주거나, patchJson 으로 실제 응답 일부를 고친다.
+//   - window.fetch 교체: 요청 수를 세거나, 응답을 붙잡거나, 응답 직전에 state 를 바꿔 늦은 응답 경합을 만든다(끝에 원래 fetch 로 되돌림).
+//   - 전역 state 직접 수정 + 다시 그리기 함수 호출(renderResult·updateControls·renderQueue 등)로 서버로는 만들기 어려운 상태를 흉내 낸다.
+//   - 전역 함수·브라우저 API 교체: droppedFiles·toast·window.FileWaveforms·document.execCommand·HTMLMediaElement.prototype.play·localStorage.
+//   - 실제 SSE 가 넣어 둔 상태를 덮지 않게 quietEvents 로 끄거나 state.source.close() 로 닫는다.
+//
+// 실행: playwright.config.cjs 의 'whitebox-frontend' 프로젝트(이 파일 하나, test 마다 시간 한도 300초, workers 1).
+//   tests 폴더에서 `npx playwright test --project whitebox-frontend`. 환경 변수 BANGUL_TEST_PYTHON 에 앱 .venv 의 python 을 지정한다.
+//   test 33개 × 두 테마 = 66건(2026-12 코드 기준).
+// 필요한 것: 설치된 Chrome(support/browser.cjs launchChrome, channel 'chrome'), 합성 서버 tests/run_review_browser.py(완료된 영상
+//   review-a·review-b, 각 자막 24개)·run_generation_browser.py(업로드·시작·/api/qa/generation-step)·run_history_browser.py
+//   (/api/qa/history-seed). 서버는 support/server.cjs 가 .state/test-fixtures 아래 임시 폴더로 띄우고 afterAll 에서 지운다.
+//   모델·실제 영상·사용자 데이터는 쓰지 않는다.
+// node 기본 모듈: fs(업로드용 임시 폴더·파일 만들기, 합성 영상 읽기), path(경로 조립).
 const fs = require('node:fs');
 const path = require('node:path');
+// Playwright 검사 실행기(test·expect).
 const {test, expect} = require('playwright/test');
+// 합성 서버 띄우기·끄기(support/server.cjs).
 const {startServer, stopServer} = require('./support/server.cjs');
+// Chrome 실행, 기본 화면 크기, 용어 검토 '지적 없음' 응답, 첫 로드 전 테마 지정, 실제 JSON 응답 고치기(support/browser.cjs).
 const {DESKTOP, launchChrome, fakeReview, useTheme, patchJson} = require('./support/browser.cjs');
+// CSS transition 을 꺼 클릭 직후 최종 색·위치를 읽게 하는 init 스크립트(support/still-transitions.cjs).
 const {stillTransitions} = require('./support/still-transitions.cjs');
+// 띄운 합성 서버를 'kind:theme' 키로 모아 둔다. 같은 파일 안의 검사끼리 재사용하고 afterAll 에서 한꺼번에 끈다.
 const servers = {};
+// 파일 전체가 Chrome 하나를 함께 쓴다(검사마다 새 context 만 연다). beforeAll 에서 띄우고 afterAll 에서 닫는다.
 let browser;
 // 데이터 종류·테마마다 서버를 따로 띄운다 — 한 테마에서 저장한 편집이 다른 테마 검사로 새지 않게.
+// 입력: kind - 'review'·'generation'·'history'(tests/run_<kind>_browser.py), theme - 'light'·'dark'.
+// 출력: support/server.cjs startServer 의 {proc, url, log, dir}. 처음 부를 때만 띄우고 이후에는 같은 서버를 돌려준다.
+// 쓰는 곳: open(). 같은 종류·테마의 검사들은 한 DB 를 이어 쓰므로, 상태를 바꾼 검사는 끝에 묶음을 정리해 둔다.
 async function server(kind, theme) {
   servers[kind + ':' + theme] ??= await startServer({script: `run_${kind}_browser.py`});
   return servers[kind + ':' + theme];
@@ -29,6 +67,13 @@ test.afterAll(async () => {
   for (const s of Object.values(servers)) await stopServer(s);
 });
 // 검사마다 격리된 브라우저 문맥을 연다. `ready` 는 첫 묶음·결과를 기다리는 조건, `setup` 은 페이지 이동 전에 route 를 더할 수 있다.
+// 입력: kind·theme(server() 와 같음), setup(page, server) - 첫 이동 전에 page.route·addInitScript 를 더한다,
+//   ready - 페이지 안에서 평가할 준비 조건(기본: review 서버의 첫 영상 자막 24개를 다 받음. 결과가 없는 generation 은 () => true),
+//   viewport·deviceScaleFactor - 화면 크기·배율, storage - 첫 로드 전에 localStorage 에 넣을 키·값.
+// 출력: {page, errors(pageerror 로 잡힌 JS 예외 문자열 목록), context, url(서버 주소), dir(서버 작업 폴더, 합성 영상 review.mp4 가 있다)}.
+// 덧붙이는 것: CSS 전환 끄기(still-transitions.cjs), 용어 검토 API 를 '지적 없음'으로 답하기(fakeReview),
+//   확인 창 처리(page.__dialog 가 있으면 그것에 맡기고, 없으면 취소). 검사는 page.__dialog 를 바꿔 confirm 응답을 고른다.
+// 끝나면 호출한 검사가 finally 에서 context.close() 를 부른다.
 async function open(kind, theme, {
   setup,
   ready = () => state.result?.segments?.length === 24,
@@ -50,6 +95,8 @@ async function open(kind, theme, {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('dialog', d => page.__dialog ? page.__dialog(d) : d.dismiss());
   await page.route('**/api/videos/*/review', fakeReview);
+  // 테마·저장값은 탭의 첫 로드에서 한 번만 넣는다(sessionStorage 표식). 검사 도중 reload 해도 화면이 바꾼 테마·저장값을
+  // 덮어쓰지 않게 하기 위해서다. 저장소 접근이 막힌 검사(storage denied)에서는 예외를 삼켜 기본값으로 둔다.
   await context.addInitScript(({
     theme,
     storage
@@ -66,6 +113,7 @@ async function open(kind, theme, {
   });
   if (setup) await setup(page, s);
   await page.goto(s.url);
+  // state.config 가 차고 busy 가 풀리면 app.js init() 의 설정·작업 열기가 끝난 것이다. 이어서 ready 조건, 그 뒤의 결과 불러오기를 기다린다.
   await page.waitForFunction(() => state.config && !state.busy);
   await page.waitForFunction(ready);
   await page.waitForFunction(() => !state.busy);
@@ -77,8 +125,14 @@ async function open(kind, theme, {
     dir: s.dir
   };
 }
+// 알림줄(#toast, app.js toast())에 text 가 들어올 때까지 기다린다. #toast 는 몇 초 뒤 hidden 이 되지만 글자는 다음 알림까지 남으므로
+// 보임 여부가 아니라 글자로 판정한다(그래서 같은 문구를 두 번 기다릴 때는 검사가 글자를 직접 비우기도 한다).
 const toast = (page, text) => page.waitForFunction(t => document.querySelector('#toast').textContent.includes(t), text);
+// 화면이 /api/config 에서 받은 작업 공간 토큰. 검사가 page.request 로 API 를 직접 부를 때 X-Workspace-Token 헤더로 쓴다.
 const token = page => page.evaluate(() => state.config.token);
+// generation 서버 전용 검사 API(tests/run_generation_browser.py 의 POST /api/qa/generation-step)로 지금 묶음의 작업 상태를 넘긴다.
+// mode: 'claim'(대기 → 처리 중), 'ack'(중지 요청 → 중지 확정), 'complete'(합성 자막 한 줄로 완료), 'fail'(실패). claim 외에는 묶음도 끝낸다.
+// 실제 앱의 보안 검사(토큰·Origin)를 통과하도록 두 헤더를 붙인다. 쓰는 곳: generation 서버를 쓰는 검사들.
 async function step(page, url, mode) {
   const bid = await page.evaluate(() => state.batch.id),
     t = await token(page);
@@ -91,26 +145,31 @@ async function step(page, url, mode) {
   expect(r.ok()).toBe(true);
 }
 // 새 작업(빈 목록)으로 바꾼다.
+// #new-batch 버튼(app.js openBatch(''))을 눌러 state.batch 가 null 이 되길 기다린다. 쓰는 곳: 등록 잠금 해제·업로드·freshUpload·테마 비교.
 async function newBatch(page) {
   await page.locator('#new-batch').click();
   await page.waitForFunction(() => !state.batch && !state.busy);
 }
 // 등록한 영상의 생성을 시작하고 처리 중이 될 때까지 기다린다.
+// #start 버튼(generation-controls.js start)을 누른다. 일시중지 묶음이면 재시작(restartGeneration)으로 넘어간다.
 async function startBatch(page) {
   await page.locator('#start').click();
   await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
 }
 // 이전·다음 영상 버튼으로 jobId 를 고르고 결과를 다 불러올 때까지 기다린다.
+// button: '#previous' 또는 '#next'(app.js stepJob), jobId: 고른 뒤 기대하는 state.selected.
 async function selectJob(page, button, jobId) {
   await page.locator(button).click();
   await page.waitForFunction(id => state.selected === id && !state.loading, jobId);
 }
 // 수정 중인 초안을 확인 창에서 '확인'으로 버리고 편집을 끝낸다.
+// page.__dialog 를 수락으로 바꿔 두므로, 이후 확인 창도 수락된다. 쓰는 곳: 편집을 연 test 들의 마무리.
 async function discardDraft(page) {
   page.__dialog = d => d.accept();
   await page.locator('#cancel').click();
 }
 // 사용자가 친 것처럼 index 번째 자막 칸 값을 바꾼다(input 이벤트로 초안에 들어간다).
+// index: .segment textarea 순번(0부터), text: 넣을 값. fill() 과 달리 초점을 옮기지 않아 대화상자·폴링 중 초안 변경을 만들 때 쓴다.
 async function typeDraft(page, index, text) {
   await page.evaluate(([i, value]) => {
     const t = document.querySelectorAll('.segment textarea')[i];
@@ -119,15 +178,21 @@ async function typeDraft(page, index, text) {
   }, [index, text]);
 }
 // 실서버 SSE 를 끈다(204). 주입한 state 를 다음 이벤트가 덮어쓰지 않게 한다.
+// 쓰는 곳: 영상 80개 test, 진행 표시 test, 파형 429 test, 빈 묶음 test(가짜로 넣은 묶음·state 를 SSE 가 덮지 않게).
 function quietEvents(page) {
   return page.route('**/api/batches/*/events', r => r.fulfill({status: 204}));
 }
+// 새 작업을 만들고 서버 작업 폴더의 합성 영상(review.mp4) 하나를 파일 선택으로 올려, 시작 전(draft) 묶음 하나를 만든다.
+// 쓰는 곳: generation 서버로 생성 범위·재시도·재시작을 검사하는 test 들.
 async function freshUpload(page, dir) {
   await newBatch(page);
   await page.locator('#files-input').setInputFiles(path.join(dir, 'review.mp4'));
   await page.waitForFunction(() => state.batch?.state === 'draft' && state.batch.jobs.length === 1 && !state.busy);
 }
+// 아래 모든 test 를 라이트·다크 테마로 한 번씩 등록한다(test 이름 끝의 (light)/(dark)). 테마마다 서버도 따로다(server()).
 for (const theme of ['light', 'dark']) {
+  // app.js api()·appURL() 의 오류 분기(JSON 아닌 본문, 422 목록 detail, fetch 거부 → 한국어 연결 문구, 다른 출처 거부, AbortError 유지)와
+  // downloads.js download() 의 실패·연결 끊김·형식/선택 없음·미저장 초안 확인·SMI 인코딩·기본 파일 이름 분기. 회귀 F1·F2.
   test(`api errors, network failure and same-origin guard (${theme})`, async () => {
     const {
       page,
@@ -200,6 +265,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#download-txt').click();
       await toast(page, '서버에 연결하지 못했습니다');
       // 모르는 형식·선택 없음은 요청 없이 거부한다.
+      // window.fetch 를 잠시 세는 함수로 바꿔 download() 가 네트워크 요청을 하나도 보내지 않았는지 센다(끝에 원래 fetch 로 되돌림).
       expect(await page.evaluate(async () => {
         let n = 0;
         const f = window.fetch;
@@ -251,6 +317,7 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // analysis.js AnalysisUI 의 상태 조회(statusPoller)가 연결 실패 뒤에도 다음 조회를 예약하는지 본다.
   test(`chapters panel asks again after a failed status request (${theme})`, async () => {
     // 목차 상태 요청이 실패해도 다시 묻는다(예전: '목차 상태를 확인하고 있습니다'에 멈추고 버튼도 꺼진 채).
     // 화면이 자막을 다 불러올 때까지 모든 요청을 실패시키고, 그 뒤에 새 요청이 오는지 본다.
@@ -282,6 +349,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js api() 의 403 분기: refreshToken() 으로 /api/config 를 다시 받아 토큰이 바뀌었으면 한 번만 다시 보내고(retried),
+  // 토큰이 같으면 다시 보내지 않고 서버 문구를 그대로 던진다. 서버 재시작 뒤에도 미저장 편집을 잃지 않게 하는 경로다.
   test(`api refreshes a stale token once after a server restart (${theme})`, async () => {
     const {
       page,
@@ -340,6 +409,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // generation-controls.js: 모델 라디오(setModelChoice·updateModelControls, MODEL_KEYS 키보드 이동), 분할 방식(setIntervalChoice·
+  // updateIntervalHelp·startReason, 과거 값 data-legacy 항목), 모델 도움말 툴팁(#model-help)의 열기·닫기 조건과 화면 안 배치.
+  // upload.js: 등록 잠금(chooseUpload), 업로드 선택 메뉴(setUploadChooser, MENU_KEYS)의 키보드·바깥 클릭 분기와 폴더 입력.
   test(`model radios, upload chooser, interval help and tooltip by keyboard (${theme})`, async () => {
     const {
       page,
@@ -381,6 +453,7 @@ for (const theme of ['light', 'dark']) {
       });
       expect(await checked()).toBe('small');
       // 설정에 없는 모델은 비활성, 첫 활성 라디오가 탭 정지점이 된다.
+      // state.config.models 를 직접 줄여 서버 설정에 small 이 없는 경우를 흉내 낸다. 아래에서 /api/config 를 다시 받아 되돌린다.
       await page.evaluate(() => {
         state.config.models = state.config.models.filter(m => m.id !== 'small');
         setModelChoice('small');
@@ -518,6 +591,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // upload.js uploadFiles()·droppedFiles(): 개수 제한(요청 전 거부), 빈 목록, 전송 실패 4종의 문구, 폴더 상대 경로와 제외 목록,
+  // 같은 초안에 이어 붙이기, 끌어 놓기 강조·등록, 폴더 항목 재귀, 놓기 오류, 시작된 묶음에서 놓기·등록 무시.
   test(`uploads: folder paths, rejections, limits, transport failures and drop (${theme})`, async () => {
     const {
       page,
@@ -624,6 +699,8 @@ for (const theme of ['light', 'dark']) {
       await page.waitForFunction(() => state.batch?.jobs.length === 4 && !state.busy);
       await expect(zone).not.toHaveClass(/over/);
       // droppedFiles(): 폴더 항목은 재귀로 돌고, 파일 개수 제한에서 멈춘다.
+      // 실제 FileSystemEntry 는 검사에서 만들 수 없어, droppedFiles 가 쓰는 속성(isFile·isDirectory·file()·createReader()·
+      // readEntries())만 가진 가짜 항목 나무를 만든다. readEntries 는 두 번째 호출에 빈 배열을 돌려줘 '더 없음'을 알린다.
       const walked = await page.evaluate(async () => {
         const file = n => ({
           isFile: true,
@@ -667,6 +744,7 @@ for (const theme of ['light', 'dark']) {
       expect(walked.paths).toEqual(['상위/a.mp4', '상위/하위/b.mp4']);
       expect(walked.error).toContain('최대 1개');
       // 놓기 오류를 알리고, 시작된 묶음은 놓기를 무시한다.
+      // droppedFiles 는 upload.js 의 전역 함수 선언이라 재할당할 수 있다. 던지는 함수로 바꿨다가 window.__dropped 로 되돌린다.
       await page.evaluate(() => {
         window.__dropped = droppedFiles;
         droppedFiles = async () => {
@@ -695,6 +773,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // generation-controls.js 생성 범위 슬라이더(#output-stage, setOutputStage·outputStage)의 클릭·끌기·키보드·단계 이름 클릭과
+  // 시작 요청의 output_stage, 시작 뒤 잠금. 범위에 따라 progress-status.js 처리 현황 줄 수, 목차/CSV/JSON 칩·패널(JsonView.sync),
+  // 다운로드 메뉴의 목차 항목(analysis.js 가 켜고 끔)·일괄 다운로드(BatchDownloadUI.update)·전체 요약(WholeSummaryUI.sync)이 따라 바뀌는지 본다.
   test(`output stage slider: click, drag, keyboard, two or three stages, closed panels and subtitle downloads (${theme})`, async () => {
     const {
       page,
@@ -711,6 +792,7 @@ for (const theme of ['light', 'dark']) {
         thumb = page.locator('#output-stage .stage-slider-thumb'),
         stages = page.locator('#workflow-stages li:visible'),
         bodies = [];
+      // 슬라이더가 value 단계(1~4)를 가리키는지 접근성 속성(aria-valuenow·aria-valuetext)으로 확인한다.
       const level = async value => {
         await expect(slider).toHaveAttribute('aria-valuenow', String(value));
         await expect(slider).toHaveAttribute('aria-valuetext', ['자막 생성', '목차 구성', '내용 요약', '문제 생성'][value - 1] + '까지');
@@ -730,7 +812,7 @@ for (const theme of ['light', 'dark']) {
       // 새 작업의 기본 생성 범위는 4단계(문제 생성까지)이고, 시작 전 처리 현황도 문제 생성까지 5줄이다.
       await level(4);
       await expect(stages).toHaveCount(5);
-      // 트랙 왼쪽 끝을 누르면 1단계로 간다. 채움은 TDS blue-500, 손잡이는 흰 원이다.
+      // 트랙 왼쪽 끝을 누르면 1단계로 간다. 채움 색·손잡이 모양은 바로 아래에서 확인한다(채움은 단색이 아니라 그라데이션).
       const box = await track.boundingBox();
       await page.mouse.click(box.x + 4, box.y + box.height / 2);
       await level(1);
@@ -810,6 +892,7 @@ for (const theme of ['light', 'dark']) {
       for (const id of ['txt', 'km101', 'csv', 'zip']) await expect(page.locator(`#download-analysis-${id}`)).toBeDisabled();
       await page.locator('#download-toggle').click();
       // 일괄 다운로드: 목차 항목만 꺼진다(메뉴는 영상 2개 이상부터 보인다).
+      // 서버에 두 번째 영상을 올리는 대신 state.batch.jobs 에 복사본을 넣고 BatchDownloadUI.update() 로 다시 그린다.
       await page.evaluate(() => {
         state.batch.jobs.push({...state.batch.jobs[0], id: 'second'});
         BatchDownloadUI.update();
@@ -852,6 +935,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // generation-controls.js 슬라이더의 data-pointer-focus 표식: 마우스로 받은 초점(첫 클릭 포함)은 포커스 링을 그리지 않고,
+  // 키 입력·키보드 초점은 링을 그린다. blur 에서 표식을 지운다. 화면 배율·폭이 달라도 같아야 해서 테마마다 배율을 바꾼다.
   test(`output stage slider: a mouse press never draws the focus ring, even as the first click after loading; the keyboard does (${theme})`, async () => {
     const {
       page,
@@ -937,6 +1022,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // generation-controls.js commitOutputStage(): 일시중지(stopped)일 때만 POST /api/batches/{id}/output-stage 로 범위를 저장한다.
+  // draft 에서는 시작 요청에 실려 가고, 처리 중·중지 요청 중에는 잠긴다(updateControls 의 title 안내). 값이 같으면 요청하지 않고,
+  // 409 거절이면 묶음 값으로 되돌리며, 줄인 결과 묶음이 끝나면 알리고 잠근다. 다시 열기·재시작 뒤의 값도 본다.
   test(`output stage change after pause: locked while running, raise and lower every way, refusal, reload, restart (${theme})`, async () => {
     const {
       page,
@@ -953,6 +1041,7 @@ for (const theme of ['light', 'dark']) {
         stages = page.locator('#workflow-stages li:visible'),
         bodies = [];
       const names = ['자막 생성', '목차 구성', '내용 요약', '문제 생성'];
+      // 슬라이더가 value 단계(1~4)를 가리키는지 aria 속성으로 확인한다.
       const level = async value => {
         await expect(slider).toHaveAttribute('aria-valuenow', String(value));
         await expect(slider).toHaveAttribute('aria-valuetext', names[value - 1] + '까지');
@@ -960,6 +1049,7 @@ for (const theme of ['light', 'dark']) {
       // 처리 현황에 보이는 단계 이름이 범위와 같은지 본다(1단계 → 2개, 2단계 → 3개, 3단계 → 4개, 4단계 → 5개).
       const shown = value => expect(stages).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/, /^문제 생성/].slice(0, value + 1));
       // 서버 응답으로 받은 묶음의 세 열이 그 단계 값이 될 때까지 기다린다.
+      // 1단계 = subtitles_only 1, 2단계 = skip_summary 1, 4단계 = make_questions 1, 3단계 = 셋 다 0(batchOutputLevel 과 같은 대응).
       const saved = value => page.waitForFunction(v => !state.busy && state.batch.subtitles_only === Number(v === 1) && state.batch.skip_summary === Number(v === 2) && state.batch.make_questions === Number(v === 4), value);
       await page.route('**/api/batches/*/output-stage', r => {
         bodies.push(r.request().postDataJSON().output_stage);
@@ -1105,6 +1195,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js postAllowingRestart() 의 CHECKPOINT_RESTART_REQUIRED 확인 분기(queue-view.js retryJob, generation-controls.js restartGeneration),
+  // controlGeneration() 의 초기화 절차(reset-plan 실패·확인 취소·불완전 초기화·완료), updateControls()·startReason() 의 묶음 상태별 문구
+  // (reset_failed·resetting·저장소 오류·작업 스레드 오류·정지 안내), busy 중 무시, 응답 대기 중 묶음이 바뀌면 덮어쓰지 않는 경합 방어.
   test(`generation controls: retry and restart from beginning, reset plan, reset failure (${theme})`, async () => {
     const {
       page,
@@ -1117,6 +1210,7 @@ for (const theme of ['light', 'dark']) {
     });
     try {
       const confirmations = [];
+      // 확인 창 문구를 모으고, page.__answer 가 false 면 취소·그 밖에는 수락한다(검사 중간에 __answer 를 바꿔 고른다).
       page.__dialog = d => {
         confirmations.push(d.message());
         return page.__answer === false ? d.dismiss() : d.accept();
@@ -1160,6 +1254,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#queue .retry').click();
       await toast(page, '합성 서버 오류');
       await page.unroute('**/api/videos/*/retry');
+      // busy 중에는 네 동작 모두 첫 줄의 `if (state.busy) return` 분기로 바로 돌아와야 한다(중복 실행 방지). 예외 없이 끝나는지만 본다.
       expect(await page.evaluate(async () => {
         state.busy = true;
         await retryJob('x');
@@ -1324,6 +1419,7 @@ for (const theme of ['light', 'dark']) {
       // 이미 시작한 작업에는 시작 안내 문구를 두지 않는다.
       await expect(page.locator('#start-reason')).toHaveText('');
       // 재시작·정지 응답을 기다리는 동안 묶음이 바뀌면 새 선택을 덮어쓰지 않는다.
+      // 가짜 fetch 가 응답을 돌려주기 직전에 state.batch 를 다른 묶음('new')으로 바꿔, 응답 도착 시점의 묶음 id 비교 분기를 지나게 한다.
       await page.evaluate(async () => {
         state.batch = {
           id: 'old',
@@ -1379,6 +1475,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // transcript.js renderResult()(구간 수·분할 검토 title, 앞 공백 숨김, garbledWarning 깨진 글자 경고, emptyStateText·emptyStateMascot 의
+  // 작업 상태별 빈 화면), showCompare()(분할 방식별 비교 기준 문구, 큰 수정의 전체 구간 표시), moveDiff()·inlineDiff()·showRecognition(),
+  // queue-view.js renderQueue() 의 재시도 버튼. review-b 의 자막 응답을 고쳐(patch) 경고가 나는 글자를 넣는다.
   test(`review rendering: empty states, warnings, leading spaces, recognition and large comparisons (${theme})`, async () => {
     const {
       page,
@@ -1387,6 +1486,8 @@ for (const theme of ['light', 'dark']) {
     } = await open('review', theme);
     try {
       const big = (c, n) => c.repeat(n);
+      // review-b 의 실제 자막 응답을 받아 4구간으로 줄이고 들여쓰기·깨진 문자(U+FFFD)·키릴 혼합·600자 수정과 인식 원본·
+      // 분할 품질 지표를 넣어 돌려준다. 저장(PUT 등) 요청은 그대로 서버로 보낸다.
       await page.route('**/api/videos/review-b/subtitles', async r => {
         if (r.request().method() !== 'GET') return r.continue();
         const res = await r.fetch(),
@@ -1443,6 +1544,8 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#recognition-body .segment')).toHaveCount(2);
       await page.locator('#close-recognition').click();
       await page.locator('#close-compare').click();
+      // 비교 기준 문구는 generation-controls.js intervalLabel(초 값, 분할 방식)로 만든다: adaptive → '가독성 최적화', 초 값 없음 → '자동'.
+      // 기대 문구의 '자동로'는 그 조합 그대로를 고정한 것이다(조사 '으로'가 아니다).
       expect(await page.evaluate(() => {
         const s = state.result.job;
         s.interval_seconds = null;
@@ -1459,6 +1562,7 @@ for (const theme of ['light', 'dark']) {
       })).toEqual(['가독성 최적화로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존', '자동로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존']);
       expect(await page.evaluate(() => moveDiff(1))).toBeUndefined();
       // inlineDiff 동일 입력과 부분 수정은 바뀌지 않은 앞뒤를 유지한다.
+      // 반환 형식: [원본 조각 목록, 수정본 조각 목록], 조각은 {text, changed}. 빈 원본은 빈 목록이 된다.
       expect(await page.evaluate(() => [inlineDiff('같음', '같음'), inlineDiff('앞abc뒤', '앞axc뒤'), inlineDiff('', '추가')])).toEqual([[[{
         text: '같음',
         changed: false
@@ -1567,9 +1671,16 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // downloads.js renderMp4()·pollRender()·updateRenderLabel()·renderStateText(): 렌더 대기 → 완료·실패·사라짐(404)·요청 실패,
+  // 다른 영상·알 수 없는 상태 표시, 저장된 렌더 기록(BangulStorage 'subtitle-render')의 버림·이어 받기(app.js init),
+  // 상태 확인 실패 알림 1회(회귀 F11, renderPollError), 동시 호출 합치기. 함께 generation-controls.js updateControls 의 MP4 버튼과
+  // video-review.js ReviewPlayer.sync 의 음성 파일·자막 파일 표시, 영상 칸 비율 맞춤도 본다.
   test(`MP4 render polling, stored render recovery and render labels (${theme})`, async () => {
+    // 렌더 상태 조회가 차례로 돌려줄 상태 목록과 지금까지의 조회 횟수. 목록 끝에 닿으면 마지막 상태를 계속 준다.
+    // 'gone' 은 404(렌더 작업 없음) 응답을 뜻한다. 검사 중간에 두 값을 바꿔 다른 흐름을 만든다.
     let renderState = ['queued', 'rendering', 'completed'],
       polls = 0;
+    // 합성 서버에는 FFmpeg 렌더가 없으므로 config 의 ffmpeg 를 켜고 렌더 요청·조회·내려받기를 모두 가짜 응답으로 답한다.
     const setup = async page => {
       await patchJson(page, '**/api/config', c => {
         c.ffmpeg = {
@@ -1756,6 +1867,7 @@ for (const theme of ['light', 'dark']) {
       await page.reload();
       await resumed;
       // 회귀 F11: 계속되는 상태 확인 실패는 1초마다가 아니라 한 번만 알리고, 회복하면 다시 알릴 수 있다.
+      // 전역 toast 를 세는 함수로 잠시 바꿔 pollRender() 세 번이 알림을 몇 번 띄우는지 센다. 회복은 renderPollError 가 ''로 돌아온 것으로 본다.
       await page.route('**/api/renders/render-1', r => r.fulfill({
         status: 500,
         json: {
@@ -1807,6 +1919,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js connectEvents()·applyBatch() 의 SSE 메시지 분기: 읽기 중 revision 증가 → 결과 다시 불러오기, 편집 중 원격 저장 경고(revision 마다 1회),
+  // 묶음 상태 변화 → 기록 목록 새로 고침(refreshHistory), 'history-deleted'(초안 있음/없음), 'server-shutdown' → server-control.js
+  // ServerControl.accepted() 로 화면 잠금, 종료 뒤 setConnected 무시.
   test(`event stream: remote saves, state changes, deleted history and shutdown (${theme})`, async () => {
     const {
       page,
@@ -1814,6 +1929,8 @@ for (const theme of ['light', 'dark']) {
       context
     } = await open('review', theme);
     try {
+      // SSE 응답을 가짜로 만든다. body 는 매번 바뀌는 변수라 route 처리기는 그때의 값을 보낸다.
+      // 'retry: 600000' 은 EventSource 의 자동 재연결을 10분 뒤로 미뤄, 응답이 끝난 뒤 같은 메시지가 다시 오지 않게 한다.
       let body = 'retry: 600000\n\n';
       await page.route('**/api/batches/*/events', r => r.fulfill({
         status: 200,
@@ -1823,6 +1940,7 @@ for (const theme of ['light', 'dark']) {
         },
         body
       }));
+      // text(SSE 원문)를 다음 응답으로 정하고 connectEvents() 로 새로 연결해 받게 한다. wait 가 있으면 그 조건까지 기다린다.
       const send = async (text, wait) => {
         body = 'retry: 600000\n\n' + text;
         await page.evaluate(() => connectEvents());
@@ -1889,6 +2007,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // live-typing.js LiveTyping 과 transcript.js renderResult() 의 처리 중 미리보기(capabilities.live_preview): 안내 문구, 한 글자씩 적기,
+  // 다시 그려도 같은 칸 유지, 묶음 간격에 따른 타이핑 속도, 맨 아래 따라가기와 위로 올렸을 때 멈춤, 좁은 화면 배치, 완료 뒤 자막 행 전환.
+  // SSE 와 GET /api/batches/{id} 를 모두 가짜로 답해 작업의 heard(최근 인식 줄)를 검사가 정한다.
   test(`live preview types recognized text beside the mascot and follows the bottom (${theme})`, async () => {
     const {
       page,
@@ -2016,6 +2137,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js connectEvents() 의 SSE_QUIET_MS(2.5초) GET 대체 경로와 progress-status.js 의 진행 중 단계 빛(data-pulsing),
+  // applyBatch() 가 늦게 온 옛 상태(heard_count 가 더 적음) 때문에 미리보기 줄을 다시 적지 않는지 본다.
   test(`a held SSE stream (tunnel) falls back to GET so the active stage keeps pulsing (${theme})`, async () => {
     // Cloudflare 터널은 SSE 첫머리를 약 1분 붙잡았다(ENGINEERING 6장). 그동안 GET 응답으로 진행 중 빛과 미리보기가 이어져야 한다.
     const {
@@ -2026,6 +2149,7 @@ for (const theme of ['light', 'dark']) {
     try {
       const batch = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
       const index = await page.evaluate(() => state.batch.jobs.findIndex(job => job.id === state.selected));
+      // 지금 묶음을 복사해 선택 영상을 처리 중(음성 분석 단계)으로 바꾸고 heard 를 '줄 1'~'줄 count'로 채운 묶음을 만든다.
       const running = count => {
         const copy = JSON.parse(JSON.stringify(batch));
         copy.state = 'running';
@@ -2059,6 +2183,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js init() 의 code_version 없음 → '이전 버전' 알림 분기와, transcript.js 가 capabilities.live_preview 없을 때 미리보기 칸 대신
+  // 처리 중 방울이만 보이는 분기.
   test(`server older than the screen files: no live panel and a restart notice (${theme})`, async () => {
     // 서버를 켠 채 업데이트하면 화면 파일만 새것이 된다. 미리보기 글을 보내지 않는 서버에서 빈 칸(커서만 깜빡임)을
     // 열지 않고, 다시 실행하라고 알린다(2026-11-13).
@@ -2089,9 +2215,12 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // question-view.js QuestionView: km101 다운로드 응답(가짜)으로 문제 카드를 그린다. 근거 자막·시간 표시, 옛 explanation 숨김,
+  // 자동 검증 'review' 배지와 사유 문구(모르는 코드는 그대로), 긴 근거 접기·펼치기, 좁은 화면에서 넘침 없음.
   test(`questions panel shows the evidence subtitle under each question's choices, also on a narrow screen (${theme})`, async () => {
     // 모델 해설 대신 근거 자막 원문(question_script)을 보기 아래에 그대로 보인다(2026-11-16 사용자 지시).
     // 옛 결과의 explanation 이 섞여 와도 화면에 보이지 않는다. 긴 근거는 3줄만 보이고 '전체 보기'로 펼친다(2026-11-17).
+    // km101 문항 하나를 만든다. level 은 question_level(상·중·하), script 는 근거 자막 원문. 시간은 5초~1분 9초로 고정.
     const item = (level, script) => ({question_script: script, image_description: '', audio_start_time: '00:00:05.000',
       audio_end_time: '00:01:09.000', question: `${level} 질문입니다`, answer_1: '가', answer_2: '나', answer_3: '다', answer_4: '라',
       answer_5: '마', answer: [2], fib_info: 'false', answer_level: 4, question_level: level});
@@ -2153,7 +2282,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // theme.js BangulStorage 의 대체 저장소 분기: localStorage 접근이 SecurityError 를 던져도 메모리에 값을 두고 테마 전환·영상 이동이 된다.
   test(`storage denied keeps theme and workspace usable (${theme})`, async () => {
+    // localStorage 속성 읽기 자체가 예외를 던지게 바꿔, 브라우저 설정으로 저장소가 막힌 환경을 흉내 낸다.
     const setup = async page => {
       await page.addInitScript(() => {
         Object.defineProperty(window, 'localStorage', {
@@ -2191,6 +2322,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // theme.js 테마 전환(#theme-toggle, .theme-changing)이 색만 바꾸고 배치를 바꾸지 않는지: 화면 모든 요소의 위치·크기·글꼴·여백·
+  // 테두리 두께를 라이트↔다크↔라이트로 비교한다. 기본·다운로드 메뉴·편집·재생기·목차·비교 대화상자·초안 사이드바·390px 폭.
+  // 끝에 tokens.css 의 ::backdrop 직접 선언(Chrome 94 대비 C2)도 확인한다.
   test(`theme switch mid-action changes colors only (${theme})`, async () => {
     const {
       page,
@@ -2217,11 +2351,13 @@ for (const theme of ['light', 'dark']) {
         return out;
       });
       // 모달은 포인터를 막으므로 대화상자 경우는 코드로 전환한다.
+      // 전환 표시(.theme-changing)가 빠진 뒤 250ms 더 기다려 색 외의 값이 자리 잡게 한다.
       const flip = async () => {
         await page.evaluate(() => document.querySelector('#theme-toggle').click());
         await page.waitForFunction(() => !document.documentElement.classList.contains('theme-changing'));
         await page.waitForTimeout(250);
       };
+      // 250ms 간격으로 찍은 두 스냅숏이 같아질 때까지(최대 20번 = 약 5초) 기다려 움직임이 멈춘 화면을 돌려준다.
       const settled = async () => {
         let a = await snapshot();
         for (let i = 0; i < 20; i++) {
@@ -2232,6 +2368,7 @@ for (const theme of ['light', 'dark']) {
         }
         return a;
       };
+      // 지금 화면(a) → 전환(b) → 다시 전환(c)을 찍어, a 와 b 의 요소별 차이(앞 25개까지)가 없고 c 가 a 와 같은지 본다.
       const compare = async label => {
         const a = await settled();
         await flip();
@@ -2276,8 +2413,13 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // queue-view.js renderQueue() 와 transcript.js 제목: 영상 80개·아주 긴 이름·긴 폴더 경로에서 화면·목록·제목이 넘치지 않고(1440·1024·390px),
+  // 불러올 수 없는 영상을 골라도 이동이 계속되며, 작업이 줄거나 없어질 때 행·빈 목록 표시가 맞는지 본다.
+  // 주의: 이름의 'brand easter egg' 를 검사하던 brand-easter-egg.js 는 2026-11-01 삭제됐다. 지금 본문에는 그 검사가 없다(이름만 남음).
   test(`many videos with long names, queue selection and brand easter egg (${theme})`, async () => {
     const long = '아주 긴 강의 영상 파일 이름은 목록과 제목을 넘치지 않아야 합니다 '.repeat(6);
+    // 묶음 조회 응답을 80개 영상으로 늘린다: 앞 두 개는 실제 작업(첫째는 긴 이름·긴 경로), 나머지는 서버에 없는 가짜 작업
+    // ('many-<i>', 셋 중 하나는 실패). 실제 SSE 가 이 가짜 목록을 덮지 않게 quietEvents 로 끈다.
     const setup = async page => {
       await page.route(/\/api\/batches\/[^/]+$/, async r => {
         const res = await r.fetch(),
@@ -2359,13 +2501,20 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // analysis.js AnalysisUI: 목차 그리기(검토 필요 진단 semantic_boundaries·title_scope, 목차별 요약, 범위 밖 목차), 상태 표(대기·자원 대기·
+  // 실패·갱신 필요·준비 전·모르는 상태), 생성·취소와 그 오류, km101 형식 갱신·설정 변경 버튼 문구, 목차 다운로드 분기, 선택 없음,
+  // 'server-shutdown' 뒤 폴링 멈춤. 함께 analysis.js 가 직접 다루는 목차/요약 패널(#overview, closeSidePanels)의 열기·닫기 초점, 좁은 화면에서 수정과의 관계,
+  // video-review.js ReviewPlayer.seek 의 영상 로드 전 이동 대기·범위 밖·잘못된 입력 분기를 본다.
   test(`chapters panel: statuses, review notes, overview focus, jumps and analysis downloads (${theme})`, async () => {
+    // analysis: GET /analysis 가 돌려줄 상태. 검사가 통째로 바꾸며, postError·getError·cancelError 를 넣으면 해당 요청이 실패한다.
     let analysis = {
         status: 'unavailable',
         available: false
       },
       release;
+    // 화면이 보낸 생성('generate')·취소('cancel') 요청을 순서대로 적는다.
     const posts = [];
+    // review-a 영상 원본 요청을 release() 전까지 붙잡아, 영상 metadata 가 오기 전의 목차 이동 분기를 만든다.
     let holdSource = new Promise(r => release = r);
     const setup = async page => {
       await page.route('**/api/videos/*/analysis', r => {
@@ -2487,6 +2636,7 @@ for (const theme of ['light', 'dark']) {
           }]
         }
       };
+      // 가짜 목차 상태를 value 로 바꾸고 AnalysisUI.refresh() 로 즉시 다시 조회하게 한다. check 가 있으면 그 조건까지 기다린다.
       const refresh = async (value, check) => {
         analysis = value;
         await page.evaluate(() => AnalysisUI.refresh());
@@ -2603,6 +2753,7 @@ for (const theme of ['light', 'dark']) {
       await page.keyboard.press('Escape');
       await expect(page.locator('#download-menu')).toBeHidden();
       // 상태 표.
+      // 각 항목: [가짜 목차 상태, #analysis-status 에 기대하는 문구, #chapter-count 에 기대하는 짧은 상태].
       const cases = [[{
         ...done,
         status: 'queued',
@@ -2685,6 +2836,7 @@ for (const theme of ['light', 'dark']) {
       analysis.postError = null;
       await page.locator('#analysis-generate').click();
       await expect(page.locator('#chapter-count')).toHaveText('준비 중');
+      // 선택 영상이 없을 때의 sync·refresh 분기(조회하지 않고 비운다)를 지난 뒤 원래 선택으로 되돌린다.
       expect(await page.evaluate(async () => {
         const s = state.selected;
         state.selected = null;
@@ -2704,7 +2856,11 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // whole-summary.js WholeSummaryUI: 진행 단계(phase)별 문구, 대기·취소·취소 거부, 옛 설정 실패(request_config_current)·보류 사유
+  // (CONFIG_CHANGED·CHAPTERS_REQUIRED)·자원 없음·조회 오류(회귀 F10), 준비 완료·갱신 필요, 문구만 고친 초안의 영향 없음, 과거 분석 요약 미표시,
+  // 생성 거부 후 재요청, 요청 중 선택이 바뀌면 늦은 응답을 버리는 분기.
   test(`whole summary: phases, blocked states, legacy text, errors and cancel (${theme})`, async () => {
+    // summary: GET /summary 가 돌려줄 상태(postError·getError 를 넣으면 해당 요청 실패), analysis: GET /analysis 가 돌려줄 목차 상태.
     let summary = {
         status: 'unavailable',
         available: false
@@ -2753,6 +2909,7 @@ for (const theme of ['light', 'dark']) {
     try {
       const rev = await page.evaluate(() => state.result.job.revision),
         ids = await page.evaluate(() => state.result.segments.map(s => s.id));
+      // 가짜 요약 상태를 value 로 바꾸고 WholeSummaryUI.refresh() 로 즉시 다시 조회하게 한다.
       const set = async value => {
         summary = value;
         await page.evaluate(() => WholeSummaryUI.refresh());
@@ -2764,6 +2921,7 @@ for (const theme of ['light', 'dark']) {
       await expect(status).toHaveText('아직 작성된 전체 요약이 없습니다.');
       await expect(badge).toHaveText('준비 전');
       await expect(button).toHaveText('전체 요약 생성');
+      // 각 항목: [running 상태에 덧붙일 phase·progress, 기대 문구]. 마지막 'unknown' 은 모르는 단계의 기본 문구 분기다.
       const progress = [[{
         phase: 'chapter_summary',
         progress: {
@@ -2930,6 +3088,8 @@ for (const theme of ['light', 'dark']) {
       summary.postError = null;
       await button.click();
       await expect(badge).toHaveText('대기 중');
+      // fetch 를 release() 전까지 응답하지 않는 함수로 바꿔 생성 요청을 붙잡고, 그사이 선택을 review-b 로 바꾼 뒤 풀어 준다.
+      // 응답이 도착했을 때 선택 영상이 달라 결과를 버리는 분기를 지난다. 예외 없이 끝나는지만 본다.
       expect(await page.evaluate(async () => {
         const s = state.selected;
         let release;
@@ -2956,7 +3116,13 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // segment-editor.js SegmentEditor 구조 편집: 자동 정리(POST /reflow) 적용·미적용·오류·검증 실패 7종·겹침 문구(회귀 F9)·요청 중 초안 변경,
+  // 키보드 병합과 적용·실행 취소 뒤 초점(회귀 F5·F6), 낡은 미리보기 거부, 저장 중·한글 조합 중 차단, '현재 영상 시각 사용', 공백 범위 밖 추가 거부,
+  // 분할 커서 이동 시 미리보기 무효화, 실행 취소 기록 상한 UNDO_LIMIT(30), quality-analysis.js SubtitleQuality 제안 버튼·공백 행,
+  // capabilities.structural_editing 이 꺼진 경우의 일반 글자 초안.
   test(`structural editor: reflow, validation, stale previews, quality suggestions, gaps and history cap (${theme})`, async () => {
+    // reflow: 자동 정리 응답. 객체면 그대로, 함수면 요청 본문으로 만든 값, status 가 있으면 그 상태 코드의 오류 응답.
+    // holdSource·release: review-a 영상 원본을 release() 전까지 붙잡아 '영상을 먼저 불러와주세요' 분기를 만든다.
     let reflow = null,
       holdSource = null,
       release;
@@ -2984,6 +3150,7 @@ for (const theme of ['light', 'dark']) {
         const res = await r.fetch(),
           d = await res.json();
         const base = d.segments[0];
+        // i 번째 실제 구간 id 를 그대로 쓰되 시각·문구만 바꾼 자막(저장본·원본 문구 동일)을 만든다.
         const cue = (i, start, end, text) => ({
           ...base,
           id: d.segments[i].id,
@@ -3008,10 +3175,12 @@ for (const theme of ['light', 'dark']) {
       setup
     });
     try {
+      // 열린 구조 편집 대화상자 안에서 이름이 정확히 name 인 버튼.
       const dialogButton = name => page.locator('.segment-dialog[open]').getByRole('button', {
         name,
         exact: true
       });
+      // 미리보기를 확인하고 초안에 적용한다.
       const apply = () => dialogButton('확인하고 초안에 적용').click();
       await page.locator('#edit').click();
       await expect(page.getByRole('button', {
@@ -3024,6 +3193,7 @@ for (const theme of ['light', 'dark']) {
       })).toBe(24);
       // 자동 정리: 검토 경고와 함께 적용, 미적용, 요청 오류, 잘못된 결과, 요청 중 수정.
       const ids = await page.evaluate(() => state.result.segments.map(s => s.id));
+      // 앞 두 구간을 하나로 합친 결과를 돌려준다(needs_review 로 '정리가 어려워' 경고가 붙는다). 나머지는 그대로.
       reflow = body => ({
         note: '합성 정리 결과',
         report: {
@@ -3081,6 +3251,7 @@ for (const theme of ['light', 'dark']) {
       await tidy.click();
       await expect(page.locator('.segment-dialog[open] [role=status]')).toHaveText('합성 정리 실패');
       await dialogButton('닫기').click();
+      // 자동 정리 결과로 segments 를 돌려줬을 때 화면 검증이 거부하고 대화상자 경고(role=alert)에 message 가 보이는지 본다.
       const invalid = async (segments, message) => {
         reflow = {
           note: '검사',
@@ -3093,6 +3264,7 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('.segment-dialog[open] [role=alert]')).toContainText(message);
         await dialogButton('닫기').click();
       };
+      // 검증용 최소 구간(id·시각·문구, source_ids 는 자기 id).
       const s = (id, start, end, text = '문구') => ({
         id,
         start,
@@ -3115,6 +3287,7 @@ for (const theme of ['light', 'dark']) {
         ...s('o' + i, 0, 10),
         _changed: i === 0
       })), '겹치는 자막이 있어 변경은 적용되지 않았습니다');
+      // 자동 정리 응답을 releaseReflow() 전까지 붙잡고, 그사이 초안을 바꾼다. 늦게 온 결과는 버려지고 대화상자는 '정리하고 있습니다'에 남는다.
       let releaseReflow;
       reflow = async body => {
         await new Promise(r => releaseReflow = r);
@@ -3262,6 +3435,7 @@ for (const theme of ['light', 'dark']) {
       await box.evaluate(e => e.dispatchEvent(new Event('select')));
       await dialogButton('닫기').click();
       // 실행 취소 기록은 구조 스냅숏 30개까지만 남긴다.
+      // 시간 수정을 32번 적용한 뒤 실행 취소 버튼이 꺼질 때까지 눌러 횟수를 센다(무한 반복 방지로 40번에서 멈춤).
       const depth = await page.evaluate(async () => {
         for (let i = 0; i < 32; i++) {
           SegmentEditor.timeEdit(state.result.segments[2].id);
@@ -3284,6 +3458,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#edit').click();
       await expect(page.locator('.segment-gap')).toHaveCount(3);
       await expect(page.locator('#subtitle-rows > .segment-gap').last()).toContainText('자막 없음');
+      // i 번째 자막 행의 품질 제안 버튼 묶음(SubtitleQuality 가 짧음·긴 표시·빠른 읽기·반복 등으로 고른 동작).
       const suggested = i => page.locator('#subtitle-rows .segment').nth(i).locator('.segment-suggested');
       await expect(suggested(0).getByRole('button')).toHaveText(['이전과 병합', '다음과 병합']);
       await expect(suggested(1).getByRole('button')).toHaveText(['자막 분할']);
@@ -3345,7 +3520,12 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // segment-editor.js retryClip() 구간 재인식: 대기 → 실행 → 완료 폴링, 빈 후보·문맥, 미리보기 전 초안 변경 거부, 메시지 없는 실패,
+  // 폴링 중 초안 변경, 닫을 때 한 번만 취소(취소 실패 무시)·첫 응답 전에 닫아도 취소, 요청 거부, 구조 변경 미저장 차단.
+  // 끝에 transcript.js showCompare() 의 구조 비교 묶음(병합·분할·삭제·추가)과 빈 저장 목록 표시를 본다.
   test(`clip retry polling, stale results, empty candidates and structural comparison groups (${theme})`, async () => {
+    // script: 재인식 요청·조회가 차례로 돌려줄 응답 목록. 요청은 첫 항목을 꺼내고(status_code 가 있으면 오류 응답),
+    // 조회는 항목이 둘 이상이면 하나씩 꺼내고 마지막 하나는 계속 준다. cancels·created: 취소·생성 요청 수.
     let script = [],
       cancels = 0,
       created = 0;
@@ -3386,6 +3566,7 @@ for (const theme of ['light', 'dark']) {
       setup
     });
     try {
+      // i 번째 자막 행의 메뉴를 (닫혀 있으면) 열고 '구간 다시 인식'을 누른다.
       const open1 = async i => {
         const row = page.locator('#subtitle-rows .segment').nth(i),
           menu = row.locator('.segment-menu');
@@ -3464,6 +3645,7 @@ for (const theme of ['light', 'dark']) {
       await page.waitForTimeout(300);
       await close();
       await expect.poll(() => cancels).toBe(1);
+      // 재인식 생성 요청을 hold() 전까지 붙잡은 채 대화상자를 닫는다. 늦게 받은 요청 id 도 취소해야 한다(cancels 2).
       let hold;
       await page.route('**/api/videos/*/clip-retry', async r => {
         await new Promise(x => hold = x);
@@ -3491,6 +3673,7 @@ for (const theme of ['light', 'dark']) {
       await expect(status).toHaveText('합성 재인식 거부');
       await close();
       // 다시 시도 전에 구조 변경을 저장해야 하고, 모르는 구간은 알린다.
+      // retryClip 은 구조 변경 미저장과 저장본에 없는 구간을 같은 문구로 거부한다. 여기서는 병합 뒤(구조 변경)로 그 분기를 지난다.
       const row = page.locator('#subtitle-rows .segment').first();
       await row.locator('.segment-menu summary').click();
       await row.locator('.segment-menu').getByRole('button', {
@@ -3505,6 +3688,7 @@ for (const theme of ['light', 'dark']) {
       await toast(page, '구간 구조 변경을 저장한 뒤');
       await discardDraft(page);
       // 구조 비교: 병합·분할·삭제·추가 묶음과 빈 저장 목록.
+      // state.result 를 잠시 구조 편집된 결과(원본 a~d → 저장본 m·s1·s2·n)로 바꿔 showCompare() 를 부르고, 행마다 원본·저장본 id 묶음을 읽은 뒤 되돌린다.
       const groups = await page.evaluate(() => {
         const o = (id, start, end, t) => ({
           id,
@@ -3565,9 +3749,15 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // korean-review.js KoreanReview 용어 교정 제안: 키보드 적용(Enter·Space, 반복 keydown 무시)과 남은 제안 위치 이동, 검토 뒤 글자 변경 시 재검토,
+  // execCommand 실패 → setRangeText 대체, 적용 결과 불일치 안내, maxLength 초과 거부, MAX_SEGMENT_CHARS(1000) 초과 구간 건너뜀, 한글 조합 중 쉼,
+  // 429 재시도(MAX_RETRIES)·사전 버전 변경, HTML·detail·연결 끊김 오류 문구(회귀 F3), 저장 시 learningExclusions() 를 사전 후보 제외 목록으로 보냄.
   test(`dictionary review hints: keyboard apply, stale text, length limit, fallbacks, retries and errors (${theme})`, async () => {
+    // mode: 다음 검토 요청에 줄 응답 종류('issues' 정상, '429' 한 번 혼잡 뒤 정상, 'html' 500, 'abort' 연결 끊김, 'detail' 409).
+    // version: 정상 응답의 dictionary_version. 바꾸면 화면이 저장해 둔 제안을 비우는 분기를 지난다.
     let mode = 'issues',
       version = 'v1';
+    // text 안의 original 을 suggestion 으로 바꾸는 사전 제안 하나(서버 korean_review 응답 형식). extra 로 spacing_edits 등을 더한다.
     const issue = (text, original, suggestion, extra = {}) => {
       const start = text.indexOf(original),
         end = start + original.length;
@@ -3585,6 +3775,7 @@ for (const theme of ['light', 'dark']) {
         ...extra
       };
     };
+    // open() 이 붙인 '지적 없음' 처리기(fakeReview)를 걷어 내고, 문구에 '작업'·'장비'가 있으면 각각 '업무'·'기기' 제안을 주는 처리기로 바꾼다.
     const setup = async page => {
       await page.unroute('**/api/videos/*/review');
       await page.route('**/api/videos/*/review', async r => {
@@ -3667,6 +3858,7 @@ for (const theme of ['light', 'dark']) {
       await hints(1).first().click();
       await expect(notice).toContainText('문구가 바뀌어 다시 검토합니다');
       // execCommand 를 못 쓰면 setRangeText 로 대신하고, 잘못 들어가면 확인 문구를 보인다.
+      // document.execCommand 를 던지는 함수 → 엉뚱한 값을 넣는 함수로 차례로 바꾼 뒤 window.__exec 로 되돌린다.
       await expect(hints(2)).toHaveCount(2, {
         timeout: 20000
       });
@@ -3766,7 +3958,10 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // dictionary-learning.js DictionaryLearning.afterSave(): 저장 뒤 사전 후보 조회 실패와 '다시 확인', omitted(50개 초과) 안내, 선택에 따른
+  // 추가 버튼 활성, added 0(이미 등록) 결과, 후보 없음이면 닫기, 새 편집 시작 시 숨김, 조회 중 다른 영상 선택 시 늦은 응답 버림.
   test(`dictionary learning: omitted list, load error and retry, duplicate registration and stale panels (${theme})`, async () => {
+    // candidates·omitted: 후보 조회 응답, loadFail: 앞으로 실패시킬 조회 횟수(503), added: 등록 응답의 추가 개수.
     let candidates = [],
       omitted = 0,
       loadFail = 0,
@@ -3799,6 +3994,7 @@ for (const theme of ['light', 'dark']) {
     });
     try {
       const panel = page.locator('#dictionary-learning');
+      // 수정 → 첫 자막을 text 로 바꿈 → 저장까지 하고 편집이 끝나길 기다린다. 저장 성공이 afterSave 를 부른다.
       const saveEdit = async text => {
         await page.locator('#edit').click();
         await page.locator('.segment textarea').first().fill(text);
@@ -3878,7 +4074,13 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // batch-download.js BatchDownloadUI: 기억한 작업(BangulStorage 'subtitle-batch-download')의 시작 시 확인·404 이면 잊기, 계획 오류,
+  // confirmPlan() 의 미저장·MP4·제외 안내, SMI 인코딩, poll() 의 렌더링 → 압축 → 준비 완료(연결 한 번 끊김은 이어 묻기)·자동 내려받기 1회,
+  // 직접 받기의 전송 중·만료, 취소 실패·성공, 취소를 늦은 조회가 덮지 않음(회귀 F8), 제출 실패, 계획 응답 사이 묶음 변경 시 버림.
+  // 실제 ZIP 생성은 하지 않고 계획·작업·조회·취소·파일 API 를 모두 가짜로 답한다(실제 ZIP 은 whitebox-batch.spec.cjs 가 본다).
   test(`batch ZIP: plan, partial exclusion, polling failure, expiry, cancel and stale task (${theme})`, async () => {
+    // task: 가짜 서버가 기억하는 일괄 ZIP 작업. polls: 다음 상태 조회들이 차례로 줄 값('error' 404, 'blip' 연결 끊김, 객체는 task 에 덮어씀,
+    // 다 쓰면 task 그대로). planFail·cancelFail: 계획·취소 실패 여부. gate: 있으면 상태 조회를 그 Promise 가 풀릴 때까지 붙잡는다.
     let task = {
         id: 'remembered-task',
         state: 'queued'
@@ -4077,6 +4279,8 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#batch-download-cancel').evaluate(b => b.click());
       await expect(page.locator('#batch-download-status')).toContainText('취소됨');
       // 회귀 F8: 취소가 응답할 때 진행 중이던 조회가 대기 상태를 되살리면 안 된다.
+      // gate 로 첫 상태 조회를 붙잡은 채 취소하고, 그 뒤 조회를 풀어 줘도 '취소됨'이 남는지 본다.
+      // (이 블록의 지역 변수 open 은 파일 위쪽 open() 도우미를 가리지만, 이 test 안에서는 도우미를 다시 부르지 않는다.)
       let open;
       gate = new Promise(r => open = r);
       await start.click();
@@ -4104,6 +4308,7 @@ for (const theme of ['light', 'dark']) {
       await page.locator('#batch-confirm-submit').click();
       await toast(page, '합성 준비 거부');
       await page.locator('#batch-confirm-close').click();
+      // fetch 응답이 온 직후 state.batch 를 다른 id('switched')로 바꿔, 계획을 받았을 때 묶음이 달라 대화상자를 열지 않는 분기를 지난다.
       expect(await page.evaluate(async () => {
         const f = window.fetch,
           b = state.batch;
@@ -4124,6 +4329,7 @@ for (const theme of ['light', 'dark']) {
         return open;
       })).toBe(false);
       // 다른 묶음 작업의 상태 줄과 영상 이름이 있는 실패 작업의 상태 줄.
+      // 현재 코드가 확인하는 것은 update() 를 다시 불러도 예외가 없고 일괄 다운로드 영역(#batch-download-wrap)이 보인다는 것뿐이다.
       await page.evaluate(() => {
         BatchDownloadUI.update();
       });
@@ -4138,6 +4344,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // history.js HistoryUI 작업 기록 대화상자: 목록 조회 실패와 다시 불러오기, 전체 선택·중간 상태, 실패한 변경의 문구 유지와 대기 중 닫기 막기,
+  // 휴지통 보기의 영구 삭제(purge) 확인, 모두 복원 뒤 빈 화면, 첫 영상 없음·모르는 상태의 기본 표시, 삭제할 수 없는 기록의 전체 삭제 무시,
+  // 닫힌 뒤 늦은 응답 무시, capabilities.batch_history 가 꺼진 경우의 메뉴 비활성. history 서버를 쓴다.
   test(`history dialog: load failure, select all, restore, failed change and pending close (${theme})`, async () => {
     const {
       page,
@@ -4147,6 +4356,8 @@ for (const theme of ['light', 'dark']) {
     try {
       const t = await token(page),
         url = page.url().replace(/\/$/, '');
+      // history 서버 전용 검사 API(tests/run_history_browser.py)로 기록 묶음(완료·등록만·처리 중·휴지통 연습용)을 더 등록하고
+      // 모든 기록 상태를 처음 값으로 되돌린다. 처리 중 묶음은 지울 수 없어 '.history-blocked' 로 보인다.
       await page.request.post(url + '/api/qa/history-seed', {
         headers: {
           'X-Workspace-Token': t,
@@ -4255,6 +4466,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#history-list strong')).toHaveText('영상 없는 작업');
       await expect(page.locator('#history-list')).toContainText('mystery');
       await expect(page.locator('#history-delete-all')).toBeDisabled();
+      // 꺼진 '전체 삭제' 버튼을 강제로 켜서 눌러도, 지울 수 있는 기록이 없으면 요청을 보내지 않는다(fetch 호출 수 0).
       expect(await page.evaluate(async () => {
         let n = 0;
         const f = window.fetch;
@@ -4295,7 +4507,12 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // video-review.js ReviewPlayer: CC 켜기·끄기와 기본 text track mode 변화 반영, 자막 따라가기, 편집 중 미리보기 트랙(GET /preview)의 오류·
+  // 해석 실패·복구·연속 수정 대체, play() 거부 안내, 모르는 자막 이동 무시, seek() 의 strict·범위 밖 분기, 다른 영상의 미디어 오류를 HEAD 응답
+  // (404·500·연결 실패)으로 나눠 보이는 분기, pagehide 정리.
   test(`player: caption track failures, media errors, seek fallbacks and follow toggle (${theme})`, async () => {
+    // preview: 미리보기 트랙 응답('ok' 실제 서버, 'error' 409, 'bad' VTT 아닌 본문), head: review-b 원본의 HEAD 응답('404'·'500'·'abort').
+    // review-b 원본 GET 은 항상 404 라 영상 오류가 나고, 화면이 HEAD 로 원인을 확인한다. source 는 지금 쓰이지 않는다.
     let preview = 'ok',
       source = 'ok',
       head = 'ok';
@@ -4378,6 +4595,7 @@ for (const theme of ['light', 'dark']) {
       });
       await discardDraft(page);
       // play() 거부는 직접 재생 안내를 남기고, 모르는 자막으로의 이동은 아무 일 없다.
+      // HTMLMediaElement.prototype.play 를 NotAllowedError 로 거부하는 함수로 잠시 바꿨다가 window.__play 로 되돌린다.
       await page.evaluate(() => {
         window.__play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('blocked', 'NotAllowedError'));
@@ -4430,6 +4648,10 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // progress-status.js ProgressStatus.render()(경과 시계, 일시중지·중지 요청·다음 영상 준비·앞 작업 대기 문구, 단계 상태·소요 시간 표기,
+  // 고른 영상 기준 표시, 작업 스레드·저장소·단계 오류 줄)와 file-waveforms.js 파형 진행 애니메이션·요청 오류(429·잘못된 데이터·500 은 분기만
+  // 지나고 결과는 확인하지 않음, 연결 끊김은 한국어 표시 불가 문구까지 확인 — 회귀 F4)·FileWaveforms 가 없을 때의 갱신·완료 영상의 재생 위치 막대(클릭·방향키·Home).
+  // 동작 줄이기(reducedMotion)를 켜지 않아야 애니메이션 분기를 지나므로 open() 대신 문맥을 직접 연다(CSS 전환 끄기도 붙이지 않는다).
   test(`progress: waveform animation, fallback progress, clock, worker errors and stages (${theme})`, async () => {
     const s = await server('review', theme),
       context = await browser.newContext({viewport: DESKTOP}),
@@ -4439,6 +4661,7 @@ for (const theme of ['light', 'dark']) {
     try {
       await page.route('**/api/videos/*/review', fakeReview);
       await useTheme(context, theme);
+      // waveform: 파형 응답 종류('ok' 실제 서버, 'abort' 연결 끊김, '429' 혼잡, 'bad' 범위(±1)를 벗어난 peaks 라 유효성 검사에 걸림, '500' 서버 오류).
       let waveform = 'ok';
       await page.route('**/api/videos/*/waveform', r => waveform === 'abort' ? r.abort('connectionrefused') : waveform === '429' ? r.fulfill({
         status: 429,
@@ -4455,6 +4678,8 @@ for (const theme of ['light', 'dark']) {
       await quietEvents(page);
       await page.goto(s.url);
       await page.waitForFunction(() => state.result?.segments?.length === 24 && !state.busy);
+      // t0: 약 1시간 1분 40초 전 시작 시각(경과 시계의 시 단위 표기 확인용).
+      // render(batch): state.batch 를 batch 로 바꾸고 목록·처리 현황·재생기(파형)를 다시 그린다. SSE 는 quietEvents 로 꺼 두었다.
       const t0 = Date.now() / 1000 - 3700,
         render = batch => page.evaluate(b => {
           state.batch = b;
@@ -4548,6 +4773,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#elapsed')).toHaveText('앞 작업이 끝나면 시작');
       await expect(page.locator('#workflow-stages li[data-state="active"]')).toHaveCount(0);
       // 4단계 판정(2026-11-01): 음성 추출 → 자막 생성 → 목차 구성 → 내용 요약.
+      // 지금 DOM 에는 '문제 생성' 줄까지 5줄이 있고(숨김 포함), 문제 생성 줄은 생성 범위가 '문제 생성'인 묶음에서만 보인다.
       await expect(page.locator('#workflow-stages li')).toHaveText([/^음성 추출/, /^자막 생성/, /^목차 구성/, /^내용 요약/, /^문제 생성/]);
       // 단계별 소요 시간: 시간·분·초 표기, 내용 요약은 제목+요약 합, 도달하지 않은 단계는 비움.
       await render({ ...base, state: 'running', jobs: [job({ state: 'completed', workflow_state: 'processing', workflow_phase: 'chapter_titles', stage_times: {
@@ -4578,6 +4804,7 @@ for (const theme of ['light', 'dark']) {
       await render({...base, state: 'running', make_questions: 1, jobs: [job({state: 'completed', workflow_state: 'processing', workflow_phase: 'question_generation', progress: 1}), {...base.jobs[1], state: 'queued'}]});
       expect(await stageStates()).toEqual(['done', 'done', 'done', 'done', 'active']);
       // 처리 현황은 영상 목록에서 고른 영상 기준이다(2026-11-02). 다른 영상을 처리 중이어도 고른 완료 영상은 완료로 보인다.
+      // pick(b, id): 묶음 b 에서 id 영상을 고른 상태로 처리 현황만 다시 그린다(연결됨으로 표시해 data-pulsing 판정이 켜지게).
       const pick = (b, id) => page.evaluate(([b, id]) => {
         state.batch = b;
         state.selected = id;
@@ -4680,6 +4907,7 @@ for (const theme of ['light', 'dark']) {
         })]
       });
       // 파형 모듈이 없어도 화면 갱신은 깨지지 않는다. 사이드바에는 진행률 숫자·막대를 두지 않는다(2026-11-01).
+      // window.FileWaveforms 를 잠시 지웠다가 window.__fw 로 되돌린다(호출부의 ?. 분기를 지나게 한다).
       await page.evaluate(() => {
         window.__fw = window.FileWaveforms;
         delete window.FileWaveforms;
@@ -4777,6 +5005,10 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // file-waveforms.js 의 429 재시도 간격: sync() 가 200ms 마다 불려도 파형 요청은 RETRY_MS(1500ms) 간격으로만 다시 보내고(검사는 타이머 오차를
+  // 감안해 1.4초 이상인지만 본다), 다섯 번 거절 뒤
+  // 여섯 번째에 받으면 data-ready 가 된다. open() 대신 문맥을 직접 열어 reducedMotion·CSS 전환 끄기·확인 창 처리 없이, 테마와 용어 검토
+  // 가짜 응답만 붙인다.
   test(`waveform: a busy server (429) is asked again at a steady pace until the waveform arrives (${theme})`, async () => {
     const s = await server('review', theme),
       context = await browser.newContext({viewport: DESKTOP}),
@@ -4813,6 +5045,9 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // quality-analysis.js SubtitleQuality.analyze() 의 사유 판정(time·short·long·repeat·gap), subtitle-input-size.js fitAll() 의 숨긴 입력 건너뜀,
+  // transcript.js save() 의 한글 조합 중 차단·저장 중 추가 입력 유지·일반 저장 경로, app.js beforeunload 경고·편집 취소 거절,
+  // server-control.js ServerControl.accepted() 의 inert 미지원 대체(Chrome 94, C1)·종료 확인 폴링·중복 호출 무시.
   test(`quality heuristics, input sizing, unload guard and shutdown polling (${theme})`, async () => {
     const {
       page,
@@ -4830,6 +5065,7 @@ for (const theme of ['light', 'dark']) {
         });
         return SubtitleQuality.analyze([c('a', NaN, 1, null), c('b', 0, 2, '첫 문장'), c('c', 1.5, 3, '겹침 자막'), c('d', 1, 1.5, '순서'), c('e', 20, 22, '반복되는긴문구반복되는긴문구반복'), c('f', 22.5, 24, '반복되는긴문구반복되는긴문구반복'), c('g', 30, 61, '끝')], 60);
       });
+      // 후보를 '<구간 id>:<후보 종류(cue·gap)>' → 사유 종류 목록으로 바꿔 비교하기 쉽게 한다.
       const reasons = Object.fromEntries(result.candidates.map(c => [c.segmentId + ':' + c.id.split(':')[0], c.reasons.map(r => r.type)]));
       expect(reasons['a:cue']).toEqual(['time']);
       expect(reasons['c:cue']).toEqual(['time']);
@@ -4899,6 +5135,7 @@ for (const theme of ['light', 'dark']) {
         moveDiff(1);
       });
       // 종료: 느린 /api/config 확인은 중단하고 서버가 사라질 때까지 다시 묻는다. 반복 알림은 무시한다.
+      // 첫 확인 요청은 응답하지 않아(시간 초과로 끊기게) 붙잡고, 이후는 연결 거부로 답해 '서버 종료됨'에 닿게 한다.
       let probes = 0;
       await page.route('**/api/config', async r => {
         probes++;
@@ -4928,7 +5165,10 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // 선택 영상이 바뀐 뒤 도착한 늦은 응답을 버리는 경합 방어: analysis.js 생성·다운로드, whole-summary.js 생성, app.js 의 초안 있을 때 묶음·영상 이동
+  // 취소, refreshHistory() 의 모르는 상태 표시와 실패 삼킴, 묶음 없는 connectEvents(), 결과를 안 불러온 완료 영상에 SSE 메시지가 오면 loadResult.
   test(`stale responses and guards: late answers after selection changes are discarded (${theme})`, async () => {
+    // holds[name]: 붙잡아 둔 요청을 풀어 주는 함수. hold(name) 은 그 함수를 등록하고 풀릴 때까지 기다리는 Promise 를 돌려준다.
     const holds = {};
     const hold = name => new Promise(r => {
       holds[name] = r;
@@ -4998,6 +5238,7 @@ for (const theme of ['light', 'dark']) {
       release();
       await page.waitForTimeout(200);
       // 이동 보호: 잘못된 id, 없는 목차.
+      // 지금 코드는 진행 중인 생성이 없을 때 취소 버튼 처리기(#analysis-cancel onclick)를 직접 불러도 예외가 없는지만 본다.
       expect(await page.evaluate(async () => {
         await document.querySelector('#analysis-cancel').onclick();
         return true;
@@ -5013,6 +5254,7 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => state.selected)).toBe('review-b');
       await discardDraft(page);
       // 선택기의 모르는 묶음 상태 표시, 묶음 없는 connectEvents, 더 새 선택 뒤에 도착한 loadResult 응답.
+      // GET /api/batches 만 가짜 목록(state 'mystery')으로 답하는 fetch 로 잠시 바꿔 refreshHistory() 를 부르고 되돌린다.
       expect(await page.evaluate(async () => {
         const f = window.fetch;
         window.fetch = async (u, o) => String(u).endsWith('/api/batches') ? new Response(JSON.stringify([{
@@ -5072,6 +5314,8 @@ for (const theme of ['light', 'dark']) {
       await context.close();
     }
   });
+  // app.js init() 의 /api/config 실패(연결 재시도 중 표시·알림), file-waveforms.js 의 숨겨진 문서에서 애니메이션 건너뛰기와 pagehide 정리,
+  // SubtitleQuality 의 깨진 글자 판정, 서버의 빈 묶음에서 선택 없음·빈 대기열. 첫 로드가 실패해야 하므로 open() 대신 문맥을 직접 연다.
   test(`startup failure, empty batch, hidden-tab motion and waveform teardown (${theme})`, async () => {
     const s = await server('review', theme),
       context = await browser.newContext({viewport: DESKTOP}),
@@ -5133,6 +5377,7 @@ for (const theme of ['light', 'dark']) {
         });
       });
       // 파형: pagehide 때 대기 중인 애니메이션 프레임은 취소하고, WaveSurfer 오류는 보기를 놓아준다.
+      // 지금 코드가 실제로 일으키는 것은 진행률을 올린 직후의 pagehide 뿐이다(WaveSurfer 오류 경로는 여기서 만들지 않는다).
       await page.evaluate(b => {
         const j = {
           ...b.jobs[0],
