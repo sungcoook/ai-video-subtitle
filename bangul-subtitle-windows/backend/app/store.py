@@ -42,12 +42,15 @@ store.py - 작업 묶음·영상·자막·저장본·렌더를 SQLite(workspace.
 의존:
   쓰는 모듈: store_schema(migrate·table_names), states(상태 묶음), errors, history(휴지통 검사),
             segment_edits, segmentation, subtitle_results, subtitle_exports, stage_times, file_safety,
-            media_probe, upload_storage, config(MODEL_REPOS). 함수 안에서 늦게 import 하는 모듈:
+            media_probe, subtitle_import(자막 파일 작업 판정·렌더 거절 문구), upload_storage, config(MODEL_REPOS).
+            함수 안에서 늦게 import 하는 모듈:
             download_names, subtitle_reflow, adaptive_segmentation, output_stage, analysis_requests,
             summary_service, question_service.
   쓰이는 곳: main(생성·복구), worker, upload_routes, video_routes, batch_routes, batch_download,
             history, reset_jobs, checkpoints, clip_retry, 목차·요약·문제 서비스
 """
+# 표준 라이브러리: JSON 직렬화(원본·스냅숏·이력 파일), 로그, 자연 정렬용 정규식, SQLite 연결, UNIX 초 시각,
+# uuid4 hex(묶음·자막 줄·렌더 ID), connection() 의 with 문, 파일 경로 처리(PurePosixPath 는 상대 경로 정규화).
 import json
 import logging
 import re
@@ -57,22 +60,27 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-from . import stage_times
-from .config import MODEL_REPOS
-from .errors import DomainError, JobStopped
+# 내부 모듈
+from . import stage_times                                  # 단계별 소요 시간 기록 지우기(retry·restart 의 reset)
+from .config import MODEL_REPOS                            # 화면 모델 ID → faster-whisper 저장소 이름
+from .errors import DomainError, JobStopped                # 화면용 오류(상태 코드 포함), 일시중지 신호
+# 경로 이름 검사용 정규식, 임시 파일+fsync 바꿔치기 쓰기, 심볼릭 링크·정션 판정
 from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, atomic_write_bytes, is_link
-from .history import ensure_batch_visible, ensure_job_visible
-from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
-from .subtitle_import import SUBTITLE_RENDER_MESSAGE, is_subtitle_source
+from .history import ensure_batch_visible, ensure_job_visible   # 없는 묶음 404·휴지통 묶음 410
+from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only    # 음성 파일 판정과 렌더 거절 문구
+from .subtitle_import import SUBTITLE_RENDER_MESSAGE, is_subtitle_source   # 자막 파일 작업 판정과 렌더 거절 문구
+# 지금 저장본 읽기, 텍스트 변경 검사, 구조 편집(나누기·합치기·시간 조정) 초안 검사
 from .segment_edits import current_segments, normalize_changes, normalize_structure
-from .segmentation import segment_subtitles, validate_mode
+from .segmentation import segment_subtitles, validate_mode     # 자막 분할 함수와 분할 방식·간격 검사
+# 상태 묶음(어느 상태를 '진행 중'·'일시중지'로 볼지)의 단일 출처
 from .states import (ACTIVE_BATCH_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES, DERIVED_TABLES, PAUSED_BATCH_STATES,
                      PAUSED_JOB_STATES, RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES,
                      STOP_IGNORED_BATCH_STATES, UNFINISHED_JOB_STATES)
-from .store_schema import migrate, table_names
-from .subtitle_exports import export_text
+from .store_schema import migrate, table_names             # 스키마 생성·옛 DB 올리기, 지금 있는 표 이름
+from .subtitle_exports import export_text                  # 렌더용 SRT 문자열 만들기
+# 인식 결과 → 저장할 자막 줄(분할 적용), 자막 시각·문구의 저장 조건 검사
 from .subtitle_results import prepare_generated_segments, validate_generated_segments
-from .upload_storage import validate_upload_name
+from .upload_storage import validate_upload_name           # relocate_media 가 DB 의 파일 이름을 다시 검사
 
 __all__ = ['Store', 'natural_key', 'safe_relative', 'waiting_batch_ids']
 
@@ -527,11 +535,14 @@ class Store:
         return item
 
     def public_job(self, job):
-        """화면에 보낼 영상 사전. 서버 파일 경로(path)와 원본 해시(digest)는 빼고, 음성 파일 여부(audio_only)를 더한다.
+        """화면에 보낼 영상 사전. 서버 파일 경로(path)와 원본 해시(digest)는 빼고, 음성 파일 여부(audio_only)와
+        자막 파일 작업 여부(subtitle_source)를 더한다.
 
         호출: batch()(영상 목록), _result()(검토 화면의 'job')
         입력: job - jobs 행 사전. 원본은 고치지 않고 새 사전을 만든다.
-        출력: path·digest 가 없는 사전 + audio_only(확장자로 판정, media_probe.is_audio_only) + 모델 표시 값
+        출력: path·digest 가 없는 사전 + audio_only(확장자로 판정, media_probe.is_audio_only)
+              + subtitle_source(확장자로 판정, subtitle_import.is_subtitle_source) + 모델 표시 값.
+              두 값은 job 에 'name' 이 있을 때만 더한다.
         왜: 서버의 폴더 구조와 원본 해시는 화면에 필요 없고 밖으로 내보내지 않는다.
             audio_only 는 음성 파일에는 MP4 렌더가 없음을 화면에 알린다(create_render 도 같은 기준으로 409).
         실패: 모델 이력 파일이 깨졌으면 409(_with_model_metadata).
@@ -559,8 +570,11 @@ class Store:
 
         호출: main.lifespan - start_backfill 에 이 메서드를 넘기고, 고아 업로드 폴더 정리(remove_orphan_uploads)에
               '지금 DB 에 있는 영상 ID' 집합을 만들 때도 쓴다.
-        출력: [{'id', 'path', 'digest', 'duration'(초)}] - 모든 묶음의 모든 영상(휴지통 포함, 상태 무관)
+        출력: [{'id', 'name', 'path', 'digest', 'duration'(초)}] - 모든 묶음의 영상(휴지통 포함, 상태 무관).
+              단 자막 파일로 만든 작업(is_subtitle_source)은 빠진다.
         주의: SQLite 는 내림차순에서 NULL 을 맨 뒤에 둔다. 아직 끝나지 않은 영상(finished 가 NULL)이 마지막에 온다.
+              main 은 이 목록의 ID 를 remove_orphan_uploads 의 '아는 영상' 집합으로도 쓴다. 자막 파일 작업이 빠지므로
+              그 작업의 업로드 폴더는 그 집합에 들어가지 않는다.
         """
         with self.connection() as db:
             rows = db.execute('SELECT id, name, path, digest, duration FROM jobs ORDER BY finished DESC').fetchall()
@@ -1201,9 +1215,9 @@ class Store:
 
     @staticmethod
     def _derived_pending(db, batch_id):
-        """묶음 영상들의 끝나지 않은 목차·요약 요청 상태 목록(['pending', 'running', ...]).
+        """묶음 영상들의 끝나지 않은 목차·요약·문제 요청 상태 목록(['pending', 'running', ...]).
 
-        목차·요약 테이블이 아직 없으면 빈 목록이다. 자막만 다루는 Store 계약은 그대로다.
+        목차·요약·문제 테이블이 아직 없으면 빈 목록이다. 자막만 다루는 Store 계약은 그대로다.
 
         호출: request_stop·change_output_stage·restart·finish_batch (모두 자기 트랜잭션의 db 를 넘긴다)
         입력: db - 호출자의 트랜잭션 연결
@@ -1339,7 +1353,7 @@ class Store:
         부작용: 새로 만들 때 renders 에 queued 행 하나(id 는 uuid4 hex, path·error 는 NULL)를 넣는다.
               SRT 는 지금 저장본으로 만든 UTF-8 바이트이고 DB 에 저장하지 않는다(호출자가 Worker 에 넘긴다).
         실패: 없는 영상 404, 휴지통 410, 완료되지 않았거나 revision 이 다르면 409, 음성 파일 409,
-              작업 초기화 중 409.
+              자막 파일로 만든 작업 409(입힐 영상이 없다), 작업 초기화 중 409.
         왜 BEGIN IMMEDIATE: 같은 revision 의 렌더 요청 두 개가 겹쳐도 한쪽이 먼저 queued 행을 만들고, 다른 쪽은
               그 행을 찾아 돌려받는다. 같은 MP4 를 두 번 만들지 않는다.
         주의: 호출자가 큐에 넣지 못하면 update_render 로 그 행을 failed 로 바꾼다(queued 로 남으면 작업 초기화와

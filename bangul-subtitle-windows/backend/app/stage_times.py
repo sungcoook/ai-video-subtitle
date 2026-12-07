@@ -35,11 +35,12 @@ stage_times.py - 처리 현황에 보여 줄 단계별 소요 시간을 job_stag
   이 파일을 쓰는 모듈: worker, analysis_service, summary_service(question_service 가 상속), derived_runs,
     store(reset), workflow_status(read·CHAPTER_TITLE_PHASES).
 """
+# 표준 라이브러리: 기록 실패 경고 로그, *_safely 가 삼킬 sqlite3.Error, 구간 시작·끝 시각(epoch 초)
 import logging
 import sqlite3
 import time
 
-from .diagnostics import describe
+from .diagnostics import describe   # 예외 종류와 호출 위치만 남기는 로그용 요약(경로·문구는 남기지 않는다)
 
 # 목차 실행(analysis_runs.phase) 값 중 시간 단계 'titles'(화면의 내용 요약)로 셀 값. Qwen 을 쓰는 구간이다.
 # 나머지 running phase(시작값 'chunking' 등)는 'chapter'(목차 구성)다. workflow_status 도 화면 단계 판정에 이 묶음을 쓴다.
@@ -64,6 +65,7 @@ def chapter_stage(phase):
 def close(db, job_id):
     """영상의 열린 구간을 닫아 seconds 에 더한다. 열린 구간이 없으면 아무 행도 바뀌지 않는다.
 
+    호출: enter(다른 단계로 넘어가기 전), close_safely
     입력: db - 부르는 쪽 연결(commit 은 부르는 쪽), job_id - 영상 ID
     주의: MAX(0, 지금-started) 로 시계가 뒤로 간 경우에도 seconds 가 줄지 않게 한다.
     """
@@ -75,6 +77,7 @@ def close(db, job_id):
 def enter(db, job_id, stage):
     """stage 구간을 연다. 다른 단계가 열려 있으면 닫고, 이미 열려 있으면 그대로 둔다.
 
+    호출: enter_safely(Worker), analysis_service(목차 실행 claim·phase 변경), summary_service(요약·문제 실행 시작)
     입력: db - 부르는 쪽 연결, job_id - 영상 ID, stage - 단계 이름(모듈 머리의 목록)
     왜 이미 열려 있으면 그대로: 같은 단계에서 여러 번 불린다(목차 phase 가 바뀌어도 같은 시간 단계일 수 있다).
         다시 열면 started 가 지금으로 바뀌어 그사이 시간이 사라진다.

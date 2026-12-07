@@ -17,8 +17,14 @@ output_stage.py - 묶음의 생성 범위(자막 생성 · 목차 구성 · 내�
   3. 줄일 때는 시작 전 요청만 cancelled 로 바꾼다(각 서비스의 cancel 과 같은 상태값). 행은 지우지 않는다.
 
 의존: analysis_requests.register_source, summary_service.register, question_service.register (같은 트랜잭션에서 부른다)
+  세 모듈은 register_added 안에서 늦게 import 한다. 늘리기를 실제로 할 때만 서비스 모듈과 그 의존
+  (요약·문제 생성 모듈)을 불러오고, reset_jobs 처럼 취소만 쓰는 쪽은 그 모듈들을 끌어오지 않는다.
+  이 파일을 쓰는 모듈: store(change_output_stage: level_of·refuse_started·cancel_unstarted·register_added·
+    OUTPUT_STAGE_LEVELS), reset_jobs(cancel_unstarted·QUESTION_LEVEL·SUBTITLES_LEVEL).
+  주의: 모든 함수는 호출자의 연결(db)과 트랜잭션 안에서 실행된다. 여기서 commit 하지 않는다.
+        tables 인자는 store_schema.table_names(db) 결과다. 목차·요약·문제 표는 서비스가 처음 실행될 때 생겨 없을 수 있다.
 """
-import time
+import time   # 취소한 실행의 finished 시각(UNIX 초)
 
 # 화면 슬라이더 단계(1~4)와 StartBody.output_stage 값
 SUBTITLES_LEVEL = 1
@@ -30,6 +36,8 @@ OUTPUT_STAGE_LEVELS = {'subtitles': SUBTITLES_LEVEL, 'chapters': CHAPTER_LEVEL, 
 
 # 빠지는 단계를 이미 시작한 영상이 있는지. 시작 전 행이라도 진행 기록이 있으면 일시중지로 멈춘 실행이다.
 # analysis_runs·summary_runs·question_runs 의 checkpoint 기본값은 '{}' 이다.
+# 목차는 queued 행의 checkpoint 또는 progress>0 을, 요약·문제는 pending·queued 행의 checkpoint 만 진행 기록으로 본다.
+# _RUN_STARTED 의 '{{}}' 는 str.format 이 '{}' 로 바꾼다({table} 자리만 채우기 위해 중괄호를 겹쳐 썼다).
 _CHAPTER_STARTED = """SELECT 1 FROM analysis_runs r JOIN jobs j ON j.id=r.job_id WHERE j.batch_id=?
     AND (r.state IN ('running','completed') OR (r.state='queued' AND (r.checkpoint<>'{}' OR r.progress>0))) LIMIT 1"""
 _RUN_STARTED = """SELECT 1 FROM {table} s JOIN jobs j ON j.id=s.job_id WHERE j.batch_id=?
@@ -40,7 +48,13 @@ _BATCH_JOBS = 'SELECT id FROM jobs WHERE batch_id=?'
 
 
 def level_of(batch):
-    """batches 행의 범위 열 → 단계(1~4)."""
+    """batches 행의 범위 열 → 단계(1~4).
+
+    호출: Store.change_output_stage(지금 단계 계산)
+    입력: batch - subtitles_only·skip_summary·make_questions 열이 있는 행(sqlite3.Row 또는 dict)
+    출력: subtitles_only=1 → 1, make_questions=1 → 4, skip_summary=1 → 2, 셋 다 0 → 3.
+          열이 둘 이상 1 인 행은 정상 흐름에서 생기지 않는다. 생기면 위 순서대로 먼저 맞는 값이 이긴다.
+    """
     if batch['subtitles_only']:
         return 1
     if batch['make_questions']:
@@ -49,7 +63,12 @@ def level_of(batch):
 
 
 def refuse_started(db, batch_id, current, target, tables):
-    """줄이기에서 빠지는 단계를 시작한 영상이 있으면 그 단계 이름을, 없으면 None 을 돌려준다."""
+    """줄이기에서 빠지는 단계를 시작한 영상이 있으면 그 단계 이름을, 없으면 None 을 돌려준다.
+
+    호출: Store.change_output_stage(이름이 오면 409 문구에 넣는다)
+    입력: current·target - 지금·목표 단계(1~4), tables - 지금 있는 표 이름 집합
+    출력: '문제 생성'·'내용 요약'·'목차 구성' 중 하나 또는 None. 늘리기(target > current)면 언제나 None 이다.
+    """
     for level, table, label in _RUN_STAGES:
         if target < level <= current and table in tables:
             if db.execute(_RUN_STARTED.format(table=table), (batch_id,)).fetchone():
@@ -66,6 +85,8 @@ def cancel_unstarted(db, batch_id, current, target, tables):
     호출: Store.change_output_stage(refuse_started 가 통과한 뒤라 바꾸는 queued 실행에 진행 기록이 없다),
           reset_jobs(작업 초기화: 진행 기록이 있어도 묶음째 지우므로 모두 취소한다).
     주의: Worker 큐에 이미 들어간 실행 ID 는 execute 가 state='queued' 를 확인하므로 실행되지 않는다.
+          목차는 대기 요청(analysis_requests pending)과 그 요청으로 만든 queued 실행을 함께 취소한다.
+          표 이름은 _RUN_STAGES 의 고정값만 f-string 으로 들어간다(사용자 입력이 아니다).
     """
     for level, table, _ in _RUN_STAGES:
         if target < level <= current and table in tables:
@@ -82,6 +103,7 @@ def cancel_unstarted(db, batch_id, current, target, tables):
 def register_added(db, batch_id, current, target, tables, analysis_token, summary_token, question_token=None):
     """늘리기: 자막이 끝난 영상 중 더해진 단계의 요청·실행·결과가 없는 영상에 요청을 남긴다.
 
+    호출: Store.change_output_stage(줄이기 검사·취소 뒤, 범위 열을 저장하기 전)
     입력: analysis_token·summary_token·question_token - Store 의 *_registration() 결과.
           서비스가 없거나 자동 실행이 꺼져 있으면 None 이고, 그 단계는 Store.complete 처럼 등록하지 않는다.
     주의: 취소된 목차 요청과 같은 입력이면 dedupe_key 가 같아 INSERT OR IGNORE 에 막힌다.

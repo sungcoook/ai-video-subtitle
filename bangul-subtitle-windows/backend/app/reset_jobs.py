@@ -47,13 +47,18 @@ reset_intents 열: batch_id(기본 키), state(위 상태), content(manifest 의
   recover()                   서버 시작 때 끝나지 않은 초기화 이어 가기
   manifest / validate_path    삭제 대상 목록, 경로 소유 확인
 
-의존: store, file_safety(is_link·safe_directory·SAFE_IDENTIFIER·UUID_HEX_NAME), json_text.canonical_json,
-      upload_storage.validate_upload_name, batch_download.BatchDownloads(공개 메서드),
-      history(ensure_batch_visible·validate_batch_ids·History.busy), output_stage.cancel_unstarted,
-      states(BUSY_JOB_STATES·BUSY_RENDER_STATES), store_schema.table_names, media_probe.MIME_BY_SUFFIX,
-      waveforms(파형 서비스의 release, main 이 연결)
-  이 파일을 쓰는 모듈: main(lifespan), upload_routes(reset-plan·reset), history(purge 라우트)
+의존(import): diagnostics.describe(로그용 실패 요약), errors.DomainError,
+      file_safety(is_link·safe_directory·SAFE_IDENTIFIER·UUID_HEX_NAME), json_text.canonical_json,
+      upload_storage.validate_upload_name, history(ensure_batch_visible·validate_batch_ids·History.busy),
+      output_stage(QUESTION_LEVEL·SUBTITLES_LEVEL·cancel_unstarted), states(BUSY_JOB_STATES·BUSY_RENDER_STATES),
+      store_schema.table_names, media_probe.MIME_BY_SUFFIX, subtitle_import.SUBTITLE_SUFFIXES
+  객체로 받아 쓰는 것(import 하지 않음): Store(DB 연결), Settings(경로), batch_download.BatchDownloads(공개 메서드),
+      waveforms 의 파형 서비스(release). 뒤의 둘은 main 이 생성 뒤 속성으로 연결한다.
+  이 파일을 쓰는 모듈: main(lifespan 에서 생성·recover, app.state.resetter), upload_routes(reset-plan·reset),
+      history(purge 라우트). 두 라우트 모듈은 import 하지 않고 app.state.resetter 를 쓴다.
 """
+# 표준 라이브러리: plan_key 해시(SHA256), reset_intents.content 읽기, 로그, 폴더 순회, 격리 폴더 재귀 삭제,
+# 이동 재시도 대기, 격리 폴더 이름(uuid4 hex), 경로 처리
 import hashlib
 import json
 import logging
@@ -63,17 +68,18 @@ import time
 import uuid
 from pathlib import Path
 
-from .diagnostics import describe
-from .errors import DomainError
+from .diagnostics import describe                       # 예외 종류와 호출 위치만 남기는 로그용 요약
+from .errors import DomainError                         # 화면용 오류(상태 코드 포함)
+# 폴더 이름으로 안전한 ID·uuid4 hex 정규식, 링크·정션 판정, 링크를 거치지 않는 하위 폴더 경로 만들기
 from .file_safety import SAFE_IDENTIFIER, UUID_HEX_NAME, is_link, safe_directory
-from .history import History, ensure_batch_visible, validate_batch_ids
-from .json_text import canonical_json
-from .media_probe import MIME_BY_SUFFIX
-from .subtitle_import import SUBTITLE_SUFFIXES
-from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted
-from .states import BUSY_JOB_STATES, BUSY_RENDER_STATES
-from .store_schema import table_names
-from .upload_storage import validate_upload_name
+from .history import History, ensure_batch_visible, validate_batch_ids   # 휴지통 검사, ID 목록 검사, busy 계산
+from .json_text import canonical_json                   # 키 정렬된 JSON(같은 계획이면 같은 문자열 → 같은 해시)
+from .media_probe import MIME_BY_SUFFIX                 # 등록 가능한 영상·음성 확장자
+from .subtitle_import import SUBTITLE_SUFFIXES          # 등록 가능한 자막 파일 확장자
+from .output_stage import QUESTION_LEVEL, SUBTITLES_LEVEL, cancel_unstarted   # 시작 전 목차·요약·문제 요청 취소
+from .states import BUSY_JOB_STATES, BUSY_RENDER_STATES  # 초기화를 막는 영상·렌더 상태
+from .store_schema import table_names                   # 목차·요약·문제 표가 있는지 확인
+from .upload_storage import validate_upload_name        # 저장된 업로드 이름이 규칙을 지키는지 재확인
 
 # 이름은 VIDEO 지만 음성 파일(.mp3 등)과 자막 파일(.srt 등)도 들어 있다.
 # 미디어 확장자의 단일 출처는 media_probe.MIME_BY_SUFFIX, 자막은 subtitle_import.SUBTITLE_SUFFIXES 다.
@@ -96,7 +102,7 @@ MOVE_RETRY_SECONDS = .3
 class ResetJobs:
     """묶음 초기화의 계획·실행·복구.
 
-    호출: main lifespan(ResetJobs(store, settings) → recover(), 나중에 downloads 연결),
+    호출: main lifespan(ResetJobs(store, settings) → recover(), 나중에 downloads·waveforms 속성 연결),
           upload_routes(plan, reset), history 라우트(purge), tests/test_summary.py(manifest)
     상태: 객체는 설정과 서비스 참조만 가진다. 진행 상태는 모두 DB(reset_intents·batches.state)와
           격리 폴더에 있어, 서버가 꺼졌다 켜져도 같은 자리에서 이어 간다.

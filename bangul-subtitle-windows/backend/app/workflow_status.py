@@ -26,17 +26,19 @@ phase 이름 (화면이 단계 문구를 고르는 값):
 주의: tests/test_video_workflow.py 가 'backend.app.workflow_status.snapshot' 을 patch 한다.
       Worker 는 호출 시점에 지연 import 로 이 이름을 찾는다.
 
-의존: analysis_topics.fingerprint, summary_generation.fingerprint, summary_context.chapter_digest,
-      analysis_schema.layout_matches, stage_times
+의존: analysis_topics(fingerprint·SIGNAL_PROGRESS), summary_generation.fingerprint, question_generation.fingerprint,
+      summary_context.chapter_digest, analysis_schema.layout_matches, stage_times(read·CHAPTER_TITLE_PHASES)
+  이 파일을 쓰는 모듈: worker(progress_snapshot 안에서 지연 import)
 """
-import json
+import json   # 완료된 실행의 result JSON 읽기
 
-from .analysis_schema import layout_matches
-from . import stage_times
+from .analysis_schema import layout_matches   # 실행을 만든 자막과 지금 자막의 구성(줄 ID·시각)이 같은지
+from . import stage_times                      # 단계별 소요 시간 읽기, 목차 phase 중 '제목 단계' 묶음
+# 목차 경계 계산이 끝났을 때의 진행률, 지금 목차 모델·설정의 지문
 from .analysis_topics import SIGNAL_PROGRESS, fingerprint as chapter_fingerprint
-from .summary_context import chapter_digest
-from .summary_generation import fingerprint as summary_fingerprint
-from .question_generation import fingerprint as question_fingerprint
+from .summary_context import chapter_digest    # 목차 해시(요약·문제가 기준으로 삼은 목차와 비교)
+from .summary_generation import fingerprint as summary_fingerprint     # 지금 요약 모델·설정의 지문
+from .question_generation import fingerprint as question_fingerprint   # 지금 문제 생성 모델·설정의 지문
 
 # 목차 진행률이 이 값 이상이면 경계 계산을 마치고 제목 생성 단계에 들어간 것이다.
 CHAPTER_TITLES_PROGRESS = SIGNAL_PROGRESS   # analysis_topics.analyze 가 경계 체크포인트를 저장할 때 기록하는 값
@@ -55,9 +57,13 @@ WORKFLOW_STATE_NAMES = {'running': 'processing', 'pending': 'queued'}
 def snapshot(store, batch, analyses, summaries, questions=None):
     """묶음 상세(batch)의 영상마다 workflow_* 필드를 붙여 새 사전으로 돌려준다.
 
-    입력: batch - Store.batch() 결과, analyses·summaries·questions - 서비스(없으면 None → 그 단계 생략)
-    출력: {**batch, 'jobs': [..workflow_state/phase/error/finished..],
+    호출: Worker.progress_snapshot(GET /api/batches/{id}·SSE 응답을 만들 때)
+    입력: store - Store(연결을 연다), batch - Store.batch() 결과,
+          analyses·summaries·questions - 서비스(없으면 None → 그 단계 생략). .model 로 지문을 계산한다.
+    출력: {**batch, 'jobs': [..workflow_state/phase/error/finished, stage_times..],
            'workflow_completed': 수, 'workflow_failed': 수}
+    주의: 'BEGIN' 으로 모든 영상을 한 시점의 스냅숏으로 읽는다. 쓰지 않는다. batch 원본은 고치지 않고 새 사전을 만든다.
+          목차 실행 표에는 finished 를 읽지 않으므로, 목차까지만 만드는 묶음의 workflow_finished 는 None 이다.
     """
     chapter_token = chapter_fingerprint(analyses.model) if analyses else None
     summary_token = summary_fingerprint(summaries.model) if summaries else None
@@ -68,7 +74,7 @@ def snapshot(store, batch, analyses, summaries, questions=None):
     with store.connection() as db:
         db.execute('BEGIN')
         for job in batch['jobs']:
-            # ── 1. 목차·요약 단계 상태 ──
+            # ── 1. 목차·요약·문제 단계 상태(각 표의 최신 revision 실행 한 행씩) ──
             stages = []
             chapters = None
             if analyses:
@@ -127,16 +133,21 @@ def snapshot(store, batch, analyses, summaries, questions=None):
 
 
 def fresh(db, job, run):
-    """run 을 만든 자막이 지금 자막과 구성이 같은가(문구만 고친 저장은 참). run 이 없으면 False."""
+    """run 을 만든 자막이 지금 자막과 구성이 같은가(문구만 고친 저장은 참). run 이 없으면 False.
+
+    호출: snapshot(단계마다). run 에는 source_revision·source_snapshot 열이 있어야 한다.
+    """
     return bool(run) and layout_matches(db, job['id'], run['source_revision'], run['source_snapshot'])
 
 
 def stage(run, pending, fresh, token, kind):
-    """목차 또는 요약 한 단계의 화면 상태를 계산한다.
+    """목차·요약·문제 중 한 단계의 화면 상태를 계산한다.
 
-    입력: run - 최신 실행 행(없으면 None), pending - 대기 중 목차 요청 행(요약은 None),
+    호출: snapshot(단계마다)
+    입력: run - 최신 실행 행(없으면 None), pending - 대기 중 목차 요청 행(요약·문제는 None),
           fresh - run 이 지금 자막 구성에 맞는가(fresh()), token - 지금 모델의 설정 지문, kind - 'chapter'·'summary'·'question'
-    출력: {'state', 'phase', 'error', 'finished'}
+    출력: {'state', 'phase', 'error', 'finished'}. finished 는 요약·문제 실행의 끝난 시각이고 목차는 언제나 None 이다.
+    blocked_reason 은 요약·문제 실행 행에만 있다(목차의 보류는 pending 요청 행의 blocked_reason 으로 본다).
     """
     state, phase, error, finished = 'unavailable', kind + '_waiting', None, None
     # ── 1. 실행 기록이 있으면 그 상태에서 출발한다 ──

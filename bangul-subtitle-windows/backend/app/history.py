@@ -16,15 +16,26 @@ history.py - 작업 기록 관리(휴지통으로 옮기기·복원)와 "숨긴 
      남기므로, 그것까지 막으면 일시중지한 작업을 영영 정리할 수 없다(복원 후 재시작하면 이어서 처리된다).
   3. 변경은 BEGIN IMMEDIATE 안에서 busy 를 다시 계산한 뒤 한 번에 적용한다(검사와 쓰기 사이 경합 차단).
 
-의존: errors.DomainError, pydantic
+의존: errors.DomainError, pydantic(요청 본문 모델), store_schema.table_names, states(상태 묶음),
+      store.waiting_batch_ids(History.items 안에서 늦게 import. store 가 이 파일을 먼저 import 하므로
+      위에서 import 하면 순환 import 가 된다)
+  이 파일을 쓰는 모듈:
+    main               - register_history_routes(라우트 등록), History.busy·runtime_busy(/api/config 의 busy)
+    store              - ensure_batch_visible·ensure_job_visible(등록·시작·저장·렌더·재시도 등)
+    video_routes·analysis_service·summary_service·analysis_overview·dictionary_learning - ensure_job_visible
+    batch_download     - ensure_batch_visible
+    reset_jobs         - ensure_batch_visible·validate_batch_ids·History.busy(영구 삭제 전 검사)
 """
+# 표준 라이브러리: 휴지통으로 옮긴 시각(UNIX 초), 요청 본문의 고정 값 타입
 import time
 from typing import Literal
 
+# pydantic: FastAPI 가 요청 JSON 을 검사·변환할 때 쓰는 모델 라이브러리. HistoryChange 본문 검사에 쓴다.
 from pydantic import BaseModel, ConfigDict, Field
 
-from .errors import DomainError
-from .store_schema import table_names
+from .errors import DomainError                 # 화면용 오류(상태 코드 포함)
+from .store_schema import table_names           # 목차·요약·문제 표가 아직 없을 수 있어 먼저 확인한다
+# 진행 중으로 볼 묶음·영상·렌더·목차/요약/문제 상태와 그 표 이름(states.py 가 단일 출처)
 from .states import (BUSY_BATCH_STATES, BUSY_JOB_STATES, BUSY_RENDER_STATES, DERIVED_PENDING_STATES,
                      DERIVED_TABLES)
 
@@ -38,7 +49,12 @@ MAX_BATCH_ID_LENGTH = 128
 # ---------------------------------------------------------------------------
 
 def ensure_batch_visible(db, batch_id):
-    """묶음이 있고 휴지통에 있지 않은지 확인한다. 없으면 404, 휴지통이면 410."""
+    """묶음이 있고 휴지통에 있지 않은지 확인한다. 없으면 404, 휴지통이면 410.
+
+    호출: Store(register·batch·start·change_output_stage·restart), reset_jobs.manifest, batch_download, ensure_job_visible
+    입력: db - 호출자의 연결(트랜잭션 안에서 읽기만 한다), batch_id - 묶음 ID
+    출력: 없음. 통과하면 그냥 돌아간다.
+    """
     row = db.execute('SELECT history_deleted_at FROM batches WHERE id=?', (batch_id,)).fetchone()
     if not row:
         raise DomainError('작업 기록을 찾을 수 없습니다.', 404)
@@ -47,7 +63,11 @@ def ensure_batch_visible(db, batch_id):
 
 
 def ensure_job_visible(db, job_id):
-    """영상이 있고 그 영상의 묶음이 휴지통에 있지 않은지 확인한다."""
+    """영상이 있고 그 영상의 묶음이 휴지통에 있지 않은지 확인한다. 없는 영상 404, 휴지통 묶음 410.
+
+    호출: Store(retry·save·create_render), video_routes, analysis_service·summary_service(요청 등록),
+          analysis_overview, dictionary_learning
+    """
     row = db.execute('SELECT batch_id FROM jobs WHERE id=?', (job_id,)).fetchone()
     if not row:
         raise DomainError('영상을 찾을 수 없습니다.', 404)
@@ -59,7 +79,11 @@ def ensure_job_visible(db, job_id):
 # ---------------------------------------------------------------------------
 
 def validate_batch_ids(ids):
-    """기록 관리 요청의 묶음 ID 목록 검사(개수·중복·길이). 이상하면 400."""
+    """기록 관리 요청의 묶음 ID 목록 검사(개수·중복·길이). 이상하면 400.
+
+    호출: History.change(휴지통 이동·복원), reset_jobs.ResetJobs.purge(영구 삭제)
+    거절: 빈 목록, MAX_CHANGE_IDS 초과, 중복 ID, 문자열이 아니거나 빈 ID, MAX_BATCH_ID_LENGTH 초과
+    """
     if (not ids or len(ids) > MAX_CHANGE_IDS or len(set(ids)) != len(ids)
             or any(not isinstance(batch_id, str) or not batch_id
                    or len(batch_id) > MAX_BATCH_ID_LENGTH for batch_id in ids)):
@@ -75,6 +99,9 @@ class HistoryChange(BaseModel):
     confirm: Literal[True]
 
 
+# 작업 기록 목록 조회와 휴지통 이동·복원. 라우트(register_history_routes)가 요청마다 History(store) 로 새로 만든다.
+# 객체는 store 참조만 가진다. busy 는 정적 메서드라 main(/api/config)·reset_jobs(영구 삭제)가 객체 없이 부른다.
+# (이 파일에는 pydantic 모델이 있어 클래스 docstring 은 고정 검사 대상이다. 설명은 이 주석에 단다.)
 class History:
     """작업 기록 목록 조회와 휴지통 이동·복원. 요청마다 새로 만들어 쓴다(상태 없음)."""
 
@@ -87,7 +114,9 @@ class History:
 
         입력: db - 열린 연결(호출자의 트랜잭션 안), batches·jobs - runtime_busy 가 준
               메모리 상태의 진행 중 묶음 ID·영상 ID
-        출력: DB 상태(묶음·영상·렌더·목차/요약 요청)와 메모리 상태를 합친 묶음 ID 집합
+        출력: DB 상태(묶음·영상·렌더·목차/요약/문제 요청·실행)와 메모리 상태를 합친 묶음 ID 집합
+        호출: History.items·change, reset_jobs.ResetJobs.purge, main 의 /api/config(busy 표시: 실행기가 서버를 끄지 않게)
+        주의: DERIVED_TABLES 는 states 의 상수라 f-string 으로 SQL 에 넣는다. 표가 없으면 건너뛴다.
         """
         busy = set(batches)
         busy.update(row['id'] for row in db.execute(
@@ -118,8 +147,11 @@ class History:
     def items(self, trash=False, *, batches=(), jobs=()):
         """기록 목록. trash=True 면 휴지통, False 면 일반 목록을 최신순으로 돌려준다.
 
-        출력: {'items': [{묶음 정보, 'video_count', 'first_name', 'can_delete', 'blocked_reason'}],
+        출력: {'items': [{묶음 정보, 'video_count', 'first_name', 'can_delete', 'waiting_turn', 'blocked_reason'}],
                'active_count', 'trash_count'} → 기록 관리 창의 목록·탭 숫자
+        호출: GET /api/history(register_history_routes, control 잠금 안)
+        입력: batches·jobs - runtime_busy 가 준 메모리 상태의 진행 중 묶음·영상 ID
+        주의: 'BEGIN' 으로 busy 계산과 목록 읽기를 한 시점의 스냅숏으로 한다. 개수 두 개는 탭과 무관하게 전체를 센다.
         """
         with self.store.connection() as db:
             db.execute('BEGIN')
@@ -146,6 +178,10 @@ class History:
         """묶음 여러 개를 휴지통으로 옮기거나(delete) 복원(restore)한다. 전부 되거나 전부 안 된다.
 
         실패: 선택이 이상하면 400, 목록을 연 뒤 상태가 바뀌었거나 진행 중이면 409.
+        호출: POST /api/history(action 이 'delete'·'restore' 일 때. 'purge' 는 reset_jobs 가 받는다)
+        출력: {'action', 'batch_ids', 'changed'(바꾼 묶음 수)}
+        부작용: batches.history_deleted_at 만 쓴다(delete 는 지금 시각, restore 는 NULL). 파일·결과는 그대로다.
+        주의: 복원은 busy 검사를 하지 않는다(휴지통 묶음은 실행되지 않으므로 되돌려도 해가 없다).
         """
         validate_batch_ids(ids)
         if action not in ('delete', 'restore'):
@@ -174,7 +210,9 @@ class History:
 def runtime_busy(app):
     """DB 에 남지 않는 진행 중 작업(일괄 ZIP 생성·전송, 구간 다시 인식)의 묶음·영상 ID.
 
-    출력: {'batches': 묶음 ID 집합, 'jobs': 영상 ID 집합} → History.items/change 의 키워드 인자
+    출력: {'batches': 묶음 ID 집합, 'jobs': 영상 ID 집합} → History.items/change, ResetJobs.purge,
+          main /api/config 의 History.busy 키워드 인자
+    입력: app - FastAPI 앱. app.state.batch_downloads(BatchDownloads)·clip_retries(ClipRetries)가 있어야 한다.
     """
     return dict(batches=app.state.batch_downloads.busy_batch_ids(), jobs=app.state.clip_retries.busy_job_ids())
 
