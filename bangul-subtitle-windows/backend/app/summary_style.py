@@ -34,8 +34,10 @@ summary_style.py - 목차 구간 요약과 전체 요약의 문체를 맞춘다:
 의존: sentence_segmentation.kiwi_analyzer·kiwi_lock (Kiwi, 이미 쓰는 의존성. 분석기 하나를 스레드들이 잠금으로 나눠 쓴다)
       이 파일을 쓰는 모듈: analysis_anchor(구간 요약), summary_generation(전체 요약)
 """
-import re
+import re   # 지칭어·강사 주어·문장 끝 정규식
 
+# kiwi_analyzer: 앱 전체가 함께 쓰는 Kiwi 형태소 분석기(kiwipiepy)를 돌려준다. 어미·용언 품사를 가리고 활용형을 만드는 데 쓴다.
+# kiwi_lock: 그 분석기를 한 번에 한 호출만 쓰게 하는 잠금(Worker 스레드와 API 스레드가 함께 쓴다).
 from .sentence_segmentation import kiwi_analyzer, kiwi_lock
 
 # 해라체로 바꾸는 문장 끝 존댓말 어미(Kiwi 형태). ㅂ니까(의문)·ㅂ시다(청유)·세요(높임 명령)는 바꾸지 않는다.
@@ -78,6 +80,9 @@ def plain_endings(text):
         for index, token in enumerate(tokens):
             if token.tag != 'EF' or token.form not in POLITE or index == 0:
                 continue
+            # 어미 앞의 선어말 어미(EP)를 거슬러 올라가 용언 줄기 자리를 찾는다. '시'에서는 멈춘다.
+            # 그래서 '시'와 어미 사이에 다른 선어말 어미가 끼면(시+었+습니다) 아래 '시' 검사에 걸리지 않고
+            # '시'를 head 로 삼아 '다'를 붙인다.
             stem = index - 1
             while stem > 0 and tokens[stem].tag == 'EP' and tokens[stem].form != '시':
                 stem -= 1

@@ -39,8 +39,11 @@ question_generation.py - 목차마다 객관식 문제 3개(난이도 상·중·
   - 목차별 결과를 체크포인트에 저장해 일시중지 뒤 이어서 만든다(목차당 수 분이 걸린다).
 
 문제 어댑터(LoRA):
-  - 파일: models/text-analysis/question-lora.gguf (환경 변수 SUBTITLE_QUESTION_LORA 로 경로 지정, 'off' 면 끔).
-    analysis_model.LlamaTextModel 이 파일이 있을 때 llama-server 에 꺼진 채로 올리고 model.question_lora 에 경로를 둔다.
+  - 파일: models/text-analysis/question-lora.gguf (환경 변수 SUBTITLE_QUESTION_LORA 로 경로 지정, 'off' 면 끔.
+    가리킨 파일이 없으면 오류 없이 꺼진다. Git 으로 배포하는 유일한 가중치 파일이다).
+    analysis_model.LlamaTextModel 이 파일이 있을 때 llama-server 를 --lora … --lora-init-without-apply(꺼진 채)로
+    띄우고 model.question_lora 에 경로를 둔다. 공용 텍스트 모델(SUBTITLE_TEXT_MODEL, 목차·요약·문제가 함께 쓰는
+    실제 실행의 기본 경로)일 때만 그렇다. 요약 전용 모델(SUBTITLE_SUMMARY_MODEL)로 띄운 경우 question_lora 는 None 이다.
   - 이 모듈은 문제 생성 요청에만 sampling 에 lora=[{id: 0, scale: 1.0}] 을 넣어 켠다. 다시 풀기 검증(2단)과
     '원래 모델로 한 번 더' 시도에는 넣지 않는다(analysis_model 이 lora 필드 없는 요청에 scale 0 을 적어 끈다).
   - 원래 모델로 한 번 더(FALLBACK_ATTEMPT): 어댑터로 두 번 만든 뒤에도 중복·부정형(FALLBACK_REASONS)이 남았거나
@@ -79,21 +82,27 @@ question_generation.py - 목차마다 객관식 문제 3개(난이도 상·중·
     analysis_validation - fail (오류 코드가 붙은 409 DomainError)
     errors - DomainError,  json_text - compact_json (지문)
     표준 라이브러리 - difflib.SequenceMatcher(질문 유사도), random.Random(보기 섞기, 시드 고정)
-    이 파일을 쓰는 모듈: question_service(실행), workflow_status(fingerprint), analysis_schema(사유 코드 설명만 참조)
+    이 파일을 쓰는 모듈: question_service(실행), workflow_status(fingerprint)
+      import 하지 않고 결과만 쓰는 곳: analysis_compat(question_runs 결과를 km101 로 옮김),
+      analysis_schema(QuestionAnswerEntry 가 to_aihub 의 키 구성을 그대로 선언한다. extra 금지라 to_aihub 에 키를 더하고
+      그쪽을 고치지 않으면 km101 전체가 OUTPUT_INVALID 로 실패한다)
 """
-from collections import Counter
-from difflib import SequenceMatcher
-import hashlib
-import random
-import re
-import time
+from collections import Counter          # 진단 집계(사유별·정답 위치별 문항 수)
+from difflib import SequenceMatcher      # 질문 유사도(중복 판정)
+import hashlib                           # 설정 지문(SHA256)
+import random                            # 보기 섞기(random.Random(seed), 시드 고정)
+import re                                # 금지어·부정형·보기 번호 정규식
+import time                              # 진단의 total_seconds·verify_seconds
 
-from .analysis_exports import clock
+from .analysis_exports import clock   # 정수 ms → 'HH:MM:SS.mmm'(audio_start_time·audio_end_time)
+# validate_source: 고정 입력(자막 스냅숏) 검증, snapshot_hash: 그 해시(체크포인트 대조·보기 섞기 시드)
 from .analysis_schema import snapshot_hash, validate_source
-from .analysis_validation import fail
-from .errors import DomainError
-from .json_text import compact_json
+from .analysis_validation import fail   # 오류 코드가 붙은 409 DomainError 를 던진다
+from .errors import DomainError         # 모델 오류를 잡아 코드(OUTPUT_INVALID 등)로 가른다
+from .json_text import compact_json     # 순서 고정 JSON(지문 계산)
+# 요약과 같은 목차 검증(prepare_chapters)·목차 해시(chapter_digest). 요약과 문제가 같은 목차 기준으로 낡음을 판정한다.
 from .summary_context import prepare_chapters, chapter_digest
+# 앱 전체가 함께 쓰는 Kiwi 형태소 분석기와 그 잠금. 근거 대조에서 명사를 뽑는 데 쓴다.
 from .sentence_segmentation import kiwi_analyzer, kiwi_lock
 
 # ---------------------------------------------------------------------------
@@ -439,7 +448,8 @@ def generate(source, model, check, *, chapters, checkpoint=None, save=None, phas
           unshuffled_count(보기 번호를 가리켜 섞지 않은 문항 수. 버린 시도의 문항도 센다),
           regenerated_chapters(첫 시도 뒤 내용 검증 때문에 다시 만든 목차 id. 형식 오류 재요청은 들지 않는다),
           fallback_chapters(원래 모델로 한 번 더 만든 목차 id), negative_dropped(빠진 부정형 문항 수), verify_seconds(2단에 쓴 초)
-    주의: 모델 요청 수는 목차마다 생성 1~3회 + 생성한 시도마다 다시 풀기 3회다(목차당 수 분, ENGINEERING 7.3 관측).
+    주의: 모델 요청 수는 목차마다 생성 1~3회 + 형식 검사를 통과한 시도마다 다시 풀기 3회다
+          (형식 오류로 버린 시도는 다시 풀지 않는다. 목차당 수 분, ENGINEERING 7.3 관측).
           대역 모델(prompt_tokens 가 없는 모델)에는 시스템 프롬프트·샘플링·시드·lora 를 넘기지 않는다.
     """
     began = time.perf_counter()

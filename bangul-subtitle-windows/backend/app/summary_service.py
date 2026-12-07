@@ -81,22 +81,33 @@ summary_runs 열 (question_runs 도 revision 열 이름만 다르고 같다):
     derived_runs       - RunService(잠금·취소 신호·claim·끊김 처리), RUNNABLE_JOB, blocked_reason, metric_delta
     history            - ensure_job_visible (없는 영상·휴지통 묶음의 요청 거부)
     stage_times        - 단계별 걸린 시간 기록
-    이 파일을 쓰는 모듈: main(생성·연결), worker(실행), store·output_stage(register), analysis_routes(API),
-                         question_service(상속), workflow_status·analysis_compat·analysis_overview(표를 직접 읽음)
+    states             - DERIVED_PENDING_STATES (활성 상태 묶음)
+    errors             - DomainError (화면 문구·HTTP 상태가 붙은 오류)
+    이 파일을 쓰는 모듈: main(생성·연결), worker(main 이 붙인 객체로 recover·execute·status·storage_failed 호출),
+                         store·output_stage(register), analysis_routes(API), upload_routes(일시중지 때 pause),
+                         question_service(상속), analysis_overview(Summaries.saved_is_current·status 호출, 표 직접 수정),
+                         workflow_status·analysis_compat·reset_jobs(summary_runs 표를 직접 읽음)
 """
-import json
-import threading
-import time
-import uuid
+import json        # 고정 입력·목차·체크포인트·진행·결과를 TEXT 열에 JSON 으로 저장
+import threading   # 실행별 취소 신호(threading.Event)
+import time        # created·finished 열(time.time() 초)
+import uuid        # 실행 ID(uuid4 hex)
 
-from . import stage_times
+from . import stage_times   # 처리 현황의 단계별 시간(enter 로 시작, RunService._release 가 닫는다)
+# capture_source: DB 의 지금 자막을 고정 입력으로 읽는다, layout_matches: 저장본과 지금 자막의 구성(줄 ID·시각)이 같은가,
+# snapshot_hash: 고정 입력 해시, validate_source: 저장된 고정 입력 JSON 검증, SourceContractError: 자막을 읽지 못함
 from .analysis_schema import capture_source, layout_matches, snapshot_hash, validate_source, SourceContractError
-from .history import ensure_job_visible
-from .states import DERIVED_PENDING_STATES
+from .history import ensure_job_visible   # 없는 영상·휴지통 묶음이면 DomainError
+from .states import DERIVED_PENDING_STATES   # ('pending', 'queued', 'running')
+# RunService: 실행 행 서비스 공통 뼈대(부모 클래스), RUNNABLE_JOB: recover 의 "실행 가능한 영상" SQL 조건,
+# blocked_reason: CONFIG_CHANGED·MODEL_MISSING 판정, metric_delta: 이번 실행의 모델 측정치 증가분
 from .derived_runs import RUNNABLE_JOB, RunService, blocked_reason, metric_delta
 from .errors import DomainError
+# 요약 생성 함수와 지문·파이프라인 이름. 클래스 상수 GENERATE·FINGERPRINT·PIPELINE 의 기본값이다(문제 서비스가 바꾼다).
 from .summary_generation import generate, fingerprint, PIPELINE
+# capture_chapters: DB 의 최근 완료 목차를 읽어 검증, prepare_chapters: 고정해 둔 목차 검증, chapter_digest: 목차 해시
 from .summary_context import capture_chapters, chapter_digest, prepare_chapters
+# ErrorLog: 실패 진단 JSONL 기록기, exception_frames: 예외의 스택 위치(문구 없이)
 from .diagnostics import ErrorLog, exception_frames
 
 # 아직 끝나지 않은 실행의 state 값: ('pending', 'queued', 'running'). 한 영상에 이 상태의 행은 하나뿐이다.
@@ -161,7 +172,7 @@ class Summaries(RunService):
     # FINGERPRINT(model) → 설정 지문 문자열, PIPELINE → 결과·상태 응답에 싣는 파이프라인 이름
     RUN_TABLE = 'summary_runs'
     REVISION = 'summary_revision'
-    KIND = 'summary'          # 인덱스 이름·단계 시간·진단 이벤트 접두
+    KIND = 'summary'          # 인덱스 이름({KIND}_pending 등)·진단 이벤트({KIND}_failed)·결과 키({KIND}_id)·기본 오류 코드({KIND}_FAILED) 접두
     LABEL = '전체 요약'       # 화면·오류 문구
     STAGE = 'summary'         # stage_times 단계 이름
     GENERATE = staticmethod(generate)
@@ -230,7 +241,8 @@ class Summaries(RunService):
     def status(self, job_id):
         """GET /api/videos/{id}/summary 응답. 화면의 전체 요약 영역이 이 값으로 그려진다.
 
-        호출: analysis_routes(GET, 그리고 request·cancel 의 반환값), Worker._finish_video(이 영상에서 기다릴지 판단)
+        호출: analysis_routes(GET, 그리고 request·cancel 의 반환값), Worker._finish_video(이 영상에서 기다릴지 판단),
+              analysis_overview.save(수정 저장 뒤 최신 상태 반환)
         입력: job_id - 영상 ID. 없으면 DomainError 404.
         출력(dict):
           status:    unavailable | queued | running | completed | failed | cancelled | stale
@@ -302,7 +314,7 @@ class Summaries(RunService):
 
         문구만 고친 저장은 요약을 낡게 하지 않는다(layout_matches). 고친 문구는 사용자가 요약을 직접 고쳐 반영한다.
 
-        호출: status (같은 읽기 트랜잭션 안)
+        호출: status (같은 읽기 트랜잭션 안), analysis_overview.save(사용자가 요약을 고쳐 저장할 수 있는지, 쓰기 트랜잭션 안)
         입력: db - 트랜잭션 안의 연결, job - jobs 행(revision 포함), saved - 가장 최근 completed 행 또는 None,
               token - 지금 설정 지문
         출력: 세 조건이 모두 맞으면 True.
@@ -396,7 +408,8 @@ class Summaries(RunService):
           CONFIG_CHANGED    - 요청 이후 모델·설정이 바뀌었다
           MODEL_MISSING     - 로컬 모델 파일이 없다
           CHAPTERS_REQUIRED - 목차가 아직 없거나 맞지 않지만 목차 작업이 진행·대기 중이다
-        목차가 맞지 않는데 목차 작업도 없으면 그 요약은 SUMMARY_CHAPTERS_REQUIRED 로 실패 처리한다.
+        목차가 맞지 않는데 목차 작업도 없으면 그 요약은 SUMMARY_CHAPTERS_REQUIRED 로 실패 처리한다
+        (문제 서비스도 이 메서드를 그대로 써서 문제 행의 오류 코드도 SUMMARY_CHAPTERS_REQUIRED 다. 문구만 LABEL 로 바뀐다).
 
         호출: request(요청 직후), main(서버 시작), Worker._resume_idle_work(큐가 5초 비었을 때, 전체 스캔),
               Worker._finish_video(job_id 지정, enqueue=False 로 받아 그 자리에서 execute)

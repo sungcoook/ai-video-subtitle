@@ -534,7 +534,7 @@ class LlamaTextModel:
             raise DomainError('텍스트 분석 실행기의 템플릿·입력 크기를 확인하지 못했습니다.', 503) from None
 
     def summary_prompt_tokens(self, prompt):
-        """요약 시스템 프롬프트 기준 길이. summary_generation 의 fits() 가 이 이름을 찾아 쓴다."""
+        """요약 시스템 프롬프트 기준 길이. summary_generation.generate 가 getattr 로 이 이름을 찾아 입력 길이를 잰다."""
         return self.prompt_tokens(prompt, system_prompt=SUMMARY_SYSTEM_PROMPT)
 
     # ---------------------------------------------------------------------------

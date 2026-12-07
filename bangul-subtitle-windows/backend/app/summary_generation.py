@@ -46,14 +46,19 @@ summary_generation.py - 목차별 제목·구간 요약 목록을 한 번에 넣
     이 파일을 쓰는 모듈: summary_service(실행), workflow_status·analysis_overview(fingerprint),
                          tests/run_summary_cpu.py·run_summary_quality.py(측정 스크립트)
 """
-import hashlib
-import time
+import hashlib   # 설정 지문(SHA256)
+import time      # 진단의 total_seconds
 
+# 요약 요청에 실제로 쓰는 샘플링·시스템 프롬프트. 요청은 model.generate_summary 가 같은 값으로 보내고,
+# 여기서는 지문에 넣어 값이 바뀌면 저장 요약이 낡은 것으로 표시되게 한다.
 from .analysis_model import SUMMARY_SAMPLING as SAMPLING, SUMMARY_SYSTEM_PROMPT
+# validate_source: 고정 입력(자막 스냅숏)을 검증해 객체로 읽는다, snapshot_hash: 그 입력의 해시(체크포인트 대조)
 from .analysis_schema import snapshot_hash, validate_source
-from .analysis_validation import fail
-from .json_text import compact_json
+from .analysis_validation import fail   # 오류 코드가 붙은 409 DomainError 를 던진다
+from .json_text import compact_json     # 순서 고정 JSON(지문 계산)
+# prepare_chapters: 저장 목차를 자막과 대조해 검증, chapter_digest: 목차 해시(결과의 chapter_hash)
 from .summary_context import prepare_chapters, chapter_digest
+# tidy: 해라체·첫머리 지칭어 보정, clip_sentences: 문장 단위 길이 자르기, SENTENCE_END: 문장 수 세기
 from .summary_style import SENTENCE_END, clip_sentences, tidy
 
 # ---------------------------------------------------------------------------

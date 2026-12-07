@@ -29,10 +29,14 @@ summary_context.py - 전체 요약에 쓸 목차를 저장된 목차 결과에�
     이 파일을 쓰는 모듈: summary_service, summary_generation, question_generation, workflow_status,
                          analysis_compat, analysis_overview
 """
-import hashlib
-import json
+import hashlib   # 목차 해시(SHA256)
+import json      # 저장 목차 JSON 읽기
 
+# fail: 오류 코드가 붙은 409 DomainError, validate_coverage: 목차들이 글자 있는 자막 전체를 빠짐없이·겹치지 않게
+# 소유하는지와 목차 시각을 검사한다(목차 생성 쪽과 같은 검사).
 from .analysis_validation import fail, validate_coverage
+# compact_json: 공백 없는 구분자로, 키를 넣은 순서 그대로 쓰는 JSON 문자열. chapter_digest 가 CHAPTER_KEYS 순서로
+# dict 를 만들어 넘기므로 같은 목차면 언제나 같은 해시가 나온다.
 from .json_text import compact_json
 
 # 목차 해시와 요약 입력에 쓰는 목차 필드. 저장 목차(analysis_runs.result 의 chapters[])에 이 키가 모두 있어야 한다.
