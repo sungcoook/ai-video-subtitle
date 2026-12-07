@@ -6,8 +6,8 @@
  *   확인 창(dialog.segment-dialog.find-replace-dialog)과 그 안의 .find-list·.find-item 등을 node()로 만든다.
  * 로드 순서: index.html에서 11번째(segment-editor.css 다음). 확인 창은 segment-editor.css(10번째)의 .segment-dialog 폭·여백을 그대로 쓰고
  *   여기서 높이만 내용에 맞춘다. 주의: 뒤의 workspace-shell.css(18번째) #subtitle-body .segment.active-caption은
- *   아래 .find-match·.find-current와 구체성이 같고 background·box-shadow를 함께 정하므로, 재생 중인 행이 찾은 행이기도 하면
- *   뒤 파일이 이겨 3px 주황·파란 선 대신 1px 파란 선으로 보인다.
+ *   아래 .find-match·.find-current와 구체성이 같고 background·box-shadow를 함께 정한다. 그래서 재생 중인 행이 찾은 행이기도 한
+ *   경우를 위해 .active-caption을 함께 붙인 규칙(구체성이 더 높다)을 아래에 따로 두어 3px 찾기 선이 이기게 한다.
  * z-index: 막대 3은 자막 행(0) 위, 다운로드 메뉴(5)·알림 #toast(30)·도움말 말풍선(40) 아래다.
  */
 
@@ -39,6 +39,9 @@
    선은 안쪽 box-shadow 3px이라 테두리와 달리 행 크기·글자 위치가 바뀌지 않는다. */
 #subtitle-body .segment.find-match { box-shadow: inset 3px 0 var(--color-warning-mark-border); }
 #subtitle-body .segment.find-current { background: var(--color-selected); box-shadow: inset 3px 0 var(--color-selected-edge); }
+/* 재생 중인 행(.active-caption, workspace-shell.css가 뒤에 로드)이 찾은 행이기도 하면 찾기 선을 보인다. 면색은 재생 중 면 그대로다. */
+#subtitle-body .segment.active-caption.find-match { box-shadow: inset 3px 0 var(--color-warning-mark-border); }
+#subtitle-body .segment.active-caption.find-current { box-shadow: inset 3px 0 var(--color-selected-edge); }
 
 /* '모두 바꾸기' 확인 창: 찾은 곳 체크 목록(목록만 스크롤). 목록 높이는 화면의 52%와 480px 중 작은 값까지다. */
 /* 모달 dialog 는 위아래 inset 이 0 이라 height:auto 면 화면 높이로 늘어난다. 내용 높이에 맞춘다. */

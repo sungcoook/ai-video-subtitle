@@ -427,6 +427,8 @@ function expand(records, styles) {
 /** 두 저장 파일을 비교해 차이(화면·요소·속성·값)를 출력하고 차이 수를 돌려준다. */
 function diff(leftName, rightName) {
   const [left, right] = [leftName, rightName].map(name => JSON.parse(fs.readFileSync(path.join(outDir, name + '.json'), 'utf8')));
+  const props = [...new Set([...left.props, ...right.props])];
+  const [leftAt, rightAt] = [left, right].map(data => new Map(data.props.map((prop, index) => [prop, index])));
   let count = 0;
   const report = line => {
     if (++count <= 300) {
@@ -437,17 +439,17 @@ function diff(leftName, rightName) {
     for (const part of [0, 1]) {
       const [before, after] = [left, right].map(data => expand(data.dumps[state]?.[part] ?? [], data.styles));
       // 한쪽에만 있는 요소는 '없음'으로, 둘 다 있으면 사각형(index -1)과 속성마다 값을 비교한다. 출력은 앞 300건만.
-      // 속성 목록은 왼쪽 파일 기준이다(같은 Chrome 으로 뜬 파일끼리 비교하는 것을 전제로 한다).
+      // 속성은 이름으로 맞춘다(Chrome 판이 달라 한쪽에만 있는 속성도 차이로 보고한다).
       for (const key of new Set([...before.keys(), ...after.keys()])) {
         const [a, b] = [before.get(key), after.get(key)];
         if (!a || !b) {
           report(`${state}\n  ${key}\n    ${a ? rightName : leftName} 에 없음`);
           continue;
         }
-        for (let index = -1; index < left.props.length; index++) {
-          const [from, to] = index < 0 ? [a.rect, b.rect] : [a.values[index], b.values[index]];
+        for (const prop of ['rect', ...props]) {
+          const [from, to] = prop === 'rect' ? [a.rect, b.rect] : [a.values[leftAt.get(prop)], b.values[rightAt.get(prop)]];
           if (from !== to) {
-            report(`${state}\n  ${key}\n    ${index < 0 ? 'rect' : left.props[index]}: ${from} -> ${to}`);
+            report(`${state}\n  ${key}\n    ${prop}: ${from} -> ${to}`);
           }
         }
       }

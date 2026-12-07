@@ -82,6 +82,9 @@ async function uploadFiles(items) {
     } catch (error) {
       // 서버를 다시 켜면 토큰이 바뀐다. api()처럼 새 토큰을 받아 한 번만 다시 보낸다(새로고침하면 초안이 사라진다).
       if (error.status !== 403 || !await refreshToken()) throw error;
+      // 다시 보낼 때는 진행 막대와 문구를 처음 상태로 되돌린다(첫 전송의 100%·'검증 중' 문구가 남지 않게).
+      progress.value = 0;
+      status.querySelector('span').textContent = '서버로 파일 전송 중';
       result = await send();
     }
     // 형식·크기·이름 검사에서 빠진 파일 목록. 하나도 없으면 접어 둔 목록(details)을 숨긴다.

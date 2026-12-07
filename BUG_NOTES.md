@@ -17,12 +17,8 @@
 
 | 등급 | 위치 | 내용 |
 |---|---|---|
-| 하 | `bangul-subtitle-windows/frontend/transcript.js:405` `showCompare` | `${intervalLabel(...)}로 재구성한…`은 라벨이 '자동'이면 '자동로'가 된다(맞는 조사는 '자동으로'). `tests/whitebox-frontend.spec.cjs`가 이 문구를 기대값으로 고정해 두었다. |
 | 하 | `frontend/analysis.css:19` | `.result-top .review-heading-actions button`의 구체성(0,2,1)이 `workspace-shell.css:211` `.view-controls button`(0,1,1, 36px)보다 높다. 그래서 보기 칩이 30px로 그려진다. DESIGN.md는 36px 칩이라고 적는다(headless Chromium 1400px 측정). |
-| 하 | `frontend/workspace-shell.css:76`, `frontend/find-replace.css:40` | `.active-caption`과 `.find-match`·`.find-current`의 구체성이 같아서 뒤에 로드되는 shell이 이긴다. 재생 중인 행이 찾은 행이기도 하면, 3px 강조선 대신 1px 파란 선으로 보인다. |
 | 확인 | `frontend/generation-controls.js:460` `start` | `model`에 `state.model`을 그대로 넣는다. 서버가 모르는 모델이면 값이 null인데, 자막 파일만 있는 작업은 시작 버튼이 켜져 `model:null`로 422가 날 수 있다(확신 낮음). |
-| 하 | `frontend/korean-review.js:348` `run`, `frontend/dictionary-learning.js:100·158` | URL 경로에 영상 ID를 `encodeURIComponent` 없이 넣는다. 다른 파일은 인코딩한다. 영상 ID는 서버가 만들어서 당장은 문제가 없다. |
-| 하 | `frontend/upload.js:84` `uploadFiles` | 403 뒤 토큰을 재발급해 다시 보낼 때 진행 막대와 문구를 처음으로 되돌리지 않는다(표시만의 문제). |
 | 하 | `frontend/analysis.js:373` `paint` | `km101_ready`가 거짓인 분기는 실행되지 않는다. 서버(`analysis_status.py`)가 `km101_ready`를 `available`과 같게 내기 때문이다. |
 | 하 | CSS 죽은 규칙과 토큰 | 다음 규칙은 화면에 영향이 없다. `workspace-shell.css:133` `.setup .wave-hint`, `batch-download.css:36` `.batch-confirm-file small`, `subtitle-workspace.css:133` `.workspace{flex-direction}`, `style.css:123` `#b45309`. `tokens.css:95,161`의 `--color-workflow-done`·`--shadow-toast`는 어디서도 쓰지 않는다. |
 
@@ -32,20 +28,7 @@
 |---|---|---|
 | 하 | `prepare_ffmpeg.py:134` `prepare` | 서버가 ffmpeg.exe로 렌더링하는 중에 다시 받으면 `partial.replace(target)`가 실행 중인 파일을 덮지 못해 실패할 수 있다. ready가 False일 때만 받으므로 드물다. |
 
-## 4. 테스트·수동 도구
-
-| 등급 | 위치 | 내용 |
-|---|---|---|
-| 하 | `bangul-subtitle-windows/tests/integration_real.cjs:41` | 작업 폴더 검사 `startsWith`가 대소문자를 구분한다. Windows에서 경로 대소문자만 달리 주면 검사를 통과할 수 있다. |
-| 하 | `tests/integration_real.cjs:127` `startServer` | `fs.openSync(..., 'a')`로 연 로그 핸들을 닫지 않는다. 서버를 다시 띄울 때마다 핸들이 남는다. |
-| 하 | `tests/css-snapshot.cjs:428` `diff` | 왼쪽 파일의 속성 목록만 돈다. 오른쪽에만 있는 속성 차이는 보고하지 않는다. |
-| 하 | `tests/whitebox-frontend.spec.cjs:2419` | 테스트 이름에 'brand easter egg'가 남아 있지만, 그 검사는 `brand-easter-egg.js` 삭제(2026-11-01)와 함께 본문에서 없어졌다. `:4517`의 `source = 'ok'`는 쓰이지 않는다. |
-| 하 | `tests/run_summary_quality.py:188` `run` | noisy 사례를 '예상된 거부'로 보는 조건이 오류 코드 `SUMMARY_SENTENCE_INVALID`·`SUMMARY_META_INVALID`를 본다. 두 코드는 backend에 없어서 이 분기는 참이 될 수 없다. 그래서 noisy가 실패하면 종료 코드가 1이 된다. |
-| 하 | `tests/run_summary_quality.py:61` `ACTIVE_STATES` | `question_runs`가 빠져 있어, 문제 생성이 도는 중에는 평가 시작을 막지 못한다. |
-| 하 | `tests/run_pipeline_timing.py:225` `main` | `--job`으로 준 ID가 DB에 없으면 `dict(None)`에서 TypeError가 나고 안내 문구가 없다. `*_SLOT` 상수는 프롬프트 원문과 한 글자라도 다르면 `str.replace`가 조용히 아무것도 바꾸지 않는다(지금은 일치한다). |
-| 하 | `tests/test_launcher_ports.py:41·56`, `tests/test_analysis_default.py:76·91`, `tests/test_waveforms.py` backfill 테스트 | 한 줄 안에 `patch(...),` 사이 긴 공백이 끼어 있다. 백슬래시로 이은 줄이 합쳐진 흔적이며, 동작에는 영향이 없다. |
-
-## 5. finetuning (GPU 서버 실험 스크립트)
+## 4. finetuning (GPU 서버 실험 스크립트)
 
 | 등급 | 위치 | 내용 |
 |---|---|---|
@@ -57,22 +40,10 @@
 | 하 | `finetuning/scripts/sync.sh:25` | pull은 이 PC에 DONE이 있는 실험을 빼고 받는다. 그래서 서버에서 `reeval.sh`로 다시 잰 `gen_metrics.json`이 갱신되지 않는다. |
 | 하 | `finetuning/compare/scripts/run.py:229` `twostage` | 보기 섞기 시드에 구간 id가 없다. `compare/README` §6.5에 이미 기록된 내용이다. |
 
-## 6. 문서와 코드가 다른 점 (이번 작업에서 고치지 않은 것)
+## 5. 문서와 코드가 다른 점 (이번 작업에서 고치지 않은 것)
 
 이번 작업에서 이미 고친 불일치는 이 목록에서 뺐다. 그 내역은 README 변경 이력과 Git 기록에 있다.
 
-- `docs/ENGINEERING.md` 7.3 첫 항목은 "기본 Qwen 프롬프트"라고 적는다. 9절과 코드는 LoRA 어댑터가 있으면 문제 요청에 켜며, 이것도 공용 텍스트 모델일 때만이다.
-- `docs/ENGINEERING.md` 7.1:
-  - 대체 제목이 20자를 넘으면 `...`가 붙는다는 설명이 없다.
-  - '매칭률(로그)'은 실제로 기록되지 않는다(1절 `analysis_anchor.py` 항목).
-- `docs/ENGINEERING.md` 4.4 다운로드 형식에 `format=table`이 없다.
 - `DESIGN.md`는 보기 칩을 36px로 적는다. 실제로는 30px이다(2절 `analysis.css` 항목, 코드와 문서 중 어느 쪽을 맞출지 결정이 필요하다).
-- `docs/UI_THEME_TOKENS_20261029.json`이 `tokens.css`보다 오래됐다. step-glow/halo·switch-*·stop-mark·shutdown-alert 토큰이 없고, 지금은 없는 `select-chevron-sidebar`가 남아 있다.
-- `frontend/generation-controls.js` 주석은 `#generation-control`을 "작업 초기화" 버튼이라 부르는데, 화면 문구는 '작업 중단'이다.
-- `tests/web_design.spec.cjs`, `tests/theme-polish.spec.cjs`의 검사 이름 문자열에 옛 표현('blue canvas', 'TDS')이 남아 있다.
-- `finetuning/README.md`:
-  - §6 중복 대체 사유에 `negative_question`이 빠져 있다.
-  - §3.4는 "앱처럼 다시 만들기"라고 하지만, 평가의 재생성 사유는 형식 오류·중복뿐이다.
 - `finetuning/data/app_prompt.json`의 pipeline은 v5이고, 현재 앱은 v6(부정형 금지, kind는 'correct'만)이다.
 - `finetuning/compare/README.md`에 blindgate 기법을 설명하는 §8이 없다.
-- `python -m unittest tests.파일명` 형식은 `support` 등을 bare import 하는 테스트에서 ImportError가 난다. 모듈 하나만 돌릴 때는 `python -B -m unittest discover -s tests -p "test_x.py"`를 쓴다.

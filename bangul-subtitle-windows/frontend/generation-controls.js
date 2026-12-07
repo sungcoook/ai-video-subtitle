@@ -1,7 +1,7 @@
 // generation-controls.js - 자막 생성 설정(모델·분할 방식)과 시작·일시중지·재시작·초기화 버튼, 화면 버튼 상태 갱신.
 //
 // 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #output-stage(생성 범위 슬라이더),
-//   #start·#start-label·#start-reason, #generation-control(일시중지/작업 초기화).
+//   #start·#start-label·#start-reason, #generation-control(일시중지/작업 중단. 중단은 서버의 작업 초기화를 부른다).
 //   updateControls는 화면 전체 버튼(업로드·이전/다음·편집·다운로드 등)의 사용 가능 여부를 한곳에서 정한다.
 // 부르는 API(모두 backend/app/upload_routes.py): POST /api/batches/{id}/start, /restart, /stop, /output-stage,
 //   GET /api/batches/{id}/reset-plan, POST /api/batches/{id}/reset
@@ -437,7 +437,7 @@ function updateGenerationControls(workerError) {
   if (status === 'stop_requested' || status === 'resetting' || status === 'reset_failed') $('start').disabled = true;
   if (status === 'stop_requested') $('start-reason').textContent = state.batch.stop_notice || '현재 처리 단계를 정리한 뒤 일시중지합니다.';
   if (status === 'stopped') $('start-reason').textContent = workerError || state.batch.restart_notice || '확정된 체크포인트부터 재개합니다.';
-  if (status === 'reset_failed') $('start-reason').textContent = '초기화가 완료되지 않았습니다. 디스크·권한을 확인한 뒤 작업 초기화를 재시도해주세요.';
+  if (status === 'reset_failed') $('start-reason').textContent = '작업 중단이 완료되지 않았습니다. 디스크·권한을 확인한 뒤 작업 중단을 다시 눌러주세요.';
   // 강조는 위에서 정한 사용 가능 여부를 따르고, 작업 초기화는 보조 버튼으로 둔다.
   $('generation-control').classList.toggle('primary', status === 'running' && !$('generation-control').disabled);
 }

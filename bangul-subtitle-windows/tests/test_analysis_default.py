@@ -69,7 +69,7 @@ class AnalysisDefaultTests(unittest.TestCase):
 
     def test_check_reports_configuration_errors_as_exit_code_2(self):
         """--check 도중 예외는 '받아야 함'(1)이 아니라 '설정 오류'(2)다. bat 는 2 면 받지 않고 멈춘다."""
-        with patch('backend.app.analysis_model.LlamaTextModel', side_effect=ValueError('bad env')),                 patch('sys.stderr'):
+        with patch('backend.app.analysis_model.LlamaTextModel', side_effect=ValueError('bad env')), patch('sys.stderr'):
             self.assertEqual(prepare_analysis.check(DEFAULT_SPEC.spec_id), 2)
 
     def test_corrupted_harrier_file_is_downloaded_again(self):
@@ -84,7 +84,7 @@ class AnalysisDefaultTests(unittest.TestCase):
             root = Path(folder)
             (root / 'models/harrier').mkdir(parents=True)
             (root / 'models/harrier/model.bin').write_bytes(b'broken')
-            with patch.object(prepare_analysis, 'ROOT', root),                     patch.object(prepare_analysis, 'HARRIER_HASHES', {'model.bin': hashlib.sha256(b'good').hexdigest()}),                     patch.dict(sys.modules, huggingface_hub=SimpleNamespace(hf_hub_download=download)):
+            with patch.object(prepare_analysis, 'ROOT', root), patch.object(prepare_analysis, 'HARRIER_HASHES', {'model.bin': hashlib.sha256(b'good').hexdigest()}), patch.dict(sys.modules, huggingface_hub=SimpleNamespace(hf_hub_download=download)):
                 prepare_analysis.prepare_embedding()
             self.assertEqual((root / 'models/harrier/model.bin').read_bytes(), b'good')
 

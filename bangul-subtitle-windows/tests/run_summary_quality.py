@@ -24,10 +24,8 @@ run_summary_quality.py - 공개 합성 강의로 로컬 CPU 전체 요약을 평
 처리 순서:
   1. 운영 DB(workspace/data/workspace.sqlite3)를 읽기 전용으로 열어 추론이 돌고 있으면 시작하지 않는다.
   2. 사례마다 600초 마감으로 generate → 결과·지표 증가분·모델 출력 기록 → 보고서 파일을 다시 쓴다.
-  3. noisy 사례가 문장·메타 검증으로 거부되면 '예상된 거부(rejected)'로 남기되 품질 합격으로 세지 않는다.
-     (지금 코드 기준: summary_generation 에는 그 거부 코드(SUMMARY_SENTENCE_INVALID·SUMMARY_META_INVALID)가 없다.
-      내용 검사로 거부하지 않으므로 noisy 도 completed 이거나 다른 이유의 failed 가 된다.)
-종료 코드: 모든 사례가 completed 이거나 예상된 거부면 0, 아니면 1.
+  3. 실패한 사례는 오류 코드·문구와 함께 failed 로 남긴다(summary_generation 은 내용 검사로 거부하지 않는다).
+종료 코드: 모든 사례가 completed 면 0, 아니면 1.
 
 명령줄:
   --case NAME    all 또는 위 사례 이름(기본 few)
@@ -57,8 +55,8 @@ from test_analysis_topics import source
 CASE_SECONDS = 600  # 사례 하나의 마감 시간
 DELTA_METRICS = ('calls', 'load_seconds', 'generation_seconds', 'prompt_tokens', 'completion_tokens')  # 증가분으로 기록
 # 운영 추론이 돌고 있는지 확인할 (테이블, 실행 중 상태). 값은 SQL IN (...) 에 그대로 들어가는 따옴표 문자열이다.
-# question_runs(문제 생성)는 목록에 없어 문제 생성 중에는 막지 못한다.
-ACTIVE_STATES = (('jobs', "'processing'"), ('analysis_runs', "'running'"), ('summary_runs', "'running'"))
+ACTIVE_STATES = (('jobs', "'processing'"), ('analysis_runs', "'running'"), ('summary_runs', "'running'"),
+                 ('question_runs', "'running'"))
 
 
 # ---------------------------------------------------------------------------
@@ -182,12 +180,7 @@ def run():
                 row.update(status='completed', result=generate(snapshot, model, check, chapters=chapters))
             except Exception as exc:
                 code = getattr(exc, 'code', type(exc).__name__)
-                # 조각난 입력의 실패는 보이게 남기되, 거부를 요약 품질 합격으로 세지 않는다.
-                # 메타 문구 누출은 4B 제한 재시도 뒤에 잡혀 강의 내용으로 게시되지 않는다.
-                # (지금 summary_generation 은 두 코드를 내지 않아 rejected 는 실제로 나오지 않는다. 머리 설명 3번 참고.)
-                rejected = name == 'noisy' and code in ('SUMMARY_SENTENCE_INVALID', 'SUMMARY_META_INVALID')
-                row.update(status='rejected' if rejected else 'failed', error=str(exc), code=code,
-                           summary_quality_pass=False, expected_rejection=rejected)
+                row.update(status='failed', error=str(exc), code=code, summary_quality_pass=False)
             row.update(seconds=time.monotonic() - started, metrics={
                 key: value - before.get(key, 0) if key in DELTA_METRICS else value
                 for key, value in model.metrics.items()
@@ -199,7 +192,7 @@ def run():
             print(name + ': ' + row['status'] + ' ' + str(round(row['seconds'], 3)) + 's', flush=True)
     finally:
         model.close()
-    passed = all(row['status'] == 'completed' or row.get('expected_rejection') for row in report['runs'])
+    passed = all(row['status'] == 'completed' for row in report['runs'])
     return 0 if passed else 1
 
 

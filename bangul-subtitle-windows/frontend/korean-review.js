@@ -345,7 +345,7 @@ window.KoreanReview = (() => {
 
         // ── 2. 요청 ──
         controller = new AbortController();
-        const response = await fetch(appURL(`/api/videos/${state.selected}/review`), {
+        const response = await fetch(appURL(`/api/videos/${encodeURIComponent(state.selected)}/review`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Workspace-Token': state.config.token },
           body: JSON.stringify({ revision: state.result.job.revision, segments }),

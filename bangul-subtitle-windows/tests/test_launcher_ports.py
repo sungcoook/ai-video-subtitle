@@ -35,7 +35,7 @@ class LauncherPortTests(unittest.TestCase):
             probe.bind((run_windows.HOST, 0))
             free = probe.getsockname()[1]
         busy = listener.getsockname()[1]
-        with patch.object(run_windows, 'PORTS', [free, busy]),                 patch.object(run_windows, 'app_config', return_value=None) as config:
+        with patch.object(run_windows, 'PORTS', [free, busy]), patch.object(run_windows, 'app_config', return_value=None) as config:
             self.assertIsNone(run_windows.find_running_app())
             self.assertEqual(run_windows.find_port(), free)
         self.assertEqual([call.args[0] for call in config.call_args_list], [busy])
@@ -43,7 +43,7 @@ class LauncherPortTests(unittest.TestCase):
     def test_posix_stop_kills_the_server_group_even_after_a_crash(self):
         """OOM 등으로 이미 끝난 서버여도 남은 자식(llama-server)을 그룹째 끝낸다."""
         server = SimpleNamespace(pid=4321, poll=lambda: -9)
-        with patch.object(run_windows.os, 'name', 'posix'),                 patch.object(signal, 'SIGKILL', 9, create=True),                 patch.object(os, 'killpg', create=True) as killpg:
+        with patch.object(run_windows.os, 'name', 'posix'), patch.object(signal, 'SIGKILL', 9, create=True), patch.object(os, 'killpg', create=True) as killpg:
             run_windows.stop_server(server)
             killpg.side_effect = ProcessLookupError   # 그룹에 남은 프로세스가 없어도 오류가 아니다
             run_windows.stop_server(server)

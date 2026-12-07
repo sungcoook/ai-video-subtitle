@@ -401,8 +401,12 @@ function showCompare() {
   // 비교 기준 문구(#diff-basis): 자막 파일 작업 → 업로드한 자막, 그 밖에는 아래 plainOriginal로 고른다.
   // 자동 분할이고 재구성(reflow)도 안 했으면 원본이 곧 인식 결과다. 아니면 분할 방식으로 재구성한 원본과 비교한다.
   const plainOriginal = job.interval_seconds == null && job.segmentation_mode !== 'adaptive' && !job.segmentation_timing?.includes('reflow');
+  // 조사: 라벨 끝 글자에 받침이 있으면(ㄹ 제외) '으로', 없으면 '로'('자동으로', '5초 목표로', '가독성 최적화로').
+  const basis = intervalLabel(job.interval_seconds, job.segmentation_mode);
+  const final = (basis.charCodeAt(basis.length - 1) - 0xAC00) % 28;
+  const particle = basis.at(-1) >= '가' && basis.at(-1) <= '힣' && final !== 0 && final !== 8 ? '으로' : '로';
   if (job.subtitle_source) $('diff-basis').textContent = '업로드한 자막 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시';
-  else $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${intervalLabel(job.interval_seconds,job.segmentation_mode)}로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
+  else $('diff-basis').textContent = plainOriginal ? 'AI 생성 원본과 마지막 저장본 · 변경 없는 구간도 모두 표시' : `${basis}${particle} 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존`;
   for (const segment of state.result.segments) {
     const changed = segment.original_text !== segment.saved_text;
     const row = node('div', `diff-row${changed?' changed':''}`);

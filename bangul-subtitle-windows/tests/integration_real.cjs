@@ -37,8 +37,9 @@ if (!source || !workArg) {
   process.exit(2);
 }
 const work = path.resolve(workArg);
-// 저장소 루트(app 의 부모) 아래면 거절한다. 경로 대소문자를 구분해 비교하므로 Windows 에서 대소문자만 다르게 주면 통과한다.
-if (work === app || work.startsWith(path.resolve(app, '..') + path.sep)) {
+// 저장소 루트(app 의 부모) 아래면 거절한다. Windows 경로는 대소문자를 가리지 않으므로 소문자로 맞춰 비교한다.
+const lower = value => value.toLowerCase();
+if (lower(work) === lower(app) || lower(work).startsWith(lower(path.resolve(app, '..') + path.sep))) {
   console.error('작업 폴더는 저장소 밖이어야 합니다(영상·결과가 Git에 들어가지 않게).');
   process.exit(2);
 }
@@ -130,6 +131,7 @@ async function startServer() {
     HF_HUB_DISABLE_TELEMETRY: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8'
   };
   const proc = cp.spawn(python, ['-B', 'run_windows.py', '--serve', String(port)], { cwd: app, env, windowsHide: true, stdio: ['ignore', log, log] });
+  fs.closeSync(log); // 자식이 핸들을 물려받았으므로 이 프로세스 쪽은 바로 닫는다(재시작마다 쌓이지 않게)
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 1200 && proc.exitCode === null; i++) {
     try {

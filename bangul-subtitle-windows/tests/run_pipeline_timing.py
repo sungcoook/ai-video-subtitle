@@ -220,10 +220,12 @@ def main():
     settings = Settings(root=temp)
     store = Store(settings.data / 'workspace.sqlite3')
     # 작업 정보(길이·revision·자막 수)를 보고서용으로 읽고, 그 작업의 목차·요약 기록을 사본에서 지워 처음부터 만들게 한다.
-    # 작업 ID 가 없으면 fetchone() 이 None 이라 dict(None) 에서 TypeError 로 멈춘다.
     with store.connection() as db:
-        job = dict(db.execute('SELECT id, duration, revision, (SELECT count(*) FROM segments s WHERE s.job_id=j.id) AS cues '
-                              'FROM jobs j WHERE id=?', (args.job,)).fetchone())
+        row = db.execute('SELECT id, duration, revision, (SELECT count(*) FROM segments s WHERE s.job_id=j.id) AS cues '
+                         'FROM jobs j WHERE id=?', (args.job,)).fetchone()
+        if row is None:
+            raise SystemExit(f'작업 ID 를 DB 에서 찾지 못했습니다: {args.job}')
+        job = dict(row)
         for table in ('analysis_runs', 'analysis_requests', 'summary_runs'):
             db.execute(f'DELETE FROM {table} WHERE job_id=?', (args.job,))
         # 사본에서만: 휴지통에 있는 묶음도 돌릴 수 있게 삭제 표시를 지운다

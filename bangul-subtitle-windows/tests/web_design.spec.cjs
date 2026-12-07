@@ -187,8 +187,7 @@ test('blue workspace visual and interaction contracts', async () => {
       });
       check(width + ': visible enabled text meets contrast target', contrast.length === 0);
       if (label !== 'before') {
-        // 폭별 최소 자막 수(영상을 접은 배치). 라이트 사이드바 카드는 흰색이어야 한다
-        // (검사 이름의 'blue canvas' 는 옛 이름이고, 지금 바탕은 tokens.css --color-canvas 다).
+        // 폭별 최소 자막 수(영상을 접은 배치). 라이트 사이드바 카드는 바탕(tokens.css --color-canvas) 위에서 흰색이어야 한다.
         const minimum = {
           1440: 14,
           1366: 11,
@@ -196,7 +195,7 @@ test('blue workspace visual and interaction contracts', async () => {
           390: 8
         }[width];
         if (minimum) check(width + ': baseline cue density', metric.fullCues >= minimum);
-        check(width + ': white sidebar card on the blue canvas', metric.sideBackground === 'rgb(255, 255, 255)');
+        check(width + ': white sidebar card on the canvas', metric.sideBackground === 'rgb(255, 255, 255)');
       }
       await screenshot('completed-' + width);
       await page.locator('#download-toggle').click();

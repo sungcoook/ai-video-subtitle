@@ -227,7 +227,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 묶음 | `GET /api/batches`, `/{id}`, `/{id}/events`(SSE)<br>`POST .../start`, `/stop`, `/restart`, `/output-stage`(일시중지 중 생성 범위 변경), `.../reset-plan`, `/reset` |
 | 일괄 다운로드 | `/api/batches/{id}/download-plan`, `/downloads`, `/api/batch-downloads/{id}`(`/cancel`, `/file`) |
 | 영상 | `/api/videos/{id}/` 아래: `source`(GET·HEAD, 원본 재생), `retry`, `waveform`, `subtitles`(GET·PUT), `clip-retry`, `reflow`, `review`, `download`, `preview`, `render`, `dictionary-candidates`, `dictionary-register` |
-| 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download`), `/api/videos/{id}/summary`(GET·POST, `/cancel`), `PUT /api/videos/{id}/overview`(수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그 저장) |
+| 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download?format=txt·json·km101·vtt·csv·zip·table`, `table`은 화면 결과 표용 JSON `{columns, rows}`), `/api/videos/{id}/summary`(GET·POST, `/cancel`), `PUT /api/videos/{id}/overview`(수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그 저장) |
 | 기타 | `/api/clip-retries/{id}`, `/api/renders/{id}`, `/api/history` |
 
 - `/api/config`의 `capabilities`는 화면이 서버 기능을 확인하는 표시다(`live_preview: 1`이면 SSE 에 미리보기 글 `heard*`를 싣는다). `code_version`(이 서버가 실행 중인 코드 지문), `restart_required`(디스크 코드가 바뀌어 다시 시작해야 함), `busy`(처리·생성·다운로드가 진행·대기 중, 3.1)를 함께 낸다.
@@ -567,7 +567,7 @@ reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이
      - 검증: 사용자 DB(읽기 전용)의 구간·전체 요약 116개에 적용하니 95개가 바뀌었고, 남은 존댓말은 요약 안에 인용된 수칙의 명령형('~하세요')뿐이었다. 어색한 활용형(자모 남음, '있는다' 등)과 남은 지칭어 시작은 0개였다. 실제 4B 로 마케팅 강의 목차를 다시 만들자(PLAN·LABEL·REFINE 1,531초, 이전 구현보다 18분 짧음) 구간 요약 5개 모두 해라체이고 지칭어로 시작하지 않았다. 강사 주어를 더한 뒤 같은 116개의 문장 첫머리 105곳이 떼어졌고, 모두 확인해 내용이 떼어진 곳은 없었다. 강사 주어는 '홍일성 교수는'·'김보혜 강사가/는'·'교수님은'·'강사는'·'강의자는'·'강의는'이 모두 떼어졌다. 남은 사람 주어는 꾸미는 말이 뒤따르는 '이도상 차장이 진행한…'과 이름만 있는 '최석용이'다. 한계: Kiwi 가 품사를 잘못 나누면 어미가 어색할 수 있다. 문장 중간의 연결 어미(~하며, ~하고)는 그대로다.
 7. **REFINE(T3만)·REBALANCE:** 청크 경계 ±60초의 이음매는 병합/경계 이동을 Qwen에 묻는다. **병합 한도(2026-11-01 추가, 사용자 결정):** 합친 길이가 REBALANCE 의 긴 구간 기준(REFINE 시작 시점 평균 × 1.8 과 900초 중 큰 값)을 넘으면 merge 답을 무시하고 경계를 둔다(reference 에는 없는 규칙. 실측에서 4B 모델이 이음매를 전부 합친 것을 막는다, 아래 실측). 평균 × .5 미만 구간은 인접 구간과 합치고, 평균 × 1.8 초과이면서 15분 넘는 구간은 신호가 센 곳에서 나눈다(최대 3회). 경계가 바뀐 구간만 다시 LABEL 한다(reference는 전부 다시 요청).
 8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
-   - snap 뒤 제목을 소유 자막만으로 다시 검사한다(`analysis_topics.settle_title`, 2026-11-03). 제목 근거(숫자·한자)가 경계 이동으로 이웃 구간에 넘어가면 LABEL 때와 같은 대체 규칙으로 소유 자막 첫 문장 20자를 쓰고, 그것도 통과하지 못하면 '구간'을 쓴다. 예전에는 이 경우 저장 검증이 실패해 같은 입력으로 다시 해도 계속 실패했다.
+   - snap 뒤 제목을 소유 자막만으로 다시 검사한다(`analysis_topics.settle_title`, 2026-11-03). 제목 근거(숫자·한자)가 경계 이동으로 이웃 구간에 넘어가면 LABEL 때와 같은 대체 규칙으로 소유 자막 첫 문장 20자(넘으면 앞 20자 뒤에 `...`, `analysis_anchor.fallback_title`)를 쓰고, 그것도 통과하지 못하면 '구간'을 쓴다. 예전에는 이 경우 저장 검증이 실패해 같은 입력으로 다시 해도 계속 실패했다.
 
 LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 잰다. 입력은 자르지 않는다(2026-11-02, 사용자 확정: 시간이 늘어도 품질 유지): PLAN 은 청크를 더 나누고, LABEL 은 구간 원문이 넘치면 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받은 뒤 `LABEL_MERGE_PROMPT` 로 구간 하나의 제목·소제목·요약으로 합친다. 그래도 넘칠 때(360초(`min_chunk_gap_sec` × 2) 미만이거나 남은 자리가 기존 경계와 180초 안쪽뿐이라 더 못 나누는 청크 등)만 마지막 안전장치로 뒤를 3/4씩 잘라 보내고 진단 `truncated_calls` 에 센다(정상이면 0). anchor 매칭률은 진단 `anchor_plan`의 `anchors_found / anchors_searched`다(청크 첫 anchor 제외, 못 찾은 anchor 는 균등 분할로 메운다). 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
 
@@ -626,7 +626,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - **실영상 실측(2026-11-01, 7.1 의 두 영상 목차를 입력):** 20분 영상 — 요청 1회 50.6초(모델 로드 4.6초 별도), prompt 945·completion 298 토큰, peak RSS 4.66GB, 요약 443자 4문장 + 태그 10개('자살 예방', '인식 개선', '정신 건강', '사고 대응', …). 33분 영상 — 1회 53.7초, prompt 550·completion 324 토큰, 요약 379자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '대각행렬', …). 두 요약 모두 목차 순서대로 내용을 서술했고 "정보 부족" 응답은 없었다. 병합 한도 적용 뒤(v8) 33분 영상 4구간 입력으로 다시 돌리자 1회 98.7초(다른 실행과 CPU 를 나눠 써 느렸다), 요약 497자 6문장 + 태그 10개('행렬', '행렬식', '전치행렬', '트레이스', '여인수', …)였다. 사람 품질 평가는 하지 않았다. 첫 실행에서 요약이 0.2초 만에 실패한 것은 측정 스크립트가 `generate` 를 세 인자 함수로 바꿔 끼워 `generate_summary` 의 키워드 인자를 받지 못한 것이며 제품 코드 문제가 아니다(수정 뒤 재실행).
 - **4B 공용 채택 근거:** 제목과 요약 사이의 재로딩을 줄이고, 0.8B 제목 품질의 한계를 줄이기 위한 사용자 결정이다. 모델 크기만으로 요약 대표성이 개선된다고 입증하지는 못했다([실험](history/QWEN4B_SUMMARY_EXPERIMENT_20261025.md), [통합](history/QWEN4B_SUMMARY_INTEGRATION_20261025.md)).
 
-### 7.3 목차별 객관식 문제 (구현 2026-11-13, 내용 검증 2026-11-16, 기본 Qwen 프롬프트, 사람 채점 전)
+### 7.3 목차별 객관식 문제 (구현 2026-11-13, 내용 검증 2026-11-16, 사람 채점 전. 문제 어댑터가 있으면 문제 요청에만 켠다: 9절 '문제 생성 LoRA')
 - **사용자 확정(2026-11-13):** 생성 범위 4번째 칸 `문제 생성`에서만 만든다(2026-11-16 사용자 지시로 새 작업의 기본 범위). 목차마다 난이도 상·중·하 한 문항씩 3문항이다. 보기 수는 2026-11-16 사용자 지시로 AIHub 처럼 2~5개다(처음 확정은 모두 5지선다였다. AIHub 학습 데이터는 하 대부분 2지·중 3~4지·상 대부분 5지라 5지만 남기면 3,119건 중 38건이어서 바꿨다). 문항은 km101 JSON 의 목차(`timeline_text[i].question_answer`) 안에 AIHub「영상 교육자료 기반 문제 생성 데이터」 `question_answer[]` 항목과 같은 필드 이름·순서·값 형식으로 넣는다. 결과 단위는 영상 한 개다. 품질은 사용자가 직접 보고, 부족하면 LoRA 로 간다(9절).
 - **처리(`question_generation.py`, `question_service.py`):** 요약 다음에 같은 Qwen 프로세스로 목차마다 요청 1회. 프롬프트는 목차 제목과 그 목차가 소유한 자막을 `[n] 문장`으로 번호 붙여 넣고, JSON 스키마로 `{high, mid, low}` 각 `{question, choices[2~5], answer, kind, evidence_start, evidence_end}`를 강제한다(파이프라인 `qwen35-4b-chapter-questions-v6`. v3 = 아래 '내용 검증', v4 = 모델 해설 제거, v5 = 보기 2~5개, v6 = 부정형 제외). `kind`는 `correct`만 받는다(아래 '부정형 문제 제외'). 요약 결과는 입력에 쓰지 않으므로 요약이 실패해도 문제는 만든다. 샘플링은 요약과 같다(temperature 0.2).
   - **부정형 문제 제외(2026-11-17, 사용자 지시):** '옳지 않은 것'·'아닌 것'·'포함되지 않는 것'처럼 틀린 보기를 고르는 문제는 만들지 않는다. 계기: GPU 서버 결과에서 스크립트가 '배출수란 정수장에서 수돗물을 생산하는 과정 중 발생하는 폐수'인데 '배출수에 포함되지 않는 것은?'의 정답이 '정수장에서 생산된 수돗물'이라, 사용자가 반대로 읽었다(논리상 수돗물은 배출수가 아니어서 틀린 답은 아니지만, 소형 모델의 부정형은 오해를 부르기 쉽다는 판단). 이 PC CPU 결과(21문항)에도 부정형이 2개 있었고, 그중 하나('전문 분야가 아닌 것' → '경영학')는 자막만으로 판단하기 애매했다. GPU 전용 문제가 아니다.
@@ -1197,7 +1197,7 @@ R8의 CSS 계산값 비교 도구 `tests/css-snapshot.cjs`(수동 실행, Playwr
     - EcoQoS 해제: 효과가 없었다.
     - 같은 설정끼리의 시간 차이가 최대 1.7배로, PC 전력 상태가 방법 효과보다 크다.
 - **문제 생성 LoRA (채택 2026-11-17):** AIHub 데이터로 학습한 문제 요청 전용 LoRA 어댑터 중 `E010-r8-lr2e-4-ep2`를 채택했다. 사용자 지시로 실험은 E011에서 멈췄고, 시드 반복과 채택 어댑터의 앱 실측은 하지 않았다. 실험·지표·선택 근거는 [finetuning/README](../finetuning/README.md)와 [QUESTION_LORA_TRAINING](QUESTION_LORA_TRAINING.md)에 있다.
-  - **앱 연결 (구현 2026-11-16):** `models/text-analysis/question-lora.gguf`가 있으면 `analysis_model.LlamaTextModel`이 llama-server를 `--lora … --lora-init-without-apply`(꺼진 채)로 띄운다. `question_generation`의 문제 생성 요청에만 `lora:[{id:0,scale:1}]`을 넣는다. 제목·요약·문제 다시 풀기 검증은 원래 모델로 한다.
+  - **앱 연결 (구현 2026-11-16):** `models/text-analysis/question-lora.gguf`가 있고 공용 텍스트 모델(`SUBTITLE_TEXT_MODEL`, 기본 경로)로 띄울 때 `analysis_model.LlamaTextModel`이 llama-server를 `--lora … --lora-init-without-apply`(꺼진 채)로 띄운다. `question_generation`의 문제 생성 요청에만 `lora:[{id:0,scale:1}]`을 넣는다. 제목·요약·문제 다시 풀기 검증은 원래 모델로 한다.
   - **끄기:** 환경 변수 `SUBTITLE_QUESTION_LORA=off`면 끈다. 경로를 주면 그 파일을 쓴다.
   - **지문:** 문제 결과 지문에 어댑터 SHA256이 들어가, 어댑터가 바뀌면 문제를 다시 만든다.
   - **주의(관측, 2026-11-16):** b11789는 `--lora-init-without-apply`여도 `lora` 필드가 **없는** 요청에 어댑터를 적용한다. `/lora-adapters`가 scale 1.0으로 보이고, temperature 0 출력이 어댑터 없는 서버와 달랐다. `scale:0`을 명시한 요청은 어댑터 없는 서버와 같았다.

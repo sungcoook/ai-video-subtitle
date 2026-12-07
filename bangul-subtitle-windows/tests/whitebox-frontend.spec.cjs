@@ -1346,7 +1346,7 @@ for (const theme of ['light', 'dark']) {
         };
         updateControls();
       });
-      await expect(page.locator('#start-reason')).toContainText('초기화가 완료되지 않았습니다');
+      await expect(page.locator('#start-reason')).toContainText('작업 중단이 완료되지 않았습니다');
       await expect(page.locator('#generation-control-label')).toHaveText('작업 중단');
       await expect(page.locator('#start')).toBeDisabled();
       await page.evaluate(() => {
@@ -1559,7 +1559,7 @@ for (const theme of ['light', 'dark']) {
         const b = document.querySelector('#diff-basis').textContent;
         document.querySelector('#compare-dialog').close();
         return [a, b];
-      })).toEqual(['가독성 최적화로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존', '자동로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존']);
+      })).toEqual(['가독성 최적화로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존', '자동으로 재구성한 AI 원본 ↔ 마지막 저장본 · AI 인식 원본은 별도 보존']);
       expect(await page.evaluate(() => moveDiff(1))).toBeUndefined();
       // inlineDiff 동일 입력과 부분 수정은 바뀌지 않은 앞뒤를 유지한다.
       // 반환 형식: [원본 조각 목록, 수정본 조각 목록], 조각은 {text, changed}. 빈 원본은 빈 목록이 된다.
@@ -2415,8 +2415,7 @@ for (const theme of ['light', 'dark']) {
   });
   // queue-view.js renderQueue() 와 transcript.js 제목: 영상 80개·아주 긴 이름·긴 폴더 경로에서 화면·목록·제목이 넘치지 않고(1440·1024·390px),
   // 불러올 수 없는 영상을 골라도 이동이 계속되며, 작업이 줄거나 없어질 때 행·빈 목록 표시가 맞는지 본다.
-  // 주의: 이름의 'brand easter egg' 를 검사하던 brand-easter-egg.js 는 2026-11-01 삭제됐다. 지금 본문에는 그 검사가 없다(이름만 남음).
-  test(`many videos with long names, queue selection and brand easter egg (${theme})`, async () => {
+  test(`many videos with long names, queue selection and shrinking queues (${theme})`, async () => {
     const long = '아주 긴 강의 영상 파일 이름은 목록과 제목을 넘치지 않아야 합니다 '.repeat(6);
     // 묶음 조회 응답을 80개 영상으로 늘린다: 앞 두 개는 실제 작업(첫째는 긴 이름·긴 경로), 나머지는 서버에 없는 가짜 작업
     // ('many-<i>', 셋 중 하나는 실패). 실제 SSE 가 이 가짜 목록을 덮지 않게 quietEvents 로 끈다.
@@ -4512,9 +4511,8 @@ for (const theme of ['light', 'dark']) {
   // (404·500·연결 실패)으로 나눠 보이는 분기, pagehide 정리.
   test(`player: caption track failures, media errors, seek fallbacks and follow toggle (${theme})`, async () => {
     // preview: 미리보기 트랙 응답('ok' 실제 서버, 'error' 409, 'bad' VTT 아닌 본문), head: review-b 원본의 HEAD 응답('404'·'500'·'abort').
-    // review-b 원본 GET 은 항상 404 라 영상 오류가 나고, 화면이 HEAD 로 원인을 확인한다. source 는 지금 쓰이지 않는다.
+    // review-b 원본 GET 은 항상 404 라 영상 오류가 나고, 화면이 HEAD 로 원인을 확인한다.
     let preview = 'ok',
-      source = 'ok',
       head = 'ok';
     const setup = async page => {
       await page.route('**/api/videos/*/preview?*', async r => {

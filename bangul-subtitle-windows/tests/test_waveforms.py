@@ -227,7 +227,7 @@ class WaveformTests(unittest.TestCase):
             return real(command, **options)
 
         saved = root / 'audio' / f'waveform-{"b" * 64}.npy'
-        with patch('backend.app.waveforms.BACKFILL_SCAN_SECONDS', .01),                 patch('backend.app.waveforms.subprocess.Popen', side_effect=popen):
+        with patch('backend.app.waveforms.BACKFILL_SCAN_SECONDS', .01), patch('backend.app.waveforms.subprocess.Popen', side_effect=popen):
             service.start_backfill(jobs)
             deadline = time.monotonic() + 30
             while not saved.is_file() and time.monotonic() < deadline:

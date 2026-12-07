@@ -97,7 +97,7 @@ window.DictionaryLearning = (() => {
     shell();
     status('등록할 표현을 확인하고 있습니다.');
     try {
-      const result = await api(`/api/videos/${current.job}/dictionary-candidates`, {
+      const result = await api(`/api/videos/${encodeURIComponent(current.job)}/dictionary-candidates`, {
         method: 'POST',
         body: JSON.stringify({ revision: current.revision, excluded_pairs: current.excluded })
       });
@@ -155,7 +155,7 @@ window.DictionaryLearning = (() => {
     panel.querySelector('.learning-heading button').disabled = true;
     status('선택한 표현을 사전에 추가하고 있습니다.');
     try {
-      const result = await api(`/api/videos/${current.job}/dictionary-register`, {
+      const result = await api(`/api/videos/${encodeURIComponent(current.job)}/dictionary-register`, {
         method: 'POST',
         body: JSON.stringify({
           revision: current.revision,
