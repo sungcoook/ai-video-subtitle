@@ -33,8 +33,12 @@ config.py - 앱 전체 설정(환경 변수)과 음성 인식 모델 위치를 �
   다른 SUBTITLE_* 변수(텍스트 모델·임베딩·장치 등)는 그 값을 쓰는 모듈이 직접 읽는다.
 
 의존: 표준 라이브러리만 사용한다. model_identity() 만 compute_device 를 호출 시점에 import 한다.
-      이 모듈은 main, store, checkpoints, api_models, 루트의 download_models.py 등이 import 한다.
+      이 모듈을 import 하는 곳: main(Settings·모델 표), store·upload_routes·worker(MODEL_REPOS·ACTIVE_MODELS),
+      checkpoints·루트의 download_models.py(REQUIRED_MODEL_FILES·VOCABULARY_FILES), api_models(DEFAULT_MODEL),
+      analysis_embedding·analysis_model(ROOT, 모델 폴더 기준). 루트의 run_windows.py 는 import 하지 않고 환경 변수만 채운다.
 """
+# 표준 라이브러리: json(source.json 의 revision 읽기), os(환경 변수·CPU 수), shutil(PATH 에서 ffmpeg 찾기),
+# sys(OS 판별), dataclasses(Settings 필드 정의), pathlib(경로)
 import json
 import os
 import shutil
@@ -138,7 +142,7 @@ class Settings:
 
     @property
     def data(self):
-        """SQLite DB, 인스턴스 잠금, 체크포인트가 있는 폴더."""
+        """SQLite DB, 인스턴스 잠금, 체크포인트가 있는 폴더(main.lifespan 이 만든다)."""
         return self.root / 'data'
 
     @property
@@ -157,6 +161,8 @@ class Settings:
 
         런처가 쓰는 ROOT/workspace 이면 앱 옆의 ROOT/.state 에 둔다(런처 로그와 같은 곳).
         테스트처럼 다른 root 를 쓰면 그 root 안의 .state 에 둬서 실제 로그를 더럽히지 않는다.
+        호출: main.build_services(clip-retry-errors.jsonl 경로), summary_error_log
+        주의: 폴더를 만들지는 않는다. diagnostics.ErrorLog 가 첫 기록 때 만든다.
         """
         app_workspace = (ROOT / 'workspace').resolve()
         return ROOT / '.state' if self.root.resolve() == app_workspace else self.root / '.state'
@@ -246,7 +252,7 @@ class Settings:
                 revision = lines[0] if lines else None
             elif path.parent.name == 'snapshots':
                 revision = path.name
-        # 작업을 등록하는 시점에 음성 인식이 쓰려는 장치다. 인식 중 GPU 가 실패해 CPU 로 넘어가면 실제와 다를 수 있다.
+        # 묶음을 시작하는 시점에 음성 인식이 쓰려는 장치다. 인식 중 GPU 가 실패해 CPU 로 넘어가면 실제와 다를 수 있다.
         from . import compute_device
         gpu = compute_device.use('whisper')
         return {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
@@ -274,6 +280,7 @@ class Settings:
 
         Windows 는 시스템 글꼴 맑은 고딕을 쓰므로 받지 않는다. Rocky 는 Noto Sans CJK 가 없으면 한글이 네모로 그려진다.
         출력: ROOT/tools/ffmpeg/fonts (Path) 또는 None. Windows 에서는 폴더가 있어도 언제나 None 이다.
+        호출: Worker.render (worker.render_environment 에 넘겨 렌더용 글꼴 환경을 만든다)
         """
         fonts = ROOT / 'tools/ffmpeg/fonts'
         return fonts if sys.platform != 'win32' and fonts.is_dir() else None

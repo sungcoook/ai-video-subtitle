@@ -2,7 +2,8 @@
 code_version.py - 서버 코드(backend/app 의 .py)의 내용 지문. 떠 있는 서버가 디스크의 코드와 같은 버전인지 가린다.
 
 전체 흐름에서의 위치:
-  main.create_app 이 시작할 때 한 번 계산해 /api/config 의 code_version 으로 내고, 요청 때 다시 계산해
+  main.create_app 이 불릴 때(main 모듈을 import 하는 순간의 기본 app 포함) 한 번 계산해 /api/config 의
+  code_version 으로 내고, /api/config 요청 때마다 다시 계산해
   restart_required(디스크 코드가 바뀜)를 낸다. 실행기(run_windows.py)는 이미 떠 있는 서버의 code_version 을
   디스크 값과 비교해, 다르면 처리 중이 아닐 때 그 서버를 끄고 새로 띄운다.
 
@@ -16,6 +17,7 @@ code_version.py - 서버 코드(backend/app 의 .py)의 내용 지문. 떠 있�
 의존: 표준 라이브러리만(실행기 프로세스도 가볍게 import 한다)
       쓰는 곳: main.py(시작 때와 /api/config 요청 때), run_windows.stale_app
 """
+# 표준 라이브러리: hashlib(SHA-256 지문), pathlib(패키지 폴더 아래 .py 찾기·읽기)
 import hashlib
 from pathlib import Path
 
@@ -31,6 +33,8 @@ def code_version():
           차례로 해시에 넣는다. 경로를 넣으므로 파일 이름을 바꾸거나 파일을 더하고 빼도 지문이 바뀐다.
           NUL 은 경로와 내용의 경계가 달라도 같은 바이트열이 되는 일을 막는 구분자다.
     실패: 파일을 읽지 못하면 OSError 가 올라간다(/api/config 와 run_windows.stale_app 이 잡아 "안 바뀜"으로 본다).
+          create_app 의 시작 계산(started_version)은 잡지 않으므로 그때 실패하면 앱 생성 자체가 실패한다.
+    호출: main.create_app(started_version), main 의 GET /api/config(restart_required), run_windows.stale_app
     주의: 부를 때마다 모든 파일을 다시 읽는다(캐시 없음). 주석만 바꿔도 지문은 바뀐다.
     """
     digest = hashlib.sha256()

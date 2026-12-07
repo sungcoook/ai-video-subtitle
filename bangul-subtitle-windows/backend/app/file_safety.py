@@ -30,6 +30,8 @@ file_safety.py - 앱이 소유한 파일·폴더만 안전하게 읽고 쓰기 �
       쓰는 곳: checkpoints, waveforms, store, reset_jobs, upload_storage, media_probe, clip_retry, video_routes,
                worker, download_names, batch_download, term_dictionary, upload_transfer
 """
+# 표준 라이브러리: hashlib(SHA256), os(fsync), re(이름 규칙 정규식), stat(일반 파일 판별 S_ISREG),
+# uuid(임시 파일 이름), pathlib(링크·정션 검사와 경로 다루기)
 import hashlib
 import os
 import re
@@ -37,6 +39,7 @@ import stat
 import uuid
 from pathlib import Path
 
+# 내부 모듈: 화면에 문구·HTTP 상태 코드로 보일 예상된 실패
 from .errors import DomainError
 
 # 1 MiB 의 바이트 수. sha256_file 의 읽기 단위이고, upload_transfer·batch_download·term_dictionary 도 가져다 쓴다.
@@ -126,7 +129,7 @@ def safe_directory(root, identifier):
 
 
 def sha256_file(path):
-    """파일의 SHA256 16진 문자열. 모델 가중치처럼 큰 파일도 1MiB 씩 나눠 읽는다.
+    """파일의 SHA256 16진 문자열. 원본 영상처럼 큰 파일도 1MiB 씩 나눠 읽어 메모리를 적게 쓴다.
 
     호출: checkpoints (원본 영상의 source_sha256, audio.npy 의 audio_sha256)
     입력: path - str 또는 Path.  출력: 소문자 16진 64자.

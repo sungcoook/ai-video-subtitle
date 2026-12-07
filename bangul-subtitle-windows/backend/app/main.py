@@ -33,12 +33,18 @@ main.py - FastAPI 앱을 조립한다: 서비스 생성, 보안 검사, 라우�
   app            uvicorn 이 쓰는 기본 앱(환경 변수로 만든 Settings)
 
 의존: config, store, worker, errors, diagnostics, code_version, instance_lock, upload_guard,
-      upload_routes, video_routes, batch_routes, batch_download_routes, history, analysis_routes,
+      upload_routes, video_routes, batch_routes, batch_download_routes, history,
       korean_review, dictionary_learning, batch_download
-      (+ 지연 import: reset_jobs, upload_storage, clip_retry, waveforms, analysis_service, analysis_model,
-         analysis_model_spec, summary_service, question_service)
+      (+ 지연 import: analysis_routes(create_app 안), reset_jobs, upload_storage(lifespan 안), clip_retry, waveforms,
+         analysis_service, analysis_model, analysis_model_spec, summary_service, question_service(build_services 안))
+      외부: fastapi(앱·응답·정적 파일), starlette(BackgroundTask·MutableHeaders·TrustedHostMiddleware)
       요청 본문 모델(api_models)은 이 파일이 아니라 각 *_routes 모듈이 import 한다.
 """
+# 표준 라이브러리
+#   asyncio(동기 정리 작업을 to_thread 로 돌림), html(<base href> 이스케이프), ipaddress(종료 요청의 loopback 판별),
+#   logging(예상 밖 오류 로그), os(SUBTITLE_TERM_DICTIONARY), re(root_path 모양 검사), secrets(작업 토큰·nonce·
+#   토큰 비교), subprocess(FFmpeg 필터 확인), threading(control 잠금·종료 신호), contextlib(lifespan 컨텍스트),
+#   pathlib(정적 파일 확장자), urllib.parse(URL 인코딩·Origin 해석)
 import asyncio
 import html
 import ipaddress
@@ -52,29 +58,34 @@ from contextlib import asynccontextmanager
 from pathlib import PurePosixPath
 from urllib.parse import quote, urlsplit
 
+# fastapi: HTTP API 프레임워크. 앱 객체·요청(Request)·JSON/HTML 응답·정적 파일 마운트를 만든다.
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+# starlette: fastapi 의 바탕인 ASGI 도구 모음.
+#   BackgroundTask(종료 응답을 보낸 뒤 콜백 실행), MutableHeaders(ASGI 응답 시작 메시지의 헤더 고치기),
+#   TrustedHostMiddleware(Host 헤더 허용 목록 검사)
 from starlette.background import BackgroundTask
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .diagnostics import describe
-from .batch_download import BatchDownloads
-from .batch_download_routes import register_batch_download_routes
-from .batch_routes import register_batch_routes
-from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, ROOT, Settings
-from .dictionary_learning import DictionaryLearning
-from .errors import DomainError
-from .code_version import code_version
-from .history import History, register_history_routes, runtime_busy
-from .instance_lock import instance_lock
-from .korean_review import KoreanReview
-from .store import Store
-from .upload_guard import UploadGuard, route_path
-from .upload_routes import EXTENSIONS, register_upload_routes
-from .video_routes import register_video_routes
-from .worker import Worker
+# 내부 모듈
+from .diagnostics import describe   # 예외 종류·호출 위치만 남기는 로그용 한 줄 요약
+from .batch_download import BatchDownloads   # 일괄 다운로드(ZIP·MP4) 작업 관리 서비스
+from .batch_download_routes import register_batch_download_routes   # 일괄 다운로드 계획·시작·파일 라우트
+from .batch_routes import register_batch_routes   # 묶음 목록·조회·SSE 진행 상황 라우트
+from .config import ACTIVE_MODELS, DEFAULT_MODEL, MODEL_DESCRIPTIONS, MODEL_LABELS, MODEL_REPOS, ROOT, Settings   # 설정·음성 인식 모델 표
+from .dictionary_learning import DictionaryLearning   # 사용자 수정에서 용어 사전 후보 찾기·등록
+from .errors import DomainError   # 화면에 문구·상태 코드로 보일 예상된 실패
+from .code_version import code_version   # backend/app .py 내용 지문(재시작 필요 판정)
+from .history import History, register_history_routes, runtime_busy   # 작업 기록·휴지통 라우트와 진행 중 판정
+from .instance_lock import instance_lock   # 같은 데이터 폴더의 두 번째 프로세스 차단
+from .korean_review import KoreanReview   # 맞춤법·용어 검토(용어 사전 사용)
+from .store import Store   # SQLite 저장소(묶음·영상·자막·렌더)
+from .upload_guard import UploadGuard, route_path   # 업로드 크기·디스크 여유 검사 미들웨어, 접두사 뗀 경로
+from .upload_routes import EXTENSIONS, register_upload_routes   # 업로드·시작·중지·재시작 라우트와 허용 확장자
+from .video_routes import register_video_routes   # 영상별 자막·파형·렌더·검토 라우트
+from .worker import Worker   # 단일 직렬 처리 스레드(STT·목차·요약·문제·렌더)
 
 __all__ = ['app', 'create_app']
 
@@ -429,6 +440,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
     korean_review = KoreanReview(os.getenv('SUBTITLE_TERM_DICTIONARY'))
     dictionary_learning = DictionaryLearning(korean_review)
 
+    # ── 3. lifespan 정의 ── 서버가 시작·종료될 때 FastAPI 가 부른다(create_app 에서는 정의만 한다).
     @asynccontextmanager
     async def lifespan(app):
         """서버 시작부터 종료까지 서비스를 만들고 닫는다.
@@ -478,7 +490,9 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 resetter = ResetJobs(store, settings)
                 resetter.recover()
                 store.recover()
-                # DB 에 행이 있는 영상 ID 집합을 넘긴다. 그 밖의 업로드 폴더가 지울 대상이다.
+                # 지우지 않을 영상 ID 집합을 넘긴다. 그 밖의 업로드 폴더가 지울 대상이다.
+                # 주의: store.waveform_jobs() 는 자막 파일(.srt·.smi·.vtt) 작업을 빼고 돌려준다. 그래서 이 집합에는
+                #       DB 에 있는 자막 파일 작업의 ID 가 들어가지 않고, 그 업로드 폴더도 지울 대상이 된다.
                 from .upload_storage import remove_orphan_uploads
                 remove_orphan_uploads(settings.uploads, {job['id'] for job in store.waveform_jobs()})
                 # ── 2. Worker 와 보조 서비스 ──

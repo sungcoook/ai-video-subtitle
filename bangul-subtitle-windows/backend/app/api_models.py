@@ -32,10 +32,14 @@ api_models.py - HTTP 요청 본문(JSON)의 모양을 정하는 Pydantic 모델 
 
 의존: pydantic, config.DEFAULT_MODEL
 """
-from typing import Literal
+from typing import Literal   # 표준 라이브러리: 정해진 문자열 값만 받는 타입(모델 ID·생성 범위·분할 방식)
 
+# pydantic: 타입 힌트로 요청 JSON 을 검사하는 라이브러리(FastAPI 가 본문 검사에 쓴다).
+#   BaseModel(모델 바탕 클래스), ConfigDict(extra='forbid' 등 모델 설정), Field(범위·길이 제한),
+#   model_validator(필드 사이의 관계 검사, StartBody 의 subtitles_only·output_stage 맞추기)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# 내부 모듈: 요청에 model 이 없을 때의 기본 음성 인식 모델 ID('turbo')
 from .config import DEFAULT_MODEL
 
 # 계획 키(plan_key)·사전 버전은 SHA256 16진 문자열이라 길이가 정확히 64자다.

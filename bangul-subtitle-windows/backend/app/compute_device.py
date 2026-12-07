@@ -7,7 +7,7 @@ compute_device.py - NVIDIA GPU 를 쓸 수 있는지 한 번 정하고, 엔진�
   LlamaTextModel.start(목차·요약·문제)는 runtime() 으로 GPU 실행기 경로를 받는다(None 이면 CPU 실행기).
   GPU 로딩·연산이 실패하면 disable() 로 그 엔진만 이 프로세스에서 CPU 로 고정한다.
   결과는 Worker.health() → /api/config 의 worker.device 에 보인다(화면에는 표시하지 않는다).
-  config 도 작업을 등록할 때 적는 모델 메타데이터의 device·compute_type 을 use('whisper') 로 정한다.
+  config(Settings.model_identity)도 묶음을 시작할 때 적는 모델 메타데이터의 device·compute_type 을 use('whisper') 로 정한다.
 
 상태 형식(_state, _lock 으로만 읽고 쓴다):
   gpu     - gpu_info() 결과 사전 또는 None
@@ -42,6 +42,11 @@ compute_device.py - NVIDIA GPU 를 쓸 수 있는지 한 번 정하고, 엔진�
     config(use·WHISPER_COMPUTE_TYPE), 설치 스크립트 prepare_gpu.py(DEVICE_ENV·gpu_info·torch_cuda_build),
     tests/run_gpu_check.py(detect·state·reset·gpu_info).
 """
+# 표준 라이브러리만 쓴다(torch·ctranslate2 를 import 하면 수 초·수 GB 가 들어 탐지가 무거워진다).
+#   copy(state 의 깊은 사본), ctypes(cuBLAS 라이브러리를 전체 경로로 열기),
+#   importlib.metadata(torch 배포 버전 문자열 읽기), importlib.util(torch 설치 폴더 찾기, import 없이),
+#   logging(GPU 끔 경고), os(환경 변수·OS 판별), pathlib(경로), subprocess(nvidia-smi·llama-server 실행),
+#   threading(Worker·API 스레드가 함께 쓰는 _state 잠금)
 import copy
 import ctypes
 import importlib.metadata
@@ -290,7 +295,9 @@ def disable(engine, reason):
 
     왜 고정: 같은 오류를 영상마다 되풀이하지 않는다. 서버를 다시 시작하면 다시 GPU 를 시도한다.
     호출: Worker(_load_on_gpu·speech_gpu_failed), analysis_embedding, analysis_model
-    입력: reason - 실패 요약(예외 종류·위치 또는 종료 코드). 'GPU 실패로 CPU 전환: ' 뒤에 붙어 state() 와 로그에 남는다.
+    입력: reason - 실패 요약. worker·analysis_embedding 은 diagnostics.describe(예외 종류·위치),
+                   analysis_model 은 GPU 실행기 시작 실패의 DomainError 문구(str(exc)) 또는 llama-server 종료 코드를 넘긴다.
+                   'GPU 실패로 CPU 전환: ' 뒤에 붙어 state()(/api/config 의 worker.device)와 로그에 그대로 남는다.
     주의: 부르는 쪽이 정지·취소를 먼저 확인한 뒤 부른다(사용자가 멈춘 것을 GPU 실패로 기록하지 않기 위해).
     """
     with _lock:

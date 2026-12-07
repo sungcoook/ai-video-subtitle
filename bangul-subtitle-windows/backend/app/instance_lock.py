@@ -28,8 +28,8 @@ instance_lock.py - 한 데이터 폴더를 앱 프로세스 하나만 쓰도록 
 
 의존: 표준 라이브러리(msvcrt 또는 fcntl). 이 모듈을 쓰는 곳은 main.py 하나다.
 """
-import os
-from contextlib import contextmanager
+import os   # 표준 라이브러리: os.name 으로 Windows('nt')와 그 밖의 OS 갈래를 나눈다(테스트가 이 이름을 바꿔 끼운다)
+from contextlib import contextmanager   # 표준 라이브러리: 제너레이터 함수를 with 문용 컨텍스트 관리자로 만든다
 
 # 데이터 폴더(Settings.data) 안의 잠금 파일 이름. 내용은 의미가 없다(Windows 바이트 잠금용 '0' 한 바이트).
 LOCK_FILE_NAME = 'instance.lock'

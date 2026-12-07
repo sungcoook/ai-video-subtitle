@@ -10,7 +10,9 @@ diagnostics.py - 실패 원인을 남기는 작은 JSONL 진단 로그와, 일�
   .state/summary-errors.jsonl     전체 요약 실패 (summary_service.Summaries)
   .state/question-errors.jsonl    문제 생성 실패 (Summaries 를 물려받은 question_service.Questions)
   .state/clip-retry-errors.jsonl  구간 다시 인식 실패 (clip_retry.ClipRetries)
-  describe()          main, worker, batch_download, reset_jobs, waveforms 등 여러 모듈의 logging 호출
+  describe()          main, worker, batch_download, batch_routes, reset_jobs, waveforms, upload_storage, stage_times,
+                      korean_review, subtitle_reflow, analysis_embedding 의 logging 호출과 GPU 실패 사유
+                      (worker·analysis_embedding 이 compute_device.disable 에 넘긴다)
   exception_frames()  summary_service, clip_retry, subtitle_reflow (레코드의 호출 위치 목록)
 
 원칙:
@@ -27,12 +29,15 @@ diagnostics.py - 실패 원인을 남기는 작은 JSONL 진단 로그와, 일�
 
 의존: json_text.compact_json (공백 없는 JSON, 한글 그대로, NaN·무한대 거부)
 """
+# 표준 라이브러리: logging(쓰기 실패 경고), threading(파일 회전·쓰기 잠금), traceback(호출 위치 추출),
+# datetime(레코드의 UTC 시각), pathlib(로그 경로·파일 이름만 떼기)
 import logging
 import threading
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
+# 내부 모듈: 키 순서를 지키는 공백 없는 JSON 한 줄(NaN·무한대 거부)
 from .json_text import compact_json
 
 
@@ -117,7 +122,7 @@ class ErrorLog:
         timestamp: UTC ISO 8601, 밀리초까지(예: '2026-01-02T03:04:05.678+00:00').
         기록하지 않고 경고만 남기는 경우:
           - 한 줄이 MAX_LINE_BYTES 를 넘음(ValueError)
-          - NaN·무한대가 들어 있음(ValueError), JSON 으로 바꿀 수 없는 값(TypeError)
+          - NaN·무한대가 들어 있음(ValueError), JSON 으로 바꿀 수 없는 값(TypeError), 너무 큰 수 등(OverflowError)
           - 폴더·파일을 쓸 수 없음(OSError)
         주의: 경고 이름은 어느 로그 파일이든 'summary_diagnostic_write_failed' 이고 예외 종류만 붙는다
               (테스트가 이 이름을 확인한다). 경고는 'uvicorn.error' 로거로 나간다.
