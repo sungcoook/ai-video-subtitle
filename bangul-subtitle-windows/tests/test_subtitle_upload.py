@@ -4,6 +4,12 @@
 - 같은 폴더에 같은 이름의 영상·음성이 있으면 자막 파일은 등록하지 않는다.
 - 자막만 있는 묶음은 인식 모델 파일이 없어도 시작되고, Worker 는 모델을 올리지 않고 자막을 그대로(다시 나누지 않고) 저장한다.
 - 재생·파형·구간 다시 인식은 409, 일괄 MP4 는 이유와 함께 제외, 작업 초기화는 자막 파일도 지운다.
+  (이 파일은 재생·파형 409 만 확인한다. 구간 다시 인식의 409 는 clip_retry 의 subtitle_source 분기가 낸다.)
+- 생성 범위가 목차 구성이면 자막 저장과 같은 트랜잭션에서 목차 요청이 남는다.
+가짜 객체·fixture: model_factory 없이 실제 앱을 띄운다(인식 모델 파일이 없어도 자막 묶음이 도는지 보기 위해).
+  SRT·SMI 상수는 합성 자막, 같은 이름 검사용 MP3 는 test_media_probe.media_bytes 가 메모리에서 만든다(PyAV 필요).
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_subtitle_upload.py"
+  test_media_probe 를 import 하므로 tests 가 sys.path 에 들어가는 discover 형식으로 돌린다. 전체 검사는 scripts/test.ps1.
 """
 import tempfile
 import unittest
@@ -23,7 +29,10 @@ SMI = '<SAMI><BODY><SYNC Start=0><P Class=KRCC>첫 자막<SYNC Start=2000><P Cla
 
 
 class SubtitleUploadTests(unittest.TestCase):
+    """자막 파일 업로드부터 시작·저장·제한·초기화까지 실제 앱(TestClient)과 실제 Worker 스레드로 검사한다."""
+
     def setUp(self):
+        """임시 작업 폴더로 실제 앱을 띄우고(lifespan 실행), Store 와 작업 토큰 헤더를 준비한다."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
@@ -35,6 +44,7 @@ class SubtitleUploadTests(unittest.TestCase):
         self.headers = {'X-Workspace-Token': self.client.get('/api/config').json()['token']}
 
     def upload(self, files, batch_id=''):
+        """(파일 이름, 바이트) 목록을 /api/uploads 로 올리고 200 인지 확인한 뒤 응답 JSON 을 돌려준다. batch_id 를 주면 그 묶음에 더한다."""
         response = self.client.post('/api/uploads', headers=self.headers, data={'batch_id': batch_id},
                                     files=[('files', (name, content, 'application/octet-stream'))
                                            for name, content in files])
@@ -42,6 +52,7 @@ class SubtitleUploadTests(unittest.TestCase):
         return response.json()
 
     def test_subtitle_batch_runs_without_speech_model(self):
+        """SRT·SMI 묶음은 모델 없이 시작·완료되고 자막 시각을 그대로 저장하며, 재생·파형은 409, 일괄 MP4 계획에서는 둘 다 제외된다."""
         result = self.upload([('강의1.srt', SRT.encode('utf-8')), ('강의2.smi', SMI.encode('cp949'))])
         self.assertEqual((result['accepted'], result['rejected']), (2, []))
         batch_id = result['batch']['id']
@@ -52,7 +63,7 @@ class SubtitleUploadTests(unittest.TestCase):
         started = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers,
                                    json={'output_stage': 'subtitles'})
         self.assertEqual(started.status_code, 200, started.text)
-        self.client.app.state.worker.queue.join()
+        self.client.app.state.worker.queue.join()   # 실제 Worker 스레드가 큐의 묶음 작업을 다 처리할 때까지 기다린다
         srt_id = jobs['강의1.srt']['id']
         self.assertEqual(self.store.job(srt_id)['state'], 'completed')
         self.assertIsNone(self.client.app.state.worker.model)
@@ -79,6 +90,7 @@ class SubtitleUploadTests(unittest.TestCase):
         self.assertEqual(requests, 1)
 
     def test_subtitle_with_same_name_media_is_skipped(self):
+        """같은 이름의 음성·영상이 함께 올라오거나 이미 묶음에 있으면 자막 파일은 사유와 함께 거부한다(같은 강의를 두 번 처리하지 않게)."""
         result = self.upload([('강의1.mp3', media_bytes(video=False, container='mp3', codecs=(None, 'libmp3lame'))),
                               ('강의1.SRT', SRT.encode('utf-8'))])
         self.assertEqual(result['accepted'], 1)
@@ -88,6 +100,7 @@ class SubtitleUploadTests(unittest.TestCase):
         self.assertEqual(again['rejected'][0]['reason'], SAME_NAME_SUBTITLE_MESSAGE)
 
     def test_broken_subtitle_is_rejected_and_reset_removes_subtitle_files(self):
+        """읽을 수 없는 자막은 업로드에서 거부되고, 받아들인 자막 파일은 작업 초기화 때 업로드 폴더에서 지워진다."""
         result = self.upload([('빈.srt', b'nothing'), ('강의.vtt', b'WEBVTT\n\n00:01.000 --> 00:02.000\nx\n')])
         self.assertEqual([item['name'] for item in result['rejected']], ['빈.srt'])
         batch_id = result['batch']['id']

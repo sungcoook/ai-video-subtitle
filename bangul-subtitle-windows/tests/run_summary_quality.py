@@ -4,6 +4,13 @@ run_summary_quality.py - 공개 합성 강의로 로컬 CPU 전체 요약을 평
 전체 흐름에서의 위치:
   사람이 직접 실행하는 수동 검증 도구다. 실제 Qwen 요약 가중치가 있어야 한다.
   dataset·cases 는 test_summary_titles·run_summary_integration 이 import 하므로 이름과 사례 내용을 바꾸면 안 된다.
+  (2026-12 코드 기준 바로잡음: 두 파일은 이미 삭제되어 지금 이 파일을 import 하는 곳은 없다. 사례 내용은
+   과거 보고서와 비교할 수 있게 그대로 둔다.)
+
+실행 방법(앱 폴더 bangul-subtitle-windows 에서, 앱이 영상을 처리하지 않을 때):
+  .venv/Scripts/python.exe tests/run_summary_quality.py --case all [--output .state/summary-quality.json]
+  필요한 것: SUMMARY_SPEC 의 Qwen GGUF(SUBTITLE_SUMMARY_MODEL 로 다른 파일 지정 가능), tools/llama 의 llama-server.
+  운영 DB 는 읽기 전용으로 상태만 확인한다. 결과는 --output 의 JSON 보고서 하나이며 품질 판정은 사람이 읽고 한다.
 
 사례(cases):
   few          - 목차 3개 × 문장 3개(자료 준비·표 정리·결과 확인과 공유)
@@ -18,24 +25,27 @@ run_summary_quality.py - 공개 합성 강의로 로컬 CPU 전체 요약을 평
   1. 운영 DB(workspace/data/workspace.sqlite3)를 읽기 전용으로 열어 추론이 돌고 있으면 시작하지 않는다.
   2. 사례마다 600초 마감으로 generate → 결과·지표 증가분·모델 출력 기록 → 보고서 파일을 다시 쓴다.
   3. noisy 사례가 문장·메타 검증으로 거부되면 '예상된 거부(rejected)'로 남기되 품질 합격으로 세지 않는다.
+     (지금 코드 기준: summary_generation 에는 그 거부 코드(SUMMARY_SENTENCE_INVALID·SUMMARY_META_INVALID)가 없다.
+      내용 검사로 거부하지 않으므로 noisy 도 completed 이거나 다른 이유의 failed 가 된다.)
 종료 코드: 모든 사례가 completed 이거나 예상된 거부면 0, 아니면 1.
 
 명령줄:
   --case NAME    all 또는 위 사례 이름(기본 few)
   --output PATH  보고서 경로(기본 .state/summary-quality.json)
 
-의존: backend.app.analysis_model(LlamaTextModel), summary_generation(generate),
-      tests/test_analysis_topics.source(합성 입력 생성)
+의존: backend.app.analysis_model(LlamaTextModel), analysis_model_spec(SUMMARY_SPEC), config(Settings),
+      summary_generation(generate), tests/test_analysis_topics.source(합성 입력 생성)
 """
 import argparse
 import json
 from pathlib import Path
-import platform
-import sqlite3
+import platform   # 보고서에 운영체제·CPU 정보를 남긴다
+import sqlite3    # 운영 DB 를 읽기 전용으로 열어 처리 중인 작업이 있는지 본다
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+# 앱 폴더(backend)와 tests 폴더(test_analysis_topics)를 import 경로에 넣는다.
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from backend.app.analysis_model import LlamaTextModel
@@ -46,7 +56,8 @@ from test_analysis_topics import source
 
 CASE_SECONDS = 600  # 사례 하나의 마감 시간
 DELTA_METRICS = ('calls', 'load_seconds', 'generation_seconds', 'prompt_tokens', 'completion_tokens')  # 증가분으로 기록
-# 운영 추론이 돌고 있는지 확인할 (테이블, 실행 중 상태)
+# 운영 추론이 돌고 있는지 확인할 (테이블, 실행 중 상태). 값은 SQL IN (...) 에 그대로 들어가는 따옴표 문자열이다.
+# question_runs(문제 생성)는 목록에 없어 문제 생성 중에는 막지 못한다.
 ACTIVE_STATES = (('jobs', "'processing'"), ('analysis_runs', "'running'"), ('summary_runs', "'running'"))
 
 
@@ -55,7 +66,11 @@ ACTIVE_STATES = (('jobs', "'processing'"), ('analysis_runs', "'running'"), ('sum
 # ---------------------------------------------------------------------------
 
 def dataset(groups):
-    """[(목차 제목, [문장, ...]), ...] 를 (검증된 입력, 목차 목록) 으로 만든다. 목차는 문장들을 순서대로 소유한다."""
+    """[(목차 제목, [문장, ...]), ...] 를 (검증된 입력, 목차 목록) 으로 만든다. 목차는 문장들을 순서대로 소유한다.
+
+    목차 dict 는 저장된 목차 결과와 같은 키(id·title·subtitle·summary·owned_segment_ids·start_ms·end_ms)를 갖고,
+    구간 요약(summary)은 그 목차의 첫 문장으로 대신한다. 호출: cases
+    """
     texts = [text for _, rows in groups for text in rows]
     snapshot = source(texts)
     chapters = []
@@ -126,6 +141,11 @@ def refuse_if_operational_inference(database):
 
 
 def run():
+    """명령줄을 읽어 고른 사례를 목차와 함께 요약하고 보고서를 쓴 뒤 종료 코드(0·1)를 돌려준다.
+
+    부작용: 운영 추론 중이면 SystemExit 로 멈춘다. llama-server 를 띄우고 finally 에서 닫는다.
+    사례마다 --output 보고서를 다시 써서 중간에 멈춰도 끝난 사례 결과는 남는다.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument('--case', default='few', choices=['all', *cases()])
     parser.add_argument('--output', type=Path, default=ROOT / '.state/summary-quality.json')
@@ -164,6 +184,7 @@ def run():
                 code = getattr(exc, 'code', type(exc).__name__)
                 # 조각난 입력의 실패는 보이게 남기되, 거부를 요약 품질 합격으로 세지 않는다.
                 # 메타 문구 누출은 4B 제한 재시도 뒤에 잡혀 강의 내용으로 게시되지 않는다.
+                # (지금 summary_generation 은 두 코드를 내지 않아 rejected 는 실제로 나오지 않는다. 머리 설명 3번 참고.)
                 rejected = name == 'noisy' and code in ('SUMMARY_SENTENCE_INVALID', 'SUMMARY_META_INVALID')
                 row.update(status='rejected' if rejected else 'failed', error=str(exc), code=code,
                            summary_quality_pass=False, expected_rejection=rejected)

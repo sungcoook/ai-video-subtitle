@@ -11,24 +11,32 @@ run_summary_cpu.py - 고정된 로컬 가중치로 전체 요약을 CPU 에서 �
   long  - 점검 대상 24개 × 4단계 문장 + short 의 조건 문장 2개(긴 강의 흉내)
   noisy - 같은 주제 문장 4개를 기록 번호만 바꿔 60번씩 반복 + 마무리 문장(반복이 많은 자막 흉내)
 처리 순서: 사례마다 600초 마감으로 generate → 지표 증가분·단계·출력 기록 → 사례가 끝날 때마다 보고서 파일을 다시 쓴다.
-종료 코드: 모든 사례가 completed 면 0, 아니면 1.
+  목차를 넘기지 않으므로(chapters=None) summary_generation 이 자막 전체를 "영상 전체" 한 목차로 묶어 요약한다.
+  목차별 제목·구간 요약을 넣는 앱 경로(Summaries.execute)와 입력 모양이 다르다.
+종료 코드: 모든 사례가 completed 면 0, 아니면 1(실행한 사례가 없어도 1).
+
+실행 방법(앱 폴더 bangul-subtitle-windows 에서, 앱이 영상을 처리하지 않을 때):
+  .venv/Scripts/python.exe tests/run_summary_cpu.py [--case all] [--threads N] [--output .state/summary-cpu.json]
+  필요한 것: SUMMARY_SPEC 의 Qwen GGUF(SUBTITLE_SUMMARY_MODEL 환경 변수로 다른 파일 지정 가능), tools/llama 의 llama-server.
+  운영 DB 는 읽지도 쓰지도 않는다. 결과는 --output 의 JSON 보고서 하나다.
 
 명령줄:
   --output PATH   보고서 경로(기본 .state/summary-cpu.json)
   --threads N     CPU 스레드 수(기본: Settings 의 값)
   --case NAME     short | long | noisy | all (기본 all)
 
-의존: backend.app.analysis_model(LlamaTextModel), summary_generation(generate, SAMPLING),
-      tests/test_analysis_topics.source(합성 입력 생성)
+의존: backend.app.analysis_model(LlamaTextModel), analysis_model_spec(SUMMARY_SPEC), config(Settings),
+      summary_generation(generate, SAMPLING), tests/test_analysis_topics.source(합성 입력 생성)
 """
 import argparse
 import json
 from pathlib import Path
-import platform
+import platform   # 보고서에 운영체제·CPU 정보를 남긴다
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+# 앱 폴더(backend)와 tests 폴더(test_analysis_topics)를 import 경로에 넣는다.
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
@@ -86,6 +94,12 @@ def long_texts():
 
 
 def run():
+    """명령줄을 읽어 고른 사례를 차례로 요약하고 보고서를 쓴 뒤 종료 코드(0·1)를 돌려준다.
+
+    부작용: llama-server 를 띄우고(끝나면 finally 에서 닫음), 사례마다 --output 보고서를 다시 쓴다.
+    model.generate 를 감싸 모든 응답을 model_outputs 로 모은다. LlamaTextModel.generate_summary 도 안에서
+    self.generate 를 부르므로 인스턴스 속성으로 바꾼 감싼 함수를 거친다.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, default=ROOT / '.state/summary-cpu.json')
     parser.add_argument('--threads', type=int)
@@ -128,6 +142,7 @@ def run():
                 phases.append(value)
                 print(name + ': ' + value, flush=True)
 
+            # 마감은 두 곳에서 지킨다: model.deadline(모델 요청 자체를 끊음), check()(생성 단계 사이 검사).
             model.deadline = deadline
             row = dict(case=name, source_segments=len(texts), source_characters=sum(map(len, texts)))
             try:
@@ -136,6 +151,7 @@ def run():
             except Exception as exc:
                 row.update(status='failed', error=str(exc), error_code=getattr(exc, 'code', type(exc).__name__))
             row['wall_seconds'] = time.monotonic() - started
+            # 누적 지표(DELTA_METRICS)는 사례 시작 전 값을 빼 증가분으로, 나머지(peak_rss_bytes·threads 등)는 현재 값으로.
             row['metrics'] = {
                 key: value - before.get(key, 0) if key in DELTA_METRICS else value
                 for key, value in model.metrics.items()

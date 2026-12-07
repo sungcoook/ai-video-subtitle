@@ -11,7 +11,18 @@ test_questions.py - 목차별 문제 생성(question_generation·question_servic
      다시 풀기 불일치를 verification='review'와 사유 코드로 표시한다. 걸린 문항은 지우지 않고 목차는 1회만 다시 만든다.
   5. 생성 범위 '문제 생성'(make_questions) 묶음은 STT 뒤 문제 요청이 등록되고, km101 timeline_text[i].question_answer
      가 상·중·하 3문항이다. 그보다 낮은 범위는 문제 요청이 없고 question_answer 가 빈 목록이다.
+  6. 부정형 질문('옳지 않은 것' 등)은 다시 만들고 그래도 남으면 그 문항만 뺀다(셋 다면 QUESTION_NEGATIVE_ONLY).
+     LoRA 어댑터(question_lora)가 두 번 다 부정형·중복을 내면 그 목차만 원래 모델로 한 번 더 만든다.
+     문맥 한도를 넘는 목차는 요청하지 않고 QUESTION_INPUT_TOO_LONG 으로 비운다. 모델 해설은 묻지 않는다.
 왜: 문항 JSON 은 나중에 AIHub 데이터와 비교하거나 LoRA 학습에 그대로 쓰므로 형식이 바뀌면 안 된다.
+
+가짜 객체:
+  question_answer·verdict·reply - 문항 응답과 다시 풀기 판정을 프롬프트에서 결정적으로 만드는 함수 대역.
+  QuestionGenerationTests 의 모델 - test_analysis_topics.Model 의 generate 를 reply 로 바꾼 것(생성 함수 직접 시험).
+  QuestionModel - test_summary.Model(목차·요약 대역)에 문제·다시 풀기 응답을 더한 앱용 대역(create_app 의 factory).
+  어댑터 경로 시험은 model.question_lora 에 가짜 파일 이름을 넣어 '어댑터가 있는 모델'로 보이게만 한다.
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_questions.py"
+  test_analysis_topics·test_summary 를 import 하므로 discover 형식으로 돌린다. 전체 검사는 scripts/test.ps1.
 """
 import json
 from pathlib import Path
@@ -71,6 +82,7 @@ class QuestionModel(AppModel):
     """앱용 대역: 문제 스키마(high·mid·low)면 문항을, 그 밖은 요약·목차 대역으로 답한다."""
 
     def generate(self, prompt, schema, check):
+        """문제 스키마(high) 또는 다시 풀기 스키마(fits)면 취소 검사 뒤 reply 로 답하고, 그 밖은 test_summary.Model 에 넘긴다."""
         if 'high' in schema['properties'] or 'fits' in schema['properties']:
             check()
             return reply(prompt, schema, self.calls)
@@ -85,7 +97,13 @@ def chapters(sample):
 
 
 class QuestionGenerationTests(unittest.TestCase):
+    """question_generation 의 생성(generate)·검증 함수(shuffle_choices·rule_reasons·solve_reason)를 앱·DB 없이 직접 검사한다."""
+
     def setUp(self):
+        """자막 두 줄 합성 원문(source)과 목차 대역(test_analysis_topics.Model)을 만들고, 모든 요청에 reply 로 답하게 한다.
+
+        calls 에는 문제 생성 요청만 쌓이므로 len(self.model.calls) 가 곧 문제 요청 횟수다(다시 풀기 요청은 세지 않음).
+        """
         self.sample = source(['장비를 점검합니다.', '작업 후 도구 3개를 정리합니다.'])
         self.model = PipelineModel()
         self.model.generate = lambda prompt, schema, check: (check(), reply(prompt, schema, self.model.calls))[1]
@@ -93,6 +111,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def answer_with(self, change):
         """문항 응답을 change(value, prompt) 로 고쳐 돌려주는 대역을 단다. 다시 풀기 요청은 기본 판정으로 답한다."""
         def respond(prompt, schema, check):
+            """reply 로 기본 답을 만든 뒤 문항 요청일 때만 change(value, prompt) 로 고쳐 돌려준다."""
             value = reply(prompt, schema, self.model.calls)
             if 'high' in schema['properties']:
                 change(value, prompt)
@@ -123,6 +142,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_fewer_choices_follow_aihub_and_answer_must_be_in_range(self):
         """AIHub 처럼 보기 2~5개: 하 2지는 answer_3~5 가 '' 이고 answer_level 1, 중 3지는 2. 보기 밖 정답은 형식 오류다."""
         def change(value, prompt):
+            """중은 보기 3개, 하는 보기 2개로 줄이고, 둘째 목차('도구')의 하 정답만 보기 밖 번호(3)로 바꾼다."""
             value['mid']['choices'] = value['mid']['choices'][:3]
             value['low']['choices'] = value['low']['choices'][:2]
             if '도구' in prompt:
@@ -141,6 +161,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_invalid_output_retries_once_then_leaves_chapter_empty(self):
         """첫 목차만 늘 형식 오류면 그 목차는 2회 요청 뒤 빈 목록·OUTPUT_INVALID, 다음 목차는 정상이다."""
         def change(value, prompt):
+            """첫 목차('장비')의 하 문항 보기 두 개를 같게 만들어 늘 형식 오류가 나게 한다."""
             if '장비' in prompt:
                 value['low']['choices'][1] = value['low']['choices'][0]   # 같은 보기 두 개
         self.answer_with(change)
@@ -153,6 +174,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_choice_numbers_are_stripped_before_duplicate_check(self):
         """보기 앞 자기 번호('1. ', '2번: ')는 떼고 본문 숫자는 남긴다. 번호만 다른 같은 보기는 형식 오류다(실측 2026-11-13)."""
         def change(value, prompt):
+            """상 문항 보기에 여러 번호 형식을 붙이고, 첫 목차의 하 문항은 번호만 다른 같은 보기 5개로 만든다."""
             value['high']['choices'] = ['1. 109 번호', '2번: 둘', '3) 셋', '④ 넷', '5 다섯']
             if '장비' in prompt:
                 value['low']['choices'] = [f'{n}. 같은 보기' for n in range(1, 6)]
@@ -190,6 +212,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_leading_banned_phrase_is_stripped_and_inner_one_is_flagged(self):
         """문장 앞 금지어는 떼어 통과시키고, 문장 중간에 남은 금지어는 지우지 않고 '확인 필요'로 표시한다."""
         def change(value, prompt):
+            """상·중 질문 앞에 금지어('강의에서'·'강의자가')를, 하 질문 중간에 금지어('자막에 따르면')를 넣는다."""
             value['high']['question'] = '강의에서 high 문제'
             value['mid']['question'] = '강의자가 mid 문제'
             value['low']['question'] = 'low 문제는 자막에 따르면 무엇인가'
@@ -220,6 +243,7 @@ class QuestionGenerationTests(unittest.TestCase):
                     evidence_start=1, evidence_end=1)
 
         def solve(flags, **change):
+            """item 을 change 로 고쳐 solve_reason 에 넘기고, 모델 대역은 flags 를 fits 로 답한다. 다시 풀기 프롬프트 형식도 함께 확인한다."""
             prompts = []
             result = solve_reason(dict(item, **change), lines,
                                   lambda prompt: (prompts.append(prompt), dict(fits=flags))[1])
@@ -237,6 +261,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_failed_solve_regenerates_once_and_keeps_flagged_items(self):
         """다시 풀기에서 늘 복수 정답이 나오는 목차는 1회만 다시 만들고, 문항 3개를 지우지 않고 사유와 함께 남긴다."""
         def respond(prompt, schema, check):
+            """첫 목차 하 문항의 다시 풀기에만 보기 5개 모두 맞다고 답해(복수 정답) 검증에 걸리게 한다."""
             value = reply(prompt, schema, self.model.calls)
             if 'fits' in schema['properties'] and '장비' in prompt and 'low 문제' in prompt:
                 return dict(fits=[True] * 5)
@@ -259,6 +284,7 @@ class QuestionGenerationTests(unittest.TestCase):
         negative = '정수장에서 발생하는 배출수에 포함되지 않는 것은 무엇인가요?'
 
         def change(value, prompt):
+            """첫 목차의 중 문항을 부정형 질문으로 바꾼다(kind 는 correct 로 둬 스키마는 통과한다)."""
             if '장비' in prompt:
                 value['mid'].update(question=negative, kind='correct')
         self.answer_with(change)
@@ -270,6 +296,7 @@ class QuestionGenerationTests(unittest.TestCase):
         self.assertEqual(value['diagnostics']['failed_chapters'], {})
 
         def all_negative(value, prompt):
+            """첫 목차의 세 문항을 모두 부정형 질문으로 바꾼다."""
             if '장비' in prompt:
                 for key in ('high', 'mid', 'low'):
                     value[key].update(question=f'{key} 중 옳지 않은 설명은 무엇인가요?', kind='correct')
@@ -282,6 +309,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_adapter_negative_questions_fall_back_to_base_model_once(self):
         """어댑터가 두 번 다 부정형을 내면 원래 모델로 한 번 더 만들어 세 문항을 채운다(GPU 실측 2026-11-17)."""
         def respond(prompt, schema, check):
+            """첫 목차의 처음 두 문항 요청(어댑터 1회 + 재시도 1회)에만 중 문항을 부정형으로 바꾼다. 세 번째(원래 모델)는 정상이다."""
             value = reply(prompt, schema, self.model.calls)
             if 'high' in schema['properties'] and '장비' in prompt and len(self.model.calls) <= 2:
                 value['mid'].update(question='장비 점검에 포함되지 않는 것은?', kind='correct')
@@ -295,6 +323,7 @@ class QuestionGenerationTests(unittest.TestCase):
                          (['chapter-001'], 0))
 
     def test_negative_wording_is_recognized(self):
+        """NEGATIVE 정규식은 부정어 뒤에 '것·설명' 등이 오는 고르기 질문만 잡고, 이유·방법을 묻는 질문 속 부정어는 잡지 않는다."""
         for text in ('옳지 않은 것은?', '전문 분야가 아닌 것은 무엇인가요?', '포함되지 않는 것은?', '틀린 설명은?',
                      '가장 거리가 먼 것은?'):
             self.assertTrue(question_generation.NEGATIVE.search(text), text)
@@ -304,6 +333,7 @@ class QuestionGenerationTests(unittest.TestCase):
     def test_adapter_duplicates_fall_back_to_base_model_once(self):
         """어댑터가 두 번 다 같은 질문을 되풀이하면 그 목차만 원래 모델로 한 번 더 만든다. 어댑터가 없으면 2회로 끝난다."""
         def respond(prompt, schema, check):
+            """첫 목차의 처음 두 문항 요청에만 중·하 질문을 상 질문과 같게 만들어 중복이 나게 한다."""
             value = reply(prompt, schema, self.model.calls)
             if 'high' in schema['properties'] and '장비' in prompt and len(self.model.calls) <= 2:
                 for key in ('mid', 'low'):
@@ -361,7 +391,10 @@ class QuestionGenerationTests(unittest.TestCase):
 
 
 class QuestionServiceTests(unittest.TestCase):
+    """문제 생성 범위(make_questions)에 따른 요청 등록과 km101 JSON 의 question_answer 를 실제 앱(TestClient)으로 검사한다."""
+
     def setUp(self):
+        """목차·요약·문제 모델을 QuestionModel 로 둔 실제 앱을 임시 작업 폴더로 띄우고, 디코딩하지 않는 가짜 영상 파일을 둔다."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))

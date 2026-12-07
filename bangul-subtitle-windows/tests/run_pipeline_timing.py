@@ -17,6 +17,13 @@ run_pipeline_timing.py - 운영 DB 의 완료 영상 하나로 실제 목차 →
 처리 순서:
   1. 대상 작업의 목차·요약 기록을 사본에서 지운다 → 2. Analyses.request/execute(Harrier → Qwen 목차) →
   3. Summaries.request/execute(전체 요약) → 4. 호출마다 llama-server timings, 단계 벽시계 시간, peak RSS, 결과를 보고서에 쓴다.
+  종료 코드: 목차·요약이 둘 다 completed 면 0, 아니면 1. 목차 단계에서 예외가 나면 보고서를 쓴 뒤 예외로 끝난다.
+
+실행 방법(앱 폴더 bangul-subtitle-windows 에서, 앱이 영상을 처리하지 않을 때):
+  .venv/Scripts/python.exe tests/run_pipeline_timing.py --job <작업 ID> --output <저장소 밖 경로>.json [변형 인자]
+  필요한 것: workspace/data/workspace.sqlite3(STT 가 끝난 작업이 있는 운영 DB), Harrier·Qwen 가중치, tools/llama 의
+  llama-server. 문제 생성(question_runs)은 돌리지 않는다. 임시 사본 폴더(bangul-timing-*)는 지우지 않고 보고서의 temp 에 남긴다.
+  결과는 docs/SPEED_* 실험 기록의 근거로 쓴다.
 
 명령줄:
   --job ID            운영 DB 작업 ID (필수)
@@ -28,23 +35,23 @@ run_pipeline_timing.py - 운영 DB 의 완료 영상 하나로 실제 목차 →
   --ecoqos-off        llama-server 프로세스의 EcoQoS 를 끈다(Windows 전용)
 
 의존: backend.app.analysis_service(Analyses), summary_service(Summaries), analysis_model(LlamaTextModel), store(Store),
-      analysis_anchor(_Caller·PLAN_PROMPT·LABEL_PROMPT)
+      analysis_anchor(_Caller·PLAN_PROMPT·LABEL_PROMPT), config(Settings)
 """
 import argparse
-import dataclasses
+import dataclasses   # 모델 프로필(frozen dataclass)의 seed 만 바꾼 사본을 만든다
 import json
 import os
 from pathlib import Path
-import shlex
-import sqlite3
+import shlex         # --server-args 문자열을 명령 인자 목록으로 나눈다
+import sqlite3       # 운영 DB 를 읽기 전용으로 열어 backup 으로 복사한다
 import subprocess
 import sys
 import tempfile
-import threading
+import threading     # _Worker.stop_event(서비스가 종료 신호로 확인한다)
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))   # 앱 폴더를 넣어 backend 패키지를 찾게 한다
 
 from backend.app import analysis_anchor, analysis_model
 from backend.app.analysis_model import LlamaTextModel, TITLE_SYSTEM_PROMPT
@@ -57,6 +64,8 @@ THREAD_FLAGS = ('-t', '-tb')   # 앱이 llama-server 에 넘기는 스레드 인
 
 # M2 메시지 구성. 청크 압축 전사를 앞 사용자 턴에 두면 llama-server 가 그 턴 끝에 체크포인트를 만들어
 # 같은 청크의 다음 요청(PLAN → 그 청크 구간들의 LABEL)이 전사 입력 처리를 다시 하지 않는다(docs/SPEED_LLM_RESEARCH 4.6).
+# *_SLOT 은 analysis_anchor.PLAN_PROMPT·LABEL_PROMPT 원문 끝의 칸과 글자까지 같아야 한다. 다르면 str.replace 가
+# 아무것도 바꾸지 못해 전사가 두 번 들어간다(오류 없이 조용히 틀린다). 프롬프트를 고치면 여기도 맞춘다.
 LAYOUTS = ('single', 'shared-range', 'shared-edges')
 TRANSCRIPT_TURN = '[전사 텍스트]\n{text}'
 TRANSCRIPT_ACK = '전사 텍스트를 받았습니다.'
@@ -70,7 +79,10 @@ EDGE_CHARS = 60   # shared-edges 가 붙이는 첫·끝 발화 길이(경험적 
 
 
 class _Worker:
-    """Analyses·Summaries 가 요구하는 Worker 자리. 큐에 넣지 않고 하네스가 execute 를 직접 부른다."""
+    """Analyses·Summaries 가 요구하는 Worker 자리. 큐에 넣지 않고 하네스가 execute 를 직접 부른다.
+
+    서비스가 쓰는 것만 둔다: stop_event(종료 확인), ensure_available(받을 수 있는지), submit_*(큐 넣기, 여기서는 무시).
+    """
 
     def __init__(self):
         self.stop_event = threading.Event()
@@ -102,6 +114,7 @@ def replace_thread_args(command, extra):
 
 
 def _seconds(hhmmss):
+    """프롬프트의 'HH:MM:SS' 시각을 초(int)로 바꾼다. install_layout 이 PLAN 청크와 LABEL 구간을 비교할 때 쓴다."""
     hours, minutes, seconds = (int(part) for part in hhmmss.split(':'))
     return hours * 3600 + minutes * 60 + seconds
 
@@ -112,6 +125,10 @@ def install_layout(model, layout):
     PLAN: 그 청크의 압축 전사를 앞 턴으로 옮기고, 지시문의 전사 칸만 '앞 메시지에 있습니다.' 로 바꾼다.
     LABEL: 구간이 PLAN 청크 하나 안에 있으면(시각 1초 오차 허용) 그 청크 전사 턴을 그대로 쓰고, 구간 텍스트 칸을
            범위 안내(shared-range) 또는 범위 + 첫·끝 발화(shared-edges)로 바꾼다. 청크를 넘는 구간·병합·REFINE 은 원래대로 보낸다.
+    방식: ask 가 원래 프롬프트 문자열을 키로 overrides 에 바꿀 메시지 목록을 넣고, model.messages 가 같은 프롬프트를
+          받으면 그 목록을 돌려준다(_Caller.ask → model.generate → model.messages 순으로 불린다).
+    부작용: analysis_anchor._Caller.ask(클래스 속성)와 model.messages 를 이 프로세스가 끝날 때까지 바꾼다.
+    출력: counts dict(shared_plan·shared_label·single). 생성이 끝난 뒤 보고서 layout_counts 로 남는다.
     """
     overrides, chunks, counts = {}, [], dict(shared_plan=0, shared_label=0, single=0)
     original_ask = analysis_anchor._Caller.ask
@@ -135,6 +152,7 @@ def install_layout(model, layout):
             counts['shared_plan'] += 1
         elif template is analysis_anchor.LABEL_PROMPT:
             start, end = _seconds(fields['start']), _seconds(fields['end'])
+            # 이 구간을 통째로 담는 PLAN 청크(시작·끝 1초 오차 허용). 없으면 원래 메시지 그대로 보낸다.
             home = next((c for c in chunks if c[0] - 1 <= start and end <= c[1] + 1), None)
             if home:
                 text = fields['text']
@@ -170,12 +188,16 @@ def disable_ecoqos(process):
 
 
 def copy_database(source, target):
-    """운영 DB 를 읽기 전용으로 열어 backup API 로 복사한다(WAL 내용 포함, 원본에 쓰지 않는다)."""
+    """운영 DB 를 읽기 전용으로 열어 backup API 로 복사한다(WAL 내용 포함, 원본에 쓰지 않는다).
+
+    주의: sqlite3 연결의 with 는 트랜잭션만 끝내고 연결을 닫지 않는다(프로세스가 끝날 때 닫힌다).
+    """
     with sqlite3.connect(f'file:{source}?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:
         src.backup(dst)
 
 
 def main():
+    """명령줄을 읽어 DB 사본에서 목차 → 전체 요약을 다시 만들고 보고서를 쓴 뒤 종료 코드(0·1)를 돌려준다."""
     parser = argparse.ArgumentParser(description='Real-video chapter + summary timing harness (no downloads).')
     parser.add_argument('--job', required=True)
     parser.add_argument('--output', required=True, type=Path)
@@ -186,6 +208,7 @@ def main():
     parser.add_argument('--ecoqos-off', action='store_true')
     args = parser.parse_args()
     output = args.output.resolve()
+    # ROOT.parent = 저장소 루트. 그 아래 어디든(.state 포함) 거부한다.
     if ROOT.parent in output.parents:
         parser.error('보고서에 생성 결과가 들어가므로 저장소 밖에 써야 합니다.')
     extra = shlex.split(args.server_args, posix=True)
@@ -196,6 +219,8 @@ def main():
     copy_database(ROOT / 'workspace/data/workspace.sqlite3', temp / 'data/workspace.sqlite3')
     settings = Settings(root=temp)
     store = Store(settings.data / 'workspace.sqlite3')
+    # 작업 정보(길이·revision·자막 수)를 보고서용으로 읽고, 그 작업의 목차·요약 기록을 사본에서 지워 처음부터 만들게 한다.
+    # 작업 ID 가 없으면 fetchone() 이 None 이라 dict(None) 에서 TypeError 로 멈춘다.
     with store.connection() as db:
         job = dict(db.execute('SELECT id, duration, revision, (SELECT count(*) FROM segments s WHERE s.job_id=j.id) AS cues '
                               'FROM jobs j WHERE id=?', (args.job,)).fetchone())
@@ -213,6 +238,7 @@ def main():
 
     ecoqos = []
 
+    # analysis_model 이 llama-server 를 띄울 때 대신 불린다. 명령을 기록하고, 스레드 인자를 바꾸고, EcoQoS 를 끈다.
     def popen(command, *rest, **options):
         server = Path(command[0]).stem == 'llama-server'
         command = replace_thread_args(command, extra) if server else command
@@ -233,6 +259,7 @@ def main():
     analysis_model.subprocess = _Subprocess()
     real_request = model.request
 
+    # LlamaTextModel.request 를 감싸 생성 요청(/v1/chat/completions)마다 종류·벽시계 시간·서버 timings·usage 를 모은다.
     def request(path, payload=None, timeout=30):
         began = time.perf_counter()
         response = real_request(path, payload, timeout)
@@ -284,6 +311,7 @@ def main():
 
 
 def _commit():
+    """지금 저장소의 HEAD 커밋 해시(보고서 재현 정보). git 을 실행하지 못하면 None."""
     try:
         return subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     except OSError:

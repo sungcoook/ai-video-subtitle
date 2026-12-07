@@ -4,6 +4,10 @@
 - 끝나지 않은 초기화 계획의 절대 경로는 지금 작업 폴더 기준으로 바꿔 이어 간다.
 예전에는 둘 다 옛 절대 경로 때문에 409·503 으로 막혀, 처음부터 다시 인식하거나 그 묶음을 지울 수 없었다.
 실제 SQLite·파일만 쓴다(임시 폴더 두 개를 옮기는 방식). 모델·디코딩은 쓰지 않는다.
+대상: Store.relocate_media(main.lifespan 이 서버 시작 때 부름), Checkpoints.open, ResetJobs.reset·recover.
+가짜 객체: 초기화 실패는 reset_jobs 의 Path.rename 을 PermissionError 로, 재시도 대기 time.sleep 을 patch 로 바꿔 만든다.
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_workspace_move.py"
+  전체 검사는 scripts/test.ps1.
 """
 from pathlib import Path
 import shutil
@@ -21,7 +25,10 @@ from backend.app.worker import Worker
 
 
 class WorkspaceMoveTests(unittest.TestCase):
+    """작업 폴더 이동 뒤 체크포인트 재개(Checkpoints.open)와 끝나지 않은 초기화 이어 하기(ResetJobs.recover)를 검사한다."""
+
     def setUp(self):
+        """임시 폴더 old 를 작업 폴더로 삼아 업로드 경로에 가짜 영상 파일을 두고, 한 묶음(영상 1개)을 등록·시작한다."""
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.old, self.new = Path(temp.name) / 'old', Path(temp.name) / 'new'
@@ -47,6 +54,7 @@ class WorkspaceMoveTests(unittest.TestCase):
         return settings, store
 
     def test_paused_checkpoint_resumes_after_workspace_move(self):
+        """체크포인트를 만든 뒤 일시중지하고 폴더를 옮겨도, 같은 해시·크기의 영상이면 체크포인트를 다시 열고 재시작할 수 있다."""
         self.store.claim_job(self.jid)
         job = self.store.job(self.jid)
         manager = Checkpoints(self.store, self.settings)
@@ -62,9 +70,11 @@ class WorkspaceMoveTests(unittest.TestCase):
         self.assertTrue(store.restart(self.bid))
 
     def test_unfinished_reset_finishes_after_workspace_move(self):
+        """파일 잠금으로 초기화가 503 으로 중단(reset_failed)된 뒤 폴더를 옮겨도, 서버 시작 복구가 새 경로 기준으로 초기화를 끝낸다."""
         self.store.request_stop(self.bid)
         resetter = ResetJobs(self.store, self.settings)
         key = resetter.manifest(self.bid)['plan_key']
+        # 파일 이동을 PermissionError(파일이 잠겨 옮길 수 없는 경우)로 실패시키고 재시도 대기를 없애, 초기화가 중간에 멈춘 상태를 만든다.
         with patch('backend.app.reset_jobs.Path.rename', side_effect=PermissionError(5, 'locked')), \
                 patch('backend.app.reset_jobs.time.sleep'):
             with self.assertRaises(DomainError) as failed:

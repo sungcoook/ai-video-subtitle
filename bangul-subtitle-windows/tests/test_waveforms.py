@@ -9,6 +9,13 @@
 - 파형 스타일 nonce 가 엄격한 CSP 와 맞고 페이지마다 바뀐다. FFmpeg 없이도 자막 내보내기·편집은 된다.
 가짜 객체: 실제 WAV·MP4 를 만들어 쓴다. 디코딩이 일어나면 안 되는 곳은 subprocess.Popen 을 AssertionError 로 막고,
   release 검사는 child_command 를 '영상 파일을 연 채 기다리는 자식'으로 바꿔 끼운다.
+- 같은 영상의 두 번째 요청은 진행 중인 추출 결과를 함께 받는다. 저장본 없는 영상은 낮은 우선순위로 미리 만들고(backfill),
+  화면 요청이 오면 미리 만들기를 멈추고(499) 화면 요청을 먼저 처리한다.
+fixture: signal_file·write_wav(합성 WAV), test_media_probe.media_bytes(합성 MP4), support.store_fixtures.register_videos.
+  미리 만들기 검사는 BACKFILL_SCAN_SECONDS·BACKFILL_RETRY_SECONDS 를 0.01초로 줄여 기다림을 없앤다.
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_waveforms.py"
+  support·test_media_probe 를 import 하므로 discover 형식으로 돌린다. 자식 프로세스를 띄우므로 수십 초 걸릴 수 있다.
+  MP4 렌더 검사는 FFmpeg 가 없으면 건너뛴다. 전체 검사는 scripts/test.ps1.
 """
 from contextlib import contextmanager
 import hashlib
@@ -55,7 +62,10 @@ def write_wav(path, values, rate):
 
 
 class WaveformTests(unittest.TestCase):
+    """waveforms.Waveforms 의 파형 계산·캐시·저장본·동시 실행 제한·미리 만들기와 파형 API·CSP·내보내기를 검사한다."""
+
     def setUp(self):
+        """세기가 0.5초마다 바뀌는 2초 WAV 를 임시 폴더에 만들고, 저장 폴더 없는 Waveforms 서비스를 준비한다(정리 때 close)."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'actual-audio.wav'
@@ -65,6 +75,7 @@ class WaveformTests(unittest.TestCase):
         self.addCleanup(self.service.close)
 
     def test_actual_nonuniform_signal_and_source_preserved(self):
+        """파형은 BINS(8192)개 [-v, v] 쌍(16384개 값, version 2)이고, 네 구간의 높이가 실제 세기 비율을 따르며 원본 파일은 그대로다."""
         before = hashlib.sha256(self.path.read_bytes()).hexdigest()
         data = self.service.get(self.job)
         peaks = np.array(data['peaks']).reshape(BINS, 2)
@@ -107,6 +118,7 @@ class WaveformTests(unittest.TestCase):
         outcome = {}
 
         def extract():
+            """다른 스레드에서 파형을 요청하고, DomainError 가 나면 그 상태 코드를 outcome 에 남긴다."""
             try:
                 self.service.get(self.job)
             except DomainError as exc:
@@ -156,12 +168,14 @@ class WaveformTests(unittest.TestCase):
         self.assertFalse(self.service.lock.locked())
 
     def test_silent_audio_is_flat_and_finite(self):
+        """무음은 NaN·무한대 없이 모두 0 인 평평한 파형이 된다."""
         signal_file(self.path, levels=(0, 0, 0, 0))
         peaks = np.array(self.service.get(self.job)['peaks'])
         self.assertTrue(np.isfinite(peaks).all())
         self.assertEqual(np.abs(peaks).max(), 0)
 
     def test_cache_does_not_decode_again_and_mtime_invalidates(self):
+        """같은 파일의 두 번째 요청은 디코딩 자식을 띄우지 않고 같은 객체를 주며, 수정 시각이 바뀌면 새로 만든다."""
         first = self.service.get(self.job)
         with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('decoded again')):
             self.assertIs(self.service.get(self.job), first)
@@ -201,12 +215,14 @@ class WaveformTests(unittest.TestCase):
         spawned, scans = [], []
 
         def jobs():
+            """미리 만들기 대상 목록 대역. 저장본 있는 영상·없는 파일·저장본 없는 영상을 돌려주고 검사 횟수를 센다."""
             scans.append(1)
             return [already, missing, done]
 
         real = subprocess.Popen
 
         def popen(command, **options):
+            """subprocess.Popen 을 감싸 자식 생성 옵션(creationflags, 낮은 우선순위 확인용)을 남기고 실제로 띄운다."""
             spawned.append(options['creationflags'])
             return real(command, **options)
 
@@ -234,12 +250,14 @@ class WaveformTests(unittest.TestCase):
         videos = [{**self.job, 'id': 'busy'}, {**self.job, 'id': 'broken'}]
 
         def jobs():
+            """미리 만들기 대상 목록 대역. 첫 검사만 OSError 를 내고 그 뒤는 busy·broken 두 영상을 돌려준다."""
             scans.append(1)
             if len(scans) == 1:
                 raise OSError('목록 조회 실패')
             return videos
 
         def get(job, background=False):
+            """Waveforms.get 대역. broken 은 늘 RuntimeError, busy 는 첫 시도만 429 를 내고 그 뒤 성공한다."""
             attempts.append(job['id'])
             if job['id'] == 'broken':
                 raise RuntimeError('예상 못 한 오류')
@@ -271,6 +289,7 @@ class WaveformTests(unittest.TestCase):
             outcome = []
 
             def backfill():
+                """미리 만들기(background=True)로 self.job 파형을 요청하고, 멈춰서 난 오류 상태 코드를 outcome 에 남긴다."""
                 try:
                     service.get(self.job, background=True)
                 except DomainError as exc:
@@ -279,6 +298,7 @@ class WaveformTests(unittest.TestCase):
             started = threading.Event()
 
             def command(path, duration):
+                """child_command 대역. 첫 호출(미리 만들기)에는 60초 기다리는 자식을, 그 뒤(화면 요청)에는 실제 디코딩 명령을 준다."""
                 if not started.is_set():
                     started.set()
                     return slow
@@ -303,11 +323,13 @@ class WaveformTests(unittest.TestCase):
             self.assertEqual(busy.exception.status, 429)
 
     def test_memory_cache_is_bounded(self):
+        """서로 다른 영상 CACHE_SIZE + 2 개를 요청해도 메모리 캐시는 CACHE_SIZE 개를 넘지 않는다."""
         for index in range(CACHE_SIZE + 2):
             self.service.get({**self.job, 'id': str(index)})
         self.assertEqual(len(self.service.cache), CACHE_SIZE)
 
     def test_busy_extractor_returns_429(self):
+        """다른 추출이 잠금을 쥐고 있으면 기다리지 않고 429 로 거절한다(요청 스레드가 쌓이지 않게)."""
         self.service.lock.acquire()
         try:
             with self.assertRaises(DomainError) as error:
@@ -317,6 +339,7 @@ class WaveformTests(unittest.TestCase):
             self.service.lock.release()
 
     def test_overlong_file_returns_fallback_error(self):
+        """5시간(MAX_DURATION)을 넘는 영상은 디코딩을 시작하지 않고 422 로 거절하며 잠금을 남기지 않는다."""
         with patch('backend.app.waveforms.subprocess.Popen', side_effect=AssertionError('unbounded decode')):
             with self.assertRaises(DomainError) as error:
                 self.service.get({**self.job, 'duration': 5 * 3600 + 1})
@@ -324,6 +347,7 @@ class WaveformTests(unittest.TestCase):
         self.assertFalse(self.service.lock.locked())
 
     def test_cancel_and_close_release_resources(self):
+        """이미 취소된 요청은 499 이고 잠금을 놓으며, close 한 서비스는 새 요청을 거부한다."""
         cancelled = threading.Event()
         cancelled.set()
         with self.assertRaises(DomainError) as error:
@@ -335,6 +359,7 @@ class WaveformTests(unittest.TestCase):
             self.service.get(self.job)
 
     def test_video_only_and_corrupt_audio_fail_safely(self):
+        """오디오 트랙 없는 MP4 는 안내 문구가 있는 오류, 손상 파일은 422 로 끝난다(서버 오류 500 이 아님)."""
         path = Path(self.temp.name) / 'no-audio.mp4'
         path.write_bytes(media_bytes(audio=False))
         with self.assertRaises(DomainError) as error:
@@ -346,6 +371,7 @@ class WaveformTests(unittest.TestCase):
         self.assertEqual(error.exception.status, 422)
 
     def test_api_does_not_mutate_job_or_create_checkpoints(self):
+        """GET /api/videos/{id}/waveform 은 작업 행을 바꾸지 않고 인식 체크포인트도 만들지 않으며, 없는 영상은 404 다."""
         settings = Settings(root=Path(self.temp.name))
         with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
             store = client.app.state.store
@@ -361,6 +387,7 @@ class WaveformTests(unittest.TestCase):
             self.assertEqual(client.get('/api/videos/missing/waveform').status_code, 404)
 
     def test_waveform_style_nonce_matches_strict_csp_and_changes_per_page(self):
+        """화면의 wave-style-nonce 가 CSP style nonce 와 같고 unsafe-inline 이 없으며, 페이지를 열 때마다 바뀐다."""
         with TestClient(create_app(Settings(root=Path(self.temp.name)), model_factory=lambda _: None)) as client:
             first, second = client.get('/'), client.get('/')
             nonce = re.search(r'name="wave-style-nonce" content="([^"]+)"', first.text).group(1)
@@ -388,6 +415,7 @@ class WaveformTests(unittest.TestCase):
             yield client, headers
 
     def test_existing_exports_and_editing_without_ffmpeg(self):
+        """FFmpeg 없이도 파형과 저장한 수정본의 자막 내보내기(txt·srt·vtt·smi)가 된다."""
         with self.export_client() as (client, headers):
             self.assertEqual(client.get('/api/videos/render/waveform').status_code, 200)
             for subtitle_format in ('txt', 'srt', 'vtt', 'smi'):
@@ -396,6 +424,7 @@ class WaveformTests(unittest.TestCase):
                 self.assertIn('저장한 자막'.encode(), response.content)
 
     def test_existing_mp4_render(self):
+        """FFmpeg 가 있을 때만 수정본(revision 1)으로 MP4 렌더를 만들어 내려받을 수 있는지 본다(없으면 건너뜀)."""
         if not Settings(root=Path(self.temp.name)).ffmpeg():
             self.skipTest('FFmpeg runtime unavailable')
         with self.export_client() as (client, headers):

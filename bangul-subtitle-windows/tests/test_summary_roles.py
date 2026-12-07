@@ -15,6 +15,10 @@ test_summary_roles.py - 요약 모델의 역할·소유권, 설정 변경(업그
   SummaryUpgradeTests 는 test_summary.SummaryServiceTests 의 setUp 을 그대로 빌려 실제 SQLite·서비스 환경을 만든다
   (같은 준비 코드를 복사하지 않기 위해서다).
   Worker 역할 시험은 SimpleNamespace·Mock 으로 목차·요약 서비스를 흉내 낸다.
+  Linux 경로 시험은 backend.app.analysis_model 의 os 를 name='posix' 인 대역으로 바꾼다(프로세스는 띄우지 않음).
+참고: DEFAULT_SPEC 과 SUMMARY_SPEC 은 같은 객체(analysis_model_spec)라 공유 모델 하나가 두 역할을 맡는다.
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_summary_roles.py"
+  test_summary(와 그것이 부르는 test_analysis 등)를 import 하므로 discover 형식으로 돌린다. 전체 검사는 scripts/test.ps1.
 """
 import json
 from pathlib import Path
@@ -35,6 +39,8 @@ import test_summary as summary_fixture
 
 
 class SummaryRoleTests(unittest.TestCase):
+    """요약 모델의 역할(목차 모델과의 공유·해제 실패 처리)과 운영체제별 실행 파일·모델 경로를 검사한다."""
+
     def test_close_failure_blocks_new_model_and_keeps_queue_accounting_alive(self):
         """목차 모델 close 실패 시 요약을 실행하지 않고 복구를 한 번 부르며, 큐는 모두 처리됨으로 센다."""
         worker = Worker(None, SimpleNamespace(cpu_threads=2))
@@ -74,13 +80,17 @@ class SummaryRoleTests(unittest.TestCase):
 
 
 class SummaryUpgradeTests(unittest.TestCase):
+    """배포로 요약 설정 지문(config_fingerprint)이 바뀐 뒤 옛 요청·완료·실패 행을 어떻게 다루는지 실제 SQLite 로 검사한다."""
+
     def setUp(self):
+        """test_summary.SummaryServiceTests 인스턴스를 만들어 그 setUp(실제 앱·Store·요약 서비스·영상 'summary-a')을 빌려 쓴다."""
         # 같은 준비 코드를 복사하지 않고, 실제 SQLite·서비스를 만드는 test_summary 의 setUp 을 빌려 쓴다.
         self.fixture = summary_fixture.SummaryServiceTests('test_status_and_navigation_never_generate')
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
 
     def only_summary_row(self, db):
+        """summary_runs 의 첫 행을 사전으로 돌려준다(이 준비에서는 요약 요청 행이 하나뿐이다)."""
         return dict(db.execute('SELECT * FROM summary_runs').fetchone())
 
     def test_old_pending_request_replaced_atomically_preserving_snapshot_and_history(self):

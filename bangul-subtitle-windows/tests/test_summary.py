@@ -23,8 +23,14 @@ test_summary.py - 영상 한 개의 전체 요약(summary_generation·summary_se
                   summary_fixtures.answer 로 돌려주는 기능을 더했다. 앱의 목차·요약 모델로 함께 쓴다.
   PipelineModel - test_analysis_topics.Model 기반, 모든 생성 요청에 answer 로 답한다(생성 함수 직접 시험용).
 
+  SummaryServiceTests.setUp 은 analysis_factory·summary_factory 로 Model 을 따로 만든다(그래서 5번의 '다른 객체').
+  앱 기본 구성은 두 역할이 모델 하나를 공유한다(test_summary_roles.test_app_default_shares_one_pinned_model_without_loading).
+
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다:
-  Model (test_video_workflow), PipelineModel (run_summary_quality), SummaryServiceTests (test_summary_roles)
+  Model (test_video_workflow, test_questions 의 AppModel, test_whitebox_core_summary),
+  PipelineModel (test_whitebox_core_summary), SummaryServiceTests (test_summary_roles)
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_summary.py"
+  summary_fixtures·test_analysis·test_analysis_topics 를 import 하므로 discover 형식으로 돌린다. 전체 검사는 scripts/test.ps1.
 """
 from copy import deepcopy
 import json
@@ -53,6 +59,7 @@ class Model(OriginalModel):
     """앱용 모델 대역: 요약 스키마면 answer 로, 목차 스키마면 부모(목차 대역)로 답한다."""
 
     def generate(self, prompt, schema, check):
+        """schema 의 properties 에 'tags' 가 있으면 요약 요청으로 보고 취소 검사·호출 기록 뒤 answer 를, 아니면 부모(목차 대역)로 답한다."""
         if any(key in schema['properties'] for key in SUMMARY_SCHEMA_KEYS):
             check()
             self.calls.append(prompt)
@@ -64,12 +71,15 @@ class PipelineModel(OriginalPipelineModel):
     """생성 함수 직접 시험용 대역: 모든 요청에 answer 로 답한다."""
 
     def generate(self, prompt, schema, check):
+        """취소 검사(check)를 부르고 프롬프트를 calls 에 남긴 뒤 summary_fixtures.answer 로 답한다."""
         check()
         self.calls.append(prompt)
         return answer(prompt, schema)
 
 
 class SummaryGenerationTests(unittest.TestCase):
+    """summary_generation.generate 를 앱·DB 없이 PipelineModel 로 직접 불러 요청 구성·결과 형식·체크포인트·오류 코드를 검사한다."""
+
     def chapters(self, sample, summaries):
         """자막 하나씩 소유하는 목차 목록(제목·구간 요약 포함)."""
         return [dict(id=f'chapter-{index:03}', title=f'목차 {index}', subtitle=[], summary=summary,
@@ -105,6 +115,7 @@ class SummaryGenerationTests(unittest.TestCase):
         partial = model.generate
 
         def answer_merge(prompt, schema, check):   # 합치기 프롬프트는 대역이 모르는 형식이라 여기서 답한다
+            """부분 요약을 합치는 2단계 프롬프트에만 직접 답하고, 1단계 묶음 프롬프트는 원래 대역(partial)에 넘긴다."""
             if '[부분 요약 (시간 순서)]' not in prompt:
                 return partial(prompt, schema, check)
             model.calls.append(prompt)
@@ -144,6 +155,7 @@ class SummaryGenerationTests(unittest.TestCase):
             model = PipelineModel()
 
             def invalid(prompt, schema, check):
+                """지금 반복의 틀린 응답(wrong)을 그대로 돌려주는 대역. 호출 횟수를 세려고 calls 에 남긴다."""
                 model.calls.append(prompt)
                 return dict(summary=wrong, tags=['장비'])
 
@@ -158,6 +170,7 @@ class SummaryGenerationTests(unittest.TestCase):
         model = PipelineModel()
 
         def reply(prompt, schema, check):
+            """존댓말·'본 영상은' 시작이 섞인 요약을 돌려주는 대역. 호출 횟수를 세려고 calls 에 남긴다."""
             model.calls.append(prompt)
             return dict(summary='본 영상은 장비를 점검합니다. 원본 파일은 중요합니다. 보관했습니다.', tags=['장비'])
 
@@ -169,6 +182,7 @@ class SummaryGenerationTests(unittest.TestCase):
     def test_cancel_check_before_any_request(self):
         """첫 단계(loading)의 취소 검사에서 InterruptedError 가 그대로 올라온다."""
         def cancel():
+            """Worker 의 취소 검사 대역. 부르는 즉시 InterruptedError 를 낸다."""
             raise InterruptedError()
 
         with self.assertRaises(InterruptedError):
@@ -186,6 +200,11 @@ class SummaryGenerationTests(unittest.TestCase):
 
 
 class SummaryServiceTests(unittest.TestCase):
+    """Summaries 서비스·요약 API·Worker 큐를 실제 앱(TestClient)과 격리 SQLite 로 검사한다. 목차·요약 모델은 Model 대역이다.
+
+    test_summary_roles.SummaryUpgradeTests 가 이 클래스의 setUp 을 빌려 쓰므로 setUp 이 만드는 속성 이름을 바꾸지 않는다.
+    """
+
     def setUp(self):
         """자막 두 줄 영상의 STT 와 목차를 끝내 두고, 요약 모델 호출 기록을 비운다."""
         self.temp = tempfile.TemporaryDirectory()
@@ -235,6 +254,7 @@ class SummaryServiceTests(unittest.TestCase):
         self.worker.queue.join()
 
     def save_first_row(self, text):
+        """영상 'summary-a' 의 첫 자막 문구를 text 로 바꿔 저장한다(revision 0 기준, 저장하면 자막 revision 이 오른다)."""
         row = self.store.result('summary-a')['segments'][0]
         self.store.save('summary-a', 0, [dict(id=row['id'], text=text)])
 
@@ -245,6 +265,7 @@ class SummaryServiceTests(unittest.TestCase):
         original = self.summaries.model.generate
 
         def held(*args):
+            """entered 를 켠 뒤 release 가 켜질 때까지(최대 timeout 초) 기다렸다가 원래 generate 를 부른다."""
             entered.set()
             release.wait(timeout)
             return original(*args)
@@ -400,6 +421,7 @@ class SummaryServiceTests(unittest.TestCase):
         original = self.summaries.model.generate
 
         def changed(*args):
+            """원래 generate 로 답을 만든 직후 자막 문구를 저장해, 생성 도중 저장이 일어난 상황을 만든다."""
             value = original(*args)
             self.save_first_row('저장된 새로운 원문입니다.')
             return value
@@ -485,6 +507,7 @@ class SummaryServiceTests(unittest.TestCase):
     def test_native_io_error_during_shutdown_is_queued_and_resumable(self):
         """종료 중 모델 프로세스 OSError 는 실패가 아니라 queued 이고, 재시작 뒤 끝난다."""
         def interrupted(check):
+            """모델 시작(start) 대역. 종료 신호(stopping)를 켠 뒤 모델 프로세스가 끊긴 것처럼 OSError 를 낸다."""
             self.summaries.stopping.set()
             raise OSError('owned model stopped')
 
@@ -500,6 +523,7 @@ class SummaryServiceTests(unittest.TestCase):
             db.execute("UPDATE batches SET state='running' WHERE id=?", (self.bid,))
 
         def paused(check):
+            """모델 시작(start) 대역. 묶음 일시중지를 요청·적용한 뒤 llama-server 가 닫힌 것처럼 OSError 를 낸다."""
             self.store.request_stop(self.bid)
             self.summaries.pause(self.bid)
             raise OSError('llama-server closed')   # 닫힌 서버로 보낸 요청이 실패하는 것과 같다
@@ -530,6 +554,7 @@ class SummaryServiceTests(unittest.TestCase):
         original = self.summaries._update
 
         def fail_publish(run_id, **values):
+            """Summaries._update 대역. 완료(state='completed')로 게시하는 저장만 503 으로 실패시키고 나머지는 원래대로 저장한다."""
             if values.get('state') == 'completed':
                 raise DomainError('격리된 저장 실패', 503)
             return original(run_id, **values)
@@ -588,6 +613,7 @@ class SummaryServiceTests(unittest.TestCase):
         responses = []
 
         def post_request():
+            """요약 POST 를 보내고 응답을 responses 에 모은다(스레드 두 개가 동시에 부른다)."""
             responses.append(self.client.post('/api/videos/summary-a/summary', headers=self.headers))
 
         with patch.object(self.summaries.model, 'generate', side_effect=held):
@@ -610,6 +636,7 @@ class SummaryServiceTests(unittest.TestCase):
         old = self.finish()['result']
 
         def retitle(value):
+            """최근 목차 결과의 첫 목차 제목만 바꾼다(소유 구간은 그대로)."""
             value['chapters'][0]['title'] = '장비 점검과 도구 정리'
 
         self.rewrite_latest_chapters(retitle)
@@ -627,6 +654,7 @@ class SummaryServiceTests(unittest.TestCase):
             requested = self.summaries.request('summary-a')
 
         def retitle(value):
+            """첫 목차 제목을 바꾸고 바꾸기 전 제목을 돌려준다(프롬프트에 옛 제목이 들어갔는지 확인용)."""
             old_title = value['chapters'][0]['title']
             value['chapters'][0]['title'] = '새로 바뀐 목차 제목'
             return old_title
@@ -642,6 +670,7 @@ class SummaryServiceTests(unittest.TestCase):
         old = self.finish()['result']
 
         def split_first_chapter(value):
+            """자막 두 줄을 소유한 첫 목차를 한 줄씩 가진 두 목차(0~20초, 25초~)로 나눈다. 제목은 그대로 둔다."""
             original = value['chapters'][0]
             ids = original['owned_segment_ids']
             self.assertEqual(len(ids), 2)
@@ -665,6 +694,7 @@ class SummaryServiceTests(unittest.TestCase):
         seen = []
 
         def observe(*args):
+            """generate 가 불린 순간(생성 진행 중)의 요약 상태를 seen 에 남긴 뒤 원래 generate 를 부른다."""
             seen.append(self.summaries.status('summary-a'))
             return original(*args)
 
@@ -713,6 +743,7 @@ class SummaryServiceTests(unittest.TestCase):
         return body
 
     def put_overview(self, body):
+        """PUT /api/videos/summary-a/overview 로 목차·요약 수정 본문을 보내고 응답을 돌려준다."""
         return self.client.put('/api/videos/summary-a/overview', json=body, headers=self.headers)
 
     def test_overview_edit_after_text_save_is_current_and_exported(self):

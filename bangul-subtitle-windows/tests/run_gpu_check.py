@@ -1,3 +1,20 @@
+# run_gpu_check.py 머리 설명(주석). 아래 모듈 docstring 은 argparse 의 --help 설명(description)으로 그대로
+# 출력되므로 고치지 않고, 보충 설명은 이 주석 블록에 둔다.
+#
+# 언제·어떻게 실행하나:
+#   NVIDIA GPU 가 있는 PC 에서 사람이 직접, 앱 폴더(bangul-subtitle-windows)에서
+#   `.venv/Scripts/python.exe tests/run_gpu_check.py --audio <한국어 영상> [--model small|medium|turbo]`
+#   로 실행한다(README_DEPLOYMENT 의 GPU 확인 절차). 자동 테스트(scripts/test.ps1)는 이 파일을 부르지 않는다.
+#   앱이 실제 영상을 처리하는 동안에는 돌리지 않는다(같은 GPU·CPU 를 두고 경합하고 측정값이 흔들린다).
+# 필요한 것:
+#   앱 .venv, 내려받아 둔 Whisper 가중치(--model 에 맞는 것)·Harrier·Qwen GGUF, tools/llama 의 llama-server,
+#   prepare_gpu.py 가 준비한 CUDA 런타임. 하나라도 없으면 그 엔진 결과에 error 가 남고 나머지는 계속 돈다.
+# 결과:
+#   .state/gpu-check.json(또는 --output) 보고서. 엔진별 장치·시간·여유 VRAM 과 GPU/CPU 결과 비교가 들어간다.
+#   ENGINEERING 5.5·8.4 의 GPU 실측 기록과 README_DEPLOYMENT 의 확인 절차에 근거로 쓴다.
+# 주의:
+#   compute_device 의 GPU 판정·끄기 상태는 프로세스 전역이다. GPU 실행 도중 실패한 엔진은 compute_device.disable 로
+#   꺼지고, 그 이유가 after_gpu_run 에 남는다. 이어서 reset() 으로 모든 엔진을 CPU 로 바꾼 뒤 비교 실행을 한다.
 """
 run_gpu_check.py - NVIDIA GPU PC 에서 세 모델이 실제로 GPU 로 도는지 확인하고 CPU 와 속도·결과를 비교한다. 다운로드하지 않는다.
 
@@ -34,8 +51,9 @@ from backend.app.analysis_model import LlamaTextModel  # noqa: E402
 from backend.app.config import Settings  # noqa: E402
 from backend.app.worker import Worker  # noqa: E402
 
-SILENCE_SECONDS = 3
-SAMPLE_RATE = 16000
+SILENCE_SECONDS = 3      # --audio 가 없을 때 넣는 무음 길이(초). 로딩·실행 경로만 확인한다
+SAMPLE_RATE = 16000      # faster-whisper 가 받는 numpy 오디오의 표본 빈도(Hz)
+# 임베딩·텍스트 모델에 넣는 고정 입력. GPU 실행과 CPU 실행이 같은 입력을 받아야 결과를 비교할 수 있다.
 TEXTS = ['작업 전에는 전원을 끄고 장비가 멈췄는지 확인합니다.',
          '보호구를 착용하고 두 사람이 함께 장비 상태를 점검합니다.',
          '오늘 강의에서는 마케팅의 정의와 시장 세분화를 다룹니다.',
@@ -46,11 +64,19 @@ SCHEMA = {'type': 'object', 'properties': {'summary': {'type': 'string'}},
 
 
 def free_vram():
+    """지금 첫 번째 NVIDIA GPU 의 여유 VRAM(MiB). GPU 가 없거나 nvidia-smi 를 못 읽으면 None."""
     info = compute_device.gpu_info()
     return info['free_mib'] if info else None
 
 
 def run_whisper(settings, name, audio):
+    """앱과 같은 Worker.load_model 로 Whisper 를 올려 audio 를 한국어로 인식하고 보고서 dict 를 돌려준다.
+
+    입력: name - small|medium|turbo, audio - 파일 경로(str) 또는 16kHz float32 numpy 배열
+    출력: device('cuda'·'cpu')·load_seconds·run_seconds·free_vram_mib·text
+    왜 Worker 를 쓰나: GPU 시험 인식·CPU 폴백 규칙까지 앱과 똑같이 거쳐야 실제 장치를 확인할 수 있다.
+    Store 는 쓰지 않으므로 None 을 넘긴다. 끝나면 _drop_speech_model 로 모델을 내려 다음 엔진에 메모리를 비운다.
+    """
     worker = Worker(None, settings)
     began = time.perf_counter()
     model = worker.load_model(name)
@@ -64,6 +90,10 @@ def run_whisper(settings, name, audio):
 
 
 def run_embedding(settings):
+    """Harrier 임베딩을 올려 TEXTS 를 벡터로 만들고 보고서 dict(device·시간·VRAM·vectors)를 돌려준다.
+
+    vectors 는 GPU/CPU 코사인 비교에만 쓰고 main 이 보고서에서 뺀다. check 인자는 취소 검사가 없으므로 빈 함수다.
+    """
     embedding = HarrierEmbedding(settings)
     began = time.perf_counter()
     embedding.start(lambda: None)
@@ -76,6 +106,11 @@ def run_embedding(settings):
 
 
 def run_llama(settings):
+    """llama-server(Qwen GGUF)를 띄워 PROMPT 를 SCHEMA 형식으로 한 번 생성하고 보고서 dict 를 돌려준다.
+
+    출력: device·load_seconds·run_seconds·free_vram_mib·completion_tokens·text(summary 값)
+    부작용: llama-server 자식 프로세스를 띄우고, 성공·실패와 상관없이 finally 에서 닫는다.
+    """
     model = LlamaTextModel(settings)
     try:
         began = time.perf_counter()
@@ -109,6 +144,11 @@ def cosine_minimum(first, second):
 
 
 def main(argv=None):
+    """탐지 → GPU 실행 → CPU 로 되돌려 같은 입력 재실행 → 비교·판정 → 보고서 저장. 종료 코드를 돌려준다.
+
+    입력: argv - 명령줄 인자 목록(None 이면 sys.argv). 출력: 0(GPU 예정 엔진이 모두 cuda 로 끝남) 또는 1.
+    부작용: --output 경로(기본 .state/gpu-check.json)에 보고서를 쓰고, compute_device 전역 상태를 CPU 로 바꾼다.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--audio')
     parser.add_argument('--model', default='small', choices=('small', 'medium', 'turbo'))

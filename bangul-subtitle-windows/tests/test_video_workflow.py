@@ -1,5 +1,6 @@
 """
-test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 흐름(STT → 경계 → 제목 → 메모 → 요약)을 고정한다.
+test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 흐름(STT → 목차 경계 → 제목 → 요약)을 고정한다.
+  (예전의 목차별 메모 단계는 없어졌다. 생성 요청 단계는 ALL_STAGES 의 stt·plan·titles·summary 넷이다.)
 
 무엇을 고정하나:
   1. 영상 하나가 모든 단계를 끝낸 뒤에야 다음 영상의 STT 가 시작된다. 텍스트 모델은 동시에 하나만 올라와 있고,
@@ -10,17 +11,21 @@ test_video_workflow.py - 실제 Worker·서비스·SQLite 로 영상별 전체 �
      요청 뒤 설정이 바뀐(CONFIG_CHANGED) 목차 요청은 기다리지 않고 다음 영상으로 넘어간다.
   4. 마지막 영상 제목 단계에서 일시정지하면 재시작 후 남은 요약만 한다. 일시정지 중에는 복구가 대기를 우회하지 못한다.
   5. 요약·제목 실패는 자막·목차를 지우지 않고 다음 영상으로 넘어가며 완료로 세지 않는다.
-  6. 자막을 저장하면 그 영상은 결과를 다시 만들 때까지 완료에서 빠진다(chapter_stale).
+  6. 자막 시각을 바꿔 저장하면 그 영상은 결과를 다시 만들 때까지 완료에서 빠진다(chapter_stale). 문구만 고치면 완료를 유지한다.
   7. 진행 상태를 읽다 DB 오류가 나면 완료를 지어내지 않고 storage_error 를 알린다.
   8. 유휴 재개 실패·인라인 요약 저장 실패는 같은 묶음 복구 경로로 처리되고 Worker 는 고장(fault) 상태가 아니다.
+  9. 일시정지 뒤 생성 범위 바꾸기(Store.change_output_stage): 늘리면 끝난 영상의 새 단계부터, 줄이면 시작 전 단계만 취소한다.
+ 10. 여러 묶음은 시작 순서(queued_at)대로 처리하고, 재시도한 영상은 남은 영상·앞 묶음 뒤에 줄을 선다.
 왜: 사용자가 확정한 처리 순서다(영상 단위 완결, ENGINEERING.md 의 Worker 순서). 메모리 한도 때문에 모델을 동시에 올리지 않는다.
 
 가짜 객체:
   test_summary.Model - 목차·요약 응답을 결정적으로 돌려주는 텍스트 모델 대역.
   Worker._process_job 를 stt() 로 바꿔 실제 디코딩·Whisper 없이 두 줄 자막을 저장한다.
-  각 모델의 generate·start·close 와 임베딩 encode 를 감싸 단계 순서(self.events),
+  각 텍스트 모델의 generate·start·close 를 감싸 단계 순서(self.events),
   그 시점의 진행 상태(self.snapshots), 메모리에 올라온 모델(self.resident)을 기록한다.
   self.hook(phase) 로 특정 단계에서 일시정지·실패를 끼워 넣는다.
+실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_video_workflow.py"
+  test_summary(와 그것이 부르는 test_analysis 등)를 import 하므로 discover 형식으로 돌린다. 전체 검사는 scripts/test.ps1.
 """
 from pathlib import Path
 import queue
@@ -51,7 +56,14 @@ def phase_of(schema):
 
 
 class VideoWorkflowTests(unittest.TestCase):
+    """실제 Worker·Analyses·Summaries·Store 로 묶음 처리 순서, 생성 범위 변경, 일시정지·실패·복구 흐름을 검사한다."""
+
     def setUp(self):
+        """임시 작업 폴더에 영상 a·b 묶음을 등록·시작하고, 텍스트 모델과 STT 를 기록용 대역으로 바꾼다.
+
+        목차·요약 모델의 generate·start·close 를 감싸 self.events·self.snapshots·self.resident 에 남기고,
+        Worker._process_job 은 stt() 로 바꿔 디코딩 없이 두 줄 자막을 저장한다. 테스트는 self.hook 으로 단계에 끼어든다.
+        """
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
@@ -81,6 +93,7 @@ class VideoWorkflowTests(unittest.TestCase):
 
             # 기본 인자로 반복 변수를 묶는다(늦은 바인딩 방지).
             def model_generate(prompt, schema, check, original=generate):
+                """생성 요청을 (영상, 단계)로 기록하고 그 순간의 진행 상태를 남긴 뒤 hook 을 부르고 원래 generate 로 답한다."""
                 phase = phase_of(schema)
                 self.events.append((self.current, phase))
                 self.snapshots.append(self.snapshot())
@@ -88,19 +101,22 @@ class VideoWorkflowTests(unittest.TestCase):
                 return original(prompt, schema, check)
 
             def start(check, key=label):
+                """모델 시작 대역. 취소 검사 뒤 이 모델을 '메모리에 올라옴'으로 표시하고, 동시에 둘이 올라오면 실패시킨다."""
                 check()
                 self.resident.add(key)
                 self.assertEqual(len(self.resident), 1)
 
             def close(key=label):
+                """모델 닫기 대역. '메모리에 올라옴' 표시를 지운다."""
                 self.resident.discard(key)
 
             model.generate = model_generate
             model.start = start
             model.close = close
 
-        # ── 3. STT: 디코딩 없이 두 줄 자막 저장 ──
+        # ── 2. STT: 디코딩 없이 두 줄 자막 저장 ──
         def stt(job):
+            """Worker._process_job 대역. 텍스트 모델이 모두 내려갔는지 확인한 뒤 두 줄 자막으로 STT 완료를 저장하고 진행 상태를 남긴다."""
             self.assertFalse(self.resident, 'A text model must be released before the next STT')
             self.current = job['id']
             self.events.append((self.current, 'stt'))
@@ -115,11 +131,13 @@ class VideoWorkflowTests(unittest.TestCase):
         self.addCleanup(self.stub.stop)
 
     def snapshot(self):
+        """지금 묶음(self.bid)의 화면용 진행 상태(Worker.progress_snapshot)를 돌려준다."""
         return self.worker.progress_snapshot(self.store.batch(self.bid))
 
     def fail_at(self, job_id, phase, message):
         """job_id 영상의 phase 단계에서 DomainError 를 내도록 hook 을 건다."""
         def fail(current_phase):
+            """지금 영상·단계가 지정한 것과 같으면 DomainError 를 내는 hook."""
             if self.current == job_id and current_phase == phase:
                 raise DomainError(message)
         self.hook = fail
@@ -179,15 +197,18 @@ class VideoWorkflowTests(unittest.TestCase):
     def pause_at(self, job_id, phase):
         """job_id 영상의 phase 단계 생성 중에 일시중지를 요청한다(그 단계는 끝까지 마친다)."""
         def pause(current_phase):
+            """지금 영상·단계가 지정한 것과 같으면 묶음 일시중지를 요청하는 hook."""
             if self.current == job_id and current_phase == phase:
                 self.store.request_stop(self.bid)
         self.hook = pause
 
     def derived_rows(self, table, job_id, state):
+        """table(analysis_requests·summary_runs 등)에서 job_id·state 가 맞는 행 수를 센다."""
         with self.store.connection() as db:
             return db.execute(f'SELECT COUNT(*) FROM {table} WHERE job_id=? AND state=?', (job_id, state)).fetchone()[0]
 
     def set_scope(self, subtitles_only, skip_summary):
+        """묶음의 생성 범위 표시(subtitles_only·skip_summary)를 DB 에 직접 쓴다(시작 전 범위를 바꾸는 준비용)."""
         with self.store.connection() as db:
             db.execute('UPDATE batches SET subtitles_only=?,skip_summary=? WHERE id=?',
                        (subtitles_only, skip_summary, self.bid))
@@ -216,6 +237,7 @@ class VideoWorkflowTests(unittest.TestCase):
         # a STT 저장 직후 일시중지: b 는 stopped 로 남는다.
         original = self.worker._process_job.side_effect
         def stt_then_pause(job):
+            """원래 STT 대역을 부른 뒤 a 였으면 바로 일시중지를 요청한다(b 는 시작하지 않은 채 남는다)."""
             original(job)
             if job['id'] == 'a':
                 self.store.request_stop(self.bid)
@@ -325,6 +347,7 @@ class VideoWorkflowTests(unittest.TestCase):
     def test_failed_stage_does_not_block_lowering(self):
         """a 요약이 실패한 뒤 b 제목에서 멈추면, 실패는 시작한 결과로 보지 않아 목차까지로 줄일 수 있다."""
         def hook(phase):
+            """a 요약 단계에서는 실패를 내고, b 제목 단계에서는 일시중지를 요청한다."""
             if self.current == 'a' and phase == 'summary':
                 raise DomainError('fixture summary failed')
             if self.current == 'b' and phase == 'titles':
@@ -400,6 +423,7 @@ class VideoWorkflowTests(unittest.TestCase):
         original, calls = self.worker._process_job.side_effect, []
 
         def stt(job):
+            """STT 대역. job_id 의 첫 호출은 실패로 저장하고, 다른 영상의 첫 호출 때 during() 을 부른 뒤 원래 STT 를 한다."""
             calls.append(job['id'])
             if job['id'] == job_id and calls.count(job_id) == 1:
                 self.store.fail_job(job_id, '합성 실패')
@@ -440,6 +464,7 @@ class VideoWorkflowTests(unittest.TestCase):
         validated = self.analyses._validated_source
 
         def spy(request, run):
+            """목차 입력 검증(_validated_source)이 불린 순간의 첫 영상 화면 단계를 남기고 원래 함수를 부른다."""
             seen.append(self.snapshot()['jobs'][0]['workflow_phase'])
             return validated(request, run)
 
@@ -470,6 +495,7 @@ class VideoWorkflowTests(unittest.TestCase):
         self.stub.stop()
 
         def stt_then_change(job):
+            """STT 대역. 자막을 저장한 뒤 a 일 때만 설정 지문이 바뀐 것으로 표시해 a 의 목차 요청을 CONFIG_CHANGED 로 만든다."""
             changed['on'] = False
             self.current = job['id']
             self.events.append((job['id'], 'stt'))
@@ -488,6 +514,7 @@ class VideoWorkflowTests(unittest.TestCase):
     def test_pause_during_last_video_titles_resumes_only_remaining_summary(self):
         """b 제목 단계에서 일시정지하면 b 요약 전에 멈추고, 재시작 뒤 b 의 각 단계는 한 번씩만 돈다."""
         def pause(phase):
+            """b 제목 단계에서 일시중지를 요청하는 hook."""
             if self.current == 'b' and phase == 'titles':
                 self.store.request_stop(self.bid)
 
@@ -569,6 +596,7 @@ class VideoWorkflowTests(unittest.TestCase):
         first = True
 
         def get(*args, **kwargs):
+            """큐 get 대역. 첫 호출만 queue.Empty 를 내 유휴 재개 경로로 보내고, 그 뒤는 원래 get(종료 신호 None)을 쓴다."""
             nonlocal first
             if first:
                 first = False
@@ -584,6 +612,7 @@ class VideoWorkflowTests(unittest.TestCase):
     def test_inline_summary_storage_failure_is_recovered_as_summary_and_batch(self):
         """인라인 요약 저장 실패를 복구하면 a 요약은 failed, 남은 b 는 failed, a 자막은 completed 다."""
         def broken(run_id):
+            """Summaries.execute 대역. 요약 행을 running 으로 바꾼 뒤 저장 실패(OSError)를 낸다."""
             with self.store.connection() as db:
                 db.execute("UPDATE summary_runs SET state='running' WHERE id=?", (run_id,))
             raise OSError('fixture summary write failure')
