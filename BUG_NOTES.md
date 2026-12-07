@@ -56,7 +56,10 @@
 | 하 | `tests/integration_real.cjs:127` `startServer` | `fs.openSync(..., 'a')`로 연 로그 핸들을 닫지 않는다. 서버를 다시 띄울 때마다 핸들이 남는다. |
 | 하 | `tests/css-snapshot.cjs:428` `diff` | 왼쪽 파일의 속성 목록만 돈다. 오른쪽에만 있는 속성 차이는 보고하지 않는다. |
 | 하 | `tests/whitebox-frontend.spec.cjs:2419` | 테스트 이름에 'brand easter egg'가 남아 있지만, 그 검사는 `brand-easter-egg.js` 삭제(2026-11-01)와 함께 본문에서 없어졌다. `:4517`의 `source = 'ok'`는 쓰이지 않는다. |
-| 하 | `tests/test_launcher_ports.py:41·56`, `tests/test_analysis_default.py:76·91` | 한 줄 안에 `patch(...),` 사이 긴 공백이 끼어 있다. 백슬래시로 이은 줄이 합쳐진 흔적이며, 동작에는 영향이 없다. |
+| 하 | `tests/run_summary_quality.py:188` `run` | noisy 사례를 '예상된 거부'로 보는 조건이 오류 코드 `SUMMARY_SENTENCE_INVALID`·`SUMMARY_META_INVALID`를 본다. 두 코드는 backend에 없어서 이 분기는 참이 될 수 없다. 그래서 noisy가 실패하면 종료 코드가 1이 된다. |
+| 하 | `tests/run_summary_quality.py:61` `ACTIVE_STATES` | `question_runs`가 빠져 있어, 문제 생성이 도는 중에는 평가 시작을 막지 못한다. |
+| 하 | `tests/run_pipeline_timing.py:225` `main` | `--job`으로 준 ID가 DB에 없으면 `dict(None)`에서 TypeError가 나고 안내 문구가 없다. `*_SLOT` 상수는 프롬프트 원문과 한 글자라도 다르면 `str.replace`가 조용히 아무것도 바꾸지 않는다(지금은 일치한다). |
+| 하 | `tests/test_launcher_ports.py:41·56`, `tests/test_analysis_default.py:76·91`, `tests/test_waveforms.py` backfill 테스트 | 한 줄 안에 `patch(...),` 사이 긴 공백이 끼어 있다. 백슬래시로 이은 줄이 합쳐진 흔적이며, 동작에는 영향이 없다. |
 
 ## 5. finetuning (GPU 서버 실험 스크립트)
 
