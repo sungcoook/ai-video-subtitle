@@ -5,8 +5,9 @@ test_analysis.py - 목차 생성의 API 수명주기·버전(stale) 판정·내�
   1. 인증: 토큰 없는 POST 는 403, 모르는 형식은 400, 결과가 없으면 다운로드 409.
   2. 저장 결과는 원본 revision·영상 해시·밀리초 시각을 담고, 작업 폴더 절대 경로를 담지 않는다.
   3. 완료된 요청을 다시 보내면 같은 결과를 돌려주고 모델을 다시 부르지 않는다(멱등).
-  4. 자막을 저장하거나 모델 identity 가 바뀌면 결과는 '갱신 필요(stale)'가 되고 내보내기가 막힌다.
-     생성 중에 저장이 끼어들면 완료된 결과는 revision 0 그대로 남고 stale 로 보인다.
+  4. 줄 시각을 바꾸는 구조 편집을 저장하거나 모델 identity 가 바뀌면 결과는 '갱신 필요(stale)'가 되고 내보내기가 막힌다.
+     문구만 고친 저장은 layout_hash(문구 제외)가 같아 결과가 그대로 current 이고, km101 수정 대본은 지금 저장본을 쓴다.
+     생성 중에 문구 저장이 끼어들어도 완료된 결과는 revision 0 으로 남고 current 로 보인다.
   5. TXT(BOM·CRLF)·JSON(schema v5)·VTT·km101(BOM·들여쓰기 4, reference 형식)·ZIP 은 같은 결과 하나(snapshot)를 공유한다.
   6. 모델이 엉뚱한 응답을 내도 anchor 가 없으면 목차 하나·대체 제목으로 완료되고(소유권은 항상 완전), 취소는 cancelled.
   7. 묶음 ZIP 은 영상마다 001_·002_ 폴더와 manifest 를 두고, 계획 이후 상태가 바뀌면 409 로 거부한다.
@@ -22,8 +23,15 @@ test_analysis.py - 목차 생성의 API 수명주기·버전(stale) 판정·내�
   실제 앱(create_app)과 TestClient, 임시 폴더 SQLite 를 쓴다. STT 모델은 없거나(model_factory=None)
   마지막 테스트에서만 지역 ASR 대역을 쓴다.
 
-다른 테스트가 import 하는 이름이라 바꾸면 안 된다: Model (test_summary 의 OriginalModel)
+다른 테스트가 import 하는 이름이라 바꾸면 안 된다: Model (test_summary 의 OriginalModel,
+  test_whitebox_batch_upload·test_whitebox_core_analysis2, 수동 도구 run_analysis_browser.py).
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis.py"   또는 전체 검사 scripts/test.ps1
+  (tests 폴더가 sys.path 에 있어야 test_analysis_topics 를 import 하므로 discover -s tests 형식을 쓴다.)
 """
+# 표준 라이브러리: csv·io·zipfile - 내려받은 CSV·ZIP 읽기, hashlib·json - 가짜 모델 지문,
+# tempfile - 테스트마다 새 작업 폴더, threading - 취소·같은 스레드 검사, wave - 1초 무음 WAV 만들기,
+# unquote - Content-Disposition 의 filename*=UTF-8'' 값 풀기
 import csv
 import hashlib
 import io
@@ -37,13 +45,13 @@ import zipfile
 from types import SimpleNamespace
 from urllib.parse import unquote
 
-from fastapi.testclient import TestClient
-from backend.app.config import Settings
-from backend.app.main import create_app
-from backend.app.analysis_exports import safe_stem
-from backend.app.errors import DomainError
+from fastapi.testclient import TestClient   # fastapi(httpx 기반) - 서버 없이 앱에 HTTP 요청을 보낸다
+from backend.app.config import Settings   # 작업 폴더 경로 설정(root 아래에 data·uploads 를 만든다)
+from backend.app.main import create_app   # 실제 앱 조립. model_factory·analysis_factory 로 모델을 바꿔 끼운다
+from backend.app.analysis_exports import safe_stem   # 내려받기 파일 이름 정리
+from backend.app.errors import DomainError   # 상태 코드를 가진 앱 오류(일시 실패 흉내)
 
-from test_analysis_topics import Model as PipelineModel
+from test_analysis_topics import Model as PipelineModel   # PLAN·LABEL 응답을 만드는 목차 파이프라인 가짜 모델
 
 
 class Model(PipelineModel):
@@ -53,6 +61,7 @@ class Model(PipelineModel):
 
     @property
     def fingerprint(self):
+        # 서비스는 요청·결과의 config_fingerprint 와 이 값을 비교해 '모델 변경'을 판정한다.
         return hashlib.sha256(json.dumps(self.identity, sort_keys=True).encode()).hexdigest()
 
     @fingerprint.setter
@@ -60,14 +69,19 @@ class Model(PipelineModel):
         pass  # 부모 __init__ 의 대입을 무시한다(지문은 항상 identity 에서 계산).
 
     def __init__(self, settings):
+        # create_app 이 analysis_factory(settings) 로 부른다. 가짜 모델은 settings 를 쓰지 않는다.
         super().__init__()
 
     def readiness(self):
+        # 모델 자원(가중치·llama-server)이 준비됐다고 답한다. 없음 경로는 테스트에서 이 메서드를 바꿔 낸다.
         return dict(available=True, reason=None)
 
 
 class AnalysisTests(unittest.TestCase):
+    """실제 앱(TestClient)으로 목차 생성 요청·상태·내보내기·묶음 ZIP 의 계약을 확인한다."""
+
     def setUp(self):
+        # STT 모델은 쓰지 않는다(model_factory 가 None). 영상 'a' 는 make() 가 자막까지 저장해 둔다.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.settings = Settings(root=Path(self.temp.name))
@@ -232,6 +246,7 @@ class AnalysisTests(unittest.TestCase):
             def member(suffix):
                 return archive.read(next(name for name in names if name.endswith(suffix)))
 
+            # 목차.txt·analysis.json·chapters.vtt·km101 '<이름>.json'·'<이름>.csv' (analysis_exports.export_files)
             self.assertEqual(len(names), 5)
             self.assertEqual(member('.csv')[:3], b'\xef\xbb\xbf')
             data = json.loads(member('.analysis.json'))
@@ -301,7 +316,7 @@ class AnalysisTests(unittest.TestCase):
             names = archive.namelist()
             manifest = json.loads(archive.read('manifest.json'))
             self.assertEqual(len(manifest['videos']), 2)
-            self.assertEqual(len(names), 11)
+            self.assertEqual(len(names), 11)   # manifest.json 1 + 영상 2개 × export_files 5개
             self.assertEqual(len([name for name in names if '/' in name and name.endswith('.csv')]), 2)   # 영상마다 CSV 하나, 합친 CSV 없음
             self.assertTrue(any(name.startswith('001_') for name in names))
             self.assertTrue(any(name.startswith('002_') for name in names))
@@ -387,6 +402,8 @@ class AnalysisTests(unittest.TestCase):
             id='long', name='long.mp4', relative_path='long.mp4', path=source, digest='c' * 64, duration=120)])
         self.store.start(batch_id, 'turbo')
         self.store.complete('long', [
+            # 20초 간격 6줄, 줄마다 같은 문장 150번 + 고유 항목으로 길고 서로 다른 자막을 만든다.
+            # 120초·단어 10개 초과라 창 신호(임베딩)를 실제로 계산해 체크포인트에 signal 이 생긴다.
             dict(start=i * 20, end=i * 20 + 15, text='점검 내용을 확인합니다. ' * 150 + f'고유 항목 {i} 확인.')
             for i in range(6)
         ])
@@ -396,6 +413,7 @@ class AnalysisTests(unittest.TestCase):
         attempts = []
 
         def fail_once(prompt, schema, check):
+            # 첫 모델 호출만 503 으로 실패시키고, 이후에는 원래 가짜 응답을 돌려준다. 프롬프트는 모두 기록한다.
             attempts.append(prompt)
             if len(attempts) == 1:
                 raise DomainError('synthetic temporary failure', 503)
@@ -429,6 +447,7 @@ class AnalysisTests(unittest.TestCase):
         """초기화 intent 아래에서 영상을 지우면 analysis_runs 도 함께 지워진다."""
         self.generate()
         with self.store.connection() as db:
+            # 작업 초기화(reset_jobs)와 같은 조건을 만든다. reset intent 가 없으면 영상 삭제 트리거가 막는다.
             db.execute("INSERT INTO reset_intents(batch_id,state,content) VALUES (?,'deleting','{}')",
                        (self.batch_id,))
             for table in ('recognition_originals', 'segments', 'revisions'):
@@ -449,6 +468,8 @@ class AnalysisTests(unittest.TestCase):
                 return iter([segment]), SimpleNamespace(duration=60)
 
         class Text(Model):
+            """모델 호출이 일어난 스레드를 기록하는 목차 모델."""
+
             def generate(self, *args):
                 events.append(('analysis', threading.get_ident()))
                 return super().generate(*args)
@@ -472,6 +493,7 @@ class AnalysisTests(unittest.TestCase):
                 response = client.post(f'/api/batches/{batch_id}/start', headers=headers, json={})
                 self.assertEqual(response.status_code, 200, response.text)
                 client.app.state.worker.queue.join()
+                # 영상마다 STT 1번, 목차 모델 2번(PLAN·LABEL). 영상 a 가 모두 끝난 뒤 b 가 시작한다.
                 self.assertEqual([kind for kind, _ in events], ['asr', 'analysis', 'analysis'] * 2)
                 self.assertEqual(len({thread for _, thread in events}), 1)
                 self.assertTrue(client.app.state.analyses.status('a')['available'])

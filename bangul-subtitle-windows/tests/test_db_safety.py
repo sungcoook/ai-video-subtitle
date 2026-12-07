@@ -4,7 +4,12 @@
 - 저장(텍스트·구조 편집)이 중간에 실패하면 revision·저장본·자막 행이 하나도 바뀌지 않는다.
 - 추가 열이 없는 옛 DB 를 열면 열이 붙고 기존 행은 그대로 읽힌다.
 가짜 객체: Store._result 를 patch 로 실패시킨다. 영상 파일은 디코딩하지 않는다.
+대상: backend/app/store.py 의 Store(WAL·트랜잭션·마이그레이션), backend/app/store_schema.py 의 SCHEMA·ADDED_COLUMNS.
+왜: Worker 스레드와 API 스레드가 같은 SQLite 에 쓰므로, 잠금 충돌이나 반쯤 쓴 저장은 사용자 편집 손실로 이어진다.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_db_safety.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: sqlite3 - 옛 스키마 DB 직접 만들기, threading - 동시 쓰기 스레드
 import sqlite3
 import tempfile
 import threading
@@ -12,11 +17,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.app.store import Store
-from backend.app.store_schema import ADDED_COLUMNS, SCHEMA
+from backend.app.store import Store   # 검사 대상: SQLite 저장소
+from backend.app.store_schema import ADDED_COLUMNS, SCHEMA   # 처음 배포 스키마와 그 뒤 추가 열 목록
 
 
 class StoreSafetyTests(unittest.TestCase):
+    """동시 쓰기·저장 실패 되돌리기·옛 DB 올리기를 실제 임시 SQLite 로 본다."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -36,12 +43,14 @@ class StoreSafetyTests(unittest.TestCase):
         return batch_id
 
     def completed(self, job_id):
+        """영상을 처리 중으로 잡고 자막 두 줄로 완료한 뒤 결과를 돌려준다."""
         self.store.claim_job(job_id)
         self.store.complete(job_id, [dict(start=0, end=4, text='첫 문장은 충분히 긴 자막입니다.'),
                                      dict(start=6, end=10, text='둘째 문장도 충분히 긴 자막입니다.')])
         return self.store.result(job_id)
 
     def test_worker_progress_and_request_writes_do_not_collide(self):
+        """진행률 쓰기 60번과 저장 60번이 두 스레드에서 겹치고 그 사이 일시중지가 와도 오류 없이 모두 반영된다."""
         batch_id = self.batch('done.mp4', 'busy.mp4')
         result = self.completed('done')
         self.store.claim_job('busy')
@@ -73,6 +82,7 @@ class StoreSafetyTests(unittest.TestCase):
         self.assertEqual(self.store.job('busy')['state'], 'stop_requested')
 
     def test_failed_save_leaves_no_partial_write(self):
+        """문구 저장·구조 저장 모두 커밋 직전(_result)에 실패하면 revision·revisions 행·자막이 그대로다."""
         self.batch('done.mp4')
         result = self.completed('done')
         first, second = result['segments']
@@ -88,6 +98,7 @@ class StoreSafetyTests(unittest.TestCase):
                 self.assertEqual([row['saved_text'] for row in after['segments']], ['첫 문장은 충분히 긴 자막입니다.', '둘째 문장도 충분히 긴 자막입니다.'])
 
     def test_old_database_without_added_columns_is_upgraded(self):
+        """추가 열이 없는 옛 DB 를 Store 로 열면 ADDED_COLUMNS 가 모두 붙고 기존 행은 기본값으로 읽힌다."""
         path = self.root / 'old/workspace.sqlite3'
         path.parent.mkdir()
         db = sqlite3.connect(path)

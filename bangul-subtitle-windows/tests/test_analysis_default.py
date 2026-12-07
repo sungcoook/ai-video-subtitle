@@ -14,7 +14,12 @@ test_analysis_default.py - 기본 텍스트 모델 선택·자동 설치 일치�
   prepare_analysis.fetch·ZipFile·prepare_embedding 을 patch 로 막아 네트워크·압축 해제 없이 설치 흐름만 본다.
   Harrier 재다운로드 검사는 sys.modules 의 huggingface_hub 를 hf_hub_download 대역으로 바꾼다.
   test_analysis_model.FakeModel(HTTP 응답 대역), test_analysis_requests.TextModel·Worker 를 쓴다.
+  start_windows.bat 를 텍스트로 읽어 `prepare_analysis.py --check` 호출이 있는지 본다(그 bat 의 문구를 바꾸면 실패한다).
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_default.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: hashlib - 가짜 Harrier 파일 해시, sys - huggingface_hub 모듈 바꿔 끼우기,
+# replace - 샘플링만 다른 옛 사양 만들기, tempfile - 임시 설치 폴더·DB
 import hashlib
 import json
 import sys
@@ -25,16 +30,18 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-import prepare_analysis
-from backend.app.analysis_service import Analyses
-from backend.app.analysis_model import LlamaTextModel
-from backend.app.analysis_model_spec import DEFAULT_SPEC
+import prepare_analysis   # 검사 대상: 텍스트 모델·Harrier 자동 설치 스크립트(앱 폴더 최상위)
+from backend.app.analysis_service import Analyses   # 목차 요청·실행 관리(옛 결과 보존 검사)
+from backend.app.analysis_model import LlamaTextModel   # 실제 llama.cpp 모델 래퍼(객체만 만들고 서버는 띄우지 않는다)
+from backend.app.analysis_model_spec import DEFAULT_SPEC   # 기본 텍스트 모델 사양(파일·해시·리비전·샘플링)
 from backend.app.store import Store
-import test_analysis_model as model_fixture
-import test_analysis_requests as request_fixture
+import test_analysis_model as model_fixture   # FakeModel·SCHEMA: HTTP 없이 요청 본문을 기록하는 모델
+import test_analysis_requests as request_fixture   # TextModel·Worker 대역
 
 
 class AnalysisDefaultTests(unittest.TestCase):
+    """기본 사양과 자동 설치·실행 bat 의 일치, 샘플링 값 전달, 사양 변경 뒤 옛 결과·요청 처리를 본다."""
+
     def test_automatic_preparation_matches_default_model_and_launcher(self):
         """설치 스크립트가 기록한 resource.json 이 기본 사양과 같고, 실행 bat 가 설치 확인을 부른다."""
         with tempfile.TemporaryDirectory() as folder:
@@ -68,6 +75,7 @@ class AnalysisDefaultTests(unittest.TestCase):
     def test_corrupted_harrier_file_is_downloaded_again(self):
         """해시가 틀린 Harrier 파일은 force_download 로 다시 받는다(캐시 파일을 그대로 돌려받으면 영원히 실패)."""
         def download(repo, name, *, revision, local_dir, force_download=False):
+            # hf_hub_download 대역: 파일이 이미 있으면 force_download 없이는 깨진 캐시를 그대로 돌려준다.
             target = Path(local_dir) / name
             if force_download or not target.exists():
                 target.write_bytes(b'good')
@@ -82,7 +90,7 @@ class AnalysisDefaultTests(unittest.TestCase):
 
     def test_generation_uses_the_selected_profile_sampling(self):
         """추론 요청 본문의 temperature·top_p·top_k·presence_penalty 가 사양 값과 같다."""
-        for spec in (DEFAULT_SPEC,):
+        for spec in (DEFAULT_SPEC,):   # 지금 사양은 하나뿐이다. 사양이 늘면 이 튜플에 더한다
             with self.subTest(profile=spec.spec_id):
                 model = model_fixture.FakeModel(SimpleNamespace(cpu_threads=2), spec=spec)
                 model.generate('합성 자막', model_fixture.SCHEMA, lambda: None)
@@ -104,6 +112,7 @@ class AnalysisDefaultTests(unittest.TestCase):
         settings = SimpleNamespace(cpu_threads=2)
 
         def manager(spec):
+            # 주어진 사양으로 지문·identity 를 맞춘 TextModel 을 쓰는 Analyses(앱 재시작 흉내)와 그 Worker 대역.
             def factory(settings):
                 model = request_fixture.TextModel(settings)
                 model.spec = spec

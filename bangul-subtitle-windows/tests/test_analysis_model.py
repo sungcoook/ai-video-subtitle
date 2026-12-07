@@ -8,6 +8,8 @@ test_analysis_model.py - 텍스트 모델(Qwen, llama.cpp 서버) 사양 고정�
   4. 요약 정책은 같은 런타임을 쓰되 샘플링 값만 다르고, 제목 샘플링은 바뀌지 않는다.
   5. 잘린 응답·깨진 JSON·중복 키·NaN·reasoning 출력은 모두 거부하고, 오류에 원문이 새지 않는다.
   6. 가중치 바이트·해시가 틀리면 프로세스를 띄우기 전에 실패하고, 취소 시 띄운 프로세스를 거둔다.
+     스스로 죽은 서버는 다시 띄우고, 문제 LoRA 어댑터는 꺼진 채 올려 문제 요청에서만 scale 1 로 쓴다.
+     평가 마감 시각이 지나면 INFERENCE_TIMEOUT 이다.
   7. 품질 평가(run_analysis_quality)는 예산 누락·미검증 프로필을 거부하고, 생성만으로 품질 합격을 주장하지 않는다.
 왜: 실제 모델은 수 GB 이고 CPU 로 느리다. 모델 없이도 "보내기 전 거부"와 "결과 검증" 경로를 확인해야 한다.
 
@@ -17,7 +19,12 @@ test_analysis_model.py - 텍스트 모델(Qwen, llama.cpp 서버) 사양 고정�
   subprocess.Popen·socket 은 patch 로 막아 실제 프로세스·네트워크를 쓰지 않는다.
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다: FakeModel, SCHEMA (test_analysis_default)
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_model.py"   또는 전체 검사 scripts/test.ps1
+  (tests 폴더의 run_analysis_quality·test_analysis_topics 를 import 하므로 discover -s tests 형식을 쓴다.)
 """
+# 표준 라이브러리: FrozenInstanceError·replace - 사양 불변 검사와 값 바꾼 사양, hashlib - 가짜 가중치 해시,
+# subprocess - TimeoutExpired(terminate 무응답 흉내), time - 지난 마감 시각, urllib.error - 서버 연결 오류 흉내
 from dataclasses import FrozenInstanceError, replace
 import hashlib
 import json
@@ -30,15 +37,17 @@ import unittest
 from unittest.mock import MagicMock, patch
 import urllib.error
 
-from pydantic import ValidationError
+from pydantic import ValidationError   # pydantic - 평가 manifest 검증 실패 예외
 
-from backend.app.analysis_model import LlamaTextModel, IDENTITY
-from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC, MODEL_SPECS
-from backend.app.analysis_schema import snapshot_hash, validate_source
+from backend.app.analysis_model import LlamaTextModel, IDENTITY   # 검사 대상: llama.cpp 서버 래퍼와 기본 신원
+from backend.app.analysis_model_spec import DEFAULT_SPEC, SUMMARY_SPEC, MODEL_SPECS   # 고정 사양과 사양 표
+from backend.app.analysis_schema import snapshot_hash, validate_source   # 평가 입력 만들기·해시
 from backend.app.errors import DomainError
+# 검사 대상: 수동 품질 평가 도구(tests/run_analysis_quality.py)의 manifest 검증·평가·작업 폴더 잠금
 from run_analysis_quality import EvaluationManifest, evaluate, load_manifest, own_workspace
 
 
+# 요약 하나만 요구하는 최소 JSON 스키마(generate 의 schema 인자)
 SCHEMA = {'type': 'object', 'properties': {'summary': {'type': 'string'}},
           'required': ['summary'], 'additionalProperties': False}
 
@@ -57,12 +66,14 @@ class FakeModel(LlamaTextModel):
         self.closed = False
 
     def start(self, check):
+        # 실제 llama-server 를 띄우지 않는다.
         check()
 
     def readiness(self):
         return {'available': True}
 
     def request(self, path, payload=None, timeout=30):
+        # 경로별 응답: 템플릿 적용 → 고정 문자열, 토큰화 → self.tokens 개, 그 밖(추론) → self.response.
         self.requests.append((path, payload))
         if path == '/apply-template':
             return {'prompt': '<formatted-system-user-assistant>'}
@@ -81,7 +92,10 @@ def chat_body(model, path):
 
 
 class ModelContractTests(unittest.TestCase):
+    """LlamaTextModel 의 사양·지문·토큰 예산·응답 검증·프로세스 수명을 실제 서버 없이 본다."""
+
     def settings(self):
+        # LlamaTextModel 이 읽는 설정은 cpu_threads 뿐이다(llama-server -t 값과 지문 재료).
         return SimpleNamespace(cpu_threads=3)
 
     def test_default_uses_shared_4b_and_comparison_profiles_remain_pinned(self):
@@ -116,6 +130,7 @@ class ModelContractTests(unittest.TestCase):
         self.assertFalse(model.requests[2][1]['chat_template_kwargs']['enable_thinking'])
 
         model.requests.clear()
+        # 프롬프트 토큰이 문맥에서 출력 예약분을 뺀 값에 닿으면 출력 자리가 모자라 보내지 않는다.
         model.tokens = model.spec.context_tokens - model.spec.max_output_tokens
         with self.assertRaises(DomainError):
             model.generate('작은 사용자 입력', SCHEMA, lambda: None)
@@ -126,6 +141,7 @@ class ModelContractTests(unittest.TestCase):
         model = FakeModel(self.settings())
         model.generate_summary('전체 자막', SCHEMA, lambda: None)
         summary = chat_body(model, '/v1/chat/completions')
+        # analysis_model.SUMMARY_SAMPLING(temperature .2, top_p .8, presence_penalty .2)
         self.assertEqual(summary['temperature'], .2)
         self.assertEqual(summary['presence_penalty'], .2)
         self.assertFalse(summary['chat_template_kwargs']['enable_thinking'])
@@ -207,6 +223,7 @@ class ModelContractTests(unittest.TestCase):
             calls = []
 
             def cancel():
+                # 첫 확인은 통과시키고 두 번째(프로세스를 띄운 뒤)부터 취소한다.
                 calls.append(1)
                 if len(calls) > 1:
                     raise InterruptedError()
@@ -239,6 +256,7 @@ class ModelContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             adapter = Path(folder) / 'question-lora.gguf'
             adapter.write_bytes(b'adapter')
+            # SUBTITLE_QUESTION_LORA 값: 있는 파일 → 올림, 'off' → 끔, 없는 파일 → 올리지 않음
             for value, expected in ((str(adapter), True), ('off', False), (str(Path(folder) / 'missing.gguf'), False)):
                 with patch.dict('os.environ', {'SUBTITLE_QUESTION_LORA': value}):
                     model = LlamaTextModel(self.settings())
@@ -270,6 +288,8 @@ class ModelContractTests(unittest.TestCase):
 
 
 class EvaluationContractTests(unittest.TestCase):
+    """수동 품질 평가 도구(run_analysis_quality)의 manifest 검증·평가 보고·잠금 계약을 본다."""
+
     def source(self):
         """한 문장짜리 합성 평가 입력."""
         return validate_source(dict(
@@ -311,6 +331,7 @@ class EvaluationContractTests(unittest.TestCase):
         created = []
 
         def factory(*args, **kwargs):
+            # 평가가 만든 모델을 모아 두고, 끝난 뒤 close 됐는지 본다.
             model = FakeModel(*args, **kwargs)
             created.append(model)
             return model
@@ -362,6 +383,7 @@ class EvaluationContractTests(unittest.TestCase):
         manifest = EvaluationManifest.model_validate_json(json.dumps(value))
 
         def factory(settings, spec):
+            # 목차 파이프라인용 가짜 모델에 평가 도구가 요구하는 metrics·readiness·close 를 붙인다.
             model = Model()
             model.metrics = {}
             model.readiness = lambda: dict(available=True)

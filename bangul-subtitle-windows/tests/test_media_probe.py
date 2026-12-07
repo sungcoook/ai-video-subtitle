@@ -5,9 +5,18 @@
 - 폴더 업로드는 영상마다 독립된 상대 경로·작업 id 를 가진다(결과 단위는 영상 한 개).
 - 이 검사가 생기기 전에 등록된 오디오 없는 작업은 시작·재시도 때 모델·체크포인트를 건드리기 전에 실패한다.
 - 정상 오디오는 실제 디코더를 거쳐 자막으로 저장된다.
+- WMV(ASF)와 음성 파일(MP3·M4A·WAV·FLAC·OGG)도 받고, 음성 파일은 MP4 렌더·일괄 MP4 ZIP 에서 빠진다.
+  확장자와 내용(컨테이너)이 다르면 거부한다. Xing 헤더 없는 VBR MP3 의 길이는 패킷으로 잰다.
+- 등록·형식 확인·재생 MIME·초기화·파일 선택 창(frontend/index.html 의 files-input accept)의 확장자 목록이 같다.
+- 묶음 시작의 output_stage 는 저장되고 옛 subtitles_only 와 어긋나면 422 다.
 가짜 객체: Model 이 faster-whisper WhisperModel(feature_extractor·max_length·transcribe)을 흉내 내고,
-VAD 는 고정 음성 구간을 돌려주도록 patch 한다. 영상은 PyAV 로 메모리에서 합성한다.
+VAD 는 고정 음성 구간을 돌려주도록 patch 한다. 영상은 PyAV 로 메모리에서 합성한다(실제 사용자 파일 없음).
+대상: backend/app/media_probe.py 의 probe 와 업로드·시작·재시도 API, Worker 의 오디오 트랙 확인.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_media_probe.py"   또는 전체 검사 scripts/test.ps1
+  (실제 인코딩·디코딩을 해서 수 초 걸린다.)
 """
+# 표준 라이브러리: io - 메모리 영상 버퍼, json - 상대 경로 목록 보내기, re - index.html 의 accept 값 뽑기
 import io
 import json
 import re
@@ -17,22 +26,24 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import av
-import numpy as np
-from fastapi.testclient import TestClient
+import av   # PyAV(FFmpeg 라이브러리 바인딩) - 테스트 영상·음성을 실제로 인코딩해 만든다
+import numpy as np   # numpy - 검은 화면·무음·잡음 표본
+from fastapi.testclient import TestClient   # fastapi - 실제 앱 API 호출
 
 from backend.app.checkpoints import Checkpoints
 from backend.app.config import Settings
 from backend.app.main import create_app
+# 검사 대상: 영상 검사 함수와 사용자 문구, 확장자 → 컨테이너·디먹서 표
 from backend.app.media_probe import (AUDIO_RENDER_MESSAGE, CONTAINERS_BY_SUFFIX, DEMUXER_BY_SUFFIX, NO_AUDIO_MESSAGE,
                                      probe)
+# 아래 넷은 서로 같아야 하는 확장자 목록(초기화 소유 확인·자막 파일·업로드 허용·재생 MIME)
 from backend.app.reset_jobs import VIDEO_SUFFIXES
 from backend.app.subtitle_import import SUBTITLE_SUFFIXES
 from backend.app.upload_routes import EXTENSIONS
 from backend.app.video_routes import VIDEO_MIME_TYPES
-from backend.app.worker import Worker
+from backend.app.worker import Worker   # inference_options(체크포인트 identity 재료)
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]   # 앱 폴더(frontend/index.html 을 읽는다)
 
 
 def media_bytes(*, video=True, audio=True, container='mp4', codecs=('mpeg4', 'aac')):
@@ -64,8 +75,11 @@ def media_bytes(*, video=True, audio=True, container='mp4', codecs=('mpeg4', 'aa
 
 
 class MediaProbeTests(unittest.TestCase):
+    """실제로 인코딩한 작은 미디어로 업로드 검사·음성 파일 처리·과거 작업 재시도를 본다."""
+
     @classmethod
     def setUpClass(cls):
+        # 인코딩은 느려 클래스에서 한 번만 만든다: 영상만, 영상+음성, 음성만(MP4)
         cls.video_only = media_bytes(audio=False)
         cls.with_audio = media_bytes()
         cls.audio_only = media_bytes(video=False)
@@ -77,6 +91,7 @@ class MediaProbeTests(unittest.TestCase):
         self.model_loads = 0
 
         class Model:
+            # 창 하나에 세그먼트 하나를 돌려주는 Whisper 대역. 디코딩된 음성이 1차원·비어 있지 않은지만 확인한다.
             feature_extractor = SimpleNamespace(time_per_frame=.01)
             max_length = 448
 
@@ -97,6 +112,7 @@ class MediaProbeTests(unittest.TestCase):
         self.headers = {'X-Workspace-Token': self.client.get('/api/config').json()['token']}
 
     def upload(self, files):
+        """(이름, 바이트) 목록을 업로드하고 200 응답 JSON 을 돌려준다."""
         response = self.client.post('/api/uploads', headers=self.headers,
                                     files=[('files', (name, content, 'video/mp4')) for name, content in files])
         self.assertEqual(response.status_code, 200, response.text)
@@ -110,6 +126,7 @@ class MediaProbeTests(unittest.TestCase):
                                          path=path, digest='fixture', duration=1)])
 
     def assert_no_audio_failure(self, batch_id):
+        """Worker 를 기다린 뒤 영상이 오디오 없음 문구로 실패했고 모델을 한 번도 올리지 않았는지 확인한다."""
         self.client.app.state.worker.queue.join()
         job = self.store.batch(batch_id)['jobs'][0]
         self.assertEqual((job['state'], job['error']), ('failed', NO_AUDIO_MESSAGE))
@@ -117,6 +134,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(job['processed'], 0)
 
     def test_video_only_is_rejected_without_job_or_leftover_upload(self):
+        """오디오 없는 영상은 거부 사유와 함께 받지 않고, 묶음·업로드 파일을 남기지 않는다."""
         result = self.upload([('영상 [AI].mp4', self.video_only)])
         self.assertEqual(result['accepted'], 0)
         self.assertIsNone(result['batch'])
@@ -126,6 +144,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(self.model_loads, 0)
 
     def test_mixed_upload_preserves_valid_file_and_rejects_only_video_only(self):
+        """정상 파일과 오디오 없는 파일을 함께 올리면 정상 파일만 바이트 그대로 등록한다."""
         result = self.upload([('good.mp4', self.with_audio), ('bad.mp4', self.video_only)])
         self.assertEqual(result['accepted'], 1)
         self.assertEqual(result['rejected'], [{'name': 'bad.mp4', 'reason': NO_AUDIO_MESSAGE}])
@@ -161,6 +180,7 @@ class MediaProbeTests(unittest.TestCase):
             stream.layout = 'mono'
             stream.codec_context.flags |= av.codec.context.Flags.qscale
             stream.codec_context.global_quality = 4 * 118          # VBR 품질 4(FF_QP2LAMBDA=118)
+            # write_xing=0 이라 길이 정보 헤더가 없어, 컨테이너 길이는 첫 프레임 비트레이트로 추정된다
             # 앞 1초 무음(낮은 비트레이트) 뒤 3초 잡음(높은 비트레이트): 첫 프레임 기준 추정이 크게 어긋난다
             noise = np.random.default_rng(0).uniform(-.5, .5, 48000)
             frame = av.AudioFrame.from_ndarray(np.concatenate([np.zeros(16000), noise]).astype(np.float32)[None],
@@ -184,6 +204,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(EXTENSIONS, set(VIDEO_MIME_TYPES) | SUBTITLE_SUFFIXES)
 
     def test_audio_only_retains_missing_video_error(self):
+        """영상 확장자(.mp4)인데 음성만 있으면 '영상 스트림이 없는 파일' 로 거부한다."""
         result = self.upload([('audio.mp4', self.audio_only)])
         self.assertEqual(result['accepted'], 0)
         self.assertTrue(result['rejected'][0]['reason'].startswith('영상 스트림이 없는 파일입니다.'))
@@ -229,6 +250,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual({item['reason'] for item in plan['excluded']}, {AUDIO_RENDER_MESSAGE})
 
     def test_folder_upload_preserves_independent_relative_paths(self):
+        """폴더 업로드의 영상마다 자기 상대 경로와 서로 다른 작업 id 를 가진다."""
         response = self.client.post(
             '/api/uploads', headers=self.headers,
             files=[('files', (name, self.with_audio, 'video/mp4')) for name in ('a.mp4', 'b.mp4')],
@@ -241,11 +263,13 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual(len({job['id'] for job in jobs}), 2)
 
     def test_corrupt_container_retains_actionable_error(self):
+        """컨테이너가 아닌 바이트는 '지원하지 않는 컨테이너이거나 손상된 영상' 으로 거부한다."""
         result = self.upload([('broken.mp4', b'not a container')])
         self.assertEqual(result['accepted'], 0)
         self.assertEqual(result['rejected'][0]['reason'], '지원하지 않는 컨테이너이거나 손상된 영상입니다.')
 
     def test_historical_start_and_retry_fail_before_model_or_checkpoint(self):
+        """검사 도입 전 등록된 오디오 없는 작업은 시작·재시도 모두 모델·체크포인트 전에 실패한다."""
         batch_id = self.register_historical()
         response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json={})
         self.assertEqual(response.status_code, 200, response.text)
@@ -269,6 +293,7 @@ class MediaProbeTests(unittest.TestCase):
         self.client.app.state.worker.queue.join()
 
     def test_historical_initialized_checkpoint_still_reports_no_audio(self):
+        """initialized 체크포인트가 남은 과거 실패 작업도 재시도하면 옛 일반 문구 대신 오디오 없음으로 실패한다."""
         batch_id = self.register_historical()
         self.store.start(batch_id, 'turbo')
         self.store.claim_job('historical')
@@ -281,6 +306,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assert_no_audio_failure(batch_id)
 
     def test_valid_audio_reaches_decoder_and_saves_subtitles(self):
+        """정상 MP4 는 실제 디코딩을 거쳐 모델을 한 번 올리고 인식 원본을 저장한다."""
         result = self.upload([('normal.mp4', self.with_audio)])
         batch_id = result['batch']['id']
         # 음성 구간을 고정해 컨테이너 검사 결과가 VAD 품질에 흔들리지 않게 한다.

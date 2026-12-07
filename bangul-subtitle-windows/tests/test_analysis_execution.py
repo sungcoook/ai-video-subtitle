@@ -14,6 +14,9 @@ test_analysis_execution.py - 목차 실행(Analyses.execute)의 단계 표시·�
   analysis_service.analyze·assemble 을 patch 해 테스트 메서드(self.analyze·self.assemble)로 바꾼다.
   self.policy 로 조립 중 끼어들 사건('shutdown', 'changed_request')을 고른다.
   Analyses._update 를 감싸 단계 기록을 self.phases 에 모은다.
+  실제 Store(임시 SQLite)와 test_analysis_requests 의 TextModel·Worker 대역을 쓴다.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_execution.py"   또는 전체 검사 scripts/test.ps1
 """
 import json
 from pathlib import Path
@@ -22,13 +25,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from backend.app.analysis_service import Analyses
+from backend.app.analysis_service import Analyses   # 검사 대상: 목차 실행·게시
 from backend.app.store import Store
-from test_analysis_requests import TextModel, Worker
+from test_analysis_requests import TextModel, Worker   # 가짜 텍스트 모델, id 만 쌓는 Worker 대역
 
 
 class AnalysisExecutionTests(unittest.TestCase):
+    """analyze·assemble 을 대역으로 바꿔 Analyses.execute 의 단계 기록·지표·게시 직전 검사만 본다."""
+
     def setUp(self):
+        # 자막 두 줄 영상 하나를 완료하고 recover 로 실행 행을 만들어 둔다(self.run_id).
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Store(Path(self.temp.name) / 'workspace.sqlite3')
@@ -53,6 +59,7 @@ class AnalysisExecutionTests(unittest.TestCase):
                                           generation_seconds=5, peak_bytes=8192)
 
     def row(self):
+        """이 실행 행(analysis_runs)을 사전으로 읽는다."""
         with self.store.connection() as db:
             return dict(db.execute('SELECT * FROM analysis_runs WHERE id=?', (self.run_id,)).fetchone())
 
@@ -61,8 +68,9 @@ class AnalysisExecutionTests(unittest.TestCase):
         check()
         for phase in ('loading', 'chunking', 'chapters'):
             options['phase'](phase)
-        options['save']({'synthetic': True}, .5)
+        options['save']({'synthetic': True}, .5)   # 체크포인트 저장 콜백도 phase 를 'chapters' 로 한 번 더 기록한다
         options['phase']('summary')
+        # 이번 실행의 증가분. peak_bytes 는 누적이 아니라 최댓값이라 늘리지 않는다.
         increments = dict(calls=2, prompt_tokens=20, completion_tokens=5, generation_seconds=1.5)
         for key, amount in increments.items():
             model.metrics[key] += amount
@@ -76,6 +84,7 @@ class AnalysisExecutionTests(unittest.TestCase):
             self.worker.stop_event.set()
         if self.policy == 'changed_request':
             with self.store.connection() as db:
+                # 고정 입력 JSON 끝에 공백 하나를 붙여 내용(해시)만 바뀐 상황을 만든다.
                 db.execute("UPDATE analysis_requests SET source_snapshot=source_snapshot || ' ' WHERE id=?",
                            (run['request_id'],))
         return dict(synthetic=True, metrics=metrics)

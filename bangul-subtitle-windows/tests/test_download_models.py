@@ -4,7 +4,13 @@
 - 모든 파일(작은 설정 파일·이미 있는 파일 포함)을 MODEL_MANIFEST.json 의 크기·SHA256 과 맞춘다
   (예전: 작은 파일은 크기만, 큰 파일은 서버가 알려 준 해시로만 확인).
 가짜 객체: Hugging Face 대신 Range 요청을 받는 로컬 HTTP 서버. 구간·크기 상수를 줄여 몇 KB 파일로 확인한다.
+  네트워크는 127.0.0.1 로컬 서버만 쓰고, 실제 모델 파일은 받지 않는다.
+대상: download_models.py(앱 폴더 최상위, start_windows.bat 가 STT 모델 확인·내려받기에 부른다)의 fetch_verified·download.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_download_models.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: http.server - Range 를 지원하는 가짜 허브, threading - 서버 스레드, urllib.request - 프록시 끄기,
+# hashlib·json·os - 매니페스트 해시·내용과 임의 바이트
 from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +23,7 @@ import unittest
 import urllib.request
 from unittest.mock import patch
 
-import download_models
+import download_models   # 검사 대상: 매니페스트 기반 STT 모델 내려받기 스크립트
 
 
 class Hub(BaseHTTPRequestHandler):
@@ -27,6 +33,7 @@ class Hub(BaseHTTPRequestHandler):
         pass
 
     def body(self):
+        """요청 경로(쿼리 제외)에 해당하는 내용. 없으면 None(404)."""
         return self.server.files.get(self.path.split('?')[0])
 
     def do_HEAD(self):
@@ -48,6 +55,7 @@ class Hub(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # 'bytes=시작-끝'(끝 포함) 형식만 받는다. 요청한 시작 위치를 기록해 이어 받기 범위를 검사한다.
         start, end = map(int, header.split('=')[1].split('-'))
         self.server.requested.append(start)
         if start in self.server.failing:
@@ -63,6 +71,8 @@ class Hub(BaseHTTPRequestHandler):
 
 
 class DownloadModelsTests(unittest.TestCase):
+    """구간 이어 받기·깨진 구간 기록 복구·매니페스트 해시 검사를 로컬 허브로 본다."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -75,6 +85,7 @@ class DownloadModelsTests(unittest.TestCase):
         # 이 PC 의 프록시 설정을 거치지 않고 로컬 서버로 바로 간다.
         urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
         self.addCleanup(urllib.request.install_opener, None)
+        # 1KB 이상이면 구간 내려받기, 구간 256바이트, 재시도 대기 0초·시도 2번으로 줄여 빠르게 끝낸다.
         for name, value in (('HUB', f'http://127.0.0.1:{self.hub.server_port}'), ('ROOT', self.root),
                             ('MANIFEST', self.root / 'manifest.json'), ('RANGE_DOWNLOAD_MIN_BYTES', 1024),
                             ('RANGE_BLOCK_BYTES', 256), ('RETRY_SECONDS', 0), ('ATTEMPTS', 2)):
@@ -84,10 +95,12 @@ class DownloadModelsTests(unittest.TestCase):
 
     @contextmanager
     def quiet(self):
+        """내려받기 진행 출력(print)을 숨긴다."""
         with patch('builtins.print'):
             yield
 
     def test_interrupted_large_download_resumes_from_received_ranges(self):
+        """끝 4구간이 실패해 멈춘 뒤 다시 받으면 그 4구간만 요청하고, 완성 뒤 .part·.part.ranges 를 지운다."""
         content = os.urandom(4096)   # 256바이트 구간 16개
         self.hub.files['/big.bin'] = content
         self.hub.failing = {3072, 3328, 3584, 3840}   # 끝의 4구간이 계속 끊긴다
@@ -107,6 +120,7 @@ class DownloadModelsTests(unittest.TestCase):
         self.assertFalse((self.root / 'big.bin.part.ranges').exists())
 
     def test_corrupt_range_record_restarts_instead_of_failing_forever(self):
+        """끝이 깨진 구간 기록은 버리고 처음부터 받아 완성한다(같은 기록으로 계속 실패하지 않는다)."""
         content = os.urandom(4096)
         self.hub.files['/big.bin'] = content
         target = self.root / 'big.bin'
@@ -118,6 +132,7 @@ class DownloadModelsTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), content)
 
     def test_download_checks_every_file_against_the_manifest(self):
+        """크기가 같아도 SHA256 이 매니페스트와 다른 파일은 받지도 남기지도 않고, 맞으면 source.json 에 리비전·목록을 남긴다."""
         files = {'model.bin': os.urandom(2048), 'config.json': b'{"real": true}'}
         manifest = {'models': {'tiny': {'repo_id': 'org/tiny', 'revision': 'r1', 'files': {
             name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in files.items()}}}}

@@ -5,14 +5,19 @@ test_analysis_chapters_only.py - 목차 결과는 목차·제목·소제목·구
   1. analyze 는 PLAN·LABEL 요청만 보내고(전체 요약 단계 없음) 결과에는 summary·tags·keywords 가 없다.
   2. km101 투영은 reference 결과 파일과 같은 키·순서를 가지며, 요약이 아직 없으면 summary_all_text 는 ''·tag_all_text 는 [] 다.
   3. 내보내기 파일 5개 중 TXT 에는 소제목·구간 요약이 들어가고, native JSON 에는 전체 요약·키워드가 없다.
+왜: 전체 요약은 summary_service 가 따로 만든다(2단계 분리). 목차 결과에 요약이 섞이면 두 결과가 어긋날 수 있다.
+가짜 객체: test_analysis_topics 의 Model(PLAN·LABEL 가짜 응답)과 source(합성 자막 입력). 앱·DB 는 쓰지 않는다.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_chapters_only.py"   또는 전체 검사 scripts/test.ps1
 """
 import unittest
 
-from backend.app.analysis_compat import assemble, validate_result, km101
-from backend.app.analysis_topics import analyze, ANALYSIS_KIND, PIPELINE_V2
-from backend.app.analysis_exports import export_files
-from test_analysis_topics import Model, source
+from backend.app.analysis_compat import assemble, validate_result, km101   # 검사 대상: 결과 조립·검증·km101 투영
+from backend.app.analysis_topics import analyze, ANALYSIS_KIND, PIPELINE_V2   # 목차 파이프라인과 결과 종류·파이프라인 이름
+from backend.app.analysis_exports import export_files   # 검사 대상: 내보내기 파일 묶음(TXT·JSON·VTT·km101·CSV)
+from test_analysis_topics import Model, source   # 공용 가짜 목차 모델과 합성 입력 생성기
 
+# reference km101.json 의 키 순서(최상위·local 항목·timeline 항목). 순서까지 같아야 reference 도구가 그대로 읽는다.
 KM101_TOP = ['tag_all_text', 'summary_all_text', 'error_message', 'local']
 KM101_LOCAL = ['contents_text', 'timeline_text', 'input_key', 'input_name', 'tag_text', 'timestamp_script',
                'timestamp_script_correction', 'full_script', 'full_script_correction', 'summary',
@@ -22,10 +27,13 @@ KM101_TIMELINE = ['timeline_start', 'timeline_end', 'timeline_title', 'timeline_
 
 
 class ChaptersOnlyTests(unittest.TestCase):
+    """목차 결과·km101 투영·내보내기 파일에 전체 요약이 섞이지 않는지 본다."""
+
     def result(self):
         """목차 둘로 나뉘는 합성 영상의 조립된 결과를 만든다."""
         sample = source(['전원 차단 확인 전에는 손을 넣으면 안 됩니다.', '작업 뒤 도구를 정리합니다.'])
         run = dict(id='run', analysis_revision=1, request_id='req', pipeline=PIPELINE_V2)
+        # identity(모델 신원)·metrics(측정치)는 이 검사와 무관해 빈 사전으로 둔다.
         value = assemble(sample, analyze(sample, Model(split=True), lambda: None), run, {}, {})
         return sample, value
 

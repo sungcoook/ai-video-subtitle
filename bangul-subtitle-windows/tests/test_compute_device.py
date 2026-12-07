@@ -4,7 +4,14 @@
 - nvidia-smi·llama-server --list-devices 는 subprocess.run 대역으로 바꾼다.
 - GPU 를 "쓸 수 있다"는 상태는 force() 로 직접 만든다(detect 를 부르지 않으면 전부 CPU 라는 것이 기본 계약이다).
 - 음성 인식 모델은 FakeSpeech, 임베딩 모델은 함수, llama-server 는 MagicMock 프로세스다.
+- compute_device 는 모듈 전역 상태라, 모든 TestCase 는 DeviceCase 를 상속해 시작·끝에서 reset 한다.
+왜: GPU 실패(VRAM 부족·cuBLAS 없음·서버 충돌)가 영상 처리 실패로 번지지 않고 CPU 로 이어져야 한다(R-01).
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_compute_device.py"   또는 전체 검사 scripts/test.ps1
+  (tests/support 를 import 하므로 discover -s tests 형식을 쓴다.)
 """
+# 표준 라이브러리: replace - 가짜 가중치에 맞춘 모델 사양, hashlib - 가짜 가중치 해시, os - 환경 변수·OS 이름,
+# subprocess - nvidia-smi·llama-server 결과 객체(CompletedProcess·TimeoutExpired)
 from dataclasses import replace
 import hashlib
 import os
@@ -15,16 +22,17 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from backend.app import compute_device
-from backend.app.analysis_embedding import HarrierEmbedding
-from backend.app.analysis_model import LlamaTextModel
+from backend.app import compute_device   # 검사 대상: GPU 감지·엔진별 장치 결정·끄기(모듈 전역 상태)
+from backend.app.analysis_embedding import HarrierEmbedding   # 임베딩 엔진의 GPU 이동·CPU 재계산
+from backend.app.analysis_model import LlamaTextModel   # llama 엔진의 GPU 실행기·CPU 재시작
 from backend.app.analysis_model_spec import DEFAULT_SPEC
 from backend.app.config import Settings
 from backend.app.errors import DomainError
 from backend.app.store import Store
-from backend.app.worker import Worker
-from support.store_fixtures import register_videos
+from backend.app.worker import Worker   # 음성 인식 엔진(load_model·_process_job)의 GPU 폴백
+from support.store_fixtures import register_videos   # 가짜 영상 등록 + 묶음 시작 공용 도우미
 
+# nvidia-smi 한 줄을 파싱한 결과 모양(gpu_info 반환값과 같다). 값 자체는 합성이다.
 GPU = {'name': 'NVIDIA GeForce RTX 5070', 'total_mib': 12227, 'free_mib': 11000, 'driver': '591.44'}
 
 
@@ -37,18 +45,24 @@ def force(*engines, runtime=None):
 
 
 class DeviceCase(unittest.TestCase):
+    """compute_device 전역 상태를 테스트 앞뒤로 초기화하는 공통 부모."""
+
     def setUp(self):
         compute_device.reset()
         self.addCleanup(compute_device.reset)
 
 
 class DetectTests(DeviceCase):
+    """detect·gpu_info·llama_gpu_runtime·cuBLAS 찾기와 엔진별 장치 결정·끄기를 본다."""
+
     def test_everything_is_cpu_until_detect_is_called(self):
+        """detect 를 부르기 전에는 모든 엔진이 CPU 이고 GPU 정보·실행기가 없다."""
         self.assertFalse(any(compute_device.use(engine) for engine in compute_device.ENGINES))
         self.assertIsNone(compute_device.runtime())
         self.assertIsNone(compute_device.state()['gpu'])
 
     def test_no_gpu_and_forced_cpu(self):
+        """GPU 가 없으면 이유 NO_GPU, SUBTITLE_DEVICE=cpu(대소문자·공백 무시)면 GPU 조회 없이 FORCED_CPU 다."""
         with patch.object(compute_device, 'gpu_info', return_value=None):
             state = compute_device.detect()
         self.assertEqual({item['reason'] for item in state['engines'].values()}, {compute_device.NO_GPU})
@@ -59,6 +73,7 @@ class DetectTests(DeviceCase):
         self.assertEqual({item['reason'] for item in state['engines'].values()}, {compute_device.FORCED_CPU})
 
     def test_engines_are_decided_separately(self):
+        """엔진(whisper·embedding·llama)마다 CUDA torch·cuBLAS·CUDA 실행기 유무로 따로 정한다."""
         binary = Path('llama-server.exe')
         with patch.dict(os.environ, {compute_device.DEVICE_ENV: 'auto'}), \
                 patch.object(compute_device, 'gpu_info', return_value=dict(GPU)), \
@@ -84,6 +99,7 @@ class DetectTests(DeviceCase):
             self.assertIsNone(compute_device.runtime())
 
     def test_disable_is_sticky_and_keeps_other_engines(self):
+        """한 엔진을 끄면 그 엔진만 CPU 로 남고(실행기도 버림) 이유가 기록되며 다른 엔진은 그대로다."""
         force('whisper', 'embedding', 'llama', runtime=Path('server'))
         compute_device.disable('llama', 'exit 1')
         self.assertIsNone(compute_device.runtime())
@@ -92,6 +108,7 @@ class DetectTests(DeviceCase):
         self.assertIn('exit 1', compute_device.state()['engines']['llama']['reason'])
 
     def test_gpu_info_reads_nvidia_smi_and_never_raises(self):
+        """nvidia-smi CSV 한 줄을 읽고, 없음·시간 초과·오류 코드·형식 이상이면 예외 없이 None 이다."""
         done = subprocess.CompletedProcess([], 0, 'NVIDIA GeForce RTX 5070, 12227, 11000, 591.44\n', '')
         with patch.object(compute_device.subprocess, 'run', return_value=done) as run:
             self.assertEqual(compute_device.gpu_info(), GPU)
@@ -103,6 +120,7 @@ class DetectTests(DeviceCase):
                 self.assertIsNone(compute_device.gpu_info())
 
     def test_llama_runtime_needs_a_listed_device(self):
+        """tools/llama-cuda 실행기가 있고 --list-devices 에 CUDA 장치가 나올 때만 GPU 실행기로 쓴다."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             self.assertIsNone(compute_device.llama_gpu_runtime(root)[0])   # 실행기 없음
@@ -121,6 +139,7 @@ class DetectTests(DeviceCase):
                     self.assertIsNone(compute_device.llama_gpu_runtime(root)[0])
 
     def test_cublas_is_found_next_to_torch_without_importing_it(self):
+        """cuBLAS 는 torch 를 import 하지 않고 패키지 위치 옆에서 찾는다(Windows torch/lib, Linux nvidia/cublas/lib)."""
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / 'torch'
             library = package / 'lib' if os.name == 'nt' else Path(folder) / 'nvidia/cublas/lib'
@@ -158,6 +177,8 @@ class FakeSpeech:
 
 
 class SpeechCase(DeviceCase):
+    """실제 Worker·Store 에 가짜 Whisper 생성 함수(create_whisper_model 대역)를 끼운 공통 준비."""
+
     def setUp(self):
         super().setUp()
         temp = tempfile.TemporaryDirectory()
@@ -173,6 +194,7 @@ class SpeechCase(DeviceCase):
         self.broken = set()   # 이 장치로 만든 모델은 연산에서 실패한다
 
         def create(path, *, device, compute_type, **options):
+            # fail_load 에 든 장치는 로드에서, broken 에 든 장치는 첫 연산(예열)에서 실패한다.
             if device in self.fail_load:
                 raise RuntimeError('Library cublas64_12.dll is not found or cannot be loaded')
             self.created.append((device, compute_type))
@@ -186,7 +208,10 @@ class SpeechCase(DeviceCase):
 
 
 class SpeechModelTests(SpeechCase):
+    """음성 인식 모델의 장치 선택·캐시·GPU 실패 시 CPU 폴백과 작업 이어 하기를 본다."""
+
     def test_cpu_path_is_unchanged_without_gpu(self):
+        """GPU 가 없으면 CPU·int8 로 한 번 올리고 같은 모델을 다시 쓴다."""
         model = self.worker.load_model('small')
         self.assertEqual(self.created, [('cpu', 'int8')])
         self.assertEqual(self.worker.model_device, 'cpu')
@@ -194,6 +219,7 @@ class SpeechModelTests(SpeechCase):
         self.assertEqual(self.settings.model_identity('small')['compute_type'], 'int8')
 
     def test_gpu_model_is_loaded_warmed_up_and_cached(self):
+        """GPU 를 쓸 수 있으면 cuda·float16 으로 올리고 상태·모델 신원에 장치를 남기며, 버릴 때 VRAM 을 바로 푼다."""
         force('whisper')
         model = self.worker.load_model('small')
         self.assertEqual(self.created, [('cuda', 'float16')])
@@ -208,6 +234,7 @@ class SpeechModelTests(SpeechCase):
         self.assertIsNone(self.worker.model_device)
 
     def test_gpu_load_or_warmup_failure_falls_back_to_cpu_once(self):
+        """GPU 로드·예열 실패는 GPU 를 끄고 CPU 로 한 번만 다시 올린다. 그 뒤에는 CPU 모델을 계속 쓴다."""
         for name, setup in (('load', lambda: self.fail_load.add('cuda')), ('warmup', lambda: self.broken.add('cuda'))):
             with self.subTest(failure=name):
                 force('whisper')
@@ -225,6 +252,7 @@ class SpeechModelTests(SpeechCase):
                 self.assertEqual(len(self.created), count)
 
     def test_speech_gpu_failed_only_for_gpu_models(self):
+        """speech_gpu_failed 는 GPU 모델일 때만 참이고 모델을 버리며 GPU 를 끈다. CPU 모델 오류는 GPU 실패가 아니다."""
         self.worker.load_model('small')
         self.assertFalse(self.worker.speech_gpu_failed(RuntimeError('cpu error')))
         self.assertIsNotNone(self.worker.model)
@@ -268,6 +296,7 @@ class SpeechModelTests(SpeechCase):
         self.assertFalse(compute_device.use('whisper'))
 
     def test_cpu_error_is_not_retried(self):
+        """CPU 모델에서 난 인식 오류는 다시 하지 않고 영상을 실패로 둔다."""
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
         register_videos(self.store, source, {'job': '영상.mp4'}, model='small')
@@ -286,6 +315,8 @@ class SpeechModelTests(SpeechCase):
 # ---------------------------------------------------------------------------
 
 class Tokenizer:
+    """Harrier 토크나이저 대역. 문장 하나는 글자 수+1 토큰, 묶음은 문장마다 2토큰 텐서를 돌려준다."""
+
     def __call__(self, texts, **options):
         import torch
         if isinstance(texts, str):
@@ -295,6 +326,8 @@ class Tokenizer:
 
 
 class EmbeddingTests(DeviceCase):
+    """Harrier 임베딩의 GPU 이동 실패·연산 실패 시 CPU 재계산과 취소 우선을 본다."""
+
     def setUp(self):
         super().setUp()
         self.embedding = HarrierEmbedding(SimpleNamespace(cpu_threads=1))
@@ -302,10 +335,12 @@ class EmbeddingTests(DeviceCase):
 
     @staticmethod
     def working(**batch):
+        """정상 모델 대역: 토큰마다 [1, 1] 은닉 상태를 돌려준다."""
         import torch
         return SimpleNamespace(last_hidden_state=torch.ones((*batch['input_ids'].shape, 2)))
 
     def test_move_to_gpu_without_cuda_disables_and_stays_on_cpu(self):
+        """CUDA 를 쓸 수 없으면 가중치를 CPU 로 되돌리고 임베딩 GPU 를 끈다. 쓸 수 있으면 옮기고 cuda 로 기록한다."""
         force('embedding')
         loaded = self.embedding.model = MagicMock()
         self.embedding._move_to_gpu(SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False)))
@@ -320,6 +355,7 @@ class EmbeddingTests(DeviceCase):
         self.assertEqual((self.embedding.device, self.embedding.model), ('cuda', moved))
 
     def test_gpu_encode_failure_is_recomputed_on_cpu(self):
+        """GPU 인코딩이 실패하면 GPU 를 끄고 CPU 로 다시 올려 같은 입력을 처음부터 다시 계산한다."""
         force('embedding')
         self.embedding.device = 'cuda'
 
@@ -347,6 +383,7 @@ class EmbeddingTests(DeviceCase):
         self.assertEqual(self.embedding.device, 'cpu')
 
     def test_cancel_wins_over_gpu_fallback_and_cpu_failure_is_final(self):
+        """GPU 실패 직후 취소되면 폴백하지 않고 GPU 도 끄지 않는다. CPU 에서 난 오류는 503 으로 끝난다."""
         force('embedding')
         self.embedding.device = 'cuda'
         checks = []
@@ -375,7 +412,10 @@ class EmbeddingTests(DeviceCase):
 # ---------------------------------------------------------------------------
 
 class LlamaTests(DeviceCase):
+    """llama-server 의 CPU·GPU 실행기 선택, GPU 시작 실패 시 CPU 재시작, 생성 중 서버 사망 시 CPU 재시도를 본다."""
+
     def setUp(self):
+        # 5바이트 가짜 가중치와 해시를 맞춘 사양, CPU·CUDA 실행기 자리 파일 두 개를 만든다.
         super().setUp()
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -403,17 +443,21 @@ class LlamaTests(DeviceCase):
 
     @staticmethod
     def process(code=None):
+        """Popen 대역. code 가 None 이면 살아 있는 프로세스, 숫자면 그 코드로 끝난 프로세스다."""
         return MagicMock(**{'poll.return_value': code, 'returncode': code})
 
     def layers(self, command):
+        """명령줄의 -ngl(GPU 에 올릴 층 수) 값. CPU 는 '0', GPU 는 'auto'."""
         return command[command.index('-ngl') + 1]
 
     def test_cpu_command_is_unchanged_without_gpu(self):
+        """GPU 가 없으면 CPU 실행기와 -ngl 0 으로 띄운다."""
         self.start([self.process()])
         self.assertEqual((self.commands[0][0], self.layers(self.commands[0])), (str(self.cpu_binary), '0'))
         self.assertEqual((self.model.device, self.model.metrics['device']), ('cpu', 'cpu'))
 
     def test_gpu_runtime_is_used_with_automatic_offload(self):
+        """GPU 를 쓸 수 있으면 CUDA 실행기와 -ngl auto 로 띄우고 문맥 크기(-c)는 사양 값으로 명시한다."""
         force('llama', runtime=self.gpu_binary)
         self.start([self.process()])
         command = self.commands[0]
@@ -422,6 +466,7 @@ class LlamaTests(DeviceCase):
         self.assertEqual((self.model.device, self.model.metrics['device']), ('cuda', 'cuda'))
 
     def test_gpu_start_failure_restarts_on_cpu(self):
+        """GPU 서버가 시작 중 죽으면 llama GPU 를 끄고 CPU 실행기로 다시 띄운다."""
         force('llama', runtime=self.gpu_binary)
         self.start([self.process(code=1), self.process()])   # GPU 서버는 바로 죽고 CPU 서버는 뜬다
         self.assertEqual([(command[0], self.layers(command)) for command in self.commands],
@@ -430,6 +475,7 @@ class LlamaTests(DeviceCase):
         self.assertFalse(compute_device.use('llama'))
 
     def test_cancel_during_gpu_start_does_not_disable_gpu(self):
+        """GPU 서버 시작 중 취소로 프로세스가 끝난 것은 GPU 실패가 아니라 CPU 로 다시 띄우지 않는다."""
         force('llama', runtime=self.gpu_binary)
         halted = []
 
@@ -448,6 +494,7 @@ class LlamaTests(DeviceCase):
         self.assertTrue(compute_device.use('llama'))
 
     def test_generation_retries_on_cpu_only_when_gpu_server_died_by_itself(self):
+        """생성 실패 때 GPU 서버가 스스로 죽어 있으면 서버를 닫고 CPU 로 한 번 다시 생성한다. 그 밖에는 재시도하지 않는다."""
         force('llama', runtime=self.gpu_binary)
         failure = DomainError('CPU 텍스트 분석 생성에 실패했습니다.', 503)
         self.model.device = 'cuda'

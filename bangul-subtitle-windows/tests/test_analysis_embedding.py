@@ -12,7 +12,11 @@ test_analysis_embedding.py - Harrier 임베딩의 공식 last-token pooling·잘
 가짜 객체:
   Tokenizer·Model(테스트 안 지역 클래스) - transformers 토크나이저·모델을 흉내 낸다.
     잘림 옵션이나 KV 캐시를 켜면 AssertionError 를 내서 금지 조건을 검사한다.
+  실제 Harrier 가중치는 쓰지 않는다. torch·transformers 는 .venv 에 설치돼 있어야 한다(import 만 한다).
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_embedding.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: json - resource.json 쓰기, math - 벡터 길이 비교, tempfile - 빈·변조 자원 폴더
 import json
 import math
 from pathlib import Path
@@ -21,14 +25,18 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+# 검사 대상: Harrier 임베딩 래퍼, 고정 파일 목록·리비전, last-token pooling 함수
 from backend.app.analysis_embedding import HARRIER_FILES, HARRIER_REVISION, HarrierEmbedding, last_token_pool
 from backend.app.errors import DomainError
 
 
 class EmbeddingTests(unittest.TestCase):
+    """HarrierEmbedding 의 pooling·긴 문장 분할 인코딩·자원 확인·로컬 전용 로딩을 가짜 토크나이저·모델로 본다."""
+
     def test_official_last_token_pool_handles_left_and_right_padding(self):
         """오른쪽 패딩이면 마스크의 마지막 1 위치, 왼쪽 패딩이면 맨 끝 토큰을 고른다."""
-        import torch
+        import torch   # torch - 텐서 연산(앱 의존성이라 .venv 에 있다)
+        # 배치 2개 × 토큰 3개 × 은닉 2차원
         hidden = torch.tensor([
             [[1., 2.], [3., 4.], [5., 6.]],
             [[7., 8.], [9., 10.], [11., 12.]],
@@ -45,6 +53,7 @@ class EmbeddingTests(unittest.TestCase):
 
         class Tokenizer:
             def __call__(self, texts, **options):
+                # 글자 하나를 토큰 하나(3)로, 맨 앞에 BOS(1) 하나를 붙인다. 묶음 입력은 0 으로 오른쪽 패딩한다.
                 if options.get('truncation') is not False:
                     raise AssertionError('silent truncation')
                 if isinstance(texts, str):
@@ -65,6 +74,7 @@ class EmbeddingTests(unittest.TestCase):
                 return SimpleNamespace(last_hidden_state=torch.ones(shape))
 
         embedding = HarrierEmbedding(SimpleNamespace(cpu_threads=1))
+        # 한도를 32토큰으로 줄여 150자 문장이 여러 조각으로 나뉘게 한다(BOS 포함 조각당 32토큰 이하).
         embedding.max_tokens = 32
         embedding.batch_size = 2
         embedding.tokenizer = Tokenizer()

@@ -16,9 +16,15 @@ test_analysis_topics.py - Harrier 창 신호 + Qwen anchor 목차 파이프라�
               invalid 가 참이면 제목에 원문에 없는 한자를 섞는다(검사 실패 → 대체 제목).
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다:
-  source, Embedding, Model (test_analysis, test_analysis_chapters_only, test_analysis_projection,
-  test_analysis_requests, test_summary, run_summary_cpu, run_summary_quality, run_whitebox_chapters_browser)
+  source, Embedding, Model (test_analysis, test_analysis_chapters_only, test_analysis_model, test_analysis_projection,
+  test_analysis_requests, test_questions, test_summary, test_whitebox_core_analysis·analysis2·summary,
+  run_analysis_browser, run_summary_cpu, run_summary_quality, run_whitebox_chapters_browser)
+왜: 목차 경계·소유권·제목 대체 규칙이 바뀌면 사용자가 받는 목차가 조용히 달라지므로, 실제 모델 없이 결정적으로 고정한다.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_topics.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: deepcopy - 체크포인트 상태 복사, replace - frozen dataclass(AnchorSettings·모델 사양) 값 바꾸기,
+# re - 압축 텍스트 줄 파싱, SimpleNamespace - 자막 행 대역, patch - 모델 시작 금지 검사
 from copy import deepcopy
 from dataclasses import replace
 import re
@@ -26,12 +32,13 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+# 검사 대상: reference 방식 목차 계획(anchor 찾기·적용, 스키마, 자막 snap, 단어 시각)
 from backend.app.analysis_anchor import (ANCHOR_CHARS, REFINE_SCHEMA, AnchorSettings, Word, apply_anchors, find_anchor,
                                          plan_schema, snap_to_cues, words_from_cues)
-from backend.app.analysis_model_spec import DEFAULT_SPEC
-from backend.app.analysis_schema import validate_source
-from backend.app.analysis_topics import ANALYSIS_KIND, analyze, fingerprint
-from backend.app.analysis_validation import numbers, check_evidence
+from backend.app.analysis_model_spec import DEFAULT_SPEC   # Qwen 실행 사양 기본값(가짜 모델 지문의 재료)
+from backend.app.analysis_schema import validate_source   # 목차 입력(자막·STT 원본) 검증
+from backend.app.analysis_topics import ANALYSIS_KIND, analyze, fingerprint   # 검사 대상: 목차 파이프라인과 설정 지문
+from backend.app.analysis_validation import numbers, check_evidence   # 검사 대상: 숫자·한자 근거 검증
 from backend.app.errors import DomainError
 
 
@@ -72,6 +79,7 @@ class Embedding:
         self.metrics = {}
 
     def encode(self, texts, check):
+        # analysis_anchor.window_signal 이 창 문장 목록으로 부른다. 벡터 목록을 돌려준다.
         self.calls += 1
         check()
         self.metrics['texts'] = self.metrics.get('texts', 0) + len(texts)
@@ -86,8 +94,8 @@ class Embedding:
 # 합성 자막은 몇 십 초뿐이라 reference 의 분 단위 간격·길이 제한을 끈다.
 TEST_SETTINGS = AnchorSettings(min_boundary_gap_sec=1, min_chunk_gap_sec=1, rebalance_min_ratio=0,
                                rebalance_max_ratio=1e9, rebalance_min_abs_sec=1e9)
-LINE = re.compile(r'^\[\d\d:\d\d:\d\d\] (.+)$', re.M)
-LINE_WORDS = re.compile(r'\S+')
+LINE = re.compile(r'^\[\d\d:\d\d:\d\d\] (.+)$', re.M)   # 압축 텍스트 한 줄 '[HH:MM:SS] 텍스트' 의 텍스트 부분
+LINE_WORDS = re.compile(r'\S+')   # 공백으로 나눈 단어
 LABEL_MARK = '[구간 텍스트]\n'   # LABEL 프롬프트에서 구간 원문이 시작하는 표지
 LABEL_TEMPLATE = LABEL_MARK + '{text}'   # _Caller 직접 검사용 최소 프롬프트
 
@@ -102,24 +110,29 @@ class Model:
     spec = DEFAULT_SPEC
 
     def __init__(self, budget=2800, split=False):
+        # budget: source_token_budget(기본값 2800 과 같다. 지금은 지문에만 남는 값). 지문은 스레드 2개 기준으로 계산한다.
         self.spec = replace(DEFAULT_SPEC, source_token_budget=budget)
         self.fingerprint = self.spec.fingerprint(2)
         self.calls = []
         self.invalid = 0
         self.split = split
+        # split 이면 창마다 번갈아 직교 벡터를 줘 주제 변화 신호를 만든다.
         self.embedding = Embedding([[1., 0.], [0., 1.]] if split else None)
         self.anchor_settings = TEST_SETTINGS
 
     def start(self, check):
+        # 실제 모델은 llama-server 를 띄운다. 가짜는 취소 확인만 한다.
         check()
 
     def close(self):
         pass
 
     def token_count(self, text):
+        # 문맥 길이 판단용 토큰 수 추정. 한국어 대략 2자당 1토큰으로 센다.
         return max(1, len(text) // 2)
 
     def generate(self, prompt, schema, check):
+        """스키마의 속성 이름으로 요청 종류를 가려 응답한다: segments=PLAN, title=LABEL, merge=REFINE."""
         check()
         self.calls.append(prompt)
         properties = schema['properties']
@@ -141,6 +154,8 @@ class Model:
 # ---------------------------------------------------------------------------
 
 class TopicTests(unittest.TestCase):
+    """analyze() 전체 흐름(PLAN → LABEL → snap)과 근거 검증·체크포인트·설정 지문을 본다."""
+
     def test_numbers_keep_units(self):
         """숫자 검증은 단위까지 묶어 비교한다('312초'와 '312'는 다르다)."""
         self.assertEqual(numbers('312초 12개'), {'312초', '12개'})
@@ -222,6 +237,7 @@ class TopicTests(unittest.TestCase):
         states = []
         analyze(sample, Model(split=True), lambda: None,
                 save=lambda state, progress: states.append((deepcopy(state), progress)))
+        # analysis_topics.SIGNAL_PROGRESS(.25, 창 신호 저장)·CHAPTER_PROGRESS(.9, 목차 저장)
         self.assertEqual([progress for _, progress in states], [.25, .9])
         resumed = Model(split=True)
         with patch.object(resumed, 'start', side_effect=AssertionError('unnecessary model start')):
@@ -244,6 +260,7 @@ class TopicTests(unittest.TestCase):
 
     def test_embedding_failure_and_cancellation_do_not_start_qwen(self):
         """임베딩 오류·취소는 Qwen 을 띄우기 전에 그대로 올라온다."""
+        # 12줄 × 10초 = 120초, 단어 36개. window_signal 은 단어 10개 이하·60초 미만이면 임베딩을 건너뛰므로 넉넉히 넘긴다.
         texts = [f'항목 {index}를 설명합니다.' for index in range(12)]
         sample = source(texts)
         model = Model()
@@ -270,13 +287,17 @@ class TopicTests(unittest.TestCase):
 
 
 class AnchorMatchingTests(unittest.TestCase):
+    """analysis_anchor 의 단어 시각·anchor 퍼지 매칭·청크·REFINE·LABEL 조각·자막 snap 을 함수 단위로 본다."""
+
     def setUp(self):
+        # 두 자막(0~10초·10~20초), 각 7단어. 단어 시각이 없어 자막 안에서 균등하게 나눠진다.
         self.words = words_from_cues([
             dict(start=0, end=10, text='오늘은 물 분자의 구조를 먼저 살펴보고 넘어가겠습니다'),
             dict(start=10, end=20, text='다음으로 수돗물 정수 과정의 단계를 하나씩 설명하겠습니다'),
         ])
 
     def test_words_are_spread_evenly_when_timestamps_are_missing(self):
+        """단어 시각이 없으면 자막 길이를 단어 수로 균등 분배하고(10초/7), 있으면 그 시각을 그대로 쓴다."""
         self.assertEqual(len(self.words), 14)
         self.assertEqual(self.words[0].word, '오늘은')
         self.assertAlmostEqual(self.words[0].end, 10 / 7)
@@ -286,6 +307,7 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertEqual([w.start for w in with_times], [0, .5])
 
     def test_exact_fuzzy_and_missing_anchors(self):
+        """정확한 인용·오타 섞인 인용은 같은 단어 위치(7)를 찾고, 없는 문장·너무 짧은 인용은 None 이다."""
         settings = AnchorSettings()
         index, score = find_anchor('다음으로 수돗물 정수 과정의 단계를 하나씩', self.words, 0, settings)
         self.assertEqual(index, 7)
@@ -308,6 +330,7 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertEqual(REFINE_SCHEMA['properties']['new_anchor_text']['maxLength'], ANCHOR_CHARS)
 
     def test_failed_anchor_is_filled_evenly_and_snapped_to_next_word(self):
+        """찾지 못한 anchor 는 앞뒤 경계 사이를 균등 분할한 시각으로 채우고, 그 뒤 첫 단어 시작으로 옮긴다."""
         settings = AnchorSettings()
         bounds = apply_anchors(['첫 발화', '전혀 다른 문장이 여기에 있습니다 정말로', '다음으로 수돗물 정수 과정의'],
                                self.words, 0.0, 20.0, settings)
@@ -393,6 +416,7 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertEqual(report['truncated_calls'], 0)
 
     def test_truncation_is_only_a_counted_last_resort(self):
+        """문맥에 드는 프롬프트는 자르지 않고, 넘칠 때만 잘라 넣으며 그 횟수를 truncated 로 센다."""
         from backend.app.analysis_anchor import _Caller
         model = Model()
         model.token_count = lambda text: len(text) * 10   # 프롬프트 640자 정도까지만 문맥에 든다
@@ -403,6 +427,7 @@ class AnchorMatchingTests(unittest.TestCase):
         self.assertEqual(caller.truncated, 1)
 
     def test_snap_to_cues_merges_boundaries_landing_on_the_same_cue(self):
+        """초 단위 계획을 자막 시작에 맞추고, 남는 자막이 없는 계획은 버린다. 자막이 없으면 오류다."""
         rows = [SimpleNamespace(id=f's{i}', start_ms=i * 10000, end_ms=i * 10000 + 9000, text=f'문장 {i}입니다.')
                 for i in range(3)]
         plans = [dict(start=0, end=11, title='가', subtitle=['a'], summary='x'),

@@ -6,7 +6,9 @@ test_analysis_requests.py - 목차 요청(analysis_requests)의 충돌 구간(cr
   2. 요청을 실행 행(analysis_runs)으로 바꾼 뒤 죽거나 같은 알림이 여러 번 와도 모델은 한 번만 돈다.
   3. 모델이 없으면 요청을 pending 으로 두고(blocked_reason=MODEL_MISSING) 자막 상태는 건드리지 않는다.
   4. 사용자가 취소한 요청은 재시작해도 되살아나지 않는다. 서버 종료로 끊긴 실행은 queued 로 돌아가 이어 한다.
-  5. revision 0 요청은 사용자가 저장해도 끝까지 돌고, 결과는 '완료지만 갱신 필요(stale)'로 남으며 자막은 잃지 않는다.
+  5. revision 0 요청은 사용자가 문구를 저장해도 끝까지 돌고, 결과는 revision 0 으로 완료되어 현재 결과(current)로 남으며
+     저장한 자막도 잃지 않는다. 다른 revision 의 실행이 진행 중일 때 새 요청은 ACTIVE_SOURCE_CONFLICT 로 거부한다.
+     일시중지로 끊긴 실행도 서버 종료처럼 queued 로 돌아가고, 일시중지(stopped) 묶음에서는 시작하지 않는다.
   6. 설정 지문이 바뀌면 사용자가 다시 요청할 때까지 막고(CONFIG_CHANGED), 초기화 중인 묶음은 실행하지 않는다.
 왜: 목차는 STT 뒤에 자동으로 이어지므로, 앱이 어느 순간 꺼져도 요청이 사라지거나 두 번 돌면 안 된다.
 
@@ -15,7 +17,12 @@ test_analysis_requests.py - 목차 요청(analysis_requests)의 충돌 구간(cr
   Worker    - Analyses 가 실행 행 id 를 넘기는 Worker 대역. submit_analysis 로 받은 id 를 ids 에 쌓기만 한다.
 
 다른 테스트가 import 하는 이름이라 바꾸면 안 된다: TextModel, Worker (test_analysis_default, test_analysis_execution)
+실제 Store(임시 폴더 SQLite)와 Analyses 를 쓰고, 앱(create_app)·실제 Worker 스레드는 띄우지 않는다.
+실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
+  python -B -m unittest discover -s tests -p "test_analysis_requests.py"   또는 전체 검사 scripts/test.ps1
 """
+# 표준 라이브러리: json - 저장된 결과 읽기, tempfile - 테스트마다 새 DB, threading - Worker 대역의 stop_event,
+# SimpleNamespace - Analyses 가 읽는 settings(cpu_threads) 대역
 import json
 from pathlib import Path
 import tempfile
@@ -23,10 +30,10 @@ import threading
 from types import SimpleNamespace
 import unittest
 
-from backend.app.analysis_service import Analyses
+from backend.app.analysis_service import Analyses   # 검사 대상: 목차 요청·실행·복구 관리
 from backend.app.errors import DomainError
-from backend.app.store import Store
-from test_analysis_topics import Model
+from backend.app.store import Store   # 실제 SQLite 저장소(요청 행은 STT 완료 커밋에서 생긴다)
+from test_analysis_topics import Model   # 공용 가짜 목차 모델(PLAN·LABEL 응답)
 
 
 class TextModel(Model):
@@ -35,10 +42,12 @@ class TextModel(Model):
     identity = {'model': 'synthetic', 'revision': '1'}
 
     def __init__(self, settings):
+        # Analyses 가 model_factory(settings) 로 부른다. settings 는 쓰지 않는다.
         super().__init__()
         self.available = True
 
     def readiness(self):
+        # Analyses.recover·request 가 묻는다. 준비 안 됨이면 요청을 pending(MODEL_MISSING) 으로 둔다.
         reason = None if self.available else 'fixture unavailable'
         return dict(available=self.available, reason=reason)
 
@@ -54,14 +63,19 @@ class Worker:
         self.stop_event = threading.Event()
 
     def ensure_available(self):
+        # 실제 Worker 는 멈추는 중이면 503 을 낸다. 대역은 항상 받는다.
         pass
 
     def submit_analysis(self, run_id):
+        # 실행하지 않고 id 만 쌓는다. 테스트가 manager.execute(run_id) 로 직접 실행한다.
         self.ids.append(run_id)
 
 
 class RequestTests(unittest.TestCase):
+    """목차 요청 행·실행 행이 재시작·중복 알림·취소·일시중지·설정 변경에서 한 번만, 올바른 상태로 도는지 본다."""
+
     def setUp(self):
+        # 자막 두 줄로 완료된 영상 'a'. Store.complete 커밋이 analysis_requests 에 pending 행을 함께 남긴다.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Store(Path(self.temp.name) / 'workspace.sqlite3')
@@ -82,6 +96,7 @@ class RequestTests(unittest.TestCase):
         self.manager = Analyses(self.store, SimpleNamespace(cpu_threads=2), self.worker, TextModel)
 
     def rows(self, table):
+        """테이블의 모든 행을 사전 목록으로 읽는다(analysis_requests·analysis_runs 상태 확인용)."""
         with self.store.connection() as db:
             return [dict(row) for row in db.execute('SELECT * FROM ' + table)]
 
@@ -97,6 +112,7 @@ class RequestTests(unittest.TestCase):
             self.manager.execute(run_id)
 
     def save_first_row(self):
+        """첫 자막 줄의 문구만 고쳐 revision 0 → 1 로 저장한다(사용자 저장 흉내)."""
         row = self.store.result('a')['segments'][0]
         self.store.save('a', 0, [dict(id=row['id'], text='사용자 수정이다.')])
 
@@ -174,6 +190,7 @@ class RequestTests(unittest.TestCase):
         run_id = self.worker.ids[0]
 
         def stop(*args):
+            # 모델 호출 도중 서버 종료 신호가 켜지고 취소 예외가 난 상황을 만든다.
             self.manager.stopping.set()
             raise InterruptedError()
 
@@ -192,6 +209,7 @@ class RequestTests(unittest.TestCase):
         original = self.manager.model.generate
 
         def paused(*args, **kwargs):
+            # 첫 호출에서만 일시중지를 걸고 llama-server 연결이 끊긴 것처럼 OSError 를 낸다. 다음부터는 정상 응답.
             self.manager.model.generate = original
             self.manager.pause(self.batch_id)
             raise OSError('llama-server closed')
