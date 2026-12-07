@@ -825,7 +825,7 @@ class BatchDownloadTests(AppCase):
         self.assertEqual(plan['available'], 1)
         reasons = [e['reason'] for e in plan['excluded']]
         self.assertEqual(reasons, ['인식된 자막 결과 없음', '추론 시작 전', '추론 대기 중', '추론 처리 중',
-                                   '추론 실패', '인식된 자막 결과 없음'])
+                                   '추론 실패', '일시중지됨'])
         for fmt, enc in (('bad', 'utf-8'), ('srt', 'euc-kr'), ('txt', 'cp949'), ('mp4', 'cp949')):
             self.assertEqual(self.plan(bid, fmt, enc).status_code, 400, (fmt, enc))
         self.assertEqual(self.plan(bid, 'smi', 'cp949').status_code, 200)

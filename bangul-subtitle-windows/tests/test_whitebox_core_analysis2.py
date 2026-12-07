@@ -373,6 +373,23 @@ class AnalysisServiceTests(unittest.TestCase):
         self.submit.side_effect = None
         self.assertEqual(len(self.manager.recover()), 1)
 
+    def test_submit_failure_releases_runs_not_yet_submitted(self):
+        """여러 실행을 알리다 중간에 실패하면 실패한 실행과 그 뒤 실행 모두 notified 에서 빠진다.
+
+        막는 결함: 실패한 실행만 빠지고 뒤 실행은 큐에 없는데 notified 에 남아, 서버를 다시 켤 때까지 알리지 않았다.
+        """
+        self.manager.notified.update({'x', 'y', 'z'})
+
+        def submit(run_id):
+            """'y' 를 넣을 때만 큐가 닫힌 것처럼 실패한다."""
+            if run_id == 'y':
+                raise RuntimeError('queue closed')
+
+        self.submit.side_effect = submit
+        with self.assertRaises(RuntimeError):
+            self.manager._enqueue(['x', 'y', 'z'])
+        self.assertEqual(self.manager.notified, {'x'})
+
     def test_execute_unknown_run_does_nothing(self):
         """queued 행이 없는 ID 는 _claim 이 None 을 돌려 아무것도 하지 않는다."""
         self.assertIsNone(self.manager.execute('missing'))

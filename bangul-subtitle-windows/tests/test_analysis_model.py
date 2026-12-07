@@ -251,6 +251,31 @@ class ModelContractTests(unittest.TestCase):
             model.start(lambda: None)
         launch.assert_called_once()
 
+    def test_gpu_launch_os_error_falls_back_to_cpu(self):
+        """GPU 실행기를 띄우다 OSError(권한·실행 형식)가 나도 GPU 를 끄고 CPU 실행기로 다시 띄운다.
+
+        막는 결함: start 가 DomainError 만 잡아 Popen 의 OSError 는 CPU 폴백 없이 목차·요약 실패로 올라갔다.
+        """
+        model = LlamaTextModel(self.settings())
+        calls = []
+
+        def launch(binary, layers, check):
+            """첫 호출(GPU)은 OSError, 두 번째(CPU)는 성공한 것처럼 process 를 채운다."""
+            calls.append(layers)
+            if len(calls) == 1:
+                raise OSError('exec format error')
+            model.process = MagicMock()
+
+        with patch.object(model, 'readiness', return_value={'available': True}), \
+                patch.object(model, '_verify_weights'), patch.object(model, '_record_memory'), \
+                patch('backend.app.analysis_model.compute_device.runtime', return_value=Path('gpu-server')), \
+                patch('backend.app.analysis_model.compute_device.disable') as disable, \
+                patch.object(model, '_launch', side_effect=launch):
+            model.start(lambda: None)
+        self.assertEqual(calls, ['auto', '0'])
+        disable.assert_called_once()
+        self.assertEqual(disable.call_args.args[0], 'llama')
+
     def test_question_lora_is_loaded_switched_off_and_can_be_disabled(self):
         """문제 어댑터 파일이 있으면 꺼진 채(--lora-init-without-apply) 올리고 SHA256 을 지문용으로 낸다. 'off' 면 올리지 않는다."""
         with tempfile.TemporaryDirectory() as folder:

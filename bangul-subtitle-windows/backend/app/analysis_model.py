@@ -72,6 +72,7 @@ analysis_model.py - 목차(계획·제목)·전체 요약·목차별 문제용 Q
     analysis_embedding  - HarrierEmbedding (같은 객체가 임베딩 모델도 가진다), HASH_BLOCK_BYTES
     compute_device      - runtime(GPU 실행기 경로)·disable(GPU 실패 뒤 CPU 고정)
     config              - ROOT (앱 폴더), errors - DomainError
+    diagnostics         - describe (GPU 실행기 OSError 를 경로 없이 기록)
   이 파일을 import 하는 모듈: main(LlamaTextModel 생성), analysis_service(model_factory 가 없을 때의 기본값),
     summary_generation(SUMMARY_SAMPLING·SUMMARY_SYSTEM_PROMPT), prepare_analysis.py(TEXT_MODEL_ENV·준비 확인), tests
   객체로 받아 쓰는 모듈: analysis_service·summary_service·question_service(실행·close), analysis_topics·
@@ -94,6 +95,7 @@ import urllib.request
 from . import compute_device   # GPU 실행기 경로(runtime)와 GPU 실패 뒤 CPU 고정(disable). 모듈째 import 한다
 from .config import ROOT   # 앱 폴더(bangul-subtitle-windows/). 모델·실행기 기본 경로의 기준
 from .errors import DomainError   # 화면에 문구를 그대로 보여 주는 오류(HTTP 상태·code 포함)
+from .diagnostics import describe   # 예외 종류·호출 위치만 남기는 한 줄 요약(경로·문구를 남기지 않는다)
 from .analysis_model_spec import DEFAULT_SPEC   # 고정 모델 사양(가중치 해시·문맥·샘플링)
 from .analysis_schema import unique_object   # 중복 키를 거부하는 json.loads 훅(모델 응답 해석에 쓴다)
 from .analysis_embedding import HASH_BLOCK_BYTES, HarrierEmbedding   # 해시 읽기 블록 크기, 목차 경계용 임베딩 모델
@@ -368,7 +370,7 @@ class LlamaTextModel:
         장치: compute_device 가 GPU 실행기를 주면 그것으로 먼저 띄우고, 뜨지 못하면 GPU 를 끄고 CPU 실행기로 띄운다.
         실패: 모델 없음·해시 불일치 409, 시작 실패·로딩 시간 초과 503
         부작용: self.process·port·device·metrics(load_seconds·peak_rss_bytes) 갱신, 처음이면 GGUF 전체 해시 계산.
-        주의: GPU 실행기를 띄우다 OSError 같은 DomainError 가 아닌 예외가 나면 CPU 폴백 없이 그대로 올라간다.
+        주의: GPU 실행기 시작 실패는 DomainError(503)든 OSError(권한·실행 형식)든 GPU 를 끄고 CPU 로 다시 띄운다.
         """
         # 서버가 살아 있으면(poll() 이 None) 아무것도 하지 않는다. 한 번 띄운 서버를 목차·요약·문제가 이어 쓴다.
         if self.process and self.process.poll() is None:
@@ -383,11 +385,12 @@ class LlamaTextModel:
         if gpu_binary is not None:
             try:
                 self._launch(gpu_binary, GPU_LAYERS, check)
-            except DomainError as exc:
+            except (DomainError, OSError) as exc:
                 # 취소·일시중지는 이벤트를 먼저 세우고 서버를 닫는다. 그래서 여기서 check 를 먼저 부르면
                 # 사용자가 멈춘 것을 GPU 실패로 잘못 알아 GPU 를 끄는 일이 없다.
+                # OSError 는 Popen 이 실행 파일을 못 띄운 경우다(권한·형식). 문구에 경로가 들어가므로 종류·위치만 남긴다.
                 check()
-                compute_device.disable('llama', str(exc))
+                compute_device.disable('llama', str(exc) if isinstance(exc, DomainError) else describe(exc))
         # GPU 를 시도하지 않았거나 실패해 _launch 가 close 로 process 를 None 으로 만든 경우 CPU 실행기로 띄운다.
         # 이 CPU 시도가 실패하면 그 DomainError(503)가 그대로 호출자에게 간다.
         if self.process is None:
@@ -449,14 +452,13 @@ class LlamaTextModel:
               llama-server 는 모델을 다 읽기 전에는 /health 에 503 을 주므로(urllib 은 HTTPError 로 올린다)
               그동안은 실패로 보고 다시 묻는다.
         실패: 프로세스가 끝났으면 503 '…시작하지 못했습니다', 시간 초과면 close() 뒤 503 '…시간이 초과됐습니다'.
-        주의: 프로세스 종료 문구는 GPU 실행기를 띄울 때도 'CPU 텍스트 분석 실행기' 라고 쓴다(문구는 코드라 그대로 둔다).
-              GPU 시도에서 난 이 오류는 start 가 잡아 CPU 로 넘어가므로 보통 화면에 나오지 않는다.
+        주의: GPU 시도에서 난 이 오류는 start 가 잡아 CPU 로 넘어가므로 보통 화면에 나오지 않는다.
         """
         deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             check()
             if self.process is None or self.process.poll() is not None:
-                raise DomainError('CPU 텍스트 분석 실행기를 시작하지 못했습니다. 실행기와 모델 파일을 확인해주세요.', 503)
+                raise DomainError('텍스트 분석 실행기를 시작하지 못했습니다. 실행기와 모델 파일을 확인해주세요.', 503)
             try:
                 self.request('/health', timeout=1)
                 return

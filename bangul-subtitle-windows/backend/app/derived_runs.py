@@ -160,15 +160,15 @@ class RunService:
 
         호출: Analyses.recover, Summaries.recover (notified 에 이미 넣어 둔 실행 ID 목록을 넘긴다)
         입력: run_ids - 실행 ID 목록(순서대로 큐에 들어간다)
-        실패: _submit 의 예외는 그대로 올라간다. 실패한 그 실행만 notified 에서 빠지고, 그 뒤의 실행은
-              큐에 들어가지 않은 채 notified 에 남는다.
+        실패: _submit 의 예외는 그대로 올라간다. 실패한 실행과 그 뒤의 아직 넣지 않은 실행을 모두 notified 에서 뺀다
+              (큐에 없는데 notified 에 남으면 서버를 다시 켤 때까지 다시 알리지 않는다).
         """
-        for run_id in run_ids:
+        for index, run_id in enumerate(run_ids):
             try:
                 self._submit(run_id)
             except Exception:
                 with self.lock:
-                    self.notified.discard(run_id)
+                    self.notified.difference_update(run_ids[index:])
                 raise
 
     def pause(self, batch_id):

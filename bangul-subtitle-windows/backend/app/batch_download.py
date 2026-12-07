@@ -86,10 +86,10 @@ from .subtitle_exports import EXPORT_FORMATS, export_text
 FORMATS = (*EXPORT_FORMATS, 'mp4', 'analysis')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')   # 생성 스레드가 더 손대지 않는 상태
 # 완료되지 않은 영상을 계획에서 뺄 때 화면에 보여 줄 사유(키는 jobs.state).
-# 표에 없는 상태(completed 인데 자막이 0개, 그리고 stopped·stop_requested·interrupted 같은 일시중지·중단 상태)는
-# 모두 '인식된 자막 결과 없음' 으로 나간다(_plan).
+# 표에 없는 상태(completed 인데 자막이 0개)는 '인식된 자막 결과 없음' 으로 나간다(_plan).
 REASONS = {'waiting': '추론 시작 전', 'queued': '추론 대기 중',
-           'processing': '추론 처리 중', 'failed': '추론 실패'}
+           'processing': '추론 처리 중', 'failed': '추론 실패',
+           'stop_requested': '일시중지 중', 'stopped': '일시중지됨', 'interrupted': '추론 중단됨'}
 
 OWNED_MARKER = '.batch-export'                     # 이 관리자가 만든 폴더라는 표시 파일
 # ZIP 크기 추정 여유. 항목마다 헤더 몫 1KiB, 압축이 오히려 늘어날 경우 대비 1%.

@@ -25,9 +25,10 @@ if errorlevel 1 goto :failed
 echo 모델 준비가 완료됐습니다. 방울자막 실행.bat으로 실행하세요.
 pause
 exit /b 0
-REM failed: 받기 기록을 화면에 보여 주고 실패를 안내한다.
+REM failed: 음성 인식 모델 받기 기록이 있으면 화면에 보여 주고, 단계별 기록 파일 세 개를 안내한다.
+REM   setup 단계에서 실패하면 model-download.log 가 아직 없으므로 있을 때만 보여 준다.
 :failed
-type ".state\model-download.log"
-echo 모델 준비에 실패했습니다. .state\model-download.log와 .state\setup.log를 확인하세요.
+if exist ".state\model-download.log" type ".state\model-download.log"
+echo 모델 준비에 실패했습니다. .state 폴더의 setup.log, model-download.log, analysis-setup.log를 확인하세요.
 pause
 exit /b 1
