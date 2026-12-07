@@ -1,22 +1,27 @@
 /*
- * batch-download.js - 묶음 전체 다운로드: 여러 영상의 마지막 저장본 자막(또는 자막 입힌 MP4)을 ZIP 하나로 받는다.
+ * batch-download.js - 묶음 전체 다운로드: 여러 영상의 마지막 저장본 자막(또는 목차, 자막 입힌 MP4)을 ZIP 하나로 받는다.
+ *   형식(data-batch-format): txt·srt·vtt·smi(자막), analysis(목차 내보내기), mp4(자막 입힌 영상).
+ *   서버 쪽 형식 목록은 backend/app/batch_download.py FORMATS이다.
  *
  * 화면에서 맡는 부분: #batch-download-wrap(버튼·형식 메뉴·진행 상태 #batch-download-job),
  *   #batch-download-dialog(확인 대화상자: 포함·제외 파일 목록).
- * API:
+ * API (backend/app/batch_download_routes.py → batch_download.py BatchDownloads):
  *   GET  /api/batches/{id}/download-plan?format=&encoding= → 계획(포함 파일·제외 이유·plan_key)
  *   POST /api/batches/{id}/downloads {format, encoding, plan_key, allow_partial} → 준비 작업(task)
  *   GET  /api/batch-downloads/{taskId} → 준비 상태,  POST …/cancel → 취소,  GET …/file → ZIP 파일
  * 흐름: 형식 선택 → 계획 확인 대화상자 → 준비 요청 → 1초마다 상태 확인 → 준비 완료되면 자동으로 한 번 받기.
  *   plan_key로 확인할 때 본 저장 버전에 고정한다(준비 중 새로 저장한 수정은 다음 요청에 반영).
  * 다른 파일과의 연결 (app.js 뒤에 로드, 원래 편집·다운로드 상태는 app.js가 가진다):
- *   window.BatchDownloadUI.update() - generation-controls.js updateControls가 부른다.
- *   쓰는 전역: state, dirty, node, api, toast, triggerDownload, setDownloadMenu(영상별 다운로드 메뉴 닫기),
+ *   window.BatchDownloadUI.update() - generation-controls.js updateControls가 부른다(브라우저 테스트도 직접 부른다).
+ *     이 파일의 1초 타이머도 스스로 부른다.
+ *   쓰는 전역: state, $, dirty, node, api, toast(app.js), triggerDownload, setDownloadMenu(downloads.js, 영상별 다운로드 메뉴 닫기),
+ *     window.ServerControl(종료 중이면 타이머가 아무것도 하지 않음),
  *     window.BangulStorage('subtitle-batch-download': 새로고침 뒤에도 준비 작업을 이어서 확인).
  */
 (() => {
-  const POLL_MS = 1000; // 준비 상태 확인 간격
+  const POLL_MS = 1000; // 준비 상태 확인·버튼 갱신 간격(ms). 늘리면 진행 표시와 자동 받기가 그만큼 늦어진다
   const FINISHED = ['failed', 'cancelled', 'downloaded', 'expired']; // 더 받을 것이 없는 준비 작업 상태
+  /** 서버가 아직 준비 중인 작업인지(queued·preparing·rendering·zipping). 준비 완료(ready)와 끝난 상태는 거짓. */
   const active = task => task && !['ready', ...FINISHED].includes(task.state);
   let task = null; // 서버의 ZIP 준비 작업 상태
   let plan = null; // 확인 대화상자에 보여 준 계획
@@ -28,6 +33,7 @@
   // 인코딩 선택은 SMI에만 의미가 있다(나머지는 UTF-8 고정).
   const encoding = () => format() === 'smi' ? $('batch-download-encoding').value : 'utf-8';
 
+  /** 형식 메뉴(#batch-download-menu)를 열거나 닫고 버튼의 aria-expanded를 맞춘다. */
   function menu(open) {
     $('batch-download-menu').hidden = !open;
     $('batch-download-start').setAttribute('aria-expanded', String(open));
@@ -38,7 +44,7 @@
   /**
    * 버튼 사용 가능 여부와 준비 진행 상태를 그린다.
    * 영상이 2개 이상이고 작업을 시작한 묶음에서만 보인다. 완료 영상이 하나도 없으면 막는다.
-   * MP4는 ffmpeg가 있을 때만 고를 수 있다.
+   * MP4는 ffmpeg가 있을 때만, 목차(analysis)는 자막만 생성한 묶음이 아닐 때만 고를 수 있다.
    */
   function update() {
     const jobs = state.batch?.jobs || [];

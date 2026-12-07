@@ -6,12 +6,16 @@
  *   문항은 timeline_text[i].question_answer(AIHub 문항 형식: question, answer_1~5, answer, fib_info, question_level,
  *   question_script=근거 자막 원문, audio_start_time·audio_end_time, 방울 추가 verification='review'면 확인 필요 +
  *   verification_reasons=사유 코드)에 있다. 이 파일은 그 JSON 을 읽어 그리기만 한다.
- * 다른 파일과의 연결: 켜고 끄기·받아 오기 뼈대는 analysis.js의 sidePanel이다. transcript.js renderResult·app.js 가 window.QuestionView.sync()를 불러 선택 영상을 따라간다.
+ * 다른 파일과의 연결: 켜고 끄기·받아 오기 뼈대는 analysis.js의 sidePanel이다(그래서 index.html에서 analysis.js 뒤에 로드).
+ *   transcript.js renderResult 끝과 app.js의 SSE 메시지 처리 끝이 window.QuestionView.sync()를 불러 선택 영상을 따라간다.
+ *   watchPhase가 켜져 있어 처리 단계(workflow_phase)가 문제 생성으로 넘어갈 때도 다시 받는다.
+ *   tests/whitebox-frontend.spec.cjs·tests/css-snapshot.cjs도 sync()를 직접 부른다.
  *   곁 패널에는 하나만 보인다: 문제를 켜면 목차/요약·표·JSON을 닫고, 그쪽 패널이 열릴 때 close()로 문제를 닫는다.
  * 원칙: 글은 textContent로만 넣는다(HTML로 해석되지 않게). 버튼은 생성 범위가 '문제 생성'인 작업에서만 켠다.
  */
 (() => {
   // 검증 사유 코드(question_generation.py rule_reasons·solve_reason) → 화면 문구
+  // negative_question은 서버가 결과에서 문항을 빼므로 여기 없다. 모르는 코드는 card가 코드 그대로 보인다.
   const REVIEW_REASONS = {
     answer_mismatch: '다시 풀어 보니 다른 보기가 정답으로 나왔어요',
     multiple_answers: '정답이 될 수 있는 보기가 여러 개예요',
@@ -28,7 +32,11 @@
     return hours === '00' ? `${minutes}:${seconds}` : `${Number(hours)}:${minutes}:${seconds}`;
   }
 
-  /** AIHub 문항 하나 → 카드. 정답 보기는 표시하고, 근거 자막 시각과 원문을 아래에 적는다. */
+  /**
+   * AIHub 문항 하나 → 카드. 정답 보기는 표시하고, 근거 자막 시각과 원문을 아래에 적는다.
+   * 입력: item - question_answer 한 개(answer는 정답 보기 번호 배열, fib_info는 문자열 'true'/'false'),
+   *   number - 목차 안 문항 순서(1부터). 출력: article 요소.
+   */
   function card(item, number) {
     const article = node('article', 'question-card');
     const meta = node('div', 'question-meta');
@@ -117,6 +125,7 @@
     },
     loaded(job, data) {
       const [total, review] = render(data);
+      // 처리 단계가 question으로 시작하고 실패가 아니면 아직 만드는 중으로 본다(문항 0개일 때 안내 문구만 다르다).
       const busy = String(job.workflow_phase || '').startsWith('question') && job.workflow_state !== 'failed';
       if (total) $('question-status').textContent = `${job.name} · 문제 ${total}개${review ? ` · 확인 필요 ${review}개` : ''}`;
       else {

@@ -1,6 +1,16 @@
 <!doctype html>
 <html lang="ko" data-theme="light">
 <head>
+  <!-- index.html - 방울스튜디오 작업 화면의 유일한 HTML. 빌드 단계 없이 브라우저가 그대로 읽는다.
+       서버 쪽: backend/app/main.py의 GET / 라우트(index)가 요청마다 이 파일을 디스크에서 읽어 두 곳을 바꾼 뒤 no-store로 보낸다.
+         1) 바로 아래 base 태그의 href: 역방향 프록시 접두사(root_path)를 붙여 assets/·api/ 상대 주소가 접두사 아래에서도 맞게 한다.
+         2) wave-style-nonce meta의 content 자리표시자: 요청마다 새로 만든 nonce. 같은 값이 CSP style-src에 실려
+            nonce가 맞는 인라인 스타일만 허용된다. file-waveforms.js(WaveSurfer Shadow DOM 스타일)와
+            generation-controls.js(모델 도움말 카드 위치용 style 요소)가 이 meta를 읽는다.
+         이 두 줄의 문자열은 main.py가 그대로 찾아 바꾸므로 고치거나 주석에 옮겨 적지 않는다(치환 대상이 늘어난다).
+       html의 data-theme 기본값은 light이고, theme.js가 저장된 테마로 바로 바꾼다.
+       파일 주소 끝의 ?v= 값: 서버는 읽지 않는다. 파일을 고칠 때 손으로 바꾸는 표식으로, 브라우저가 옛 파일을 캐시에서 쓰지 않게 주소를 바꾼다
+         (/assets는 main.py LocalStaticFiles가 no-cache로 보내 매번 바뀌었는지도 확인한다). -->
   <base href="/">
   <link rel="icon" href="assets/images/bangwooli_favicon.png?v=20261101-clapboard" type="image/png" sizes="64x64">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,14 +18,17 @@
   <meta name="wave-style-nonce" content="__WAVE_STYLE_NONCE__">
   <!-- 테마: 첫 화면이 깜빡이지 않게 defer 없이 먼저 실행한다(파일명 고정). -->
   <script src="assets/theme.js?v=20261029-parity"></script>
-  <!-- 글꼴과 스타일 -->
+  <!-- 글꼴과 스타일: tokens.css(디자인 토큰 변수)를 가장 먼저 읽고, 화면별 CSS는 각 스크립트 근처에서 읽는다.
+       workspace-shell.css(작업 화면 배치·곁 패널 규칙)는 head 맨 끝에 두어 앞 파일의 같은 우선순위 규칙을 덮는다. -->
   <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/tokens.css?v=20261101-stop"><link rel="stylesheet" href="assets/style.css?v=20261030-status"><link rel="stylesheet" href="assets/portal.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/typography.css?v=20261101-review-wave"><link rel="stylesheet" href="assets/header.css?v=20261111-motion">
   <link rel="stylesheet" href="assets/workspace-controls.css?v=20261111-motion">
   <link rel="stylesheet" href="assets/subtitle-workspace.css?v=20261113-sync">
   <link rel="stylesheet" href="assets/video-review.css?v=20261111-fit">
   <link rel="stylesheet" href="assets/progress-status.css?v=20261111-motion">
-  <!-- 화면 스크립트: 모두 defer라 문서 순서대로 실행된다. 아래 모듈들은 app.js보다 먼저 실린다. -->
+  <!-- 화면 스크립트: 모두 defer라 문서를 다 읽은 뒤 이 순서대로 실행된다(ES module이 아닌 classic script라 최상위 이름이 전역).
+       아래 모듈들은 app.js보다 먼저 실린다: quality-analysis·segment-editor(자막 판정·구간 편집 도구),
+       vendor WaveSurfer 번들(window.WaveSurfer) 다음에 그것을 쓰는 file-waveforms, progress-status·video-review(app.js가 바로 쓰는 ProgressStatus·ReviewPlayer). -->
   <script src="assets/quality-analysis.js?v=20261102-side2" defer></script>
   <script src="assets/segment-editor.js?v=20261201-subtitle-import" defer></script>
   <link rel="stylesheet" href="assets/segment-editor.css?v=20261028-theme">
@@ -29,7 +42,9 @@
   <script src="assets/video-review.js?v=20261201-subtitle-import" defer></script>
   <script src="assets/subtitle-input-size.js?v=20261029-editor" defer></script>
   <!-- 작업 화면 본체: app.js(공용 상태·도구·SSE) 다음에 화면 조각을 순서대로 싣는다. 함수는 서로를 실행 시점에만 부르고,
-       첫 실행 init()은 마지막 조각 downloads.js 끝에서 부른다. progress-status·video-review는 이보다 먼저 와야 한다. -->
+       첫 실행 init()은 마지막 조각 downloads.js 끝에서 부른다. progress-status·video-review는 이보다 먼저 와야 한다.
+       live-typing.js(처리 중 실시간 인식 미리보기, window.LiveTyping)는 app.js SSE 처리·transcript.js가 실행 시점에 부른다.
+       app.js 바로 앞에 있지만 로드 때 서로를 부르지 않아 순서에 기대지 않는다. -->
   <script src="assets/live-typing.js?v=20261117-sse-quiet" defer></script>
   <script src="assets/app.js?v=20261117-sse-quiet" defer></script>
   <script src="assets/queue-view.js?v=20261109-retry-queue" defer></script>
@@ -38,7 +53,9 @@
   <script src="assets/transcript.js?v=20261201-subtitle-import" defer></script>
   <script src="assets/find-replace.js?v=20261111-find2" defer></script>
   <script src="assets/downloads.js?v=20261031-whitebox2" defer></script>
-  <!-- 보조 모듈: app 조각 뒤에 실린다(로드 때 app 전역을 쓸 수 있다). -->
+  <!-- 보조 모듈: app 조각 뒤에 실린다(로드 때 app 전역을 쓸 수 있다). 대부분 window.XxxUI 객체를 만들고,
+       app.js·generation-controls.js·transcript.js가 실행 시점에 window.XxxUI?.sync() 식으로 부른다.
+       analysis.js는 전역 함수 statusPoller·sidePanel을 정의하므로 이를 쓰는 whole-summary·json-view·question-view·result-table보다 먼저 와야 한다. -->
   <script src="assets/server-control.js?v=20261031-whitebox" defer></script>
   <link rel="stylesheet" href="assets/analysis.css?v=20261103-overview-edit">
   <script src="assets/analysis.js?v=20261201-subtitle-import" defer></script>
@@ -84,11 +101,15 @@
   </div>
  </div>
 </header>
+<!-- 작업 공간: 왼쪽 사이드바(작업 설정·대기열)와 오른쪽 자막 검토 패널. 서버 종료가 받아들여지면 server-control.js가 main 전체를 inert로 잠근다.
+     DOM id는 스크립트와 브라우저 테스트(tests/*.spec.cjs)가 이름으로 찾으므로 바꾸지 않는다. -->
 <main class="workspace">
  <!-- 왼쪽 패널: 작업 설정, 영상 목록, 처리 현황, 생성 버튼 -->
  <aside class="panel setup" aria-label="작업 설정과 대기열">
   <div class="setup-scroll">
-  <!-- 작업 설정: 작업 기록 선택, 영상·폴더 등록(upload.js), 모델·자막 분할 방식·자막만 생성(generation-controls.js) -->
+  <!-- 작업 설정: 작업 기록 선택(app.js가 항목을 채우고 맨 위 편집 항목은 history.js가 켜고 끈다), 영상·폴더 등록(upload.js),
+       모델·자막 분할 방식·생성 범위 슬라이더(자막 생성→목차 구성→내용 요약→문제 생성, generation-controls.js).
+       파일 선택 창의 확장자(accept) 목록은 tests/test_media_probe.py가 서버의 등록 확장자 목록과 같은지 검사한다. -->
   <section class="settings-section"><div class="settings-body"><div class="section-heading"><h2>작업 설정</h2></div>
    <div class="batch-row"><label class="field-label" for="batch-select">작업 기록</label><select id="batch-select"><button type="button" class="select-trigger"><selectedcontent></selectedcontent></button><option value="">새 작업</option></select><button id="new-batch" class="icon-button" type="button" aria-label="새 작업 만들기" title="새 작업 만들기"><svg aria-hidden="true"><use href="#i-edit-add"/></svg></button></div>
    <div class="upload-picker">
@@ -117,6 +138,8 @@
  </aside>
  <!-- 오른쪽 패널: 자막 검토 -->
  <section class="panel results" aria-label="자막 검토">
+  <!-- 검토 머리: 선택 영상 이름·이전/다음 영상(app.js), 보기 버튼(영상 펼치기 video-review.js, 목차/요약 analysis.js,
+       문제 question-view.js, CSV 표 result-table.js, JSON json-view.js) -->
   <div class="result-top">
    <h2 class="sr-only">자막 검토</h2>
    <div class="file-navigation"><div class="file-title"><svg aria-hidden="true"><use href="#i-video"/></svg><strong id="file-name">선택된 영상 없음</strong></div><span id="file-position">0 / 0</span><button id="previous" class="icon-button" aria-label="이전 영상" title="이전 영상" disabled><svg><use href="#i-left"/></svg></button><button id="next" class="icon-button" aria-label="다음 영상" title="다음 영상" disabled><svg><use href="#i-right"/></svg></button></div>
@@ -140,12 +163,15 @@
   </div>
   <!-- 검토 본문: 요약·목차(whole-summary.js, analysis.js)와 자막 행(transcript.js) -->
   <!-- 자막 칸과 곁 패널: 곁 패널에는 목차/요약(위 전체 요약, 아래 목차별 시각·제목·요약)·문제·결과 표·결과 JSON 중 하나만 보인다(analysis.js·question-view.js·result-table.js·json-view.js) -->
+  <!-- .review-main의 data-side 속성(지금 열린 곁 패널)은 analysis.js markSide가 적고 workspace-shell.css가 배치에 쓴다 -->
   <div class="review-main">
   <div id="subtitle-body" class="subtitle-body has-empty-state" role="region" aria-label="자막 검토" tabindex="0">
   <!-- 수정 모드 찾아 바꾸기(find-replace.js): 자막 목록 위에 고정되는 막대. 지금 열린 영상의 초안에서만 찾는다 -->
   <div id="find-replace" class="find-replace" role="search" aria-label="자막 찾아 바꾸기" hidden><input id="find-text" type="text" placeholder="찾을 말" aria-label="찾을 말" maxlength="100" autocomplete="off" spellcheck="false"><input id="replace-text" type="text" placeholder="바꿀 말" aria-label="바꿀 말" maxlength="100" autocomplete="off" spellcheck="false"><span id="find-count" class="find-count" role="status" aria-live="polite"></span><span class="find-actions"><button id="find-previous" class="find-icon" type="button" aria-label="이전 찾기" title="이전 (Shift+Enter)"><svg aria-hidden="true"><use href="#i-up"/></svg></button><button id="find-next" class="find-icon" type="button" aria-label="다음 찾기" title="다음 (Enter)"><svg aria-hidden="true"><use href="#i-down"/></svg></button><button id="replace-one" type="button">바꾸기</button><button id="replace-all" type="button">모두 바꾸기</button><button id="replace-undo" type="button">실행 취소</button><button id="find-close" class="find-icon" type="button" aria-label="찾아 바꾸기 닫기" title="닫기 (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button></span></div>
   <div id="subtitle-rows"><div class="empty-state"><svg aria-hidden="true"><use href="#i-video"/></svg><h3>아직 검토할 자막이 없어요</h3><p>왼쪽에서 영상을 등록하고 시작 버튼을 눌러주세요<br>처리가 끝난 영상부터 바로 검토할 수 있습니다</p></div></div>
   </div>
+  <!-- 곁 패널 묶음: analysis-panel 안의 overview(위 whole-summary, 아래 chapter-navigation)와 question-view·result-table·json-view.
+       analysis-panel은 자막이 완료된 영상에서만 보이고(자막만 생성한 작업은 숨김), 그 안의 overview는 목차/요약 버튼으로 연다. -->
   <aside id="review-side" class="review-side" aria-label="목차/요약·문제·결과 표·결과 JSON">
   <section id="analysis-panel" class="analysis-panel" aria-label="영상 요약과 목차" hidden>
    <section id="overview" class="review-overview" aria-labelledby="overview-title" hidden><div class="overview-head"><h3 id="overview-title">목차/요약</h3><button type="button" class="overview-close" aria-label="목차/요약 닫기">닫기</button></div>

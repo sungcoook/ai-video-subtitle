@@ -7,31 +7,39 @@
  *   목차/요약 패널 #overview와 열기 버튼 #overview-toggle(패널 위쪽 #whole-summary는 whole-summary.js가 그린다),
  *   #chapter-navigation(목차 목록 #chapter-list: 목차마다 시각·제목 이동 버튼과 그 아래 목차별 요약, #chapter-count, #analysis-version),
  *   #subtitle-rows 안의 .transcript-chapter 제목(자막 행 사이), 목차 다운로드 버튼(#download-analysis-txt / -zip / -km101 / -csv).
- * API:
+ * API (backend/app/analysis_routes.py, 상태 사전은 analysis_status.py current + analysis_service.status):
  *   GET  /api/videos/{id}/analysis → {status, phase, progress, available, result: {chapters, diagnostics, analysis_id},
  *        source_revision, freshness, km101_ready, resource, blocked_reason, error}
+ *        source_revision은 결과가 아니라 지금 저장된 자막 revision(jobs.revision)이다.
+ *        km101_ready는 지금 서버 코드에서 available과 늘 같고, km101_reason은 null 또는 'analysis_unavailable'뿐이다.
  *        목차 하나: {id, start_ms, end_ms, title, subtitle, summary(목차별 요약), owned_segment_ids, …}
  *   POST /api/videos/{id}/analysis (생성),  POST …/analysis/cancel (취소),
  *   GET  …/analysis/download?format=txt|zip|km101|csv (triggerDownload로 받음)
+ *   GET  …/analysis/download?format=km101|table - sidePanel이 곁 패널 보기(JSON·문제·표)용으로 받는다.
+ *        현재 목차가 없거나 낡았으면 409다.
  * 원칙: 저장된 결과만 보여 준다. 화면 이동이나 다운로드는 모델 추론을 부르지 않는다(생성 버튼만 요청).
  *   목차는 현재 저장 revision과 같을 때만 '준비됨'으로 본다. 구간 나누기·시간 수정 중에는 목차 이동을 막는다
  *   (시간이 바뀐 자막에 옛 목차 위치를 붙이지 않기 위해).
- * 이 파일 맨 위의 공용 함수 둘(뒤에 로드되는 파일이 함께 쓴다):
+ * 이 파일 맨 위의 공용 함수(classic script 최상위 function 선언이라 전역이고, 뒤에 로드되는 파일이 함께 쓴다):
  *   statusPoller - 목차·전체 요약의 상태 폴링(refresh → paint → schedule, 2.5초). whole-summary.js도 쓴다.
  *   sidePanel - 곁 패널 보기(JSON·표·문제)의 공통 뼈대. json-view.js·result-table.js·question-view.js가 쓴다.
- * 다른 파일과의 연결 (window.AnalysisUI, app.js 뒤에 로드):
+ *   closeSidePanels - 곁 패널을 하나만 남기고 닫는다. sidePanel과 이 파일의 목차/요약 패널이 쓴다.
+ *   그래서 index.html에서 이 파일은 whole-summary.js·json-view.js·question-view.js·result-table.js보다 먼저 와야 한다.
+ * 다른 파일과의 연결 (window.AnalysisUI, app.js·transcript.js·downloads.js 뒤에 로드):
  *   sync() - generation-controls.js updateControls가 끝에 부른다(선택 영상·결과가 바뀌었는지 확인).
- *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
+ *   refresh() - 즉시 다시 불러오기. transcript.js(자막 저장 뒤), generation-controls.js commitOutputStage(생성 범위 변경 뒤),
+ *     브라우저 테스트(tests/whitebox-frontend.spec.cjs)가 부른다.
  *   rendered() - transcript.js renderResult가 자막 목록을 다시 그린 뒤 부른다(목차 제목을 다시 끼워 넣음).
  *   beginEdit() - 수정 버튼(transcript.js)이 부른다. 목차·전체 요약 초안(state.overviewDraft)을 채우고 패널을 연다(1100px 이하는 자막 입력칸이 보이도록 열지 않는다).
  *     수정 중에는 목차마다 제목·소제목·구간 요약 입력칸을 그린다(저장은 transcript.js save가 PUT …/overview로).
  *   paint 끝에서 window.WholeSummaryUI.sync()를 부른다.
- *   쓰는 전역: state, api, node, timecode, dirty, toast, triggerDownload, setDownloadMenu,
- *     ReviewPlayer.seek(video-review.js), window.SegmentEditor.structureChanged(), window.ServerControl.
+ *   쓰는 전역: state, $, api, node, timecode, dirty, toast, selectedJob, overviewField, overviewPayload(app.js),
+ *     segmentRows(transcript.js), triggerDownload, setDownloadMenu(downloads.js),
+ *     ReviewPlayer.seek(video-review.js), window.SegmentEditor.structureChanged(), window.ServerControl(server-control.js).
  */
 'use strict';
 
-const STATUS_POLL_MS = 2500; // 목차·전체 요약 상태 확인 간격
+const STATUS_POLL_MS = 2500; // 목차·전체 요약 상태 확인 간격(ms). 줄이면 진행 표시가 빨라지는 대신 서버 요청이 늘어난다
 
 /**
  * 영상 한 개의 생성 상태(GET /api/videos/{id}/{kind})를 선택 영상에 맞춰 받아 오는 폴링.
@@ -45,8 +53,10 @@ const STATUS_POLL_MS = 2500; // 목차·전체 요약 상태 확인 간격
 function statusPoller(kind, shouldPoll, reset, paint) {
   const poll = {selected: null, revision: null, data: null, error: ''};
   let version = 0; // 상태 요청마다 증가. 늦게 온 응답을 버린다.
-  let timer = null;
+  let timer = null; // 다음 refresh 예약(setTimeout id). 다시 예약하거나 영상을 바꿀 때 지운다
+  /** 열린 묶음(state.batch.jobs)에서 패널이 보고 있는 영상 항목. 없으면 undefined. */
   poll.job = () => state.batch?.jobs.find(job => job.id === poll.selected);
+  /** 서버에서 생성이 대기 중이거나 실행 중인지(진행 막대·취소 버튼을 보이고 생성 버튼을 끈다). */
   poll.busy = () => ['queued', 'running'].includes(poll.data?.status);
   /** 일시중지된 작업에서 차례를 기다리는 중인지(안내 문구를 '쉬는 중'으로 바꾼다). */
   poll.queuedWhilePaused = () => poll.data?.status === 'queued' && ['stopped', 'stop_requested'].includes(state.batch?.state);
@@ -65,6 +75,7 @@ function statusPoller(kind, shouldPoll, reset, paint) {
   poll.refresh = async () => {
     if (window.ServerControl?.stoppingRequested()) return;
     const id = poll.selected;
+    // 영상이 없어도 번호는 올린다: 앞서 나간 요청의 응답이 도착해도 버려지게 한다.
     const request = ++version;
     if (!id) return;
     try {
@@ -100,6 +111,7 @@ function statusPoller(kind, shouldPoll, reset, paint) {
     paint();
   };
 
+  // 'server-shutdown'은 server-control.js가 종료가 받아들여졌을 때 window에 보내는 이벤트다.
   for (const eventName of ['pagehide', 'server-shutdown']) window.addEventListener(eventName, () => {
     clearTimeout(timer);
     version++;
@@ -127,6 +139,10 @@ function sidePanel(view) {
   let request = 0; // 요청마다 증가. 영상을 바꾼 뒤 늦게 온 응답을 버린다.
   const close = () => active && setActive(false);
 
+  /**
+   * 보기를 켜거나 끈다. 켜면 버튼 aria-pressed·패널 hidden을 바꾸고 다른 곁 패널을 닫은 뒤 바로 받아 온다.
+   * shown을 비워, 같은 영상으로 다시 켜도 최신 결과를 새로 받게 한다.
+   */
   function setActive(on) {
     if (on) view.toggled?.(true);
     active = on;
@@ -138,12 +154,17 @@ function sidePanel(view) {
     else view.toggled?.(false);
   }
 
+  /**
+   * 버튼 사용 가능 여부를 맞추고, 켜져 있으면 선택 영상의 결과를 받아 그린다.
+   * 호출: 이 보기의 window.XxxView.sync()를 transcript.js renderResult·app.js(SSE 메시지 처리 끝)가 부른다.
+   */
   async function sync() {
     // 대상이 아닌 작업에서는 선택 영상이 없는 것처럼 칩을 끄고 패널을 닫는다.
     const job = view.eligible() && selectedJob();
     $(view.toggle).disabled = !job;
     if (!job && active) setActive(false);
     if (!active || !job) return;
+    // 영상·처리 상태·revision(필요하면 처리 단계)이 같으면 SSE가 자주 와도 다시 받지 않는다.
     const key = [job.id, job.state, job.workflow_state, job.revision, view.watchPhase && job.workflow_phase].join(':');
     if (key === shown) return;
     shown = key;
@@ -172,6 +193,7 @@ window.AnalysisUI = (() => {
 
   // ─── 목차/요약 패널 열고 닫기 (자막 옆 곁 패널, 결과 표·JSON과 번갈아 하나만) ───
 
+  /** 열기 버튼의 aria-expanded와 눌림 모양(overview-active)을 패널 hidden 상태에 맞춘다. */
   function overviewState() {
     toggle.setAttribute('aria-expanded', String(!overview.hidden));
     toggle.classList.toggle('overview-active', !overview.hidden);
@@ -226,7 +248,11 @@ window.AnalysisUI = (() => {
 
   // ─── 준비 상태 판단 ───
 
-  /** 목차가 있고, 지금 선택·표시 중인 영상의 현재 저장 revision으로 만든 결과일 때만 참. */
+  /**
+   * 목차가 있고, 지금 선택·표시 중인 영상의 현재 저장 revision으로 만든 결과일 때만 참.
+   * available은 서버가 "결과가 지금 자막과 맞다"고 판정한 값이고, source_revision(서버의 jobs.revision)을
+   * 화면이 들고 있는 자막(state.result)과 묶음 항목의 revision에 다시 맞춰 본다(응답 뒤 저장된 경우를 거른다).
+   */
   const ready = () => Boolean(poll.data?.available && poll.data.result && poll.selected === state.selected && state.result?.job.id === poll.selected && poll.data.source_revision === state.result.job.revision && poll.data.source_revision === poll.job()?.revision);
 
   /**
@@ -344,6 +370,8 @@ window.AnalysisUI = (() => {
     // ── 2. 생성·취소 버튼 ──
     $('analysis-generate').disabled = loading || poll.busy() || job?.state !== 'completed' || !poll.data?.resource?.available || state.busy;
     $('analysis-generate').textContent = poll.data?.status === 'stale' ? '목차 갱신' : poll.data?.available ? '목차 준비됨' : '목차 생성';
+    // 아래 km101_ready가 거짓인 분기('AI 분석 형식으로 갱신', schema_upgrade_required 안내)는 옛 결과 형식용이다.
+    // 지금 서버(analysis_status.py)는 km101_ready를 available과 같게 내므로 실제로는 나타나지 않는다.
     if (poll.data?.available && poll.data?.km101_ready) $('analysis-generate').disabled = true;
     if (poll.data?.available && !poll.data?.km101_ready) $('analysis-generate').textContent = 'AI 분석 형식으로 갱신';
     if (poll.data?.blocked_reason === 'CONFIG_CHANGED') {
@@ -500,8 +528,8 @@ window.AnalysisUI = (() => {
       toast(error.message, true);
     }
   };
-  // 자막 목록 안 목차 제목 버튼은 다시 그려질 수 있어 부모(#subtitle-body)에서 한 번에 받는다.
-  // 목차 버튼은 자막 사이 제목과 곁 패널 목록 두 곳에 있어 둘을 감싼 .review-main에서 받는다.
+  // 목차 버튼은 다시 그려질 수 있어 버튼마다 달지 않고 부모에서 한 번에 받는다(이벤트 위임).
+  // 버튼이 자막 사이 제목(#subtitle-body 안)과 곁 패널 목록(#review-side 안) 두 곳에 있어 둘을 감싼 .review-main에서 받는다.
   document.querySelector('.review-main').addEventListener('click', event => {
     const button = event.target.closest('.chapter-jump');
     if (button && !button.disabled) jump(Number(button.dataset.ms), poll.selected, button.dataset.chapter);
@@ -542,7 +570,8 @@ window.AnalysisUI = (() => {
   /**
    * 곁 패널에 지금 무엇이 열렸는지 .review-main[data-side]에 적는다('overview'·'questions'·'json'·'table'·'').
    * 왜: workspace-shell.css가 자막 칸·곁 패널 배치를 이 속성으로 고른다. Chrome 94는 :has()가 든 규칙을 통째로 버린다.
-   * 패널을 여닫는 곳(analysis.js·json-view.js·result-table.js)마다 부르지 않고 hidden 변화를 한곳에서 지켜본다.
+   * 패널을 여닫는 곳(analysis.js·json-view.js·result-table.js·question-view.js)마다 부르지 않고 hidden 변화를 한곳에서 지켜본다.
+   * 여러 패널이 동시에 보이는 순간이 있으면 표 → JSON → 문제 → 목차/요약 순으로 앞의 것을 고른다.
    */
   function markSide() {
     let side = '';

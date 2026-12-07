@@ -4,16 +4,21 @@
  * 화면에서 맡는 부분: #whole-summary 패널(#whole-summary-state, #whole-summary-status, #whole-summary-content),
  *   #summary-generate, #summary-cancel 버튼.
  *   #whole-summary는 목차/요약 패널(#overview)의 위쪽 칸이다. 패널 열기·닫기(#overview-toggle)는 analysis.js가 맡는다.
- * API:
- *   GET  /api/videos/{id}/summary → {status, phase, progress, available, result: {summary}, source_revision, freshness, …}
+ * API (backend/app/analysis_routes.py → summary_service.py status·request·cancel):
+ *   GET  /api/videos/{id}/summary → {status, phase, progress, available, result: {summary, tags}, source_revision, freshness,
+ *        resource, blocked_reason, request_config_current, error, …}
+ *        progress는 숫자가 아니라 단계 정보 사전({chapter_index, chapter_count, chunk_index, chunk_count, group_index, group_count})이다.
  *   POST /api/videos/{id}/summary (생성),  POST /api/videos/{id}/summary/cancel (취소)
+ *   skip_summary 묶음이나 자막만 만드는 묶음의 생성 요청은 서버가 409로 막는다.
  * 원칙: 요약은 목차 준비·자막 편집과 독립이다. 요약을 작성하는 중에도 목차와 자막을 계속 볼 수 있다.
  *   요약 글은 textContent로만 넣는다(HTML로 해석되지 않게, CSS pre-wrap으로 문단 유지).
  * 폴링: analysis.js의 statusPoller를 목차와 함께 쓴다(refresh → paint → schedule, 2.5초).
  * 다른 파일과의 연결 (window.WholeSummaryUI, app.js·analysis.js 뒤에 로드):
  *   sync() - analysis.js paint가 끝에 부른다(선택 영상·revision이 바뀌면 상태를 비우고 다시 불러옴).
- *   refresh() - 즉시 다시 불러오기(브라우저 테스트가 직접 부른다).
+ *   refresh() - 즉시 다시 불러오기. transcript.js(자막 저장 뒤), generation-controls.js commitOutputStage,
+ *     브라우저 테스트(tests/whitebox-frontend.spec.cjs)가 부른다.
  *   current() - 지금 보여 주는 요약 결과({summary, tags}) 또는 null. analysis.js beginEdit이 수정 초안을 만들 때 쓴다.
+ *   쓰는 전역: state, $, api, node, dirty, overviewField(app.js), statusPoller(analysis.js), window.SegmentEditor.
  * 목차까지만 만드는 묶음(state.batch.skip_summary)에서는 #whole-summary를 숨기고 폴링하지 않는다.
  * 수정 모드(state.overviewDraft.summary가 있을 때)에는 요약 글 대신 전체 요약·태그(쉼표 구분) 입력칸을 그린다.
  */
@@ -35,10 +40,14 @@ window.WholeSummaryUI = (() => {
     return box;
   }
 
-  /** 요약 패널 전체를 지금 상태로 다시 그린다. */
+  /**
+   * 요약 패널 전체(상태 배지·안내 문구·요약 글 또는 입력칸·버튼)를 지금 상태로 다시 그린다.
+   * 호출: statusPoller(응답·선택 변경마다), action, analysis.js paint 끝의 sync.
+   */
   function paint() {
     const job = poll.job();
     const summary = ready() ? poll.data.result.summary : null;
+    // 서버가 낡았다고 했거나, 결과는 있는데 화면이 보는 revision과 맞지 않으면 '갱신 필요'로 본다.
     const stale = poll.data?.freshness === 'stale' || Boolean(poll.data?.available && !ready());
     // 목차까지만 만드는 묶음(skip_summary)에는 전체 요약이 없으므로 칸을 숨긴다(서버도 생성 요청을 409로 막는다).
     $('whole-summary').hidden = Boolean(state.batch?.skip_summary);
@@ -69,6 +78,7 @@ window.WholeSummaryUI = (() => {
     };
     $('whole-summary-state').textContent = poll.data?.status === 'queued' ? '대기 중' : poll.busy() ? '작성 중' : stale ? '갱신 필요' : summary ? '준비 완료' : poll.data?.status === 'failed' ? '작성 실패' : poll.data?.status === 'cancelled' ? '취소됨' : '준비 전';
     let status = poll.error || poll.data?.error || (poll.busy() ? phases[poll.data?.phase] : null) || labels[poll.data?.status] || '전체 요약 상태를 확인하고 있습니다.';
+    // 아래 줄들은 순서가 우선순위다: 뒤에 오는 보류 사유(CONFIG_CHANGED·CHAPTERS_REQUIRED)가 앞의 문구를 덮어쓴다.
     // 일시중지된 작업의 차례 대기는 '기다림'이 아니라 '쉬는 중'으로 알린다(재시작하면 이어서 작성).
     if (poll.queuedWhilePaused()) status = '일시중지되어 방울이가 쉬고 있어요. 재시작하면 전체 요약을 이어서 작성합니다.';
     if (poll.data?.status === 'failed' && poll.data?.request_config_current === false && !poll.error) status = '이전 요약 방식에서 실패했습니다. 새 전체 요약 방식으로 다시 생성해주세요.';
@@ -92,6 +102,7 @@ window.WholeSummaryUI = (() => {
       editor = null;
     }
     $('whole-summary-content').hidden = Boolean(editor);
+    // 생성 버튼: 진행 중·요청 중·자막 미완료·다른 영상 표시 중·모델 없음·이미 최신 요약이면 끈다.
     const generate = $('summary-generate');
     generate.disabled = loading || poll.busy() || job?.state !== 'completed' || state.result?.job.id !== poll.selected || state.busy || Boolean(poll.data?.resource && !poll.data.resource.available) || (ready() && poll.data?.status === 'completed');
     generate.textContent = stale ? '전체 요약 갱신' : poll.data?.status === 'failed' || poll.data?.status === 'cancelled' ? '전체 요약 다시 시도' : ready() ? '전체 요약 준비됨' : '전체 요약 생성';

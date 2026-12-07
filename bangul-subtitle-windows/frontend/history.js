@@ -1,16 +1,20 @@
 /*
  * history.js - "기록 관리" 대화상자: 작업 기록(묶음)을 골라 휴지통으로 옮기거나, 휴지통에서 복원·영구 삭제한다.
  *
- * 화면에서 맡는 부분: 작업 기록 선택칸의 '작업 기록 관리…' 항목(#manage-history), #history-dialog 대화상자(목록·전체 선택·선택 삭제/복원·전체 정리).
- * API:
+ * 화면에서 맡는 부분: 작업 기록 선택칸(#batch-select) 펼친 목록 맨 위의 '작업 기록 [편집]' 항목(#manage-history, app.js
+ *   refreshHistory가 만든다)의 사용 가능 여부, #history-dialog 대화상자(목록·전체 선택·선택 삭제/복원·전체 정리·영구 삭제).
+ * API (backend/app/history.py register_history_routes, purge는 reset_jobs.py ResetJobs.purge):
  *   GET  /api/history?trash=true|false → {items, active_count, trash_count}
  *   POST /api/history {action: 'delete'|'restore'|'purge', batch_ids, confirm: true} → {changed}
  * 원칙: 사용자가 명시적으로 고른 기록만 옮긴다. 휴지통 이동은 복원할 수 있고, 원본 영상 파일은 절대 건드리지 않는다.
  *   영구 삭제(purge)는 휴지통 보기에서만 보이며, 앱이 보관한 업로드 사본·자막·MP4·체크포인트를 디스크에서 지운다.
  *   되돌릴 수 없다는 확인을 받은 뒤에만 보낸다. PC 의 원본 영상 파일은 지우지 않는다.
  * 다른 파일과의 연결 (app.js 뒤에 로드되므로 전역 $·node·api 등을 바로 쓴다):
- *   window.HistoryUI.update() - generation-controls.js updateControls가 끝에 불러 버튼 사용 가능 여부를 맞춘다.
- *   쓰는 전역: state, batchStatusLabel, dirty, confirm(테스트가 바꿔 끼움), updateControls, refreshHistory, openBatch, toast.
+ *   window.HistoryUI.update() - generation-controls.js updateControls 끝과 app.js refreshHistory(선택칸을 다시 만든 뒤)가
+ *     불러 '작업 기록 [편집]' 항목의 사용 가능 여부를 맞춘다. 브라우저 테스트도 직접 부른다.
+ *   window.HistoryUI.open() - app.js의 #batch-select change 처리에서 그 항목을 골랐을 때 부른다.
+ *   쓰는 전역: state, $, node, api, batchStatusLabel, dirty, closeEvents, clearDraft, refreshHistory, openBatch, toast(app.js),
+ *     updateControls(generation-controls.js), window.BangulStorage(theme.js), confirm(브라우저 기본, 테스트가 바꿔 끼움).
  */
 (() => {
   const selected = new Set(); // 선택한 묶음 ID
@@ -23,19 +27,23 @@
 
   // ─── 버튼 상태 ───
 
-  /** 작업 기록 선택칸 맨 아래 '작업 기록 관리…' 항목의 사용 가능 여부. 서버가 batch_history 기능을 지원해야 한다. */
+  /**
+   * 작업 기록 선택칸 맨 위 '작업 기록 [편집]' 항목(#manage-history)의 사용 가능 여부.
+   * 서버가 batch_history 기능을 지원해야 하고(GET /api/config capabilities), 다른 요청·불러오기 중에는 끈다.
+   */
   function update() {
     const option = $('manage-history');
     if (!option) return; // 기록 목록을 받기 전
     const supported = state.config?.capabilities?.batch_history === 1;
     const disabled = !supported || state.busy || state.loading || pending;
     const title = supported ? '작업 기록 선택 삭제·전체 정리·휴지통 복원' : '기록 관리를 사용하려면 앱 서버를 다시 시작해주세요.';
-    // 진행 상황이 올 때마다(1초) 불린다. 같은 값을 다시 쓰면 열린 펼침 목록이 매번 다시 배치되며 너비가 흔들려 바뀔 때만 쓴다.
+    // updateControls를 거쳐 진행 상황(SSE)이 올 때마다 자주 불린다. 같은 값을 다시 쓰면 열린 펼침 목록이 매번 다시 배치되며
+    // 너비가 흔들려 바뀔 때만 쓴다.
     if (option.disabled !== disabled) option.disabled = disabled;
     if (option.title !== title) option.title = title;
   }
 
-  /** 관리 대화상자를 연다(선택칸에서 '작업 기록 관리…'를 골랐을 때). */
+  /** 관리 대화상자를 연다(선택칸에서 '작업 기록 [편집]'을 골랐을 때). 항상 기록 보기로 시작하고 선택을 비운다. */
   function open() {
     if ($('manage-history')?.disabled) return;
     trash = false;
@@ -65,7 +73,11 @@
 
   // ─── 목록 그리기와 불러오기 ───
 
-  /** GET /api/history 응답으로 목록을 다시 그린다. 목록에서 사라진 기록은 선택에서도 뺀다. */
+  /**
+   * GET /api/history 응답으로 목록을 다시 그린다. 목록에서 사라진 기록은 선택에서도 뺀다.
+   * 입력 data: {items: [{id, created(초 단위 epoch), first_name, video_count, can_delete, blocked_reason, …}],
+   *   active_count, trash_count}. 전체 선택 체크도 서버 재요청 없이 이 함수를 다시 부른다(dataset에 개수를 둔 이유).
+   */
   function render(data) {
     records = data.items;
     dialog.dataset.active = data.active_count;
@@ -136,7 +148,8 @@
   // ─── 삭제·복원 ───
 
   /**
-   * 지금 열려 있는 묶음을 휴지통으로 옮겼을 때 화면 상태를 비운다.
+   * 지금 열려 있는 묶음을 휴지통으로 옮겼을 때 화면 상태를 비운다(전역 state를 직접 바꾼다).
+   * state.version을 올려 진행 중이던 자막 응답(app.js loadResult)이 도착해도 버려지게 한다.
    * SSE 연결을 닫고, 편집 초안을 버리고, 새로고침 뒤 다시 열리지 않게 저장된 묶음 ID도 지운다.
    */
   function clearDeletedView() {
@@ -160,6 +173,7 @@
    */
   async function change(ids, purge = false) {
     if (pending || loading || !ids.length) return;
+    // 휴지통 보기의 복원·영구 삭제는 지금 열린 묶음일 수 없다(열린 묶음은 휴지통에 없다).
     const current = !trash && ids.includes(state.batch?.id);
     const warning = current && dirty() ? '\n현재 자막의 저장되지 않은 변경사항은 취소됩니다.' : '';
     const detail = ids.length === 1 ? `\n${records.find(record => record.id === ids[0])?.first_name || '영상 없는 작업'}` : '';
