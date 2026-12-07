@@ -257,7 +257,8 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
            mode + '-original' 로 붙이는 값이며, store.result 는 그 두 값을 '원구간 유지'로 본다.)
     audit 의 status: 'needs_review'(과분할·긴 자막·빠른 자막이 남았거나 후보가 거부됨) /
           'adjusted'(재구성했고 남은 문제 없음) / 'unchanged'(바꾸지 않았고 문제도 없음)
-    실패: 원본 시간표가 계약을 어기면 ValueError(호출자가 화면용 오류로 바꾼다).
+    실패: 원본 시간표가 계약을 어기면 ValueError. 지금 이 예외를 화면용 오류로 바꾸는 호출자는 없다
+          (subtitle_reflow_preview 경로에서는 main 의 일반 예외 처리기를 거쳐 500 이 된다. BUG_NOTES.md 참고).
           묶음 하나의 후보 실패는 예외가 아니라 '원본 유지 + audit 기록'으로 끝난다.
     왜 audit 을 남기나: 저장 쪽(store.complete)은 audit 을 쓰지 못하면 재구성 결과를 받아들이지 않는다(ENGINEERING 5.3).
     """

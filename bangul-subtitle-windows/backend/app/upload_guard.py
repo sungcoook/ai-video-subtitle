@@ -31,14 +31,20 @@ upload_guard.py - 업로드 요청 본문이 디스크에 쌓이기 전에 크�
     route_path           - 배포 접두사를 뗀 요청 경로(main.SecurityGuard 도 쓴다)
     UploadLimit          - 상태 코드를 담은 거절 예외
 
-의존: starlette(MultiPartException, JSONResponse), shutil.disk_usage
+의존: starlette(MultiPartException, JSONResponse), shutil.disk_usage, tempfile.gettempdir, asyncio.wait_for.
+      내부 모듈은 import 하지 않는다(설정은 main 이 settings 로 넘긴다).
   이 모듈을 쓰는 곳: main(UploadGuard·route_path), upload_routes(check_space·UploadLimit), upload_transfer(UploadLimit)
 """
+# 표준 라이브러리: asyncio(본문 수신 대기 시간 제한 wait_for), shutil(disk_usage 로 디스크 여유 읽기),
+# tempfile(multipart 파서가 본문을 쌓는 임시 폴더 위치), threading(한 번에 업로드 하나만 받는 잠금)
 import asyncio
 import shutil
 import tempfile
 import threading
 
+# starlette: FastAPI 의 바탕 ASGI 프레임워크.
+# MultiPartException 을 receive 안에서 던지면 multipart 파서가 본문 읽기를 멈추고 임시 파일을 닫는다.
+# JSONResponse 는 앱을 거치지 않고 이 미들웨어가 직접 오류 응답 {'detail': 문구} 를 보낼 때 쓴다.
 from starlette.formparsers import MultiPartException
 from starlette.responses import JSONResponse
 
@@ -94,7 +100,7 @@ def check_space(path, reserve, additional=0):
 
 
 class UploadLimit(Exception):
-    """업로드를 거절하는 이유와 HTTP 상태 코드(400·413·503·507)를 함께 담는 예외.
+    """업로드를 거절하는 이유와 HTTP 상태 코드(400·408·413·503·507)를 함께 담는 예외.
 
     입력: message - 화면에 보일 한글 문구(str(exc) 로 꺼낸다), status - HTTP 상태 코드(.status)
     왜 DomainError 가 아닌가: 한 파일만 거절하는 DomainError 와 구분해 "요청 전체를 버린다"는 뜻을 싣는다.
@@ -183,7 +189,7 @@ class UploadGuard:
 
             # ── 3. 응답: 거절했다면 앱의 응답 대신 오류 JSON 한 번만 ──
             # 파서가 MultiPartException 을 받으면 앱은 자기 나름의 400 응답을 보내려 한다. 그 응답의
-            # start·body 메시지를 모두 버리고, 첫 메시지 때 우리 상태 코드(413·507·503)와 문구로 바꿔 보낸다.
+            # start·body 메시지를 모두 버리고, 첫 메시지 때 우리 상태 코드(408·413·507·503)와 문구로 바꿔 보낸다.
             async def guarded_send(message):
                 nonlocal replied, response_started
                 if message['type'] == 'http.response.start':

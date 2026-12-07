@@ -461,7 +461,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                         └─ Questions(store, worker)   문제 ─┘ (요약과 같은 모델 객체)
             ffmpeg_status()                           MP4 내보내기 가능 여부
             worker.start() → analyses.recover() → summaries.recover() → questions.recover()
-            BatchDownloads(store, worker)             일괄 다운로드(ResetJobs 에도 연결)
+            BatchDownloads(store, settings, worker)   일괄 다운로드(ResetJobs 에도 연결)
             waveforms.start_backfill()                waveform_backfill=True 일 때만
 
         닫는 순서: Waveforms → BatchDownloads → Worker(목차·요약·문제 포함, 스레드 종료까지 대기)

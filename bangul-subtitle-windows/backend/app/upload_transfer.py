@@ -17,8 +17,11 @@ upload_transfer.py - 업로드 영상 하나를 저장 파일로 복사하면서
 의존: upload_guard.UploadLimit, errors.DomainError, file_safety.MIB(1024*1024)
   이 모듈을 쓰는 곳: upload_routes
 """
+# 파일 하나만 거절하는 업무 오류(파일별 한도 초과, 400)
 from .errors import DomainError
+# 1MiB(1024*1024). 한 번에 읽고 쓰는 조각 크기
 from .file_safety import MIB
+# 요청 전체를 버리는 거절 예외(요청 전체 한도 413, 디스크 부족 507)
 from .upload_guard import UploadLimit
 
 

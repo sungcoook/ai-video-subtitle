@@ -26,14 +26,20 @@ upload_storage.py - 업로드 요청 하나가 만든 폴더·파일을 관리�
   이 모듈을 쓰는 곳: upload_routes(UploadStorage), main(remove_orphan_uploads),
       store·reset_jobs(validate_upload_name 으로 저장된 이름을 다시 확인)
 """
+# 표준 라이브러리: errno(rmdir 실패 원인 구분), logging(정리 실패 로그), os(운영체제 판별 os.name),
+# re(Windows 예약 이름 정규식), pathlib.Path(경로 조작)
 import errno
 import logging
 import os
 import re
 from pathlib import Path
 
+# 로그에 경로·예외 문구 없이 예외 종류와 호출 위치만 남기는 요약 함수
 from .diagnostics import describe
+# 화면에 한글 문구와 HTTP 상태 코드로 전달되는 업무 오류
 from .errors import DomainError
+# UUID_HEX_NAME - 32자 16진 ID 정규식, is_link - 심볼릭 링크·정션 판정,
+# safe_directory - 이름 규칙(영문·숫자·_-)과 링크 여부를 확인한 root/ID 경로(만들지는 않는다)
 from .file_safety import UUID_HEX_NAME, is_link, safe_directory
 
 # 아래 상수는 모두 validate_upload_name 의 거절 기준이다.

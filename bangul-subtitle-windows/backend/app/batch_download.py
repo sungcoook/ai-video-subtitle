@@ -39,11 +39,17 @@ batch_download.py - 묶음의 저장본 자막·MP4·목차를 ZIP 하나로 만
   BatchDownloads.cleanup / close    TTL 정리, 서버 종료 정리
   BatchDownloads.busy_batch_ids / batch_tasks / forget_batch   기록 관리·초기화가 쓰는 조회
 
-의존: store(DB), subtitle_exports.export_text, batch_export_plan.build_plan, download_names, worker(MP4 렌더·목차 모델),
-      history.ensure_batch_visible, media_probe(음성 파일 판별), states(상태 묶음 상수), file_safety(MIB·UUID_HEX_NAME),
+의존: store(DB, import 하지 않고 생성자 인자로 받는다), worker(MP4 렌더·목차 모델, 생성자 인자),
+      subtitle_exports(EXPORT_FORMATS·export_text), batch_export_plan.build_plan, download_names.download_filename,
+      history.ensure_batch_visible, media_probe(AUDIO_RENDER_MESSAGE·is_audio_only: 음성 파일 판별),
+      subtitle_import(SUBTITLE_RENDER_MESSAGE·is_subtitle_source: 자막 파일 작업 판별), states(상태 묶음 상수),
+      file_safety(MIB·UUID_HEX_NAME), errors.DomainError, diagnostics.describe(로그용 예외 요약),
       segment_edits.current_segments·analysis_status·analysis_topics·analysis_compat·analysis_exports(지연 import)
   이 파일을 쓰는 모듈: main(조립·종료), batch_download_routes(HTTP), history.runtime_busy, reset_jobs
 """
+# 표준 라이브러리: json(목차 고정 파일·manifest.json), logging(실패 로그), queue(생성 스레드 작업 큐),
+# shutil(디스크 여유·폴더 재귀 삭제), threading(생성 스레드·잠금·취소 신호), time(TTL·렌더 행 시각),
+# uuid(작업·렌더 ID), zipfile(ZIP 쓰기), pathlib.Path(경로)
 import json
 import logging
 import queue
@@ -54,15 +60,25 @@ import uuid
 import zipfile
 from pathlib import Path
 
+# 로그에 경로·문구 없이 예외 종류와 호출 위치만 남기는 요약 함수
 from .diagnostics import describe
+# 포함·제외 영상과 plan_key 를 담은 확인 계획을 만드는 순수 함수
 from .batch_export_plan import build_plan
+# 작업 행으로 내려받을 파일 이름을 짓는 함수(ZIP 안 항목 이름·ZIP 이름)
 from .download_names import download_filename
+# 화면에 한글 문구와 HTTP 상태 코드로 전달되는 업무 오류
 from .errors import DomainError
+# MIB - 1MiB 복사 조각, UUID_HEX_NAME - 32자 16진 작업 폴더 이름 정규식
 from .file_safety import MIB, UUID_HEX_NAME
+# 없는 묶음 404·휴지통 묶음 410 을 내는 확인 함수
 from .history import ensure_batch_visible
+# 음성 파일 판별과 MP4 를 만들 수 없을 때의 제외 사유 문구
 from .media_probe import AUDIO_RENDER_MESSAGE, is_audio_only
+# 자막 파일 작업 판별과 MP4 를 만들 수 없을 때의 제외 사유 문구
 from .subtitle_import import SUBTITLE_RENDER_MESSAGE, is_subtitle_source
+# 초기화 중 묶음 상태('resetting'·'reset_failed'), 재사용할 수 있는 렌더 상태(queued·rendering·completed)
 from .states import RESETTING_BATCH_STATES, REUSABLE_RENDER_STATES
+# 자막 형식 목록(txt·srt·vtt·smi)과 자막 줄 → 파일 바이트 변환
 from .subtitle_exports import EXPORT_FORMATS, export_text
 
 # 일괄 다운로드가 받는 형식. 자막 4종(txt·srt·vtt·smi)에 'mp4'(자막 입힌 영상)와 'analysis'(목차 내보내기)를 더한다.
@@ -70,13 +86,14 @@ from .subtitle_exports import EXPORT_FORMATS, export_text
 FORMATS = (*EXPORT_FORMATS, 'mp4', 'analysis')
 TERMINAL = ('ready', 'failed', 'cancelled', 'downloaded', 'expired')   # 생성 스레드가 더 손대지 않는 상태
 # 완료되지 않은 영상을 계획에서 뺄 때 화면에 보여 줄 사유(키는 jobs.state).
-# 표에 없는 상태(예: completed 인데 자막이 0개)는 '인식된 자막 결과 없음' 으로 나간다(_plan).
+# 표에 없는 상태(completed 인데 자막이 0개, 그리고 stopped·stop_requested·interrupted 같은 일시중지·중단 상태)는
+# 모두 '인식된 자막 결과 없음' 으로 나간다(_plan).
 REASONS = {'waiting': '추론 시작 전', 'queued': '추론 대기 중',
            'processing': '추론 처리 중', 'failed': '추론 실패'}
 
 OWNED_MARKER = '.batch-export'                     # 이 관리자가 만든 폴더라는 표시 파일
 # ZIP 크기 추정 여유. 항목마다 헤더 몫 1KiB, 압축이 오히려 늘어날 경우 대비 1%.
-# 경험적으로 정한 값(검증: tests/test_file_contracts.py).
+# 경험적으로 정한 값(검증: tests/test_whitebox_batch_upload.py 의 test_size_and_space_limits 등 용량 한도 시험).
 ZIP_ENTRY_OVERHEAD_BYTES = 1024
 ZIP_EXPANSION_DIVISOR = 100
 RENDER_POLL_SECONDS = .25    # MP4 렌더 완료를 확인하는 간격
@@ -118,7 +135,7 @@ def _estimated_archive_bytes(content_bytes, count):
 class BatchDownloads:
     """일괄 ZIP 작업 표(self.tasks)와 생성 스레드 하나를 가진 관리자.
 
-    호출: main.create_app 이 서비스 조립 때 한 번 만든다(app.state.batch_downloads).
+    호출: main 의 lifespan 이 서비스 조립 때 BatchDownloads(store, settings, worker) 로 한 번 만든다(app.state.batch_downloads).
     작업(task) dict: 계획 필드 + id·state·진행 카운터·error·bytes·expires 와 내부 필드
                      _cancel(Event), _leases(0 또는 1, 전송 중), _folder(작업 폴더 Path).
                      '_' 로 시작하는 필드는 status() 응답에서 빠진다.

@@ -15,6 +15,10 @@ upload_routes.py - 영상 등록(업로드)과 자막 생성 시작·중지·재
   relative_paths 로 함께 보낸다. 서버는 영상마다 작업(jobs 행)을 하나씩 만든다. 폴더는 여러 영상을
   한 번에 등록하는 수단일 뿐이고, 자막·목차·요약 결과의 단위는 언제나 영상 한 개다.
 
+  자막 파일 업로드(.srt·.smi·.vtt): 영상과 같은 방법으로 받아 jobs 행 하나가 된다. 음성 인식을 하지 않으므로
+  시작·재시작·재시도에서 인식 모델 파일 검사와 체크포인트 검사를 건너뛴다(is_subtitle_source 로 구분).
+  같은 폴더에 확장자만 다른 영상·음성이 함께 있으면 자막 파일은 거절한다(SAME_NAME_SUBTITLE_MESSAGE).
+
 핵심 원칙:
   1. 상태를 바꾸는 요청은 모두 control 잠금 안에서 처리한다. 업로드 등록·시작·중지가 엇갈려
      같은 묶음을 동시에 바꾸지 않게 하는 앱 전체 직렬화 지점이다. 업로드의 파일 복사·해시만 잠금 밖에서 한다
@@ -39,26 +43,42 @@ upload_routes.py - 영상 등록(업로드)과 자막 생성 시작·중지·재
   probe, check_space 는 이 모듈의 전역 이름으로 호출 시점에 조회된다.
   tests/test_file_contracts.py 가 patch.object(upload_routes, 'probe'/'check_space') 로 바꿔 끼운다.
 
-의존: store(safe_relative), upload_guard(check_space·UploadLimit), upload_storage, upload_transfer,
-      media_probe(probe), checkpoints(지연 import), worker(Worker.inference_options)
+의존: api_models(StartBody·OutputStageBody·RestartBody·ResetBody), config(ACTIVE_MODELS·MODEL_REPOS),
+      errors(DomainError), store(safe_relative), upload_guard(check_space·UploadLimit), upload_storage, upload_transfer,
+      media_probe(MIME_BY_SUFFIX·probe), subtitle_import(SUBTITLE_SUFFIXES·is_subtitle_source·parse_subtitle),
+      checkpoints(지연 import), worker(Worker.inference_options)
+  이 모듈을 쓰는 곳: main(register_upload_routes, EXTENSIONS)
 """
+# 표준 라이브러리: 파일 해시(SHA256), relative_paths JSON 해석, 오류 로그, 작업·묶음 ID 생성, 상대 경로 조각 다루기
 import hashlib
 import json
 import logging
 import uuid
 from pathlib import PurePosixPath
 
+# fastapi: multipart 본문의 파일 목록(File·UploadFile)과 일반 필드(Form)를 라우트 인자로 받는다.
+# multipart 해석 자체는 python-multipart 패키지가 한다(fastapi 가 내부에서 쓴다).
 from fastapi import File, Form, UploadFile
 
+# 요청 본문 모델(pydantic). 형식이 틀리면 FastAPI 가 라우트 실행 전에 422 로 거절한다.
 from .api_models import OutputStageBody, ResetBody, RestartBody, StartBody
+# 고를 수 있는 인식 모델 이름 목록과 모델별 Hugging Face 저장소 이름(모델 파일 없음 안내 문구용)
 from .config import ACTIVE_MODELS, MODEL_REPOS
+# 화면에 한글 문구와 HTTP 상태 코드로 전달되는 업무 오류
 from .errors import DomainError
+# 받을 미디어 확장자 표와 저장한 파일의 컨테이너·오디오·길이 검사(probe 는 테스트가 patch 하는 전역 이름)
 from .media_probe import MIME_BY_SUFFIX, probe
+# 폴더 업로드 상대 경로를 검사·정규화한다('..'·절대 경로·빈 조각 거절)
 from .store import safe_relative
+# 자막 파일 확장자, 자막 파일 여부 판정, 자막 파일을 읽어 형식 검사·길이(초) 계산
 from .subtitle_import import SUBTITLE_SUFFIXES, is_subtitle_source, parse_subtitle
+# 요청 전체 거절 예외와 디스크 여유 검사(check_space 는 테스트가 patch 하는 전역 이름)
 from .upload_guard import UploadLimit, check_space
+# uploads/<묶음 ID>/<작업 ID>/ 폴더 만들기·정리
 from .upload_storage import UploadStorage
+# 요청 전체 바이트를 세면서 1MiB 씩 복사하는 객체
 from .upload_transfer import UploadBudget
+# 체크포인트 지문 비교에 쓰는 인식 옵션(Worker.inference_options, 정적 메서드라 객체 없이 부른다)
 from .worker import Worker
 
 # 등록을 받는 영상·음성·자막 확장자 집합('.mp4' 처럼 점을 포함한 소문자). 미디어의 단일 출처는
@@ -71,7 +91,7 @@ EXTENSIONS = frozenset(MIME_BY_SUFFIX) | SUBTITLE_SUFFIXES
 def register_upload_routes(app, *, settings, control, model_factory):
     """업로드·생성 제어 라우트를 app 에 등록한다.
 
-    호출: main.create_app (batch_routes 등록 뒤, video_routes 등록 앞)
+    호출: main.create_app (batch_download_routes·batch_routes·history 라우트 등록 뒤, video_routes 등록 앞)
     입력: settings - config.Settings, control - 앱 전체 상태 변경 잠금(threading.Lock),
           model_factory - 테스트용 가짜 인식 모델 생성기. 있으면 모델 파일 존재 검사를 건너뛴다.
     출력: 없음. app 에 라우트를 붙인다. 라우트 함수는 app.state 의 store·worker·analyses·summaries·questions·
@@ -88,13 +108,18 @@ def register_upload_routes(app, *, settings, control, model_factory):
     @app.post('/api/uploads')
     def uploads(files: list[UploadFile] = File(...), relative_paths: str = Form('[]'),
                 batch_id: str = Form('')):
-        """영상 여러 개를 받아 작업 묶음에 등록한다.
+        """영상(또는 음성·자막 파일) 여러 개를 받아 작업 묶음에 등록한다.
 
+        HTTP: POST /api/uploads, multipart/form-data
+        호출: 화면 upload.js 의 업로드(XMLHttpRequest 로 진행률을 받으며 files·relative_paths·batch_id 를 보낸다)
         입력: files - 업로드 파일들, relative_paths - 폴더 업로드일 때 각 파일의 상대 경로 JSON 배열
               ('[]' 이면 파일명을 그대로 쓴다), batch_id - 기존 draft 묶음에 추가할 때 그 ID
         출력: {'batch': 묶음 상세 또는 None, 'accepted': 받은 수, 'rejected': [{'name', 'reason'}]}
               → 화면이 받은 영상을 목록에 넣고 거절 사유를 토스트로 보여 준다.
-        주의: 파일 하나의 문제(확장자·크기·디코딩 실패)는 그 파일만 거절하고 나머지는 받는다.
+        주의: 파일 하나의 문제(상대 경로·확장자·같은 이름 자막·크기·디코딩·자막 형식 실패, 저장 OSError)는
+              그 파일만 거절하고 나머지는 받는다. 예외: BOM 이 붙었는데 내용이 깨진 자막 파일은
+              subtitle_import._decode 가 UnicodeDecodeError 를 그대로 올려 아래 except 에 걸리지 않으므로
+              요청 전체가 500 으로 끝나고 이번 요청이 받은 파일이 모두 지워진다(지금 코드의 동작).
               단, 요청 전체 용량 초과(UploadLimit)는 요청 전체를 413 으로 거절한다.
         부작용: uploads/<묶음 ID>/<작업 ID>/<원본 파일명> 파일 생성, jobs 행 추가(새 묶음이면 batches 의 draft 행).
         실패(요청 전체): 경로 목록 모양 오류·개수 초과 400, 이미 시작한 묶음 409, 용량 초과 413,
@@ -157,7 +182,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
                     relative = safe_relative(paths[index] if paths else display)
                     if PurePosixPath(relative).name != display:
                         raise DomainError('파일명과 상대 경로의 파일명이 일치하지 않습니다.')
-                    # 3-2) 확장자: 파일을 저장하기 전에 거른다(media_probe.MIME_BY_SUFFIX 에 있는 것만).
+                    # 3-2) 확장자: 파일을 저장하기 전에 거른다(EXTENSIONS = 미디어 MIME_BY_SUFFIX + 자막 SUBTITLE_SUFFIXES).
+                    #      자막 파일은 같은 폴더에 같은 이름(확장자 제외)의 영상·음성이 있으면 거절한다.
                     extension = PurePosixPath(display).suffix.lower()
                     if extension not in EXTENSIONS:
                         raise DomainError('지원하지 않는 파일 확장자입니다.')
@@ -222,12 +248,17 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def start(batch_id: str, body: StartBody):
         """draft 묶음의 자막 생성을 시작한다. 묶음 → running, 영상 → queued.
 
+        HTTP: POST /api/batches/{batch_id}/start, JSON 본문 StartBody
+        호출: 화면 generation-controls.js 의 '생성 시작' 버튼
         입력: body(StartBody) - model('small'·'medium'·'turbo', 기본 Large = turbo),
-              interval_seconds(시간 간격 분할의 초, 1~60 또는 None), segmentation_mode, output_stage(생성 범위)
+              interval_seconds(시간 간격 분할의 초, 1~60 또는 None), segmentation_mode, output_stage(생성 범위).
+              output_stage 를 보내지 않으면 StartBody 검증기가 옛 subtitles_only 값으로 채운다(라우트는 output_stage 만 읽는다).
         출력: 묶음 상세 → 화면 처리 현황이 '대기 중'으로 바뀌고 SSE 로 진행률을 받는다.
         부작용: Store.start 가 묶음·영상 상태와 생성 범위 열(subtitles_only·skip_summary·make_questions)을 쓰고,
               Worker.submit_batch 가 묶음을 처리 큐에 넣는다. 다른 묶음이 처리 중이면 그 뒤에 줄을 선다.
-        실패: 모델 파일 없음 409, Worker 가 작업을 받을 수 없음 503, draft 가 아님 409, 영상 없음 400.
+        실패: 모델 이름이 ACTIVE_MODELS 에 없음 400, 모델 파일 없음 409(묶음이 자막 파일로만 이루어졌으면 검사하지 않는다),
+              Worker 가 작업을 받을 수 없음 503, draft 가 아님 409, 영상 없음 400, 분할 방식과 간격 불일치 400,
+              없는 묶음 404, 본문 형식 오류 422.
         """
         # 1) 모델 검사는 잠금 밖에서 한다(디스크만 읽는다). 고른 모델이 없으면 다른 모델로 바꾸지 않고 거절한다.
         if body.model not in ACTIVE_MODELS:
@@ -253,6 +284,7 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def change_output_stage(batch_id: str, body: OutputStageBody):
         """일시중지된 묶음의 생성 범위(자막 생성·목차 구성·내용 요약·문제 생성)를 바꾼다(Store.change_output_stage).
 
+        HTTP: POST /api/batches/{batch_id}/output-stage, JSON 본문 OutputStageBody
         호출: 화면 generation-controls.js 의 생성 범위 슬라이더(일시중지된 작업에서 값을 바꿨을 때만 보낸다)
         입력: body(OutputStageBody) - output_stage 'subtitles'·'chapters'·'summary'·'questions' 중 하나
         출력: 묶음 상세 → 화면 처리 현황의 단계 수·전체 요약 칸·목차 메뉴가 새 범위로 바뀐다.
@@ -271,6 +303,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def stop_batch(batch_id: str):
         """일시중지를 요청한다. 대기 영상은 바로 stopped, 처리 중 영상은 stop_requested 가 된다.
 
+        HTTP: POST /api/batches/{batch_id}/stop, 본문 없음
+        호출: 화면 generation-controls.js 의 '일시중지' 버튼
         실행 중인 목차·요약은 llama-server 를 닫아 바로 끊고 queued 로 되돌린다(재시작 때 이어 한다).
         출력: 진행 상태가 붙은 묶음 상세(Worker.progress_snapshot).
               처리 중 영상이 남아 있는 동안 묶음은 stop_requested 이고, 모두 멈추면 stopped 가 된다.
@@ -295,6 +329,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def reset_plan(batch_id: str):
         """작업 초기화 확인 창에 보여 줄 계획을 만든다(ResetJobs.plan). 아무것도 지우지 않는다.
 
+        HTTP: GET /api/batches/{batch_id}/reset-plan
+        호출: 화면 generation-controls.js 의 '작업 초기화' 버튼(이 응답으로 확인 창을 띄운 뒤 POST .../reset)
         출력: {'batch_id', 'plan_key', 'names', 'reset_complete', 'retry', 'warning'}
               plan_key - 삭제 대상 목록의 해시. 화면이 확인 뒤 POST .../reset 에 그대로 돌려보낸다.
               retry - 이미 시작했다가 끝내지 못한 초기화가 있으면 True(같은 plan_key 로 이어 한다).
@@ -307,6 +343,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def reset_batch(batch_id: str, body: ResetBody):
         """확인한 계획(plan_key)대로 일시중지된 묶음을 통째로 지운다(ResetJobs.reset).
 
+        HTTP: POST /api/batches/{batch_id}/reset, JSON 본문 ResetBody
+        호출: 화면 generation-controls.js 가 confirm 창(경고·대상 영상 목록)에서 확인을 받으면 {plan_key, confirm: true} 로 보낸다.
         입력: body(ResetBody) - plan_key(GET .../reset-plan 이 준 SHA256 hex), confirm(반드시 true)
         출력: ResetJobs.reset 의 결과 사전. 이미 끝난 초기화면 {'reset_complete': True, 'batch_id'}.
         부작용: 업로드 사본·체크포인트·렌더·ZIP 을 data/reset_trash 로 옮긴 뒤 지우고, 묶음의 DB 행을 지운다
@@ -324,6 +362,9 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def restart_batch(batch_id: str, body: RestartBody | None = None):
         """일시중지된(stopped) 묶음을 다시 시작한다.
 
+        HTTP: POST /api/batches/{batch_id}/restart, JSON 본문 RestartBody(생략 가능)
+        호출: 화면 generation-controls.js 의 '재개' 버튼(postAllowingRestart: 409 오류 코드 CHECKPOINT_RESTART_REQUIRED 를 받으면
+              '처음부터 다시 추론할까요?'를 묻고 allow_from_beginning=true 로 한 번 더 보낸다)
         체크포인트가 있는 영상은 확정된 디코딩 창을 재사용해 이어 인식한다. 체크포인트를 열 수
         없으면 409 로 묻고, 사용자가 allow_from_beginning 으로 확인하면 그 영상만 처음부터 한다.
         입력: body(RestartBody, 없어도 됨) - allow_from_beginning: 체크포인트를 버려도 된다는 사용자 확인
@@ -386,7 +427,8 @@ def register_upload_routes(app, *, settings, control, model_factory):
     def retry(job_id: str, body: RestartBody | None = None):
         """실패한(failed) 영상 하나를 다시 인식한다. 체크포인트가 있으면 이어서 한다.
 
-        호출: 화면 queue-view.js 의 실패 영상 '재시도' 버튼
+        HTTP: POST /api/videos/{job_id}/retry, JSON 본문 RestartBody(생략 가능)
+        호출: 화면 queue-view.js 의 실패 영상 '재시도' 버튼(postAllowingRestart 로 409 확인 뒤 다시 보낸다)
         입력: body(RestartBody, 없어도 됨) - allow_from_beginning: 체크포인트를 버리고 처음부터 해도 된다는 확인
         출력: 그 영상이 속한 묶음의 상세(Store.batch). restart 와 달리 progress_snapshot 을 붙이지 않는다.
         부작용: Store.retry 가 영상을 queued 로, 묶음을 running 으로 바꾸고 Worker 큐에 묶음을 넣는다.
@@ -428,11 +470,17 @@ def register_upload_routes(app, *, settings, control, model_factory):
         return app.state.store.batch(job['batch_id'])
 
 
+# 같은 이름 영상이 있는 자막 파일을 거절할 때 화면 토스트에 보이는 문구(uploads 의 3-2 단계).
 SAME_NAME_SUBTITLE_MESSAGE = '같은 폴더에 같은 이름의 영상·음성 파일이 있어 자막 파일은 등록하지 않았습니다.'
 
 
 def _same_name_key(relative):
-    """폴더 + 확장자 뺀 이름(소문자). 같은 강의의 영상과 자막을 알아보는 열쇠다."""
+    """폴더 + 확장자 뺀 이름(소문자). 같은 강의의 영상과 자막을 알아보는 열쇠다.
+
+    호출: uploads 라우트(media_keys 만들기, 자막 파일 거절 판정)
+    입력: relative - '강의/1주차/a.mp4' 모양의 상대 경로 또는 파일명
+    출력: '강의/1주차/a' 모양의 소문자 문자열. 대소문자만 다른 이름도 같은 강의로 본다(Windows 파일 이름 규칙).
+    """
     path = PurePosixPath(relative)
     return str(path.parent / path.stem).lower()
 

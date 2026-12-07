@@ -122,7 +122,7 @@ class DictionaryLearning:
     def saved_edits(self, store, job_id, revision, excluded):
         """revision(현재 저장본)과 revision-1 을 비교해 후보 [{'incorrect', 'correct', 'before', 'after'}] 를 만든다.
 
-        입력: excluded - 사용자가 '다시 묻지 않음'으로 고른 (오인식, 올바른 표현) 쌍 집합.
+        입력: excluded - 화면(korean-review.js learningExclusions)이 보낸, 사전 제안으로 이미 고친 (오인식, 올바른 표현) 쌍 집합.
               문장 쌍이 들어 있어도 그 안에서 뽑히는 단어 쌍까지 함께 뺀다.
         출력: 오인식 표현 하나에 올바른 표현이 하나뿐인 경우만(서로 다르게 고친 표현은 애매해서 뺀다).
         실패: 없는 영상(404), 휴지통 영상(410), 최신 저장본이 아님(409), revision>1 인데 이전 저장본이 없음(409).
@@ -187,7 +187,7 @@ class DictionaryLearning:
         inspect 를 쓰는 이유: 등록된 표현 판정이 검토 화면과 정확히 같은 정규식 규칙을 따르게 하려고.
 
         호출: video_routes 의 POST /api/videos/{id}/dictionary-candidates
-        입력: revision - 화면이 보고 있는 저장본 번호, excluded - 사용자가 '다시 묻지 않음'으로 고른 쌍 집합
+        입력: revision - 화면이 보고 있는 저장본 번호, excluded - 사전 제안으로 이미 고친 쌍 집합(korean-review.js learningExclusions)
         출력: {'revision', 'dictionary_version': 사전 SHA256(등록 때 되돌려 받아 그사이 사전이 바뀌었는지 본다),
                'candidates': 앞 50개, 'omitted': 50개를 넘어 뺀 수}
         실패: 다른 검토·등록이 잠금을 쥐고 있으면 429, 사전 CSV 오류 503, saved_edits 의 404·409·410.
