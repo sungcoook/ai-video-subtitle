@@ -29,19 +29,22 @@ km101 투영의 필드와 순서는 reference_project/요약 결과파일/km101.
   km101_clock     - 정수 ms → "HH:MM:SS"
 
 의존:
-    analysis_schema     - Km101Projection, 고정 입력 검증·해시, 대본 렌더
+    analysis_schema     - Km101Projection, 고정 입력 검증·해시(validate_source·snapshot_hash·source_hash),
+                          지금 저장본 읽기(capture_source), 대본 렌더(render_original_scripts·render_saved_scripts)
     analysis_validation - closed, fail
     analysis_topics     - ANALYSIS_KIND, validate_new_chapters (지연 import)
     summary_context     - chapter_digest (지연 import)
-  이 파일을 쓰는 모듈: analysis_service, analysis_status(SCHEMA_VERSION), analysis_routes, analysis_overview,
-    batch_download
+  이 파일을 쓰는 모듈: analysis_service(assemble), analysis_status(SCHEMA_VERSION), analysis_routes(saved_km101),
+    analysis_overview(USER_EDITED·validate_result), batch_download(saved_km101, 지연 import)
 """
-import json
-import time
-from pathlib import PurePath
+import json                  # current_summary: summary_runs·question_runs 의 result 열(JSON 문자열) 읽기
+import time                  # assemble: created_at(초)
+from pathlib import PurePath  # km101 input_name: 영상 파일 이름에서 확장자 떼기(경로 구분자는 이미 없다)
 
+# 고정 입력(SourceSnapshot) 계약과 km101 투영 모델, 입력 해시, 대본 렌더 함수.
 from .analysis_schema import (Km101Projection, capture_source, render_original_scripts, render_saved_scripts,
                               snapshot_hash, source_hash, validate_source)
+# closed - pydantic 계약으로 엄격 검증, fail - 오류 코드가 붙은 409 를 던진다.
 from .analysis_validation import closed, fail
 
 SCHEMA_VERSION = 5  # anchor 목차(제목·소제목·구간 요약) 결과 형식. analysis_status.CURRENT_SCHEMA 가 이 값을 쓴다.
@@ -62,6 +65,8 @@ def validate_result(result, source):
     주의: review_status 가 'user_edited' 면 제목 근거·한국어 검사를 건너뛴다(사람이 쓴 숫자·한자 허용).
           소유 범위·시각·형식 검사는 그대로 한다.
     """
+    # 지연 import: 목차 파이프라인 모듈(analysis_topics → analysis_anchor·analysis_embedding)은 이 함수를 처음 부를 때 읽는다.
+    # 지금 코드에는 이 둘 사이의 순환 import 가 없다(analysis_topics 는 이 파일을 import 하지 않는다).
     from .analysis_topics import ANALYSIS_KIND, validate_new_chapters
     source = validate_source(source, require_text=True)
     # 1) 결과가 이 고정 입력에서 나왔는지: 형식 버전(정확히 int 5), snapshot_hash, input_hash, 자막 revision,
@@ -186,7 +191,7 @@ def current_summary(db, result, table='summary_runs', revision='summary_revision
     주의: 화면의 요약 상태(Summaries.saved_is_current)는 설정 지문·자막 구성까지 보지만 여기서는 목차 해시만
           본다. 그래서 요약 설정이 바뀐 뒤에도 내보내기에는 이전 요약이 실린다(ENGINEERING 8.6 에 적힌 차이).
     """
-    from .summary_context import chapter_digest
+    from .summary_context import chapter_digest   # 지연 import: 목차 목록 → 요약이 묶여 있는 목차 해시
     # 요약·문제 테이블은 각 서비스가 만든다. 서비스 없이 만든 DB(테스트 등)에서는 없을 수 있다.
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
         return None

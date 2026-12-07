@@ -25,8 +25,9 @@ analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) 
 주요 공개 이름:
     HarrierEmbedding           - 임베딩기. readiness / start / encode / close, fingerprint, metrics
     last_token_pool            - 마지막 실제 토큰의 hidden state 를 고르는 pooling 함수
-    HARRIER_REPO·HARRIER_REVISION·HARRIER_HASHES·HARRIER_SHA - 고정 snapshot 식별값
-                                 (prepare_analysis.py 가 내려받을 때, analysis_topics 가 지문·출처에 쓴다)
+    HARRIER_REPO·HARRIER_REVISION·HARRIER_HASHES·HARRIER_FILES·HARRIER_SHA - 고정 snapshot 식별값
+                                 (prepare_analysis.py 가 내려받을 때, analysis_topics 가 지문·출처에 쓴다.
+                                  tests/test_analysis_embedding.py 는 HARRIER_FILES·HARRIER_REVISION 으로 가짜 snapshot 을 만든다)
     HASH_BLOCK_BYTES           - 파일 해시를 읽는 블록 크기(analysis_model 도 GGUF 검증에 같이 쓴다)
 
 환경변수(없으면 기본값. 모두 HarrierEmbedding 을 만들 때 한 번 읽는다):
@@ -37,22 +38,26 @@ analysis_embedding.py - 목차 경계용 Harrier(microsoft/harrier-oss-v1-270m) 
 의존:
     torch, transformers (지연 import: 앱 시작을 무겁게 하지 않는다)
     compute_device      - use('embedding')·disable
+    config              - ROOT (기본 모델 폴더 <ROOT>/models/harrier 의 기준)
     diagnostics         - describe (GPU 실패 사유를 경로·문구 없이 요약)
     errors              - DomainError (화면에 보이는 409·503)
-  이 파일을 쓰는 모듈: analysis_model(임베딩기 소유), analysis_topics(상수), prepare_analysis.py(상수), tests
+  이 파일을 쓰는 모듈: analysis_model(HarrierEmbedding·HASH_BLOCK_BYTES), analysis_topics(상수),
+    prepare_analysis.py(HARRIER_HASHES·HARRIER_REPO·HARRIER_REVISION), tests
 """
-import gc
-import hashlib
-import json
-import logging
-import os
-from pathlib import Path
-import time
+import gc              # close: 모델을 놓은 뒤 메모리를 바로 돌려받는다
+import hashlib         # snapshot 파일 SHA256, 임베딩 방식 지문
+import json            # resource.json 읽기, 지문 재료 직렬화
+import logging         # GPU 캐시 해제 실패 경고(닫기는 성공으로 둔다)
+import os              # SUBTITLE_EMBEDDING_* 환경변수
+from pathlib import Path   # 모델 폴더와 파일 경로
+import time            # 로딩·인코딩 소요 시간(metrics)
 
-from . import compute_device
-from .config import ROOT
-from .diagnostics import describe
-from .errors import DomainError
+# torch·transformers 는 여기서 import 하지 않는다. start·encode·last_token_pool·close 안에서 처음 쓸 때 읽는다
+# (서버 시작과 상태 조회가 torch 를 읽지 않게 한다).
+from . import compute_device       # GPU 사용 허용 여부(use)와 실패 뒤 끄기(disable)
+from .config import ROOT           # 앱 폴더(bangul-subtitle-windows) 경로
+from .diagnostics import describe  # 예외 → '예외 종류 at 파일:줄 함수' 한 줄(전체 경로·예외 문구는 넣지 않는다)
+from .errors import DomainError    # 화면에 문구가 그대로 보이는 앱 공통 예외
 
 # 고정 snapshot: Hugging Face 저장소 이름과 커밋 해시. 이 리비전의 파일만 받아 쓰고(ENGINEERING 3.3 모델 표),
 # 리비전·해시가 다르면 start 가 모델을 열지 않는다. 값을 바꾸면 fingerprint 가 달라져 기존 목차가 '갱신 필요'가 된다.
@@ -200,6 +205,7 @@ class HarrierEmbedding:
         if not self.readiness()['available']:
             raise DomainError(self.readiness()['reason'], 409)
         try:
+            # torch - 텐서 계산·스레드 수·CUDA 확인, transformers - 로컬 폴더에서 토크나이저·모델 읽기(지연 import).
             import torch
             from transformers import AutoModel, AutoTokenizer
             self._verify_snapshot(check)
@@ -277,6 +283,7 @@ class HarrierEmbedding:
               padding 은 무게에 들어가지 않는다.
         """
         self.start(check)
+        # start 가 이미 읽은 모듈이라 여기서는 이름만 가져온다. F.normalize 로 L2 정규화한다.
         import torch
         import torch.nn.functional as F
         began = time.perf_counter()

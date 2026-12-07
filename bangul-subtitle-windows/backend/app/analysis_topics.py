@@ -41,22 +41,27 @@ analysis_topics.py - 목차 생성 파이프라인: Harrier 창 신호 → Qwen 
     analysis_validation - check_evidence, korean, validate_coverage, fail
     analysis_schema     - validate_source(고정 입력 검사), snapshot_hash(입력 해시)
     analysis_embedding  - Harrier 출처 상수
+    errors              - DomainError (settle_title 이 제목 검사 실패만 골라 잡는다)
     json_text           - compact_json (체크포인트 깊은 복사·저장 가능 검사)
   이 파일을 쓰는 모듈: analysis_service(analyze·fingerprint·PIPELINE_V2), analysis_compat(ANALYSIS_KIND·validate_new_chapters),
     analysis_status(PIPELINE_V2), analysis_routes·analysis_overview·batch_download(fingerprint),
     workflow_status(fingerprint·SIGNAL_PROGRESS)
 """
-import hashlib
-import json
-import time
+import hashlib   # fingerprint: 설정 지문 SHA256
+import json      # 체크포인트 상태를 JSON 으로 왕복해 깊은 복사한다
+import time      # 단계별 소요 시간(perf_counter)
 
+# 목차 계획 본체(초 단위): 단어 목록, 창 신호, PLAN·LABEL·REFINE·REBALANCE, 자막 경계 snap, 설정·지문, 대체 제목.
 from .analysis_anchor import (AnchorSettings, fallback_title, plan_chapters, settings_fingerprint, snap_to_cues,
                               window_signal, words_from_cues)
+# Harrier 고정 snapshot 의 저장소·리비전·가중치 해시(결과의 embedding_provenance, 대역 모델의 지문 기본값).
 from .analysis_embedding import HARRIER_REPO, HARRIER_REVISION, HARRIER_SHA
+# 고정 입력(자막 snapshot) 검증과 입력 해시.
 from .analysis_schema import snapshot_hash, validate_source
+# 제목 근거(숫자·한자)·언어 검사, 전체 소유권 검사, 오류 코드가 붙은 409.
 from .analysis_validation import check_evidence, fail, korean, validate_coverage
 from .errors import DomainError
-from .json_text import compact_json
+from .json_text import compact_json   # 키 순서 그대로·공백 없는 JSON 문자열(NaN·JSON 이 아닌 값이면 실패)
 
 # 결과·체크포인트·화면 상태가 "현재 파이프라인으로 만든 목차인가"를 가르는 이름.
 # 바꾸면 기존 목차가 모두 "갱신 필요"로 보인다.
@@ -125,7 +130,7 @@ def settle_title(chapter, by_id, number):
 def validate_new_chapters(chapters, source, edited=False):
     """새로 만든(또는 체크포인트에서 읽은) 목차의 형식·소유권·제목 근거를 검사한다.
 
-    호출: analyze, analysis_compat.assemble·validate_result
+    호출: analyze, analysis_compat.validate_result(그 안에서 assemble·km101·analysis_overview.save 경로가 모두 거친다)
     규칙: id 는 chapter-001 부터 연속, 필드는 정확히 CHAPTER_FIELDS, 제목 1~80자 한국어, 소제목은 문자열 목록,
           요약은 문자열, 제목의 숫자·한자가 소유 자막에 있을 것, 전체 소유권이 원문과 일치할 것.
           edited=True(사용자가 고친 목차)면 제목 근거·한국어 검사는 하지 않는다. 사람이 쓴 숫자·한자는 허용한다.
@@ -237,6 +242,7 @@ def analyze(source, model, check, *, words=None, checkpoint=None, save=None, pha
                                                               for key, value in embedding.metrics.items()})
         persist(SIGNAL_PROGRESS)
     # 체크포인트에서 읽은 신호는 구조만 본다: None 이거나 키가 정확히 positions·scores 인 dict.
+    # (방금 만든 신호도 같은 검사를 지난다. 목록 길이·값 범위는 보지 않는다.)
     signal = state['signal']
     if signal is not None and (not isinstance(signal, dict) or set(signal) != {'positions', 'scores'}):
         fail('CHECKPOINT_INVALID', '목차 체크포인트의 구조가 올바르지 않습니다.')

@@ -52,18 +52,20 @@ reference 와 다른 점(로컬 Qwen3.5-4B 의 문맥 8,192토큰에 맞춘 것)
     analysis_validation - fail (snap_to_cues 의 NO_TEXT)
     summary_style       - tidy(구간 요약 문체 보정), clip_sentences(문장 단위 길이 자르기)
     difflib(표준 라이브러리) - anchor 퍼지 매칭(rapidfuzz 를 추가하지 않는다)
-  이 파일을 쓰는 모듈: analysis_topics(유일한 제품 호출처), tests/test_analysis_topics.py
+  이 파일을 쓰는 모듈: analysis_topics(유일한 제품 호출처), tests/test_analysis_topics.py,
+    tests/run_pipeline_timing.py(_Caller.ask 를 감싸 PLAN·LABEL 요청 시간을 잰다)
 """
-from collections import namedtuple
-from dataclasses import asdict, dataclass
-import difflib
-import hashlib
-import json
-import re
-import statistics
+# 표준 라이브러리만 쓴다(설치 없이 오프라인에서 돈다).
+from collections import namedtuple         # Word(단어·시작·끝) 가벼운 불변 레코드
+from dataclasses import asdict, dataclass  # AnchorSettings(frozen)와 지문용 사전 변환
+import difflib                             # anchor 인용문 퍼지 매칭(SequenceMatcher)
+import hashlib                             # 설정 지문 SHA256
+import json                                # 설정 지문 재료 직렬화
+import re                                  # 비교용 정규화, 대체 제목의 문장 나누기, '구간 N' 제목 판별
+import statistics                          # REFINE 병합 한도·REBALANCE 의 평균 구간 길이
 
-from .analysis_validation import fail
-from .summary_style import clip_sentences, tidy
+from .analysis_validation import fail                # 오류 코드가 붙은 409(snap_to_cues 의 NO_TEXT)
+from .summary_style import clip_sentences, tidy      # 구간 요약 문체 보정, 문장 단위 길이 자르기
 
 Word = namedtuple('Word', 'word start end')   # 단어 하나와 초 단위 시작·끝
 
@@ -220,8 +222,12 @@ def target_range(tier, chunk_sec):
     규칙(reference strategy.py):
       - T1(영상 전체가 한두 청크): 5분에 하나를 아래로(최소 2), 3분에 하나를 위로(최대 6, 그러나 min+1 이상).
         예: 9분 청크 → (2, 3), 20분 청크 → (4, 6).
+        단, 기본 설정에서 T1 은 영상이 10분(tier_t1_sec) 미만일 때만 나오므로 청크도 10분 미만이고, 실제 값은
+        언제나 (2, 3)이다. 20분 예와 상한 6 은 tier_t1_sec 를 늘린 설정에서만 닿는 reference 식의 범위다.
       - T2·T3(청크가 여럿): 청크 길이 5분 미만 (1, 1), 10분 미만 (1, 2), 그 외 (2, 3).
         청크마다 조금씩만 나누고 합계로 영상 전체 구간 수를 만든다.
+    왜: PLAN 은 청크 하나씩만 보고 구간을 나눈다. 청크 길이에 맞춘 범위를 주어야 청크별 구간 수의 합이 영상 길이에
+        비례하고, 상한을 스키마(maxItems)로 강제해 한 청크가 지나치게 잘게 나뉘는 것을 막는다.
     """
     minutes = chunk_sec / 60
     if tier == 1:
@@ -273,7 +279,7 @@ def _depth_scores(sims):
 
 
 def window_signal(words, duration, embedding, check, settings):
-    """이웃 창의 의미 차이 신호 {'positions': [초], 'scores': [0..1]}. 단어 10개 이하·60초 미만이면 None.
+    """이웃 창의 의미 차이 신호 {'positions': [초], 'scores': [0..1]}. 단어 10개 이하이거나 60초 미만이면 None.
 
     호출: analysis_topics.analyze (Qwen 을 내린 상태에서 부르고, 끝나면 호출한 쪽이 embedding 을 닫는다)
     입력: words - 시간순 Word 목록, duration - 초, embedding - encode(texts, check) 를 가진 임베딩기(HarrierEmbedding),
@@ -351,6 +357,11 @@ def split_chunks(words, duration, compressed, signal, settings, fits=None):
     출력: 시간순 청크 목록 [{'start': 초, 'end': 초, 'text': 압축 텍스트, 'candidates': [초]}].
           청크들은 [0, duration] 을 빈틈·겹침 없이 덮는다. 나눌 필요가 없으면 청크 하나다.
     fits(chunk) - 그 청크의 PLAN 프롬프트가 문맥에 드는가. 주면 max_chunks 에 닿은 뒤에도 안 드는 청크를 더 나눈다.
+    왜 청크로 나누나: Qwen 문맥은 8,192토큰이고 그중 출력·여유를 뺀 약 6,400토큰에 PLAN 프롬프트 전체가 들어가야 한다.
+        긴 영상의 압축 텍스트를 한 번에 넣을 수 없으므로 시간 범위로 나눠 청크마다 PLAN 을 따로 요청한다.
+        나누는 자리를 신호가 센 곳(주제 전환 의심 지점)으로 골라 청크 경계가 주제 한가운데를 끊는 일을 줄인다.
+    더 못 나누는 경우: 범위가 min_chunk_gap_sec × 2(기본 360초)보다 짧거나, 고를 자리가 기존 경계와 180초 안쪽뿐이면
+        _best_boundary_within 이 None 을 주고 나누기를 멈춘다.
     막는 결함: 4시간 영상은 청크 12개면 하나가 약 9,400자라 프롬프트가 넘쳐 뒤가 잘렸고, 그 부분은 목차를 나눌 때 보이지 않았다.
         문맥에 드는 영상은 이 단계가 아무것도 하지 않아 결과가 같다.
     """
@@ -385,7 +396,7 @@ def split_chunks(words, duration, compressed, signal, settings, fits=None):
         s, e = max(over, key=lambda row: row[1] - row[0])
         new = _best_boundary_within(signal, s, e, bounds, settings.min_chunk_gap_sec)
         if new is None:
-            break   # 180초보다 짧아 더 못 나누면 _Caller.ask 의 안전장치(자르기)에 맡긴다
+            break   # 더 못 나누면(360초 미만 등, 위 docstring) _Caller.ask 의 안전장치(자르기)에 맡긴다
         bounds.append(new)
     # 3) 경계를 시간순으로 놓고 이웃한 두 점마다 청크 하나를 만든다.
     points = [0.0] + sorted(bounds) + [duration]
@@ -561,6 +572,9 @@ LABEL_PROMPT = (
     '[구간 정보]\n순서: {index}번 구간 (전체 {count}개 중)\n범위: {start} ~ {end} ({seconds}초)\n\n'
     '[구간 텍스트]\n{text}')
 # 구간 원문이 문맥보다 길 때만 쓴다: 조각마다 LABEL 을 받은 뒤 이 프롬프트로 구간 하나의 결과로 합친다(원문을 자르지 않으려고).
+#   응답 형식은 LABEL 과 같은 LABEL_SCHEMA 이고, 결과도 plan_chapters.label 이 같은 후처리(제목 자르기·대체, 문체 보정)를 한다.
+#   칸: {index}·{count}·{start}·{end}·{seconds} - 구간 전체 기준(LABEL 과 같다),
+#       {text} - 조각별 LABEL 결과를 '번호. [시작 ~ 끝] 제목 / 소제목 / 요약' 줄로 엮은 글(_label_in_parts). 원문은 넣지 않는다.
 LABEL_MERGE_PROMPT = (
     '당신은 강의·발표·회의 콘텐츠 분석 전문가입니다. 하나의 구간이 길어 시간 순서대로 조각을 나눠 분석했습니다. '
     '조각별 결과를 합쳐 이 구간 전체의 한국어 제목·소제목·요약을 작성합니다.\n'
@@ -656,7 +670,8 @@ class _Caller:
         입력: fields - 템플릿 칸 값 dict, variable - 넘칠 때 줄여도 되는 칸 이름('text'·'prev_text'), schema - 응답 JSON 스키마.
         출력: 모델 응답 dict(스키마 형식). 실패는 model.generate 의 DomainError 가 그대로 올라간다.
         PLAN 은 청크를 더 나누고(split_chunks fits), LABEL 은 조각으로 나눠 읽어(_label_in_parts) 넘치지 않게 한다.
-        그래도 넘치면(더 나눌 수 없는 180초 미만 청크 등) 마지막 안전장치로 뒤를 3/4 씩 잘라 보내고 truncated 를 센다.
+        그래도 넘치면(min_chunk_gap_sec × 2 = 360초 미만이라 더 나눌 수 없는 청크 등) 마지막 안전장치로 뒤를 3/4 씩
+        잘라 보내고 truncated 를 센다.
         """
         text = fields[variable]
         # 드는지 확인 → 안 들면 가변 칸의 뒤 1/4 을 버리고 다시 확인. 50자 아래로는 줄이지 않고 그대로 보낸다
@@ -842,6 +857,8 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
     #   boundaries - PLAN 직후의 구간 수(REFINE·REBALANCE 전), window_points - 창 신호 지점 수,
     #   truncated_calls - 안전장치로 잘라 보낸 요청 수(정상이면 0).
     if report is not None:
+        # 이름과 달리 matched 는 모델이 낸(빈 문자열을 뺀) anchor 수다. find_anchor 로 실제 찾은 수가 아니며,
+        # 못 찾아 균등 분할로 메운 anchor 도 센다. 매칭 성공 수는 지금 어디에도 기록되지 않는다.
         matched = sum(1 for lst in anchor_lists for _ in lst)
         report.update(tier=f'T{tier}', chunks=len(chunks), llm_calls=caller.calls, anchors=matched,
                       boundaries=len(bounds) - 1, window_points=len(signal['positions']) if signal else 0,
@@ -906,6 +923,8 @@ def _rebalance(plans, signal, settings):
       2) 아니면, 가장 긴 구간이 평균 × rebalance_max_ratio(1.8) 초과이고 rebalance_min_abs_sec(900초)도 초과일 때
          신호가 가장 센 곳(양끝에서 rebalance_min_gap_sec = 120초 이상)에서 둘로 나눈다.
       3) 둘 다 아니거나 나눌 자리가 없으면 끝낸다.
+    왜: PLAN 은 청크마다 따로 나누고 REFINE 은 이음매에서 합치기만 하므로, 영상 전체로 보면 평균보다 아주 짧거나
+        긴 구간이 남을 수 있다. 화면 목차가 고르게 쓰이도록 길이만 보고 마지막으로 맞춘다.
     주의: 평균은 바퀴마다 다시 계산한다. 모델을 부르지 않으므로 여기서는 취소 확인도 없다.
     """
     for _ in range(settings.rebalance_max_iter):
@@ -949,6 +968,9 @@ def snap_to_cues(plans, rows):
           목차마다 자막이 한 줄 이상 남는다. 고를 자막이 더 없으면 남은 구간은 버리고(제목·요약도 버려진다)
           마지막으로 만든 목차가 남은 자막을 모두 가진다.
     실패: rows 가 비면 NO_TEXT(409 DomainError).
+    왜: anchor 시각은 단어 시작이라 자막 줄 한가운데일 수 있다. 저장 결과는 목차가 자막 줄을 통째로 소유하는
+        형식(owned_segment_ids, validate_coverage 가 빠짐·중복 없이 검사)이고, 검토 화면·요약·문제 생성도 자막 줄
+        단위로 목차를 나눠 읽으므로 경계를 자막 사이로 옮겨야 한다.
     주의: 이 함수가 초(float)를 정수 ms 로 바꾸는 유일한 곳이다. 제목이 빈 구간은 소유 자막의 첫 문장으로 채운다.
           경계가 옮겨지면 제목의 근거 자막이 이웃 목차로 넘어갈 수 있어, 호출한 쪽이 settle_title 로 제목을 다시 검사한다.
     """

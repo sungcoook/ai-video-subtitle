@@ -25,14 +25,16 @@ analysis_exports.py - 영상 하나의 목차 결과를 내려받을 파일(TXT�
   safe_stem / clock            - 파일명 줄기 / ms → 'HH:MM:SS.mmm'
 
 의존: 표준 라이브러리만(csv·hashlib·io·json·re·zipfile).
-  이 파일을 쓰는 모듈: analysis_routes, batch_download, question_generation(clock)
+  이 파일을 쓰는 모듈: analysis_routes(download: export_files·result_table·safe_stem·single_zip),
+    batch_download(_write_analysis_entry: export_files·safe_stem·file_manifest, 지연 import), question_generation(clock)
 """
-import csv
-import hashlib
-import io
-import json
-import re
-import zipfile
+# 표준 라이브러리만 쓴다(외부 의존 없음).
+import csv        # 결과 표 → CSV(칸 안의 쉼표·따옴표·줄바꿈 이스케이프)
+import hashlib    # manifest.json 의 파일별 SHA256
+import io         # 파일을 디스크에 쓰지 않고 메모리에서 CSV·ZIP 바이트를 만든다
+import json       # native JSON·km101 JSON 직렬화
+import re         # 다운로드 파일명에서 Windows 금지 문자·예약 이름 거르기
+import zipfile    # 단일 목차 ZIP(.목차.zip)
 
 TABLE_COLUMNS = ('번호', '시작', '끝', '제목', '소제목', '요약', '태그')   # 화면 표·CSV 공통 열
 TABLE_SEPARATOR = ' | '                     # 한 칸에 여러 값(소제목·태그)을 잇는 글자. 값 수가 달라 열로 나누지 않는다
@@ -72,6 +74,13 @@ def result_table(compat):
 
     빼는 항목: 다른 항목과 값이 같은 contents_text·tag_text·summary, 항상 빈 ko2en_*·error_message, 내부 ID input_key,
     대본 4종(Excel 한 칸 한도 32,767자를 넘고, 자막 줄이 목차 경계에 맞지 않는다. 대본은 TXT·SRT 로 받는다. 사용자 결정).
+
+    호출: analysis_routes.download(format=table → 화면 결과 표 result-table.js 가 그대로 그린다),
+          export_files(CSV 파일의 재료, table_csv 로 넘긴다).
+    입력: compat - analysis_compat.saved_km101 이 만든 km101 사전(local 은 영상 하나).
+    출력: {'columns': TABLE_COLUMNS 목록, 'rows': [[칸 문자열 7개], …]}. 시각은 km101 의 'HH:MM:SS' 그대로다.
+    주의: 첫 행의 시작·끝은 첫 목차의 시작·마지막 목차의 끝이다. 목차가 하나 이상이라는 전제다
+          (validate_new_chapters 가 빈 목차 목록을 거부하므로 저장된 결과에는 항상 있다).
     """
     local = compat['local'][0]
     timeline = local['timeline_text']
@@ -84,7 +93,13 @@ def result_table(compat):
 
 
 def table_csv(table):
-    """표 → Excel 에서 바로 열리는 CSV 바이트(UTF-8 BOM, CRLF). 수식으로 실행될 수 있는 칸은 앞에 ' 를 붙인다."""
+    """표 → Excel 에서 바로 열리는 CSV 바이트(UTF-8 BOM, CRLF). 수식으로 실행될 수 있는 칸은 앞에 ' 를 붙인다.
+
+    호출: export_files(compat 이 있을 때 <이름>.csv).
+    입력: table - result_table 의 {'columns', 'rows'}(칸은 모두 문자열이어야 한다. startswith 를 부른다).
+    왜 BOM: BOM 이 없으면 Excel 이 시스템 코드 페이지로 읽어 한글이 깨진다.
+    주의: ' 접두는 CSV 에만 붙인다. 화면 표(result_table 결과를 그대로 보냄)에는 붙지 않는다. 열 이름에는 붙이지 않는다.
+    """
     output = io.StringIO(newline='')
     writer = csv.writer(output, lineterminator='\r\n')
     writer.writerow(table['columns'])
@@ -103,8 +118,13 @@ def export_files(result, compat=None):
       <이름>.chapters.vtt  : 플레이어에서 쓰는 목차 트랙(WebVTT)
       <이름>.json          : km101 JSON. compat 이 있을 때만 (UTF-8 BOM, 들여쓰기 4 — reference 결과 파일 rs101.json 과 같은 이름·형식)
       <이름>.csv           : 결과 표(result_table). compat 이 있을 때만
+    호출: analysis_routes.download(형식 하나를 골라 그 파일만 보낸다), single_zip, batch_download._write_analysis_entry.
+    주의: 파일명 끝은 analysis_routes.DOWNLOAD_FORMATS 와 같아야 한다(라우트가 이름 전체로 이 사전에서 꺼낸다).
+          native JSON·VTT 는 BOM 없는 UTF-8·LF 이고, 사람이 메모장·Excel 로 여는 TXT·km101 JSON·CSV 만 BOM 을 붙인다.
     """
     stem = safe_stem(result['media']['filename'])
+    # TXT 머리: 영상 이름, 자막 저장본·목차 revision, 자동 생성 초안 안내, 빈 줄, '[목차]'. 그 뒤로 목차마다
+    # '번호. 시작 시각  제목' / '   - 소제목' 줄들 / '   구간 요약' / 빈 줄이 이어진다.
     lines = [result['media']['filename'],
              f"자막 저장본 r{result['source_revision']} · 분석 r{result['analysis_revision']}",
              '자동 생성 초안 · 원문과 대조하여 확인해주세요.', '', '[목차]']
@@ -116,6 +136,8 @@ def export_files(result, compat=None):
             lines.append('   ' + chapter['summary'])
         lines.append('')
         # VTT 큐 문구에는 '-->'·줄바꿈·HTML 특수문자가 들어가면 안 된다.
+        # ('-->' 는 시각 줄로, 빈 줄은 큐의 끝으로, '<'·'&' 는 큐 태그로 읽혀 플레이어가 제목을 깨뜨린다.)
+        # 큐 하나는 'chapter-001' 같은 ID 줄, 'HH:MM:SS.mmm --> HH:MM:SS.mmm' 시각 줄, 제목 줄, 빈 줄이다.
         title = chapter['title'].replace('-->', '→').replace('\n', ' ').replace('\r', ' ')
         title = title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
         cues.extend([chapter['id'], f"{clock(chapter['start_ms'])} --> {clock(chapter['end_ms'])}", title, ''])
@@ -132,7 +154,11 @@ def export_files(result, compat=None):
 
 
 def single_zip(result, compat=None):
-    """export_files() 의 파일을 ZIP 하나로 묶은 바이트."""
+    """export_files() 의 파일을 ZIP 하나로 묶은 바이트.
+
+    호출: analysis_routes.download(format=zip → '<이름>.목차.zip'). 인자는 export_files 와 같다.
+    출력: DEFLATE 로 압축한 ZIP 바이트(메모리에서 만든다. 목차 파일은 작아 디스크를 거치지 않는다).
+    """
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, content in export_files(result, compat).items():
@@ -141,7 +167,14 @@ def single_zip(result, compat=None):
 
 
 def file_manifest(result, paths):
-    """일괄 ZIP의 manifest.json 에 넣을 영상별 기록(결과 ID와 파일별 SHA256)."""
+    """일괄 ZIP의 manifest.json 에 넣을 영상별 기록(결과 ID와 파일별 SHA256).
+
+    호출: batch_download._write_analysis_entry(영상마다 한 번, 돌려준 값이 manifest 목록의 항목이 된다).
+    입력: result - 저장 형식 목차 결과(analysis_id·revision·media·해시·지문을 읽는다),
+          paths - {ZIP 안 경로: 바이트}. '003_강의/강의.목차.txt' 처럼 영상 폴더 접두가 붙은 이름이다.
+    출력: JSON 으로 직렬화할 수 있는 사전. files 의 각 항목은 경로·SHA256·바이트 수다.
+    왜: 받은 사람이 ZIP 안 파일이 어느 목차 결과(analysis_id·revision·지문)에서 나왔는지, 손상되지 않았는지 확인한다.
+    """
     return {'analysis_id': result['analysis_id'], 'analysis_revision': result['analysis_revision'],
             'source_revision': result['source_revision'], 'media': result['media'],
             'snapshot_hash': result['snapshot_hash'], 'pipeline_fingerprint': result['pipeline_fingerprint'],

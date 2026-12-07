@@ -10,7 +10,7 @@ analysis_validation.py - 모델 출력과 목차 결과를 "기계적으로" 검
 
 전체 흐름에서의 위치:
   목차 생성(analysis_topics: 제목 검사·목차 검증), 결과 조립과 km101 투영(analysis_compat: closed),
-  요약 입력 준비(summary_context: validate_coverage)가 부른다. fail 은 analysis_anchor·summary_generation·
+  요약 입력 준비(summary_context: validate_coverage)가 부른다. fail 은 analysis_anchor·summary_context·summary_generation·
   question_generation 도 자기 검증 실패를 알릴 때 쓴다.
   실패는 실행 행의 error·error_code 로 저장되어 화면에 보인다(Analyses.execute, 요약·문제 서비스도 같다).
 
@@ -20,11 +20,13 @@ analysis_validation.py - 모델 출력과 목차 결과를 "기계적으로" 검
   - 검사는 보수적이다. 원문에서 글자 그대로 확인되지 않는 숫자·한자·외국어는 틀린 것으로 본다.
 
 의존: errors.DomainError
+  이 파일을 쓰는 모듈: analysis_topics(check_evidence·korean·validate_coverage·fail), analysis_compat(closed·fail),
+    analysis_anchor·summary_generation·question_generation(fail), summary_context(validate_coverage·fail)
 """
-import json
-import re
+import json   # closed: 값을 JSON 문자열로 바꿔 pydantic 의 엄격한 JSON 검증에 넘긴다
+import re     # 숫자·단위, 한자, 한글·영문·가나·키릴 문자 범위 찾기
 
-from .errors import DomainError
+from .errors import DomainError   # 상태 코드·오류 코드가 붙는 앱 공통 예외(화면에 message 가 그대로 보인다)
 
 
 def fail(code, message, *, details=None):
@@ -81,7 +83,10 @@ def numbers(text):
 
     예: "약 30 퍼센트, 2.5KG" → {"30퍼센트", "2.5"} (대문자 KG 는 단위 목록에 없어 숫자만 남는다),
         "12개월 동안 3회" → {"12개월", "3회"}.
+    호출: check_evidence(생성 문구와 근거 원문 양쪽에 같은 규칙을 적용해 집합을 비교한다).
     주의: "1,500" 과 "1500" 은 서로 다른 표기로 본다(쉼표를 지우지 않는다).
+          단위 일치는 대소문자를 가리고 casefold 는 일치한 뒤에 한다. 그래서 원문 "2.5kg" 은 {"2.5kg"}, 제목 "2.5KG" 는
+          {"2.5"} 가 되어 서로 다른 값으로 본다.
     """
     return {re.sub(r'\s+', '', match.group()).casefold() for match in NUMBER.finditer(text)}
 
@@ -91,7 +96,8 @@ def check_evidence(text, ids, allowed):
 
     입력: text - 모델이 만든 제목 등, ids - 근거 자막 ID 목록, allowed - {자막 ID: 자막} 허용 범위
     왜:  모델이 원문에 없는 숫자("3단계")나 한자를 지어내는 것을 막는다. 화면 제목은 원문과 대조 가능한 초안이어야 한다.
-    호출: analysis_topics(제목 채택 전 검사, 목차 검증 validate_new_chapters). 사용자가 고친 목차에는 부르지 않는다.
+    호출: analysis_topics(LABEL 제목 채택 전 validate_title, snap 뒤 settle_title, 목차 검증 validate_new_chapters).
+          사용자가 고친 목차(edited=True)에는 부르지 않는다.
     실패(모두 409): EVIDENCE_OUTSIDE(근거 ID 가 중복되거나 허용 범위 밖), UNSUPPORTED_SCRIPT(원문에 없는 한자),
                     UNSUPPORTED_NUMBER(원문에 없는 숫자·단위 표기).
     한계: 글자 집합만 비교한다. 숫자가 원문에 있기만 하면 뜻이 달라도 통과한다(의미는 채점하지 않는다).
@@ -143,7 +149,7 @@ KANA_OR_CYRILLIC = re.compile('[぀-ヿЀ-ӿ]')   # 예: "ひらがな", "При
 def korean(text, rows):
     """원문이 한국어면 text 도 한국어여야 한다. 원문에 있던 영문 약어만 허용한다.
 
-    호출: analysis_topics(validate_new_chapters, 제목 검사 → 실패 시 대체 제목)
+    호출: analysis_topics(validate_new_chapters, 제목 검사 validate_title·settle_title → 실패 시 대체 제목)
     실패: LANGUAGE_INVALID (번역·새 문자 체계 도입)
     입력: text - 모델이 만든 제목, rows - 그 목차가 소유한 자막들(text 속성을 읽는다)
     통과 조건(원문에 한글이 한 글자라도 있을 때만 검사한다):
