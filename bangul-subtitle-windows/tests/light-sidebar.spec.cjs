@@ -1,9 +1,19 @@
 // 라이트 테마 사이드바 검사.
 // 제목·선택·마우스 올림·비활성·처리 중 상태가 라이트 테마에서 색과 대비로 서로 구분되는지 고정한다.
-// 서버: run_review_browser.py(격리된 합성 작업 폴더).
+// 서버: run_review_browser.py(격리된 합성 작업 폴더). 첫 화면은 turbo(Large)로 시작해 완료된 작업이다.
+// 이름은 라이트 사이드바지만 머리말 문구, 다크 테마의 의미 색(성공·연결·완료·삽입은 파랑, 경고·실패는 원래 색),
+// 처리 단계 맥박(stage-glow)이 동작 줄이기에서도 도는지까지 함께 본다.
+// 왜: 라이트 사이드바에서 제목·선택·hover·비활성이 같은 회색으로 보여 구분되지 않던 문제를 고친 기준을 고정한다.
+//   대비 기준은 WCAG(글자 4.5:1, 테두리·초점·선택 표시 3:1)이다.
+// 판정 방식: check() 로 항목별 통과·실패를 모아 report.json(대비·글꼴 측정값 포함)에 남기고, 실패가 있으면 마지막에 던진다.
+// 산출물: .state/light-sidebar/sidebar-contracts/(또는 BANGUL_DESIGN_ARTIFACTS/sidebar-contracts/)의 report.json.
+// fixture: support/server.cjs, support/browser.cjs(allModelsReady: 모델을 모두 준비됨으로), support/still-transitions.cjs
+//   (CSS transition 만 끈다. 맥박은 animation 이라 그대로 돈다).
+// Playwright 프로젝트: design(playwright.config.cjs). 실행: tests 폴더에서 npx playwright test --project design light-sidebar
+//   (= npm run design 에 포함, BANGUL_TEST_PYTHON 지정).
 'use strict';
 
-const fs = require('node:fs');
+const fs = require('node:fs'); // 결과 폴더·report.json
 const path = require('node:path');
 const {test} = require('playwright/test');
 const {root, startServer, stopServer} = require('./support/server.cjs');
@@ -17,6 +27,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
     contrast = [],
     metrics = [];
   let server, browser;
+  // check(이름, 통과 여부, 상세): 통과면 checks, 실패면 failures 에 쌓는다.
   const check = (name, ok, detail) => (ok ? checks : failures).push(detail ? {
     name,
     detail
@@ -39,8 +50,14 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
     page.on('console', m => {
       if (m.type() === 'error' && !m.text().startsWith('Failed to load resource:')) errors.push(m.text());
     });
+    /**
+     * 사이드바 색 토큰 쌍의 명암 대비를 계산해 기록하고 기준(글자 4.5:1, 테두리·초점·선택 표시 3:1)을 판정한다.
+     * 토큰 값은 .setup 의 계산된 CSS 변수에서 읽는다(#rrggbb 또는 rgb(...) 형식, 알파가 있으면 사이드바 바탕과 섞는다).
+     */
     async function audit(name) {
       const ratios = await page.evaluate(() => {
+        // rgb: 색 문자열 → [R, G, B]. lum: WCAG 상대 휘도(sRGB 감마 풀기 후 0.2126·0.7152·0.0722 가중합).
+        // ratio: (밝은 휘도 + 0.05) / (어두운 휘도 + 0.05). alpha: 'rgb(... / a)' 의 알파(없으면 1).
         const rgb = s => s.trim().startsWith("#") ? s.trim().slice(1).match(/../g).map(n => parseInt(n, 16)) : (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number),
           lum = c => c.map(n => {
             n /= 255;
@@ -74,6 +91,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       });
       check(name + ': text 4.5:1 and border/focus/marker 3:1', Object.entries(ratios).every(([k, v]) => v >= (['edge', 'focus', 'selectedMarker'].includes(k) ? 3 : 4.5)), ratios);
     }
+    // 폭 3가지마다: 완료 작업(잠긴 설정) → 새 작업(고를 수 있는 설정) → 처리 중·실패 상태를 차례로 본다.
     for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
       await page.setViewportSize({
         width,
@@ -82,11 +100,13 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       await page.goto(url);
       if ((await page.locator("html").getAttribute("data-theme")) !== "light") await page.locator("#theme-toggle").click();
       await page.waitForFunction(() => typeof state !== 'undefined' && state.result?.segments?.length === 24);
+      // SSE 를 닫고 완료 작업을 복사해 둔다. 뒤에서 '새 작업' 화면을 본 뒤 이 복사본으로 처리 중 상태를 만든다.
       await page.evaluate(() => {
         state.source?.close();
         window.__sidebarBatch = JSON.parse(JSON.stringify(state.batch));
         return document.fonts.ready;
       });
+      // 사이드바 글자 위계(크기·굵기)가 다크 테마 기준과 같은지. 아래 기대 배열은 selectors 순서와 1:1 이다.
       const levels = await page.evaluate(() => {
         const selectors = ['.settings-section h2', '.batch-row .field-label', '.model-field legend', '.interval-field legend', '.queue-section h2', '.progress-section h2', '#batch-select', '#interval-select', '.model-grid button', '.queue-name span', '.queue-row .status', '.queue-completed', '#elapsed'];
         return selectors.map(selector => {
@@ -120,16 +140,20 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       await page.waitForFunction(() => state.batch === null);
       check(width + ': all prepared model entries are selectable in a new task', await page.locator('[data-model]').evaluateAll(es => es.every(e => !e.disabled)));
       {
+        // 켜져 있는 보조 버튼(선택·주 동작·대기열 이름·선택 상자 제외)은 모두 회색 칩(#f2f4f6 바탕, #d1d6db 테두리, 그림자 없음)이어야 한다.
+        // 기준에 맞지 않는 버튼만 [이름, 바탕, 테두리, 그림자]로 모은다.
         const off = await page.locator('.setup button:not(:disabled):not([aria-checked=true]):not(.primary):not(.queue-name):not(.select-trigger)').evaluateAll(es => es.filter(e => e.getClientRects().length && !e.matches(':hover')).map(e => {
           const s = getComputedStyle(e);
           return [e.id || e.className || e.textContent.trim(), s.backgroundColor, s.borderColor, s.boxShadow];
         }).filter(([, b, c, sh]) => !(b === 'rgb(242, 244, 246)' && c === 'rgb(209, 214, 219)' && sh === 'none')));
         check(width + ': enabled secondary buttons are gray chips with a visible edge', off.length === 0, off);
       }
+      // 선택 모델 칩: --color-selected(#e8f3ff) 바탕, --color-primary(#1065cc) 테두리, --color-ink(#191f28) 글자.
       check(width + ': selected model is a light-blue chip with a blue edge and body-ink text', await page.locator('.model-grid [aria-checked=true]').evaluate(e => {
         const s = getComputedStyle(e);
         return s.backgroundColor === 'rgb(232, 243, 255)' && s.borderTopColor === 'rgb(16, 101, 204)' && s.color === 'rgb(25, 31, 40)';
       }));
+      // hover·누름 색이 달라야 한다. 바탕색 전환(transition)은 still-transitions 로 꺼져 있어 180ms 대기는 여유분이다.
       const action = page.locator('#new-batch');
       await action.hover();
       await page.waitForTimeout(180);
@@ -143,14 +167,17 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       await page.locator('[data-model=medium]').hover();
       const hover = await page.locator('[data-model=medium]').evaluate(e => getComputedStyle(e).backgroundColor);
       check(width + ': hover is distinct from selection', hover !== (await page.locator('[data-model=turbo]').evaluate(e => getComputedStyle(e).backgroundColor)));
+      // 모델 칩은 라디오처럼 방향키로 고른다: Large 에서 ← 는 Medium. 초점 외곽선이 따로 보여야 한다.
       await page.locator('[data-model=turbo]').focus();
       await page.keyboard.press('ArrowLeft');
       check(width + ': keyboard selects Medium and retains an independent focus ring', await page.locator('[data-model=medium]').evaluate(e => e.getAttribute('aria-checked') === 'true' && e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none'));
+      // 분할 방식 선택 상자: 키보드 ↓ + Enter 로 첫 다음 항목('adaptive')이 골라져야 한다.
       await page.locator('#interval-select').click();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       check(width + ': native dropdown keeps keyboard selection', (await page.locator('#interval-select').inputValue()) === 'adaptive');
       await audit(width + ' draft');
+      // 처리 중 상태를 만든다: 첫 영상은 자막 완료 후 목차 제목 단계(chapter_titles)에서 처리 중.
       await page.evaluate(() => {
         state.batch = JSON.parse(JSON.stringify(window.__sidebarBatch));
         const j = state.batch.jobs[0];
@@ -173,6 +200,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           return s.backgroundColor === 'rgba(0, 0, 0, 0)' && s.fontSize === first.fontSize && s.fontWeight === first.fontWeight && ['대기', '진행 중', '완료'].includes(e.querySelector('small').textContent);
         }) && document.querySelector('#processing-stage').hidden && [...document.querySelectorAll('.queue-row .status')].every(e => ['대기', '진행 중', '완료'].includes(e.textContent));
       }));
+      // 실패: 처리 단계 칸(#processing-stage)이 오류 표시와 --color-sidebar-error-surface(#ffe9ed) 바탕을 가져야 한다.
       await page.evaluate(() => {
         state.batch.state = 'partial';
         const j = state.batch.jobs[0];
@@ -192,6 +220,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
             r = copy.getBoundingClientRect();
           return copy.textContent === 'AI 기반 영상 분석 프로그램 | 디지털러닝센터 제작' && !document.querySelector('.brand-credit') && h.height === 64 && r.top >= h.top && r.bottom <= h.bottom && r.right < controls.left && brand.bottom <= h.bottom;
         }));
+        // 의미 색 토큰 값을 읽는다. 파형 진행색은 두 테마 모두 Toss 파랑(라이트 #3182f6, 다크 #3485fa).
         const palette = await page.evaluate(() => {
           const root = getComputedStyle(document.documentElement),
             side = getComputedStyle(document.querySelector('.setup'));
@@ -227,6 +256,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
               active = document.querySelector('.workflow-stages [data-state=active]');
             return getComputedStyle(document.querySelector('.dot.connected')).backgroundColor === color && !!done && getComputedStyle(done).color === color && !!active && getComputedStyle(active, '::before').backgroundColor === color;
           }));
+          // 대조 창을 열지 않고 삽입 표시(.diff-cell ins)를 임시로 붙여 실제 그려지는 색을 읽은 뒤 지운다.
           await page.evaluate(() => {
             const node = document.createElement('div');
             node.className = 'diff-cell';
@@ -239,6 +269,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           check(width + ': rendered dark diff insertion is blue', await page.locator('#qa-insert ins').evaluate(e => getComputedStyle(e).color === 'rgb(120, 175, 255)' && getComputedStyle(e).backgroundColor === 'rgb(27, 47, 71)'));
           await page.locator('#qa-insert').evaluate(e => e.remove());
         } else check(width + ': light success and connection use the primary blue; diff insertion stays green', palette.success === '#1065cc' && palette.connection === '#1065cc' && palette.insert === '#11663e');
+        // 실패 상태를 지우고 다시 처리 중으로 되돌린 뒤, 동작 줄이기를 끈 상태에서 맥박을 먼저 본다.
         await page.evaluate(() => {
           state.batch.state = 'running';
           const j = state.batch.jobs[0];
@@ -265,6 +296,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           const active = document.querySelector('.workflow-stages [data-pulsing=true]');
           const running = document.getAnimations().some(a => a.animationName === 'stage-glow' && a.playState === 'running' && a.effect?.target === active);
           const seen = new Set(), glow = new Set();
+          // 120ms 간격으로 8번(약 1초, 1.5초 주기의 2/3) 떠서 서로 다른 불투명도·그림자가 3가지 이상 나오는지 본다.
           for (let i = 0; i < 8; i++) {
             const style = getComputedStyle(active, '::before');
             seen.add((+style.opacity).toFixed(1));
@@ -290,6 +322,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
           }
           return running && seen.size >= 3 && glow.size >= 3;
         }));
+        // 일시중지된 작업과 서버 연결이 끊긴 작업은 진행 중처럼 보이면 안 되므로 맥박이 없어야 한다.
         await page.evaluate(() => {
           state.batch.state = 'stopped';
           renderQueue();

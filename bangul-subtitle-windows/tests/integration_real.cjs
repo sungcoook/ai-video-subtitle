@@ -2,7 +2,7 @@
 // integration_real.cjs - 실제 서버 진입점(run_windows.py --serve)과 실제 Whisper·Harrier·Qwen으로 하는 수동 통합 테스트.
 //
 // 자동 테스트(`playwright test`)가 부르지 않는다. 사람이 직접 실행하며 영상 길이에 따라 수십 분 걸린다.
-// 실행(tests 폴더, 영상은 2분 이상 11분 이내를 자르므로 11분 넘는 원본 권장):
+// 실행(tests 폴더, 원본의 0~13분(780초)을 1~3분 조각 7개로 자르므로 13분 넘는 원본 권장):
 //   BANGUL_TEST_PYTHON=../.venv/Scripts/python.exe node integration_real.cjs <원본 영상> <저장소 밖 작업 폴더>
 //
 // 격리: SUBTITLE_WORKSPACE_ROOT를 작업 폴더로 두고 빈 포트를 쓴다. 사용자 workspace·DB·서버는 건드리지 않는다.
@@ -17,13 +17,18 @@
 //   7. 작업 중단: 처리 중 멈춘 뒤 초기화, 파일 정리
 // 결과: 표준 출력 PASS/FAIL 줄과 <작업 폴더>/report.json. 실패가 하나라도 있으면 종료 코드 1.
 // 주의: 도는 동안 노트북 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다. 다른 작업을 처리 중일 때도 돌리지 않는다.
-const fs = require('node:fs');
-const os = require('node:os');
+// 필요한 것: 앱 .venv(PyAV·모델 실행 라이브러리)와 내려받아 둔 모델(Whisper Small·Medium·Large, Harrier, Qwen GGUF),
+//   tools/llama 의 llama-server, 설치된 Chrome. 모델을 내려받지 않도록 HF_HUB_OFFLINE·TRANSFORMERS_OFFLINE 을 켠다.
+// support/server.cjs 를 쓰지 않는다: 합성 서버가 아니라 실제 진입점을 띄우고, 같은 작업 폴더로 서버를 여러 번 다시 띄워야 하기 때문이다.
+const fs = require('node:fs'); // 작업 폴더·조각·보고서, 파형 저장본 확인
+const os = require('node:os'); // report.json 의 CPU 수
 const path = require('node:path');
-const cp = require('node:child_process');
-const net = require('node:net');
+const cp = require('node:child_process'); // 서버 실행, Python 으로 영상 자르기·DB 조회, llama-server 개수 확인
+const net = require('node:net'); // 빈 포트 찾기
+// PLAYWRIGHT_MODULE 로 다른 위치의 playwright 패키지를 쓸 수 있다(tests/node_modules 가 없는 PC 등).
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
+// 앱 폴더(bangul-subtitle-windows/). run_windows.py 를 이 폴더에서 띄운다.
 const app = path.resolve(__dirname, '..');
 const python = process.env.BANGUL_TEST_PYTHON || 'python';
 const [source, workArg] = process.argv.slice(2);
@@ -32,18 +37,20 @@ if (!source || !workArg) {
   process.exit(2);
 }
 const work = path.resolve(workArg);
+// 저장소 루트(app 의 부모) 아래면 거절한다. 경로 대소문자를 구분해 비교하므로 Windows 에서 대소문자만 다르게 주면 통과한다.
 if (work === app || work.startsWith(path.resolve(app, '..') + path.sep)) {
   console.error('작업 폴더는 저장소 밖이어야 합니다(영상·결과가 Git에 들어가지 않게).');
   process.exit(2);
 }
-const root = path.join(work, 'workspace');
-const clips = path.join(work, 'clips');
+const root = path.join(work, 'workspace'); // 서버의 SUBTITLE_WORKSPACE_ROOT(DB·업로드·체크포인트)
+const clips = path.join(work, 'clips'); // 원본에서 잘라 낸 조각
 const LONG_WAIT = 60 * 60 * 1000; // 실제 모델 처리를 기다리는 최대 시간
-const results = [];
-const timings = {};
-const pageErrors = [];
-let server = null;
+const results = []; // check() 결과 [{name, ok, detail}]
+const timings = {}; // 단계별 걸린 시간(초·ms), report.json 에 남긴다
+const pageErrors = []; // 화면 스크립트 예외(끝에서 0개인지 본다)
+let server = null; // 지금 떠 있는 서버 {proc, url, token}. 시나리오 3·6 이 중간에 바꾼다
 
+// 결과를 모으고 바로 PASS/FAIL 줄을 찍는다. 실패해도 멈추지 않고 다음 검사로 간다.
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: String(detail).slice(0, 300) });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` | ${String(detail).slice(0, 160)}` : ''}`);
@@ -73,11 +80,13 @@ with av.open(source) as src, av.open(output, 'w') as out:
         packet.stream = mapped[packet.stream.index]
         out.mux(packet)
 `;
+  // 위 Python: 첫 영상·오디오 스트림만 같은 형식으로 복사하고, start 근처 키프레임으로 이동한 뒤 end 이전 패킷만 넣는다.
+  //   스트림마다 첫 패킷 dts 를 빼 시각을 0부터 시작하게 한다. 재인코딩이 없어 빠르지만 시작점은 키프레임 단위라 조금 앞설 수 있다.
   fs.mkdirSync(path.dirname(output), { recursive: true });
   cp.execFileSync(python, ['-c', code, source, output, String(start), String(end)], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
-/** 작업 폴더의 DB를 읽기 전용으로 조회한다. */
+/** 작업 폴더의 DB를 읽기 전용으로 조회한다. 입력: SQL 과 ? 자리 값(문자열). 출력: 행 배열(각 행은 값 배열). */
 function sql(query, ...params) {
   const code = `
 import json, sqlite3, sys
@@ -87,7 +96,7 @@ print(json.dumps(db.execute(sys.argv[2], sys.argv[3:]).fetchall()))
   return JSON.parse(cp.execFileSync(python, ['-c', code, path.join(root, 'data/workspace.sqlite3'), query, ...params], { encoding: 'utf8' }));
 }
 
-/** 이 PC에 떠 있는 llama-server 개수. */
+/** 이 PC에 떠 있는 llama-server 개수(Windows tasklist, 그 밖은 pgrep). 시나리오 2 가 텍스트 모델을 띄우지 않았는지 보는 데 쓴다. */
 function llamaCount() {
   if (process.platform !== 'win32') {
     const found = cp.spawnSync('pgrep', ['-c', 'llama-server'], { encoding: 'utf8' });
@@ -97,6 +106,7 @@ function llamaCount() {
   return out.split('\n').filter(line => line.includes('llama-server')).length;
 }
 
+// support/server.cjs freePort 와 같은 방식: 포트 0 으로 열어 운영체제가 고른 번호를 받는다.
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -108,7 +118,10 @@ function freePort() {
   });
 }
 
-/** 실제 서버 진입점을 격리 폴더로 띄우고 /api/config 응답을 기다린다. */
+/**
+ * 실제 서버 진입점을 격리 폴더로 띄우고 /api/config 응답을 기다린다(100 ms 간격 최대 1200번 ≈ 2분, 모델 확인으로 시작이 느릴 수 있다).
+ * 서버 출력은 <작업 폴더>/server.log 에 이어 쓴다(재시작해도 한 파일). 출력: {proc, url, token}.
+ */
 async function startServer() {
   const port = await freePort();
   const log = fs.openSync(path.join(work, 'server.log'), 'a');
@@ -128,7 +141,10 @@ async function startServer() {
   throw new Error('서버가 시작되지 않았습니다. server.log를 확인하세요.');
 }
 
-/** 화면의 서버 종료와 같은 API로 정상 종료한다. */
+/**
+ * 화면의 서버 종료와 같은 API로 정상 종료한다. --serve 모드는 shutdown_callback 이 있어 이 API 를 받는다(run_windows.py).
+ * 30초 안에 끝나지 않으면 실패로 기록하고 프로세스를 강제로 끝낸다.
+ */
 async function stopServer() {
   if (!server) return;
   const { proc, url, token } = server;
@@ -141,13 +157,17 @@ async function stopServer() {
   }
 }
 
+// 앱 보안 검사(작업 공간 토큰·Origin)를 통과하는 POST. body 가 있으면 JSON 으로 보낸다.
 const post = (url, token, target, body) => fetch(url + target, {
   method: 'POST',
   headers: { 'X-Workspace-Token': token, Origin: url, 'Content-Type': 'application/json' },
   body: body ? JSON.stringify(body) : undefined
 });
 
-/** 처리 현황에서 진행 중인 단계 번호를 모아, 단계가 뒤로 가지 않았는지 볼 수 있게 한다. */
+/**
+ * 처리 현황에서 진행 중인 단계 번호를 모아, 단계가 뒤로 가지 않았는지 볼 수 있게 한다.
+ * 250 ms 마다 #workflow-stages 의 active 항목 번호를 읽어 바뀔 때만 쌓는다. 돌려준 함수를 부르면 멈추고 모은 번호를 준다.
+ */
 function watchStages(page) {
   const seen = [];
   let on = true;
@@ -165,6 +185,7 @@ function watchStages(page) {
   };
 }
 
+// 새 탭을 열어 첫 화면 준비를 기다린다. 확인 창은 모두 수락하고, 화면 예외는 pageErrors 에 모은다.
 async function openPage(context, url) {
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
@@ -175,6 +196,7 @@ async function openPage(context, url) {
   return page;
 }
 
+// 새 작업을 만들고 input(#files-input 또는 #folder-input)에 파일·폴더를 넣어 등록을 기다린다(큰 영상 업로드라 최대 5분).
 async function freshBatch(page, input, value) {
   await page.locator('#new-batch').click();
   await page.waitForFunction(() => !state.batch && !state.busy);
@@ -182,6 +204,8 @@ async function freshBatch(page, input, value) {
   await page.waitForFunction(() => state.batch?.state === 'draft' && !state.busy, null, { timeout: 300000 });
 }
 
+// 영상 하나의 내려받기 API 를 직접 부른다. route: 'download'(자막) 또는 'analysis/download'(목차).
+// 출력: {status, disposition(파일 이름이 든 Content-Disposition), body(성공 시 Buffer)}.
 async function download(url, id, format, route = 'download') {
   const response = await fetch(`${url}/api/videos/${id}/${route}?format=${format}`);
   const disposition = decodeURIComponent(response.headers.get('content-disposition') || '');
@@ -194,6 +218,7 @@ async function fullPipeline(context) {
   const config = await page.evaluate(() => state.config);
   check('음성 인식 모델 Large 준비됨', config.models.find(model => model.id === 'turbo' || model.name === 'turbo')?.available !== false);
   await freshBatch(page, '#files-input', path.join(clips, 'full.mp4'));
+  // 생성 범위 4단계(문제 생성까지)일 때 처리 현황 항목은 5개, 3단계(내용 요약까지)면 4개다.
   check('등록 직후 기본 생성 범위가 문제 생성까지(처리 현황 5단계)', await page.locator('#workflow-stages li:visible').count() === 5);
   // 이 시나리오는 요약까지의 전체 처리를 잰다(문제 생성은 따로 검증). 기본값 대신 '내용 요약'을 고른다.
   await page.locator('.stage-slider-labels li', { hasText: '내용 요약' }).click();
@@ -209,6 +234,7 @@ async function fullPipeline(context) {
   timings.full_pipeline_seconds = (Date.now() - began) / 1000;
   const stages = await stopWatching();
   check('진행 단계가 거꾸로 가지 않음', stages.every((value, i) => !i || value > stages[i - 1]), stages.join('>'));
+  // 단계 번호는 처리 현황 항목 순번(0부터). 1·2·3 은 자막 뒤 목차·요약 쪽 단계다.
   check('목차·요약 단계를 실제로 지남', stages.includes(1) && (stages.includes(2) || stages.includes(3)), stages.join('>'));
   const job = await page.evaluate(() => state.batch.jobs[0]);
   const segments = await page.evaluate(() => state.result.segments);
@@ -217,6 +243,7 @@ async function fullPipeline(context) {
   check('단계별 소요 시간 기록', ['audio', 'subtitle', 'chapter', 'titles', 'summary'].every(key => job.stage_times?.[key]), Object.keys(job.stage_times || {}).join(','));
   await page.waitForFunction(() => document.querySelector('#review-waveform')?.dataset.ready === 'true', null, { timeout: 120000 });
   check('파형 표시', true);
+  // 파형 저장본: data/checkpoints/<영상 id>/waveform-<영상 digest>.npy.
   check('파형 저장본 생성', fs.existsSync(path.join(root, 'data/checkpoints', job.id, `waveform-${sql('SELECT digest FROM jobs WHERE id=?', job.id)[0][0]}.npy`)));
   await page.locator('#overview-toggle').click();
   await page.locator('#overview').waitFor({ state: 'visible' });
@@ -231,6 +258,7 @@ async function fullPipeline(context) {
   await page.locator('#result-table-scroll tbody tr').first().waitFor({ state: 'attached', timeout: 60000 });
   check('CSV 표에 전체 행과 목차 행', await page.locator('#result-table-scroll tbody tr').count() >= 2);
   await page.locator('#table-toggle').click();
+  // 형식별 내용 판정과 파일 이름 접미사(_ko). 조각 이름이 full.mp4 라서 full_ko.<형식> 이어야 한다.
   const formats = { txt: body => /[가-힣]/.test(body), srt: body => /\d\d:\d\d:\d\d,\d{3} --> /.test(body), vtt: body => body.replace(/^\ufeff/, '').startsWith('WEBVTT'), smi: body => /<SAMI>/i.test(body) };
   for (const [format, valid] of Object.entries(formats)) {
     const file = await download(server.url, job.id, format);
@@ -258,12 +286,14 @@ async function fullPipeline(context) {
 /** 시나리오 2: 자막만 생성. */
 async function subtitlesOnly(context) {
   const page = await openPage(context, server.url);
+  // 시작 전 llama-server 개수. 처리 중 이보다 늘면 텍스트 모델을 띄운 것이다.
   const before = llamaCount();
   await freshBatch(page, '#files-input', path.join(clips, 'only.mp4'));
   await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
   check('생성 범위 1단계(자막 생성)', await page.locator('#output-stage').getAttribute('aria-valuenow') === '1');
   const began = Date.now();
   await page.locator('#start').click();
+  // 2초마다 완료 여부와 llama-server 개수를 함께 본다(waitForFunction 대신 직접 돌리는 것은 그 사이 개수를 재기 위해서다).
   let extraLlama = 0;
   while (true) {
     const done = await page.evaluate(() => state.batch?.state === 'failed' || (state.batch?.state === 'completed' && state.result?.job.state === 'completed' && !state.busy));
@@ -285,6 +315,7 @@ async function subtitlesOnly(context) {
   const srt = await download(server.url, job.id, 'srt');
   check('SRT 다운로드', srt.status === 200 && srt.disposition.includes('only_ko.srt'), srt.disposition);
   check('목차 CSV 없음', (await download(server.url, job.id, 'csv', 'analysis/download')).status !== 200);
+  // 자막만 생성한 작업은 목차·요약 요청을 거절(409)하고 요청 행도 만들지 않아야 한다.
   for (const route of ['analysis', 'summary']) check(`POST ${route} 409`, (await post(server.url, server.token, `/api/videos/${job.id}/${route}`)).status === 409);
   for (const table of ['analysis_requests', 'summary_runs']) check(`${table} 행 0개`, sql(`SELECT COUNT(*) FROM ${table} WHERE job_id=?`, job.id)[0][0] === 0);
   await page.close();
@@ -299,6 +330,7 @@ async function pauseRestart(context) {
   await page.locator('.stage-slider-labels li', { hasText: '자막 생성' }).click();
   await page.locator('#start').click();
   await page.waitForFunction(() => state.batch?.jobs.some(job => job.state === 'processing' && job.progress > 0), null, { timeout: LONG_WAIT, polling: 500 });
+  // 처리 중 일시중지 → stopped 확인 → 서버를 정상 종료하고 같은 작업 폴더로 다시 띄운다.
   await page.getByRole('button', { name: '일시중지' }).click();
   await page.waitForFunction(() => state.batch?.state === 'stopped', null, { timeout: 300000, polling: 500 });
   check('일시중지 완료', true);
@@ -310,6 +342,7 @@ async function pauseRestart(context) {
   const batches = await (await fetch(`${server.url}/api/batches`)).json();
   const stopped = batches.find(item => item.state === 'stopped');
   check('재시작 뒤 멈춘 묶음이 남음', Boolean(stopped));
+  // 화면 전역 openBatch(app.js)로 멈춘 묶음을 연다. 생성 범위는 묶음에 저장된 값(1단계)으로 돌아와야 한다.
   await page.evaluate(id => openBatch(id), stopped.id);
   await page.waitForFunction(() => state.batch?.state === 'stopped' && !state.busy);
   check('생성 범위가 저장값으로 복원', await page.locator('#output-stage').getAttribute('aria-valuenow') === '1');
@@ -322,6 +355,7 @@ async function pauseRestart(context) {
     const items = data.segments || [];
     check(`${job.name} 자막이 겹치지 않음`, items.length > 0 && items.every((item, i) => !i || item.start >= items[i - 1].start), `${items.length}줄`);
   }
+  // 일괄 SRT ZIP: 만들기를 시작한 뒤 준비되면 나타나는 받기 버튼을 눌러 파일을 저장한다.
   await page.locator('#batch-download-start').click();
   await page.locator('[data-batch-format=srt]').click();
   await page.locator('#batch-confirm-submit').click();
@@ -340,6 +374,7 @@ async function pauseRestart(context) {
 async function clipRetry(name = 'only.mp4') {
   const [[jobId]] = sql('SELECT id FROM jobs WHERE name=?', name);
   const before = await (await fetch(`${server.url}/api/videos/${jobId}/subtitles`)).json();
+  // 가운데 자막 하나를 다시 인식하고 끝날 때까지 1초마다 상태를 묻는다.
   const target = before.segments[Math.floor(before.segments.length / 2)];
   const began = Date.now();
   let item = await (await post(server.url, server.token, `/api/videos/${jobId}/clip-retry`, { revision: before.job.revision, segment_id: target.id })).json();
@@ -369,6 +404,7 @@ async function otherModels(context) {
     }, null, { timeout: LONG_WAIT, polling: 2000 });
     timings[`${model}_seconds`] = (Date.now() - began) / 1000;
     const job = await page.evaluate(() => state.batch.jobs[0]);
+    // 작업에 기록된 모델 이름에 고른 모델 id 가 들어 있어야 실제로 그 모델로 인식한 것이다.
     check(`${model} 모델로 처리`, job.state === 'completed' && job.model.includes(model), `${job.state} ${job.model} ${job.error || ''}`);
     await page.close();
     if (job.state !== 'completed') continue;
@@ -381,6 +417,7 @@ async function otherModels(context) {
 /** 시나리오 6: 저장본을 지우고 화면 없이 재시작해도 서버가 스스로 만드는지, 그 뒤 재시작 때 바로 표시되는지 본다. */
 async function waveformBackfill(context) {
   await stopServer();
+  // 서버를 끈 상태에서 모든 영상의 파형 저장본을 지운다. 다시 띄우면 waveform_backfill 이 화면 요청 없이 만들어야 한다(최대 10분).
   const jobs = sql('SELECT id, digest, batch_id FROM jobs');
   const file = job => path.join(root, 'data/checkpoints', job[0], `waveform-${job[1]}.npy`);
   for (const job of jobs) fs.rmSync(file(job), { force: true });
@@ -394,6 +431,8 @@ async function waveformBackfill(context) {
   server = await startServer();
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(String(error)));
+  // 다시 띄운 서버에서 화면을 열고, '오디오 추출 중' 안내가 처음 보인 시각과 파형 준비(data-ready) 시각을 기록한다.
+  // 저장본이 있으므로 그 차이가 1초 안이어야 한다.
   await page.addInitScript(() => {
     window.__wave = {};
     new MutationObserver(() => {
@@ -420,6 +459,7 @@ async function resetBatch(context) {
   await page.getByRole('button', { name: '일시중지' }).click();
   await page.waitForFunction(() => state.batch?.state === 'stopped', null, { timeout: 300000, polling: 500 });
   const { id, jobId } = await page.evaluate(() => ({ id: state.batch.id, jobId: state.batch.jobs[0].id }));
+  // 화면 버튼 대신 API 로 초기화한다: 계획(plan_key)을 받고 확인과 함께 보낸다. 업로드·체크포인트 폴더와 작업 행이 지워져야 한다.
   const plan = await (await fetch(`${server.url}/api/batches/${id}/reset-plan`)).json();
   const response = await post(server.url, server.token, `/api/batches/${id}/reset`, { plan_key: plan.plan_key, confirm: true });
   const body = await response.json();
@@ -430,6 +470,8 @@ async function resetBatch(context) {
   await page.close();
 }
 
+// 진입점: 조각을 자르고 서버·브라우저를 띄운 뒤 시나리오를 순서대로 돌린다(앞 시나리오의 작업이 뒤 시나리오에서 쓰인다:
+// 시나리오 4 는 시나리오 2 의 only.mp4, 시나리오 6 은 그때까지 만든 모든 영상). 한 시나리오가 예외로 멈춰도 다음으로 간다.
 (async () => {
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(path.join(clips, 'folder'), { recursive: true });

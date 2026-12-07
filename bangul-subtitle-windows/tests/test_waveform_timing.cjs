@@ -6,6 +6,7 @@
 //   (docs/REFACTORING.md 기록). file-waveforms.js의 tick은 비율을 0 이상으로 자른다.
 //
 // 방식: file-waveforms.js에서 `function tick(now)` 선언만 잘라 vm에서 실행한다.
+// 실행: tests 폴더에서 npm test(node:test). 서버·브라우저가 필요 없다.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,7 +14,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 
-/** 소스에서 `function 이름(` 선언을 찾아 중괄호 짝이 맞는 끝까지 잘라 돌려준다. */
+/**
+ * 소스에서 `function 이름(` 선언을 찾아 중괄호 짝이 맞는 끝까지 잘라 돌려준다.
+ * 주의: 중괄호 개수만 세므로 대상 함수 안 문자열·정규식에 { } 가 있으면 잘못 자른다(test_frontend_values.cjs 와 같은 방식).
+ */
 function declaration(source, name) {
   const begin = source.indexOf('function ' + name + '(');
   assert(begin >= 0, 'Missing function: ' + name);
@@ -28,9 +32,11 @@ function declaration(source, name) {
 
 test('a RAF timestamp before the latest update cannot move confirmed progress backwards', () => {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/file-waveforms.js'), 'utf8');
+  // 101 ms 에 25 → 50 으로 바뀐 직후의 진행률 항목. since 는 갱신 시각(ms), from·target 은 보간 시작·끝 값.
   const item = {moving: true, since: 101, from: 25, target: 50, value: 25};
   const painted = [];
-  // tick이 모듈 안에서 참조하는 이름만 가짜로 넣어 준다.
+  // tick이 모듈 안에서 참조하는 이름만 가짜로 넣어 준다. EASE_MS 는 file-waveforms.js 의 값(650 ms)과 같아야
+  // 아래 시각(426 = 중간, 751 = since + 650 끝)이 의미를 가진다.
   const context = {
     entries: new Map([['video', item]]),
     document: {hidden: false},

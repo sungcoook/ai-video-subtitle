@@ -2,12 +2,24 @@
 // 테마 선택 저장·새로고침 복원, 빠른 연속 클릭, 운영체제 설정과의 우선순위를 고정한다.
 // 테마를 바꿔도 편집 중 초안·커서·한글 조합, 열린 메뉴, 재생 중 영상, 파형·진행 표시가 그대로인지,
 // 결과·변경 요청을 새로 보내지 않는지 확인한다. 다크 표면 색이 중립 회색인지와 글자 대비도 잰다.
-// 서버: run_review_browser.py, run_analysis_browser.py, run_waveform_browser.py.
+// 서버: run_review_browser.py(servers[0], 완료 자막 2개), run_analysis_browser.py(servers[1], 목차·요약 포함),
+//   run_waveform_browser.py(servers[2], 실제 디코딩되는 음성이 있는 파형 영상). 세 서버를 처음에 함께 띄운다.
+// 왜: 테마 전환이 화면을 다시 그리는 방식이면 편집 초안·한글 조합·열린 메뉴·재생 위치가 사라지고 결과를 다시 요청한다.
+//   전환은 <html data-theme> 속성과 CSS 변수만 바꿔야 한다(frontend/theme.js). 첫 방문은 운영체제 설정과 무관하게 라이트다.
+// theme.js 응답 끝에 검사용 코드를 이어 붙여(route) 테마가 본문·첫 프레임보다 먼저 정해지는지 잰다. 그래서 theme.js 는
+//   줄바꿈으로 끝나야 한다(theme.js 머리 주석 참고).
+// 판정 방식: check() 로 항목별 통과·실패를 모아 report.json(대비 실패 목록·행 밀도·브라우저 버전 포함)에 남기고,
+//   실패가 있으면 마지막에 던진다.
+// 산출물: .state/light-dark/theme-regression/(또는 BANGUL_DESIGN_ARTIFACTS/theme-regression/)의 report.json 과 상태별 스크린샷.
+// fixture: support/server.cjs, support/browser.cjs(DESKTOP·allModelsReady), support/still-transitions.cjs.
+// Playwright 프로젝트: design(playwright.config.cjs). 실행: tests 폴더에서 npx playwright test --project design theme
+//   (= npm run design 에 포함, BANGUL_TEST_PYTHON 지정).
 'use strict';
 
-const fs = require('node:fs');
+const fs = require('node:fs'); // 결과 폴더·report.json
 const path = require('node:path');
 const {test} = require('playwright/test');
+// 영상 자동 재생 인자를 넣어야 해서 support/browser.cjs launchChrome 대신 직접 띄운다.
 const {chromium} = require('playwright');
 const {root, startServer, stopServer} = require('./support/server.cjs');
 const {DESKTOP, allModelsReady} = require('./support/browser.cjs');
@@ -15,6 +27,7 @@ const {stillTransitions} = require('./support/still-transitions.cjs');
 const out = path.join(process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/light-dark'), 'theme-regression');
 // 상호작용 검사 뒤 Windows Chrome 프로필이 닫힐 시간을 정해진 한도 안에서 준다.
 test.setTimeout(240000);
+// 항목별 결과 모음(report.json 으로 저장). assets: /assets/ 아래 4xx·5xx 응답, contrast: 대비 실패 목록, metrics: 행 밀도.
 const checks = [],
   failures = [],
   errors = [],
@@ -22,6 +35,7 @@ const checks = [],
   contrast = [],
   metrics = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 통과면 checks, 실패면 failures 에 쌓는다. detail 은 실패 원인 확인용 값.
 function check(name, value, detail) {
   (value ? checks : failures).push(detail ? {
     name,
@@ -29,11 +43,17 @@ function check(name, value, detail) {
   } : name);
 }
 const serve = name => startServer({script: name + '.py', polls: 200});
+// 화면을 열고 완료 작업의 자막 행이 그려지고 글꼴이 로드될 때까지 기다린다.
 async function ready(page, url) {
   await page.goto(url);
   await page.waitForFunction(() => typeof state !== 'undefined' && state.result?.job.state === 'completed' && document.querySelector('#subtitle-rows .segment'));
   await page.evaluate(() => document.fonts.ready);
 }
+/**
+ * 보이는 글자 요소마다 글자색과 실제 바탕색(불투명한 첫 조상 바탕, 없으면 흰색)의 WCAG 명암 대비를 계산해
+ * 기준 미달 목록을 돌려준다(브라우저 안에서 실행). 기준: 큰 글자(24px 이상 또는 18.66px 이상 굵게) 3:1, 그 밖 4.5:1.
+ * 비활성 요소·화면 읽기 전용 글자·사전 밑줄 층·반투명 글자는 뺀다.
+ */
 function audit() {
   const rgb = s => (s.match(/[\d.]+/g) || []).map(Number),
     lum = c => c.slice(0, 3).map(n => {
@@ -82,11 +102,13 @@ test('themes preserve workspace state and restore explicit preferences', async (
   });
   try {
     for (const name of ['run_review_browser', 'run_analysis_browser', 'run_waveform_browser']) servers.push(await serve(name));
+    // 설치된 Chrome 으로, 사용자 동작 없이도 video.play() 가 되게 띄운다.
     browser = await chromium.launch({
       channel: 'chrome',
       headless: true,
       args: ['--autoplay-policy=no-user-gesture-required']
     });
+    // 페이지 예외·콘솔 오류(CSP 위반 포함, 자원 로드 실패 문구는 assets 로 따로 셈)·자원 4xx 를 모은다.
     const watch = p => {
       p.on('pageerror', e => errors.push(String(e)));
       p.on('console', m => {
@@ -99,6 +121,12 @@ test('themes preserve workspace state and restore explicit preferences', async (
         });
       });
     };
+    /**
+     * 조건을 준 새 context 와 page 를 만든다.
+     * prefs.os: 운영체제 색 설정('light' | 'dark'), prefs.value: 미리 저장해 둘 테마 값,
+     * prefs.fail: 'all'(localStorage 접근 자체가 예외) | 'read'(getItem 예외) | 'write'(setItem 예외, 저장 공간 부족).
+     * theme.js 응답 뒤에 window.__themeFirst 기록 코드를 붙여, 스크립트 직후·DOMContentLoaded·첫 프레임의 data-theme 를 남긴다.
+     */
     async function context(prefs = {}) {
       const c = await browser.newContext({
         viewport: DESKTOP,
@@ -136,6 +164,8 @@ test('themes preserve workspace state and restore explicit preferences', async (
         page
       };
     }
+    // 첫 화면 테마 결정: [이름, 조건, 기대 테마]. 저장 값이 없거나 잘못됐거나 저장소가 막혀도 라이트이고,
+    // 운영체제가 다크여도 첫 방문은 라이트다. 저장된 'dark' 만 다크로 연다. 어느 경우든 토글이 동작해야 한다.
     for (const [name, prefs, expected] of [['first', {
       os: 'dark'
     }, 'light'], ['light', {
@@ -167,6 +197,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       c,
       page
     } = await context();
+    // 이후 테마 전환이 결과·변경 요청을 만들지 않는지 보려고 모든 요청을 기록한다.
     const requests = [];
     page.on('request', r => requests.push({
       method: r.method(),
@@ -191,11 +222,13 @@ test('themes preserve workspace state and restore explicit preferences', async (
       colorScheme: 'dark'
     });
     check('OS change does not override explicit light', (await page.locator('html').getAttribute('data-theme')) === 'light');
+    // 연속 21번(홀수) 클릭 뒤에는 다크 한 상태로 정리되고, 저장 값·스위치·아이콘이 일치하며 전환 중 표시가 남지 않아야 한다.
     for (let i = 0; i < 21; i++) await page.locator('#theme-toggle').click({
       delay: 0
     });
     await sleep(200);
     check('21 rapid clicks leave one coherent dark state and one icon', await page.evaluate(() => document.documentElement.dataset.theme === 'dark' && localStorage.getItem('bangul-ui-theme') === 'dark' && document.querySelector('#theme-toggle').getAttribute('aria-checked') === 'true' && getComputedStyle(document.querySelector('.theme-sun')).display === 'none' && getComputedStyle(document.querySelector('.theme-moon')).display !== 'none' && !document.documentElement.classList.contains('theme-changing')));
+    // SSE 를 닫아 서버 갱신이 화면을 다시 그리지 않게 한 뒤, 편집 초안·선택 범위·한글 조합 중 상태를 떠 둔다.
     await page.evaluate(() => state.source?.close());
     await sleep(500);
     await page.locator('#edit').click();
@@ -228,6 +261,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
         b = window.__editBefore;
       return e === window.__editNode && e.value === b.value && e.selectionStart === b.start && e.selectionEnd === b.end && e.dataset.composing === b.composing && JSON.stringify(Array.from(state.draft.entries())) === b.draft && dirty() === b.dirty && b.dirty === true && state.editing;
     }));
+    // 전환 뒤 요청 중 변경 메서드이거나 결과 경로(자막·검토·원본·파형·목차·요약)인 것을 센다. 0 이어야 한다.
     const themeRequests = requests.slice(beforeRequests).filter(r => /POST|PUT|DELETE|PATCH/.test(r.method) || /\/(?:subtitles|review|source|waveform|analysis|summary)(?:\?|$)/.test(r.url));
     check('toggle sends no result requests or mutation requests', themeRequests.length === 0, themeRequests.length ? themeRequests : undefined);
     await page.evaluate(() => document.querySelector('.segment textarea').dispatchEvent(new CompositionEvent('compositionend', {
@@ -237,6 +271,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
     page.once('dialog', d => d.accept());
     await page.locator('#cancel').click();
     await ready(page, servers[0].url);
+    // 열린 메뉴(단일 다운로드·일괄 다운로드·업로드 선택)는 테마 스위치를 눌러도 닫히지 않아야 한다.
     await page.locator('#download-toggle').click();
     await page.locator('#theme-toggle').click();
     check('single download menu remains open through theme click', await page.locator('#download-menu').isVisible());
@@ -252,6 +287,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
     await page.keyboard.press('Escape');
     await ready(page, servers[0].url);
     await page.waitForFunction(() => document.querySelector('#review-video').readyState >= 2);
+    // 재생 중인 영상: 전환 뒤에도 같은 video 노드·같은 소스이고, 시간이 계속 흐르며, 다시 로드(emptied·loadedmetadata)가 없어야 한다.
     await page.evaluate(async () => {
       const v = document.querySelector('#review-video');
       v.muted = true;
@@ -276,6 +312,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
     await ready(page, servers[1].url);
     for (const theme of ['light', 'dark']) {
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
+      // 759/761·1200/1201 은 반응형 경계(760px·1200px 전후)를 사이에 둔 폭이다. 폭마다 가로 넘침·스위치 가림·글자 대비를 본다.
       for (const [width, height] of [[1440, 900], [1366, 768], [1024, 600], [390, 844], [759, 600], [761, 600], [1200, 768], [1201, 768], [1024, 480]]) {
         await page.setViewportSize({
           width,
@@ -313,6 +350,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
         });
         check(theme + ' ' + width + 'x' + height + ': read contrast', b.length === 0, b.length ? b : undefined);
       }
+      // 자막과 요약을 길게 늘린 뒤, 목차/요약 곁 패널을 네 번 여닫아도 읽던 자막 행의 화면 위치가 2px 안으로 그대로인지.
       const restore = await page.evaluate(() => {
         const body = document.querySelector('#subtitle-body'),
           summary = document.querySelector('#whole-summary-content'),
@@ -354,6 +392,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       await sleep(200);
       check(theme + ': open side panel and transcript scroll survive theme click', await page.evaluate(b => document.querySelector('#subtitle-body').scrollTop === b.scroll && document.querySelector('#analysis-panel').innerHTML === b.html && !document.querySelector('#overview').hidden, panel));
       await page.locator('#theme-toggle').click();
+      // 화면 상태를 차례로 바꾸며(앞 상태를 닫고 다음을 연다) 상태마다 글자 대비를 재고 스크린샷을 남긴다.
       for (const stateName of ['overview', 'edit', 'menu', 'compare', 'tooltip', 'toast', 'error-toast']) {
         if (stateName === 'edit') {
           await page.locator('#edit').click();   // 목차/요약 패널은 열린 채로 둔다
@@ -398,6 +437,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
     // 실제 디코딩한 음성, 확정된 진행률, 두 캔버스가 같은 객체로 유지되는지 본다.
     await page.goto(servers[2].url);
     await page.waitForFunction(() => typeof state !== 'undefined' && state.batch?.jobs.length === 4 && !state.busy);
+    // 파형 서버의 영상 4개 중 wave-a(처리 중 50%)·wave-b(대기)만 남겨 처리 중 화면을 만든다.
     await page.evaluate(() => {
       state.source?.close();
       state.batch.jobs = state.batch.jobs.filter(j => ['wave-a', 'wave-b'].includes(j.id)).map((j, i) => ({
@@ -423,6 +463,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       window.__waveHTML = window.__waveNode.innerHTML;
       window.__waveProgress = state.batch.jobs[0].progress;
     });
+    // 짝수(4번) 전환 뒤 같은 파형 노드·같은 내용·같은 진행률이고 파형을 다시 요청하지 않아야 한다.
     const requestStart = requests.length;
     for (let i = 0; i < 4; i++) await page.locator('#theme-toggle').click();
     check('actual waveform/processing progress remain unchanged without re-extraction', (await page.evaluate(() => window.__waveNode === document.querySelector('#review-waveform') && window.__waveHTML === window.__waveNode.innerHTML && state.batch.jobs[0].progress === window.__waveProgress)) && !requests.slice(requestStart).some(r => r.url.includes('/waveform')));
@@ -432,6 +473,8 @@ test('themes preserve workspace state and restore explicit preferences', async (
       height: 900
     });
     for (const theme of ['light', 'dark']) {
+      // 이전·다음 영상 원형 버튼: 36px 원, 고정 이름·툴팁, 초점 외곽선 2px 이상, 평소·hover·누름 색이 다르고 움직이지 않음,
+      // Enter·Space 로 이동하고 끝에서는 꺼짐, 아이콘·채움·초점의 대비 3:1 이상.
       await ready(page, servers[0].url);
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
       check(theme + ': panels use the specified shadow', await page.evaluate(theme => {
@@ -445,6 +488,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
         return c[0] === c[1] && c[1] === c[2];
       })));
       const initial = await page.evaluate(() => state.selected);
+      // Shift+Tab → Tab 으로 키보드 초점 이동을 거쳐야 :focus-visible 외곽선이 켜진다.
       await page.locator('#next').focus();
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');

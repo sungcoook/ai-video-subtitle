@@ -1,13 +1,21 @@
 // 웹 화면 디자인 검사(격리된 합성 화면 캡처, 내장 Playwright 패키지로 실행).
 // 영상·요약·목차 보기 묶음, 편집 중 주 동작, 키보드 조작(Tab·Escape·방향키), 200% 확대 상당 폭에서 가로 넘침 없음,
 // 시작 버튼이 선택 파일을 바꾸지 않는지 등 화면 계약을 고정한다. 스크린숏과 report.json 을 out 폴더에 남긴다.
-// 서버: run_review_browser.py, run_analysis_browser.py.
+// 서버: run_review_browser.py(servers[0], 완료 자막 2개), run_analysis_browser.py(servers[1], 목차·요약 포함).
+// 판정 방식: check() 로 항목 이름을 통과·실패에 모으고, 끝에서 report.json 을 쓴 뒤 실패가 있으면 assert 로 멈춘다
+//   (도중에 예외가 나면 report.json 은 쓰이지 않는다).
+// 환경 변수: BANGUL_DESIGN_CAPTURE(캡처 이름, 기본 'after'. 'before' 면 개편 전 화면 캡처용으로 밀도·사이드바 색 판정을 건너뜀),
+//   BANGUL_DESIGN_ARTIFACTS(산출물 폴더, 기본 .state/web-redesign/<캡처 이름>), PLAYWRIGHT_MODULE(다른 playwright 패키지 경로).
+// fixture: support/server.cjs, support/browser.cjs(DESKTOP·allModelsReady), support/still-transitions.cjs.
+// Playwright 프로젝트: design(playwright.config.cjs). 실행: tests 폴더에서 npx playwright test --project design web_design
+//   (= npm run design 에 포함, BANGUL_TEST_PYTHON 지정).
 'use strict';
 
-const fs = require('node:fs');
+const fs = require('node:fs'); // 산출물 폴더·report.json
 const path = require('node:path');
-const assert = require('node:assert/strict');
+const assert = require('node:assert/strict'); // 마지막 실패 판정
 const {test} = require('playwright/test');
+// 영상 자동 재생 인자를 넣어야 해서 support/browser.cjs launchChrome 대신 직접 띄운다.
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {root, startServer, stopServer} = require('./support/server.cjs');
 const {DESKTOP, allModelsReady} = require('./support/browser.cjs');
@@ -17,6 +25,7 @@ const out = process.env.BANGUL_DESIGN_ARTIFACTS || path.join(root, '.state/web-r
 fs.mkdirSync(out, {
   recursive: true
 });
+// 항목별 결과 모음. httpErrors: 400 이상 응답 전체(끝에서 /assets/ 만 판정), contrastFindings: 폭별 대비 미달 글자.
 const failures = [],
   checks = [],
   measurements = [],
@@ -59,22 +68,27 @@ test('blue workspace visual and interaction contracts', async () => {
       path: path.join(out, name + '.png'),
       fullPage: false
     });
+    // 화면을 열고 완료 작업의 자막 행이 그려지고 글꼴이 로드될 때까지 기다린다.
     async function open(url) {
       await page.goto(url);
       await page.waitForFunction(() => typeof state !== 'undefined' && state.result?.job.state === 'completed' && document.querySelector('#subtitle-body .segment'));
       await page.evaluate(() => document.fonts.ready);
     }
+    // 대표 화면 크기 4가지에서 완료 화면의 배치·대비·자막 밀도를 잰다. 1440 에서는 보기 묶음·편집·다운로드·대조도 본다.
     for (const [width, height] of [[1440, 900], [1366, 768], [1024, 600], [390, 844]]) {
       await page.setViewportSize({
         width,
         height
       });
       await open(servers[0].url);
+      // 파형이 그려졌거나 '파형 없음' 안내가 뜰 때까지 기다린다(늦게 그려지면 배치가 바뀐다).
       await page.waitForFunction(() => document.querySelector('#review-waveform .wave-canvas:not([hidden])') || document.querySelector('#review-waveform .wave-hint')?.textContent);
       await page.locator('.results').scrollIntoViewIfNeeded();
       check(width + ': player expanded by default', await page.locator('#player-content').isVisible() && (await page.locator('#player-toggle').getAttribute('aria-expanded')) === 'true');
       // 자막 밀도·정렬 기준은 영상을 접은 배치로 잰다(펼친 영상 높이만큼 자막이 덜 보이는 것은 의도된 기본 상태).
       await page.locator('#player-toggle').click();
+      // 측정값(report.json 의 measurements): 자막 칸 높이, 칸 안에 완전히 보이는 자막 수, 가로 넘침, 시간 버튼과 문구 정렬
+      // (시간 버튼이 문구 왼쪽, 윗줄 4px 안), 사이드바 생성 버튼·처리 현황이 사이드바 안에 들어오는지 등.
       const metric = await page.evaluate(() => {
         const body = document.querySelector('#subtitle-body'),
           r = body.getBoundingClientRect();
@@ -110,6 +124,7 @@ test('blue workspace visual and interaction contracts', async () => {
       });
       measurements.push(metric);
       check(width + ': no horizontal overflow', !metric.overflow);
+      // 생성 범위 슬라이더: 트랙 높이 26px, 단계 이름이 한 줄(17px 이하·잘림 없음), 사이드바 안.
       check(width + ': output-stage slider track is 26px, labels fit, and it stays inside the sidebar', await page.evaluate(() => {
         const track = document.querySelector('#output-stage .stage-slider-track').getBoundingClientRect();
         const slider = document.querySelector('#output-stage').getBoundingClientRect();
@@ -121,7 +136,9 @@ test('blue workspace visual and interaction contracts', async () => {
       check(width + ': time aligned', metric.aligned);
       check(width + ': player collapses by toggle', metric.collapsed);
       check(width + ': generation footer stays inside its panel', metric.actionsInside);
+      // 좁은 화면(760px 이하, 한 단 배치)과 낮은 화면에서는 처리 현황이 생성 버튼과 겹칠 수 있어 판정하지 않는다.
       if (width > 760 && height >= 768) check(width + ': progress footer is clear of generation actions', metric.progressClear);
+      // 보이는 켜진 글자의 WCAG 대비(큰 글자 3:1, 그 밖 4.5:1). 바탕은 불투명한 첫 조상 바탕, 없으면 흰색. 반투명 글자는 뺀다.
       const contrast = await page.evaluate(() => {
         const rgb = s => (s.match(/[\d.]+/g) || []).map(Number),
           lum = c => {
@@ -170,6 +187,8 @@ test('blue workspace visual and interaction contracts', async () => {
       });
       check(width + ': visible enabled text meets contrast target', contrast.length === 0);
       if (label !== 'before') {
+        // 폭별 최소 자막 수(영상을 접은 배치). 라이트 사이드바 카드는 흰색이어야 한다
+        // (검사 이름의 'blue canvas' 는 옛 이름이고, 지금 바탕은 tokens.css --color-canvas 다).
         const minimum = {
           1440: 14,
           1366: 11,
@@ -192,6 +211,7 @@ test('blue workspace visual and interaction contracts', async () => {
         await page.locator('#player-toggle').click();
         await page.locator('#edit').click();
         await screenshot('editing');
+        // 편집 중에는 저장만 주 동작이다: 다운로드 버튼 바탕이 보조 버튼(취소)과 같아야 한다.
         check('editing leaves save as the sole primary action', await page.locator('#download-toggle').evaluate(e => getComputedStyle(e).backgroundColor === getComputedStyle(document.querySelector('#cancel')).backgroundColor));
         await page.locator('#cancel').click();
         await page.locator('#download-toggle').click();
@@ -207,6 +227,7 @@ test('blue workspace visual and interaction contracts', async () => {
       height: 900
     });
     await open(servers[1].url);
+    // 반응형 경계(760·1200px 전후)와 낮은 화면에서 아주 긴 파일 이름(180자)이 두 줄 안에 머물고, 자막 칸이 160px 이상 남는지.
     for (const [width, height] of [[759, 600], [761, 600], [1200, 768], [1201, 768], [1024, 480]]) {
       await page.setViewportSize({
         width,
@@ -234,6 +255,7 @@ test('blue workspace visual and interaction contracts', async () => {
       height: 900
     });
     await open(servers[1].url);
+    // 자막과 요약을 길게 늘린 뒤, 목차/요약 곁 패널을 네 번 여닫아도 읽던 자막 행 위치가 2px 안으로 그대로인지.
     const restoration = await page.evaluate(() => {
       const body = document.querySelector('#subtitle-body'),
         summary = document.querySelector('#whole-summary-content'),
@@ -269,6 +291,7 @@ test('blue workspace visual and interaction contracts', async () => {
     });
     await page.locator('.results').scrollIntoViewIfNeeded();
     await screenshot('overview-390');
+    // 뒤의 처리 중·일시중지·실패 캡처에 쓸 작업 복사본.
     const visualBatch = await page.evaluate(() => JSON.parse(JSON.stringify(state.batch)));
     await page.setViewportSize({
       width: 1440,
@@ -292,11 +315,13 @@ test('blue workspace visual and interaction contracts', async () => {
     check('keyboard opens upload choices', await page.locator('#upload-choice-menu').isVisible());
     await page.keyboard.press('Escape');
     check('Escape closes upload choices', !(await page.locator('#upload-choice-menu').isVisible()));
+    // 모델 칩은 라디오 그룹 키보드 규칙을 따른다: ← 는 이전(Medium), End 는 마지막(Large).
     await page.locator('[data-model=turbo]').focus();
     await page.keyboard.press('ArrowLeft');
     check('model radio keyboard arrow selects Medium', (await page.locator('[data-model=medium]').getAttribute('aria-checked')) === 'true');
     await page.keyboard.press('End');
     check('model radio End selects Large', (await page.locator('[data-model=turbo]').getAttribute('aria-checked')) === 'true');
+    // 1440×900 을 200% 확대한 것과 같은 CSS 창 크기.
     await page.setViewportSize({
       width: 720,
       height: 450
@@ -334,6 +359,8 @@ test('blue workspace visual and interaction contracts', async () => {
       await screenshot(visual + '-1440');
     }
     // 늦게 오는 합성 시작 응답으로 실제 시작 처리기를 돌린다.
+    // 완료 작업을 시작 전 상태로 꾸미고, 시작 요청에는 첫 영상이 처리 중인 작업을 돌려준다(route).
+    // 시작 뒤에도 보던 영상이 바뀌지 않고 그 영상의 처리 중 화면(마스코트)으로 바뀌어야 한다.
     await open(servers[0].url);
     await page.evaluate(() => {
       state.source?.close();
