@@ -74,7 +74,7 @@
 ### 3.2 손실 함수
 - **Causal LM cross-entropy**를 쓴다. 각 위치에서 다음 토큰 분포와 정답 토큰의 음의 로그우도를 구하고, **assistant 응답 토큰에만** 평균한다. `L = −(1/|R|) Σ_{t∈R} log p(y_t | y_<t, 프롬프트)`이고, R은 응답 토큰 집합이다.
 - **train loss:** 학습 step마다 기록한다. 실효 배치 8의 평균이다.
-- **validation loss:** `eval_every` step마다 val 230건 전체에서 같은 식으로 잰다.
+- **validation loss:** `eval_every` step마다 val 230건 중 2048 토큰 이하인 225건(metrics.json `n_val`)에서 같은 식으로 잰다.
 
 ### 3.3 지표
 | 지표 | 무엇을 재는가 | 좋은 방향 |
@@ -192,7 +192,7 @@ bash finetuning/scripts/sync.sh pull
   - llama.cpp b11789 소스와 CUDA 빌드 `build-cuda/bin/llama-server`(`-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89`)
   - 앱 GGUF `/workspace/q/gguf/`
   - `matplotlib`, `fonts-nanum`
-- **실험 한 개의 순서:** `train.py`(학습·손실 평가·어댑터·GGUF) → `eval_generate.py`(생성 평가) → `plots.py`(그래프·보고서·결과표) → `DONE` 표시. 실패하면 `FAILED`와 `run.log`가 남는다.
+- **실험 한 개의 순서:** `train.py`(학습·손실 평가·어댑터·GGUF) → `eval_generate.py`(생성 평가) → `DONE` 표시 → `plots.py`(그래프·보고서·결과표) → `analyze.py`(통계 비교, ANALYSIS.md)(`scripts/queue.sh` 순서). 실패하면 `FAILED`와 `run.log`가 남는다.
 - **다시 재기(`reeval.sh`, 서버 tmux `reeval`):**
   - 평가 규칙이 바뀌면(`eval_generate.RETRY_VERSION`) 끝난 실험의 생성 평가만 다시 잰다. 학습은 다시 하지 않는다.
   - GPU를 학습과 나눠 쓸 수 없다. 그래서 시작 전 아직 시작하지 않은 설정을 `configs/hold/`로 옮겨 큐를 비운다. 지금 실험이 끝나면 다시 재고, 설정을 되돌린다.
