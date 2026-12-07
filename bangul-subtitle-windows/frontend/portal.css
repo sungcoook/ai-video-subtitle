@@ -1,13 +1,23 @@
 /*
  * portal.css - 작업 화면 공통 부품(패널·구획 제목·버튼·입력 등)의 배치. 색 값은 tokens.css에 있다.
+ *   주로 공용 button의 hover·active 색, 주요 버튼(button.primary) 채운 파랑, 업로드 칸·영상 행 선택 면,
+ *   화면 낭독기 전용 글자(.sr-only), 다운로드 메뉴 안 SMI 인코딩 선택칸을 정한다. 대상 요소는 대부분 index.html 정적 마크업이다
+ *   (영상 행 .queue-row는 queue-view.js, 자막 시각 .segment-time은 transcript.js가 만든다).
+ *
+ * 로드 순서: index.html에서 3번째(style.css 다음, typography.css 앞). style.css의 뼈대에 색·간격을 입히고,
+ *   뒤 파일들이 영역별로 다시 덮는다: 사이드바 안 버튼·선택 면은 workspace-controls.css(.setup …, 구체성이 더 높음),
+ *   검토 영역 버튼·대화상자·면은 workspace-shell.css(18번째)가 마지막으로 정한다. 그래서 여기 값은 다른 규칙이 없는 곳의 기본값이다.
+ * 왜 따로 있는가: 처음 style.css(구조)와 색 입히기를 나눠 둔 흔적이다. 없으면 공용 버튼의 hover·주요 버튼 색과 .sr-only 숨김이 사라진다.
  */
 /* Portal component layout. Semantic values are defined in tokens.css. */
+/* 공용 버튼: 평소 테두리·보조 글자색, hover·누름은 옅은 파랑 면에 주 색 테두리. */
 .panel { border-color: var(--color-border); }
 .setup section { padding: 16px 20px; }
 .section-heading .small-label { color: var(--color-muted); }
 button { border-color: var(--color-border); color: var(--color-label); }
 button:hover:not(:disabled) { border-color: var(--color-primary); background: var(--color-selected); color: var(--color-primary); }
 button:active:not(:disabled) { background: var(--color-selected); border-color: var(--color-primary); }
+/* 주요 버튼(시작·다운로드·변경 저장): 채운 blue-600 면에 흰 글자(4.5:1 대비, DESIGN.md '주요 버튼 면'). */
 button.primary { background: var(--color-action); border-color: var(--color-action); color: var(--color-on-action); }
 button.primary:hover:not(:disabled) { background: var(--color-action-hover); color: var(--color-on-action); }
 button.primary:active:not(:disabled) { background: var(--color-action-active); }
@@ -20,11 +30,15 @@ progress::-webkit-progress-value { background: var(--color-primary); }
 .diff-column-head { color: var(--color-label); }
 .interval-controls { gap: 8px; align-items: center; }
 .interval-controls select { flex: 1; }
+/* 화면에는 안 보이고 화면 낭독기만 읽는 글자(1px 상자를 clip-path로 가린다). display:none과 달리 접근 가능한 이름으로 남는다. */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#recognition-dialog { max-width: 900px; }
+#recognition-dialog { max-width: 900px; } /* 원본 인식 결과(AI 인식) 대화상자는 공용 1200px 대신 900px까지만 */
+/* 다운로드 메뉴 안 'SMI 인코딩' 선택(index.html, 영상별·일괄 메뉴 두 곳). 메뉴 항목과 구분선으로 나눈다. */
 .smi-encoding-label { display: block; padding: 8px 10px; color: var(--muted); border-top: 1px solid var(--border); }
 .smi-encoding-label select { display: block; width: 100%; border: 1px solid var(--border); border-radius: 4px; margin-top: 5px; background-color: var(--color-surface); padding: 0 6px; }
 #download-version { border-top: 1px solid var(--border); color: var(--color-muted); }
 .segment-time { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 1000px 이하에서 사이드바 구획 여백을 줄인다. 실제로는 workspace-controls.css·workspace-shell.css의 .setup .settings-section 등이
+   구획마다 여백을 다시 정해, 이 값은 그런 규칙이 없는 구획에만 남는다. */
 @media(max-width:1000px) { .setup section { padding: 14px 16px; } }
 @media(max-width:760px) { .diff-toolbar div { gap: 5px; } }

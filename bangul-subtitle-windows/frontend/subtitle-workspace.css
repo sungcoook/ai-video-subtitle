@@ -1,14 +1,26 @@
 /*
  * subtitle-workspace.css - 자막 검토 화면(결과 영역·파일 이동·자막 행·입력칸·비교 대화상자)과 공통 상호작용 상태 모양.
+ *   만드는 쪽: 자막 행(.segment·.segment-number·.segment-time·.segment-text·입력 textarea)과 빈 화면(.empty-state·.processing-mascot·
+ *   .processing-live 2단)은 transcript.js, 실시간 미리보기 칸(.live-transcript·.live-caption·.live-waiting·.live-lines·.live-cursor)은
+ *   live-typing.js, 다운로드 메뉴 항목은 index.html 정적 마크업 + downloads.js, 업로드 상태(#upload-status.notice)·거부 목록
+ *   (#upload-rejections)은 upload.js, 알림 #toast는 app.js toast()가 다룬다. #subtitle-body에 .has-empty-state·.has-live-preview를
+ *   붙이는 것도 transcript.js다.
+ *
+ * 로드 순서: index.html에서 7번째(workspace-controls.css 다음, video-review.css 앞). 자막 행 격자 [번호 36px][글]은 바로 뒤
+ *   video-review.css가 #subtitle-body 구체성으로 [번호][시각][글] 3칸으로 바꾸고, 행 여백·면·다운로드 버튼 색은 마지막
+ *   workspace-shell.css(18번째)가 다시 정한다. 그래서 이 파일의 일부 값은 화면에 남지 않는다(아래 각 규칙에 적음).
+ * 왜 따로 있는가: 검토 화면의 글 읽기·입력·빈 화면·처리 중 미리보기를 한곳에 둔다. 없으면 긴 자막이 칸을 넘치고
+ *   빈 화면 안내가 위에 붙으며 처리 중 2단 화면이 생기지 않는다.
  */
 /* Review workspace and shared interaction states. No format-specific state. */
 .file-navigation { border-radius: 6px; }
 .file-title strong { color: var(--color-ink); }
+/* 스크롤바가 생기거나 사라져도 글 폭이 흔들리지 않게 자리를 늘 비워 둔다. */
 .subtitle-body { scrollbar-gutter: stable; }
-.segment { grid-template-columns: 36px minmax(0,1fr); gap: 12px; padding: 16px 0; }
+.segment { grid-template-columns: 36px minmax(0,1fr); gap: 12px; padding: 16px 0; } /* 검토 목록(#subtitle-body)에서는 video-review.css·workspace-shell.css가 칸·여백을 덮는다 */
 .segment-number { padding-top: 3px; text-align: center; color: var(--color-muted); }
 .segment-time { margin-bottom: 6px; line-height: 20px; }
-.segment-text { max-width: 80ch; }
+.segment-text { max-width: 80ch; } /* 80ch는 한 줄이 너무 길어지지 않게 하는 읽기 폭. #subtitle-body 안에서는 아래 규칙이 100%로 푼다 */
 /* Review text uses the full grid column; wrapping never changes subtitle data. */
 #subtitle-body .segment > div { min-width: 0; }
 #subtitle-body .segment-text,
@@ -23,11 +35,16 @@
 .segment:focus-within .segment-number { color: var(--color-primary); font-weight: 600; }
 .segment textarea:focus { outline: 2px solid var(--color-selected); outline-offset: 0; border-color: var(--color-primary); }
 /* Peer accordions share one box/header and remain in the main scroll flow. */
+/* (옛 설명: 지금 아래 규칙은 하단 바의 구간 정보·버튼 줄을 좁은 폭에서 줄바꿈하게 하고 다운로드 버튼·메뉴 위치를 정한다.) */
 .result-info { flex-wrap: wrap; line-height: 18px; }
 .actions { flex-wrap: wrap; }
+/* 다운로드 버튼의 흰 면·파란 테두리 모양. workspace-shell.css의 .actions #download-toggle:not(:disabled)(구체성이 더 높음)가
+   채운 파랑 주요 버튼으로 덮으므로 활성 상태에서는 화면에 남지 않는다. */
 .actions #download-toggle { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-surface); }
 .actions #download-toggle:hover:not(:disabled), .actions #download-toggle[aria-expanded=true] { background: var(--color-selected); }
+/* 다운로드 메뉴는 버튼 위로 펼친다(아래에서 44px = 예전 36px 버튼 + 8px). 지금 버튼은 40px이라 실제 간격은 4px이다. */
 .download-menu { bottom: 44px; }
+/* 자막 입힌 MP4는 오래 걸리는 다른 종류의 받기라 위에 구분선을 두고 40px로 조금 높인다. */
 .download-menu #download-mp4 { border-top: 1px solid var(--color-divider); border-radius: 0; margin-top: 4px; padding-top: 4px; height: 40px; }
 .smi-encoding-label { font-size: 12px; }
 .smi-encoding-label select { height: 32px; font-size: 12px; }
@@ -35,8 +52,10 @@
 .subtitle-body.has-empty-state { display: flex; flex-direction: column; }
 .subtitle-body.has-empty-state > #subtitle-rows { display: flex; flex: 1 0 auto; min-width: 0; }
 .subtitle-body.has-empty-state .empty-state { flex: 1; min-height: 0; padding-block: 0; }
+/* 빈 화면(처음·대기·처리 중·일시중지 안내): 아이콘·방울이 그림·제목·설명을 세로 가운데에 쌓는다. */
 .empty-state { gap: 10px; padding: 32px 24px; }
 .empty-state > svg { width: 28px; height: 28px; margin-bottom: 4px; }
+/* 방울이 그림은 처리 중·일시중지 모두 clamp(120px,16vw,180px) 정사각이라 상태가 바뀌어도 문구 위치가 같다(DESIGN.md 빈 화면 방울이). */
 .empty-state > .processing-mascot {
   display: block;
   width: clamp(120px, 16vw, 180px);
@@ -49,7 +68,7 @@
 /* 처리 중 타이핑 애니메이션: 위 규칙은 <picture>에 걸리고, 안의 그림은 그 상자를 채운다. */
 .empty-state > picture.processing-mascot img { display: block; width: 100%; height: auto; object-fit: contain; }
 .empty-state h3 { font-weight: 600; }
-.empty-state p { max-width: 46ch; }
+.empty-state p { max-width: 46ch; } /* 설명이 한 줄로 너무 길게 퍼지지 않는 폭 */
 /* 처리 중 2단(live-typing.js): 왼쪽 실시간 미리보기는 자기만 스크롤하고, 오른쪽 방울이는 제자리에 둔다. */
 .subtitle-body.has-live-preview { overflow: hidden; }
 .subtitle-body.has-live-preview > #subtitle-rows { flex: 1 1 0; min-height: 0; padding-block: 8px; }
@@ -62,6 +81,7 @@
   gap: 24px;
 }
 .processing-live > .empty-state { min-height: 0; }
+/* 실시간 미리보기 칸: 넘치면 칸 안에서만 스크롤하고(맨 아래 따라가기는 live-typing.js), 스크롤이 바깥 목록으로 번지지 않게 한다. */
 .live-transcript {
   min-height: 0;
   overflow-y: auto;
@@ -73,9 +93,10 @@
 }
 .live-caption { margin-bottom: 10px; font-size: 12px; color: var(--color-muted); }
 .live-waiting { margin-bottom: 6px; font-size: 14px; color: var(--color-muted); }
-.live-transcript.has-text .live-waiting { display: none; }
+.live-transcript.has-text .live-waiting { display: none; } /* 첫 글이 적히면 live-typing.js가 has-text를 붙여 대기 안내를 숨긴다 */
 .live-lines { font-size: 15px; line-height: 1.8; color: var(--color-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.live-line { min-height: 1.8em; }
+.live-line { min-height: 1.8em; } /* 빈 줄도 한 줄 높이(줄높이 1.8)를 잡아 줄이 생길 때 글이 튀지 않게 한다 */
+/* 끝 커서: 2px 세로 막대가 1초 주기로 깜빡인다(steps(1)이라 서서히 흐려지지 않고 켜짐·꺼짐만 바뀐다). */
 .live-cursor {
   display: inline-block;
   width: 2px;
@@ -98,15 +119,21 @@
 .diff-column-head { padding: 10px 20px; }
 .diff-body { padding: 0 20px; }
 .diff-cell { padding: 14px 12px; }
+/* 업로드 진행 안내(#upload-status.notice)는 옅은 파랑 면이다. */
 .notice { background: var(--color-selected); border-color: var(--color-border); color: var(--color-primary-active); }
+/* 등록 거부 목록(<details>)은 왼쪽 경고색 선으로 구분한다. workspace-controls.css가 사이드바 안에서 선 두께를 1px로 줄인다. */
 #upload-rejections { padding: 8px 10px; border-left: 3px solid var(--color-warning); }
 #upload-rejections summary { cursor: pointer; font-weight: 600; }
+/* 알림: 그림자는 직접 값이다(tokens.css의 --shadow-toast는 정의만 있고 쓰이지 않는다). */
 #toast { background: var(--color-toast-surface); box-shadow: 0 3px 12px rgb(31 41 55 / 12%); line-height: 21px; overflow-wrap: anywhere; }
 #toast.error { background: var(--color-toast-error); }
+/* 900px 이하. .workspace는 761px 이상에서 grid라 flex-direction은 효과가 없고, 760px 이하는 workspace-shell.css가 flex 세로로 바꾼다.
+   영상 목록 칸 240px 고정은 761~900px에서만 남고 760px 이하는 workspace-shell.css가 내용 높이로 바꾼다. */
 @media (max-width: 900px) {
   .workspace { flex-direction: column; }
   .setup .queue-section { flex: none; height: 240px; }
 }
+/* 480px 이하: 번호 칸 26px·간격 8px, 비교 대화상자 여백을 줄인다. */
 @media (max-width: 480px) {
   .segment { grid-template-columns: 26px minmax(0,1fr); gap: 8px; }
   .actions button { padding: 0 10px; }

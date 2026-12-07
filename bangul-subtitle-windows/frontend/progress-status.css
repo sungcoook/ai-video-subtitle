@@ -1,6 +1,17 @@
 /*
- * progress-status.css - 처리 현황의 현재 영상 오류 띠(.processing-stage)와 단계 표시(#workflow-stages) 모양. progress-status.js가 그린다.
+ * progress-status.css - 처리 현황 칸의 현재 영상 오류 띠(.processing-stage) 기본 배치와, 시작한 묶음의 업로드 칸 숨김.
+ *   progress-status.js가 띠의 hidden·data-error·글자(#processing-stage-text)와 .setup[data-upload-locked]를 정한다.
+ *   단계 목록(#workflow-stages)의 노드·연결선·상태 글자는 이 파일이 아니라 workspace-shell.css(TDS progress-stepper)가 맡는다.
+ *
+ * 로드 순서: index.html에서 9번째(video-review.css 다음, segment-editor.css 앞).
+ *   띠의 면·글자색은 뒤에 로드되는 workspace-controls.css(.setup .processing-stage, 6번째지만 구체성이 더 높음)와
+ *   workspace-shell.css(18번째, 모서리 10px)가 덮는다. 여기에는 크기·간격만 둔다.
+ * 왜 따로 있는가: 처리 현황 전용 규칙을 progress-status.js와 짝지어 두기 위해서다. 없으면 오류 띠가 기본 block 배치가 되고
+ *   시작한 묶음에서도 업로드 칸이 보인다(버튼은 generation-controls.js가 따로 막는다).
  */
+/* 오류 띠: 아이콘과 글자를 한 줄로(간격 7px), 글자는 12px·줄높이 18px·600. 위아래 여백 4/6px은 단계 목록과의 간격이다. */
 .processing-stage { display: flex; align-items: center; gap: 7px; padding: 5px 8px; margin: 4px 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; }
 /* Upload actions are disabled for a started batch; keep its selected parameters visible. */
+/* 묶음이 draft가 아니면(시작함) progress-status.js가 data-upload-locked=true를 붙여 등록 칸을 아예 숨긴다.
+   모델·분할 방식 같은 설정 값은 그대로 보여 이 묶음이 어떤 설정으로 처리되는지 읽을 수 있다. */
 .setup[data-upload-locked=true] .drop-zone { display: none; }

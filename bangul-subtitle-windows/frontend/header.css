@@ -1,7 +1,18 @@
 /*
  * header.css - 화면 맨 위 머리말(.app-header): 제품 이름·방울이 캐릭터·연결 표시·테마 스위치·서버 종료 버튼 배치.
+ *   머리말 마크업(.brand·.brand-character·.brand-copy·.connection·#theme-toggle·#server-shutdown)은 index.html 정적이다.
+ *   상태 클래스는 JS가 붙인다: 연결 점 .dot.connected는 app.js, body.server-stopping은 server-control.js,
+ *   <html data-theme>(해·달 손잡이 위치)는 theme.js가 정한다.
+ *
+ * 로드 순서: index.html에서 5번째(typography.css 다음, workspace-controls.css 앞). 앞 파일의 공용 button·.dot 규칙을 머리말에 맞게 덮는다.
+ *   뒤의 workspace-shell.css(18번째)가 앱 바 하단 1px 경계, 넓은 화면의 연결 칩 면, 라이트 테마 스위치 색(회색 트랙·흰 손잡이)을 더한다.
+ *   한 파일 안에서도 아래쪽 규칙이 위쪽 같은 구체성 규칙을 덮도록 덧붙여 왔다(서버 종료 버튼은 맨 아래 블록이 최종 모양).
+ * 크기 기준: 헤더 높이 64px은 workspace-shell.css의 .workspace 높이 calc(100vh - 64px)와 짝이다(바꾸면 둘 다 바꾼다).
+ *   안쪽 최대 폭 1752px = 작업 영역 최대 폭 1800px - 좌우 여백 24px×2라, 넓은 화면에서도 로고와 작업 설정 카드 왼쪽 끝이 맞는다.
+ * 왜 따로 있는가: 로고 문구와 방울이 발끝 정렬, 좁은 폭(560·440·420·360px)별 배치가 머리말에만 있는 규칙이다.
  */
 /* Product and institution share the blue workspace frame. */
+/* (옛 설명: 지금 머리말은 파란 틀이 아니라 --color-header 면(라이트 흰색·다크 #141414)이다.) */
 .app-header {
   height: 64px;
   background: var(--color-header);
@@ -23,6 +34,7 @@
   gap: var(--space-3);
   min-width: 0;
 }
+/* 방울이 그림 48×54(그림 비율 0.78이 상자보다 좁아 높이를 채움 = 발끝이 상자 아래 끝). 끌어서 선택되지 않게 한다. */
 .brand-character {
   width: 48px;
   height: 54px;
@@ -65,7 +77,7 @@
   color: var(--color-label);
 }
 .connection-status { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.connection .dot { width: 7px; height: 7px; flex-shrink: 0; }
+.connection .dot { width: 7px; height: 7px; flex-shrink: 0; } /* 연결 상태 점(평소 경고색, 연결되면 연결색, 종료 중 빨강) */
 .connection .server-shutdown {
   border: 1px solid var(--color-border);
   white-space: nowrap;
@@ -73,6 +85,7 @@
 .connection .server-shutdown:hover:not(:disabled) { color: var(--color-danger); border-color: var(--color-shutdown-alert); background: var(--color-danger-surface); }
 .connection .server-shutdown:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
 .connection .server-shutdown:disabled { opacity: 1; color: var(--color-muted); cursor: default; }
+/* 서버 종료를 누른 뒤(server-control.js가 body.server-stopping을 붙임) 작업 영역 클릭을 막고 점·버튼을 빨갛게 둔다. */
 body.server-stopping main { pointer-events: none; }
 body.server-stopping .connection .dot { background: var(--color-shutdown-alert); }
 body.server-stopping .connection .server-shutdown { border-color: var(--color-shutdown-alert); color: var(--color-danger); }
@@ -97,6 +110,9 @@ body.server-stopping .connection .server-shutdown { border-color: var(--color-sh
 .app-header :focus-visible { outline-color: var(--color-focus); }
 
 /* Fixed-size track and translating thumb: theme state never changes header geometry. */
+/* 해·달 스위치: 56×36 버튼 안에 위아래 3px 들인 30px 트랙(::before)을 그리고, 26px 손잡이를 위 5px((36-26)/2)·왼쪽 3px에 둔다.
+   다크에서는 손잡이를 24px(56 - 3 - 26 - 3) 옮긴다. 이동 180ms는 theme.js THEME_SWITCH_MS(180)와 같고, 손잡이 색 바뀜 140ms는
+   화면 전체 색 전환(workspace-shell.css .theme-changing)과 같다. 크기·위치는 테마와 무관하게 같아 머리말 기하가 변하지 않는다. */
 .connection .theme-toggle { position:relative; width:56px; height:36px; padding:0; flex-shrink:0; border:0; border-radius:18px; background:transparent; color:var(--color-label); }
 .theme-toggle::before { content:''; position:absolute; inset:3px 0; border:1px solid var(--color-control-border); border-radius:16px; background:var(--color-control); }
 .theme-toggle .theme-thumb {
@@ -120,7 +136,9 @@ body.server-stopping .connection .server-shutdown { border-color: var(--color-sh
 [data-theme=dark] .theme-toggle .theme-thumb { transform:translateX(24px); }
 .connection .theme-toggle:hover { background:transparent; }
 .connection .theme-toggle:hover::before { background:var(--color-control-hover); }
-.connection .theme-toggle:active:not(:disabled) { transform:none; }
+.connection .theme-toggle:active:not(:disabled) { transform:none; } /* 공용 버튼의 누를 때 1px 내려앉기(workspace-shell.css)를 스위치에서는 끈다 */
+/* 주의: 아래 grid 속성들은 .connection이 grid일 때만 효과가 있다. 420px 이하에서는 이 파일 아래쪽 블록이 .connection을 flex로 두므로
+   실제로는 360px 이하(display:grid 블록)에서만 쓰인다. 420px 이하에서 바로 듣는 것은 글자 11px과 문구 폭 제한이다. */
 @media(max-width:420px) {
  .connection { grid-template-columns:56px auto; }
  .connection-status { grid-column:2; font-size:11px; }
@@ -136,11 +154,13 @@ body.server-stopping .connection .server-shutdown { border-color: var(--color-sh
 }
 
 /* Status reads as a chip; the destructive shutdown stands apart behind a divider and stays quiet until hovered. */
+/* (바로잡음: 세로 구분선(::before)은 맨 아래 '서버 종료' 블록이 display:none으로 숨긴다. 지금은 회색 버튼 테두리로 구분한다.) */
 @media(min-width:761px) { .connection-status { padding: 4px 10px; border-radius: 999px; } }
 .connection .server-shutdown { position: relative; }
 .connection .server-shutdown::before { content: ''; position: absolute; left: -9px; top: 50%; width: 1px; height: 20px; margin-top: -10px; background: var(--color-border); }
 /* Phones: one row of dot, switch and shutdown; the status words stay available to screen readers. */
 @media(max-width:420px) {
+ /* 연결 문구(#connection-text)는 1px 상자로 화면에서 감추고 화면 낭독기에는 남긴다. */
  .connection { display:flex; max-width:none; gap:8px; }
  #connection-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
  .connection .server-shutdown::before { left:-5px; }
@@ -160,7 +180,7 @@ body.server-stopping .connection .server-shutdown { border-color: var(--color-sh
 /* 320px에서도 문구가 두 줄에 들어 방울이 발끝과 맞도록 좌우를 6px로 줄인다. */
 @media(max-width:360px) { .connection .server-shutdown { height: 26px; min-height: 26px; padding: 0 6px; } }
 
-/* 헤더 좌우 여백 = 작업 영역 좌우 여백(넓은 화면 24px, 761~1200px 16px, 760px 이하 12px).
+/* 헤더 좌우 여백 = 작업 영역 좌우 여백(넓은 화면 24px, 761~1200px 16px, 760px 이하 12px. workspace-shell.css .workspace padding과 짝).
    그래서 방울이 그림의 왼쪽 끝과 작업 설정 카드의 왼쪽 끝이 같은 세로선에 놓인다. */
 .app-header { padding-inline: 24px; }
 @media (max-width: 1200px) and (min-width: 761px) { .app-header { padding-inline: 16px; } }

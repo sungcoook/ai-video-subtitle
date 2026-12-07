@@ -1,7 +1,19 @@
 /*
  * style.css - 처음부터 있던 기본 스타일: box-sizing, body 글꼴·색, 버튼·입력 기본형과 화면 전반의 기본 배치
  *   (업로드 영역·처리 현황 목록·결과 도구 막대·다운로드 메뉴·원본 비교 대화상자·알림 #toast). 뒤에 로드되는 파일들이 덮어쓴다.
- *   역할 색은 tokens.css의 변수를 쓴다.
+ *   역할 색은 tokens.css의 변수를 쓴다. 옛 별칭(--paper·--text·--muted·--border·--blue·--warning·--radius)을 주로 쓰는 파일이며,
+ *   별칭은 tokens.css가 역할 토큰에 이어 둔다(사이드바 안에서는 workspace-controls.css가 사이드바 값으로 다시 잇는다).
+ *   대상 요소: 영상 행(.queue-*)은 queue-view.js, 자막 행(.segment-*)·원본 비교(.diff-*)는 transcript.js, 다운로드 메뉴는
+ *   index.html + downloads.js, 알림 #toast는 app.js toast(), 처리 단계 목록 #workflow-stages는 progress-status.js가 다룬다.
+ *
+ * 로드 순서: index.html에서 2번째(tokens.css 바로 다음). 가장 먼저 깔리는 뼈대라 거의 모든 규칙이 뒤 파일에 덮인다.
+ *   같은 구체성이면 나중 파일이 이기고, 구체성이 높으면(.setup … 등) 앞 파일이라도 이긴다. 여기 값만 남는 대표 예:
+ *   [hidden] 숨김, svg 아이콘 기본(선 그림), 공용 dialog 크기 1200×800, 다운로드 메뉴 z-index 5, 알림 z-index 30.
+ * z-index 사다리(화면 전체): 입력칸 뒤 강조 층 -1(korean-review.css) < 결과 표 머리 1(workspace-shell.css) < 찾아 바꾸기 막대 3
+ *   (find-replace.css) < 다운로드 메뉴 5(여기) < 알림 #toast 30(여기) < 모델 도움말 말풍선 40(workspace-controls.css).
+ *   모달 dialog는 브라우저 최상위 층(top layer)이라 z-index와 무관하게 맨 위다.
+ * 왜 따로 있는가: 처음부터 있던 기본 스타일을 지우지 않고 뒤 파일들이 덮는 구조다. 없으면 hidden 속성이 듣지 않고
+ *   (display를 정한 요소가 숨지 않음) 아이콘이 채운 검은 도형으로 그려진다.
  */
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); font: var(--text-body)/var(--leading-body) var(--font-ui); }
@@ -22,13 +34,14 @@ button {
 button:disabled { cursor: not-allowed; }
 button.primary { font-weight: 600; }
 button svg { width: 16px; height: 16px; }
+/* 앱 아이콘(<symbol> 스프라이트)은 선 그림이다: 채움 없음, 글자색 선 1.6px. 그림 SVG(생성 범위 슬라이더)는 workspace-shell.css가 stroke:none으로 끊는다. */
 svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; width: 20px; height: 20px; flex-shrink: 0; }
-.symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+.symbols { position: absolute; width: 0; height: 0; overflow: hidden; } /* index.html의 아이콘 정의(<symbol>)를 담은 SVG. 크기 0으로 숨기고 <use href="#i-…">로 꺼내 쓴다 */
 /* 화면 전체의 hidden 속성이 이 한 줄에 기댄다(요소별 [hidden] 규칙을 따로 두지 않는다). */
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
-h3 { font-size: 16px; }
-.dot { border-radius: 50%; background: var(--warning); }
+h3 { font-size: 16px; } /* 빈 화면 제목(17px)·목차/요약 제목(14px)은 workspace-shell.css가 덮는다 */
+.dot { border-radius: 50%; background: var(--warning); } /* 헤더 연결 상태 점. 연결되면 header.css .dot.connected가 연결색으로 바꾼다 */
 .panel { background: var(--paper); border: 1px solid var(--border); }
 .setup { overscroll-behavior: contain; }
 .setup section:last-child { border: 0; }
@@ -42,6 +55,7 @@ h3 { font-size: 16px; }
 .model-field { padding: 0; border: 0; }
 .model-grid { display: grid; }
 .model-grid button[aria-checked=true] { font-weight: 700; }
+/* <progress>(업로드·목차 생성·일괄 다운로드 진행)는 6px 얇은 막대. 막대 색은 portal.css가 정한다. */
 progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; accent-color: var(--blue); }
 .queue-row { display: flex; align-items: center; }
 .queue-number { color: var(--muted); }
@@ -54,7 +68,7 @@ progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3
 .file-title { display: flex; align-items: center; flex: 1; min-width: 0; }
 .file-title strong { text-overflow: ellipsis; }
 #file-position { font-size: 12px; white-space: nowrap; }
-.icon-button { width: 30px; height: 30px; padding: 4px; border-radius: 5px; }
+.icon-button { width: 30px; height: 30px; padding: 4px; border-radius: 5px; } /* 실제 크기는 workspace-shell.css가 덮는다(이전/다음 36px 원, 새 작업 + 36px 정사각) */
 .subtitle-body { overflow: auto; flex: 1; overscroll-behavior: contain; }
 .empty-state { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
 .empty-state>svg { color: var(--color-muted); }
@@ -65,6 +79,7 @@ progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3
 .result-info { display: flex; justify-content: space-between; gap: 12px; }
 .actions { display: flex; justify-content: flex-end; }
 .download-wrap { position: relative; }
+/* 다운로드 메뉴는 .download-wrap 기준 오른쪽 끝에 붙여 띄운다. 위아래 위치는 subtitle-workspace.css·batch-download.css(bottom 44px). */
 .download-menu { position: absolute; right: 0; border: 1px solid var(--border); z-index: 5; }
 .download-menu button { width: 100%; padding: 0 10px; }
 .download-menu p { color: var(--muted); padding: 6px 10px; }
@@ -72,9 +87,12 @@ progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3
 .notice progress { margin-top: 8px; }
 details { font-size: 12px; margin-top: 12px; color: var(--warning); }
 details ul { padding-left: 18px; max-height: 140px; overflow: auto; overflow-wrap: anywhere; }
+/* 알림: 화면 아래 20px 가운데에 띄운다(최대 650px 또는 화면 폭 90%). 900px 이하는 video-review.css가 위쪽(헤더 아래)으로 옮긴다. */
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: min(650px,90vw); color: var(--color-toast-ink); padding: 12px 18px; z-index: 30; font-size: 13px; }
+/* 공용 대화상자(원본 비교 등): 1200×800, 화면이 작으면 화면의 94%·88%. dvh를 모르는 브라우저는 앞의 vh 선언을 쓴다.
+   기록 관리·일괄 다운로드·구간 편집 대화상자는 각 파일에서 크기를 다시 정한다. */
 dialog { border: 1px solid var(--border); padding: 0; width: min(1200px,94vw); height: min(800px,88vh); height: min(800px,88dvh); }
-dialog[open] { display: flex; flex-direction: column; }
+dialog[open] { display: flex; flex-direction: column; } /* 머리·본문·버튼 줄을 세로로 쌓고, 본문(flex:1·min-height:0)만 스크롤하게 한다 */
 .dialog-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); gap: 16px; }
 .dialog-header p { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .diff-toolbar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; border-bottom: 1px solid var(--border); }
@@ -89,7 +107,7 @@ dialog[open] { display: flex; flex-direction: column; }
 .diff-meta { margin-bottom: 8px; }
 .diff-cell del { background: var(--color-diff-delete-bg); color: var(--color-diff-delete-text); text-decoration: line-through; }
 .diff-cell ins { background: var(--color-diff-insert-bg); color: var(--color-diff-insert-text); text-decoration: underline; }
-.diff-row.changed { border-left: 2px solid var(--color-border); }
+.diff-row.changed { border-left: 2px solid var(--color-border); } /* 바뀐 행 표시. workspace-shell.css가 두께를 1px로 줄인다 */
 .diff-row.target { background: var(--color-selected); }
 .diff-empty { padding: 24px; color: var(--muted); }
 @media (max-width:760px) {
@@ -100,4 +118,6 @@ dialog[open] { display: flex; flex-direction: column; }
 .workflow-stages[hidden] { display: none; }
 .workflow-stages li { display: flex; justify-content: space-between; gap: 8px; }
 .workflow-stages small { text-align: right; }
+/* 실패·막힘 단계의 옛 주황 글자(#b45309). 지금은 workspace-controls.css의 .setup .workflow-stages li[data-state](구체성이 더 높음)가
+   본문색으로 덮고, 노드 색은 workspace-shell.css가 --color-danger로 칠하므로 이 값은 화면에 남지 않는다. */
 .workflow-stages [data-state=failed], .workflow-stages [data-state=blocked] { color: #b45309; }

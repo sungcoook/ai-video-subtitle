@@ -1,25 +1,43 @@
 /*
  * batch-download.css - 묶음 전체 ZIP 다운로드 버튼·형식 메뉴·진행 상태·확인 대화상자 모양. batch-download.js가 그린다.
+ *   버튼(#batch-download-start)·형식 메뉴(#batch-download-menu)·진행 상태(#batch-download-job)·확인 대화상자(#batch-download-dialog)는
+ *   index.html 정적 마크업이고, batch-download.js가 hidden·aria-expanded·상태 글자를 바꾸며 포함 파일 행(.batch-confirm-file)과
+ *   제외 목록(#batch-confirm-excluded ul의 li)을 node()로 만든다.
+ *
+ * 로드 순서: index.html에서 12번째(find-replace.css 다음). #id 선택자라 뒤의 workspace-shell.css(18번째) .actions 공용 버튼 규칙보다
+ *   구체성이 높아 면·글자색은 이 파일 값이 남는다. 높이 40px·폭 152px·모서리 12px은 workspace-shell.css가 정한다.
+ *   라이트 테마의 글자색은 workspace-shell.css의 :root[data-theme=light] … #batch-download-start(본문색, --color-on-selected)가 덮는다.
+ * 왜 따로 있는가: 묶음 다운로드는 영상별 다운로드(downloads.js)와 다른 보조 행동이라 옅은 파랑 면으로 구분한다.
  */
 /* Batch and single exports share the fixed results toolbar and portal tokens. */
+/* 일괄 다운로드는 보조 행동이다: 채운 파랑(주요 행동 #download-toggle)과 구분되도록 옅은 파랑 면(--color-selected)을 쓴다. */
 .actions #batch-download-start { color: var(--color-primary-active); border-color: var(--color-border); background: var(--color-selected); }
 .actions #batch-download-start:hover:not(:disabled), .actions #batch-download-start[aria-expanded=true] { border-color: var(--color-primary); background: var(--color-selected); }
 .actions #batch-download-start:disabled { color: var(--color-disabled-text); border-color: var(--color-border); background: var(--color-disabled-bg); }
+/* 메뉴를 버튼 위로 펼친다: 버튼 높이(--control-height 36px) + 8px = 아래에서 44px. 영상별 메뉴(subtitle-workspace.css bottom:44px)와 같은 높이다.
+   지금 버튼은 40px이라 메뉴와 버튼 사이 간격은 실제로 4px이다. */
 .batch-download-menu { bottom: calc(var(--control-height) + 8px); }
+/* 준비 진행 상태 칸(하단 바 맨 위 한 줄 전체, workspace-shell.css가 order:0·flex-basis:100%로 둔다). */
 #batch-download-job { padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .batch-download-actions button { height: 28px; padding: 0 10px; font-size: var(--text-caption); }
 .batch-download-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 #batch-download-status { font-size: var(--text-caption); line-height: 1.5; margin: 6px 0; overflow-wrap: anywhere; }
 #batch-download-status.error { color: var(--color-danger); }
+/* 확인 대화상자는 공용 dialog(1200×800 고정 높이) 대신 내용 높이에 맞추고, 화면의 85%를 넘으면 본문만 스크롤한다.
+   dvh를 모르는 브라우저는 앞의 vh 선언을 쓴다. */
 #batch-download-dialog { width: min(640px,94vw); height: auto; max-height: 85vh;max-height: 85dvh; }
 .batch-confirm-body { padding: 16px 24px; overflow: auto; min-height: 0; font-size: var(--text-label); }
 .batch-confirm-body > p { margin-bottom: 12px; line-height: 1.6; }
+/* 저장하지 않은 편집이 있을 때의 경고(#batch-confirm-dirty). ZIP은 마지막 저장본 기준이라 저장 안 한 편집은 빠진다고 알린다. */
 .batch-dirty-warning { color: var(--color-warning); border-left: 1px solid var(--color-warning); padding: 8px 12px; background: var(--color-surface-subtle); }
+/* 포함 파일 한 줄: 파일 이름 <span>(길면 줄바꿈, title에 상대 경로). 오른쪽 <small> 규칙은 지금 batch-download.js가 small을 만들지 않아 쓰이지 않는다. */
 .batch-confirm-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-divider); }
 .batch-confirm-file span { min-width: 0; overflow-wrap: anywhere; }
 .batch-confirm-file small { white-space: nowrap; color: var(--color-muted); }
 .batch-confirm-actions { display: flex; justify-content: flex-end; padding: 12px 24px; border-top: 1px solid var(--color-border); }
 #batch-confirm-excluded { color: var(--color-warning); }
+/* 제외 목록은 style.css의 details ul(최대 140px)보다 조금 더 보이게 180px까지 펼친다. */
 #batch-confirm-excluded ul { max-height: 180px; }
+/* 1280px 이하에서는 하단 바 보조 버튼 좌우 여백을 12px에서 10px로 줄인다(1200px 이하는 workspace-shell.css가 같은 구체성으로 9px로 다시 줄인다). */
 @media (max-width:1280px) { .actions > button, .actions .download-wrap > button { padding-inline: 10px; } }
 @media (max-width:480px) { .batch-confirm-body { padding: 12px 16px; } }

@@ -1,9 +1,23 @@
 /*
  * analysis.css - 목차/요약 패널(.review-overview: 위 전체 요약, 아래 목차 칸 .overview-section), 목차 목록(시각·제목 아래 목차별 요약)과
  *   자막 사이 목차 제목(.transcript-chapter) 모양. analysis.js·whole-summary.js가 그린다.
+ *   패널 뼈대(#analysis-panel.analysis-panel, #overview.review-overview, .overview-head, #whole-summary·#chapter-navigation.overview-section,
+ *   .analysis-actions)는 index.html 정적 마크업이다. 목차 줄(.chapter-item·.chapter-jump·.chapter-time·.chapter-summary)·자막 사이
+ *   .transcript-chapter·수정 칸 .chapter-edit은 analysis.js가, 전체 요약 글·.summary-edit은 whole-summary.js가, 입력 줄
+ *   label.overview-field는 app.js가 node()로 만든다. 열기 버튼(#overview-toggle)의 .overview-active도 analysis.js가 붙인다.
+ *
+ * 로드 순서: index.html에서 15번째(file-waveforms.css 다음, history.css 앞). 패널의 안쪽 여백·면·모서리 16px·닫기 알약과
+ *   곁 패널(.review-side) 배치는 마지막에 로드되는 workspace-shell.css(18번째)가 덧붙이거나 덮는다.
+ *   예외(구체성): 아래 .result-top .review-heading-actions button(클래스 2 + 요소 1)은 workspace-shell.css의
+ *   .view-controls button(클래스 1 + 요소 1)보다 구체성이 높아, 나중에 로드되는 그 파일의 높이 36px·좌우 12px을 이긴다.
+ *   그래서 보기 칩(영상 펼치기·목차/요약·문제·CSV·JSON)은 실제로 30px·좌우 10px·12px 글자다(2026-12-07 headless Chromium 1400px 측정).
+ * 왜 따로 있는가: 목차/요약은 영상 한 개의 분석 결과를 읽는 곳이라 analysis.js·whole-summary.js와 짝으로 둔다.
+ *   없으면 목차 줄이 기본 버튼 모양(가운데 정렬·한 줄 말줄임)으로 보여 긴 제목과 요약을 읽을 수 없다.
  */
+/* 보기 칩 묶음(index.html의 div.review-heading-actions.view-controls). 간격은 workspace-shell.css가 4px로 덮는다. */
 .review-heading-actions {display:flex;gap:6px;align-items:center}
-.result-top .review-heading-actions button {height:30px;padding:0 10px;font-size:12px}
+.result-top .review-heading-actions button {height:30px;padding:0 10px;font-size:12px} /* 구체성이 높아 workspace-shell.css의 36px 칩 규칙보다 우선한다(머리 주석 참고) */
+/* #analysis-panel은 곁 패널 안의 목차/요약 묶음이다. 완료된 영상에서만 analysis.js가 hidden을 푼다. */
 .analysis-panel {margin:0;padding:0;overflow:visible}
 .review-overview {color:var(--text);font-size:13px;overflow:visible;border:1px solid var(--color-border);}
 .overview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--color-divider)}
@@ -12,12 +26,14 @@
 .overview-close:hover {background:var(--color-surface-subtle);color:var(--text)}
 .overview-close:focus-visible, .result-top .overview-active:focus-visible {outline:2px solid var(--color-primary);outline-offset:2px}
 .result-top .overview-active {border-color:var(--color-primary);color:var(--color-primary);background:var(--color-selected)}
+/* 칸 제목 옆 상태(준비 전·준비 완료·N개 등). */
 .overview-state {margin-left:8px;font-size:11px;font-weight:400;}
 /* 칸 제목(전체 요약·목차)은 TDS list-header처럼 작은 보조색 머리글, 두 칸 사이는 1px 구분선 */
 .overview-section h4 {margin:0 0 6px;font-size:12px;font-weight:600;line-height:1.5;color:var(--color-label)}
 #chapter-navigation {margin-top:16px;padding-top:14px;border-top:1px solid var(--color-border)}
 /* 한국어 요약 글은 어절 단위로 줄을 바꾼다(keep-all, 너무 긴 낱말만 anywhere로 끊음) */
 .whole-summary-content {padding:2px 0 4px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;}
+/* 생성 버튼 줄(전체 요약 만들기·목차 만들기 등). 결과가 준비되면(data-ready=true) workspace-shell.css가 숨긴다. */
 .analysis-actions {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .analysis-actions button {height:30px;font-size:12px;padding:0 10px}
 #analysis-status,#analysis-resource,#analysis-version {font-size:12px;line-height:1.6}
@@ -33,11 +49,14 @@
 #chapter-list .chapter-jump.active {background:transparent}
 #chapter-list .chapter-time {flex:0 0 52px;line-height:inherit}
 .chapter-summary {margin:0;padding:0 10px 0 68px;font-size:13px;line-height:1.6;color:var(--color-label);white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+/* 목차 이동 버튼: 공용 버튼(가운데 정렬·nowrap·고정 높이)을 왼쪽 정렬·여러 줄·최소 32px 줄로 바꾼다. 안쪽 6px은 요약 들여쓰기 계산에 들어간다. */
 .chapter-jump {display:flex;justify-content:flex-start;align-items:flex-start;gap:10px;width:100%;height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere;text-align:left;padding:6px}
 .chapter-time {flex-shrink:0;font-variant-numeric:tabular-nums;font-size:11px;color:var(--color-primary)}
+/* 자막 목록 사이에 끼우는 목차 제목 줄. 요약은 붙이지 않는다(자막 읽기를 끊지 않게). */
 .transcript-chapter {border-top:1px solid var(--color-border);font-size:14px}
 .transcript-chapter .chapter-jump {font-weight:700;}
 .transcript-chapter .chapter-jump.active {background:var(--color-selected)}
+/* 480px 이하: 시각-제목 간격 10→6px이라 요약 들여쓰기도 68→64px(6+52+6)로 줄인다. */
 @media(max-width:480px){.chapter-jump{gap:6px}.chapter-summary{padding-left:64px}.result-top .review-heading-actions button{padding:0 8px}.overview-head{gap:8px}}
 /* 수정 모드: 목차 제목·소제목·구간 요약, 전체 요약·태그 입력칸(목차 시각 칸 너비만큼 들여 쓴다) */
 .chapter-edit {display:grid;gap:8px;padding:4px 10px 4px 68px}
@@ -45,5 +64,5 @@
 .overview-field {display:grid;gap:4px;font-size:12px;color:var(--color-label)}
 .overview-field input, .overview-field textarea {width:100%;padding:6px 10px;font:inherit;font-size:14px;color:inherit;background:var(--color-control);border:1px solid var(--color-control-border);border-radius:8px}
 .overview-field textarea {min-height:64px;resize:vertical;line-height:1.6}
-.summary-edit .overview-field:first-child textarea {min-height:140px}
+.summary-edit .overview-field:first-child textarea {min-height:140px} /* 첫 칸(전체 요약)은 긴 글이라 더 높게 */
 @media(max-width:480px){.chapter-edit{padding-left:10px}}

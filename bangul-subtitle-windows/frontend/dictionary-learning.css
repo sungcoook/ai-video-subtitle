@@ -1,11 +1,21 @@
 /*
  * dictionary-learning.css - 저장 뒤 "수정한 표현을 사전에 추가할까요?" 패널(#dictionary-learning) 모양. dictionary-learning.js가 그린다.
+ *   dictionary-learning.js ensure가 <section id="dictionary-learning">을 .review-main(자막 칸·곁 패널) 바로 앞에 만들고,
+ *   그 안에 .learning-heading·.learning-list(.learning-item 체크 행)·.learning-actions·.learning-status를 node()로 채운다.
+ *
+ * 로드 순서: index.html에서 17번째(history.css 다음, 마지막 workspace-shell.css 바로 앞).
+ *   공용 button 규칙(style·portal·typography·workspace-shell)을 #id 구체성으로 30px·12px 작은 버튼으로 낮춘다.
+ *   workspace-shell.css의 .results button:disabled(비활성 색)는 이 파일과 겹치지 않는 속성이라 그대로 함께 적용된다.
+ * 왜 따로 있는가: 저장 흐름과 떨어진 선택 패널이라 모양도 따로 둔다. 없으면 후보 목록이 높이 제한 없이 자막 칸을 밀어낸다.
  */
+/* 좌우 24px은 #korean-review-notice와 같은 들여쓰기다(760px 이하 16px). */
 #dictionary-learning { padding: 12px 24px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); font-size: 12px; }
 .learning-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .learning-heading strong { font-size: 13px; }
 #dictionary-learning p { margin: 4px 0; line-height: 1.6; color: var(--muted); }
+/* 후보는 최대 50개까지 오므로 목록 높이를 144px(행 약 4개)로 묶고 안에서 스크롤한다. */
 .learning-list { max-height: 144px; overflow: auto; margin: 8px 0; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); }
+/* 행 전체가 <label>이라 어디를 눌러도 체크가 바뀐다. */
 .learning-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; overflow-wrap: anywhere; }
 .learning-item + .learning-item { border-top: 1px solid var(--color-border); }
 .learning-item:hover { background: var(--color-selected); }

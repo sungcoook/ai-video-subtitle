@@ -1,5 +1,13 @@
 /*
  * typography.css - 글자 역할(본문·제목·라벨·캡션)만 정한다. 머리말·패널 배치는 다른 파일이 맡는다.
+ *   크기·굵기·행간은 tokens.css의 --text-*·--weight-*·--leading-* 토큰으로 쓴다. 이 토큰을 바꾸면 이 파일을 거쳐 화면 전체 글자가 바뀐다.
+ *   테마와 무관하다(DESIGN.md 절대 규칙: 테마를 바꿔도 글꼴·크기·자간·행간은 같다).
+ *
+ * 로드 순서: index.html에서 4번째(portal.css 다음, header.css 앞). 앞의 style.css body 단축 속성(font)을 풀어 다시 정하고,
+ *   뒤 파일들이 영역별 크기를 덮는다(사이드바 제목 17px·라벨 13px은 workspace-shell.css, 로고 30px은 header.css 등).
+ *   대상 클래스는 여러 JS가 만든다: 자막 행(.segment-*)은 transcript.js, 영상 행(.queue-*)은 queue-view.js, 원본 비교(.diff-*)는 transcript.js·segment-editor.js.
+ * 왜 따로 있는가: 글자 규칙을 한곳에 모아 영역 파일들이 크기를 제각각 정하지 않게 하려는 것이다. 없으면 버튼·캡션이
+ *   style.css의 14px 본문 크기로 남고 자막 글이 15px·행간 1.8이 되지 않는다.
  */
 /* Shared type roles only. Header, panel and workflow placement remain intact. */
 body {
@@ -19,6 +27,7 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
   line-height: var(--leading-caption);
 }
 .queue-name span, .download-menu button { font-size: var(--text-label); line-height: 20px; }
+/* 자막 글(보기·입력·원본 비교)은 15px·행간 1.8로 읽기 쉽게 한다(DESIGN.md: 자막 글자 15px). */
 .segment-text, .segment textarea, .diff-cell {
   font-family: var(--font-ui);
   font-size: var(--text-subtitle);
@@ -26,6 +35,7 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
   line-height: var(--leading-subtitle);
   color: var(--color-ink);
 }
+/* 시각 표시는 고정폭 글꼴(--font-code, Consolas)로 자릿수를 맞춘다. */
 .segment-time, .diff-meta {
   font-family: var(--font-code);
   font-size: var(--text-caption);
@@ -35,9 +45,10 @@ h2, .dialog-header h2 { font-size: var(--text-section); font-weight: var(--weigh
 .segment-number { font-size: var(--text-caption); line-height: 18px; }
 .queue-number, .segment-number, #file-position, .segment-time, .diff-meta { font-variant-numeric: tabular-nums; }
 .empty-state p { font-size: var(--text-body); line-height: 22px; }
-:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; } /* 기본 초점 링. 조작 요소는 workspace-shell.css가 --color-focus·2px 간격으로 다시 정한다 */
 
 /* Inactive controls stay readable instead of fading their entire contents. */
+/* 비활성은 opacity로 흐리게 하지 않고 회색 면·글자로 바꾼다(TDS의 opacity .30 대신, 크기·가독성 보존. DESIGN.md '비활성'). */
 button:disabled { opacity: 1; color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-border); }
 button.primary:disabled { color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: var(--color-border); }
 .queue-name:disabled { background: transparent; }

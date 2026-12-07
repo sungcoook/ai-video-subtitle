@@ -1,40 +1,65 @@
 /*
  * video-review.css - 검토 화면의 원본 영상 플레이어(#review-player)·영상 위 자막·자막 따라가기 모양. video-review.js가 그린다.
+ *   플레이어 뼈대(#review-player·.player-content·.review-media·#review-video·#inline-captions·.player-options)는 index.html 정적
+ *   마크업이고, video-review.js가 .player-collapsed·.native-captions·.audio-only 클래스와 .inline-caption 줄, 자막 행의 .cue-jump 버튼·
+ *   .active-caption 강조를 붙인다. 자막 행의 번호·시각 칸(.review-leading-space·.edit-segment-time)은 transcript.js가 만든다.
+ *
+ * 로드 순서: index.html에서 8번째(subtitle-workspace.css 다음). 자막 행 격자(36px 번호 칸, 7번째 subtitle-workspace.css)를
+ *   #id 구체성으로 [번호 26px][시각 --review-time-width][글] 3칸으로 바꾼다. --review-time-width(108px, 760px 이하 100px)와
+ *   영상 칸 폭·비율(--video-ratio)·파형 카드는 뒤에 로드되는 workspace-shell.css(18번째)가 정한다.
+ * 왜 따로 있는가: 플레이어와 자막 행의 시각 버튼은 video-review.js와 한 묶음이다. 없으면 시각 버튼이 글 위에 쌓이고
+ *   영상 위 자막이 브라우저 기본 위치(재생 막대에 밀려 올라감)에 그려진다.
  */
 /* Hide the installed Video Speed Controller's page overlay, including its shadow host. */
+/* Video Speed Controller 같은 브라우저 확장이 영상 위에 넣는 속도 조절 상자를 숨긴다(확장이 만드는 요소라 JS에는 이 이름이 없다). */
 .vsc-controller, vsc-controller { display: none !important; visibility: hidden !important; pointer-events: none !important; }
 .review-player { border-bottom: 1px solid var(--color-border); }
 .player-content { display: grid; }
 .review-media { position: relative; min-width: 0; overflow: hidden; }
 #review-video { display: block; width: 100%; }
 /* Inline captions stay at the bottom even when native controls move WebVTT cues upward. */
+/* 평소에는 브라우저가 그리는 WebVTT cue를 투명하게 하고 #inline-captions(아래)로 대신 그린다.
+   전체 화면·PiP처럼 페이지 위에 그릴 수 없을 때만 video-review.js가 .native-captions를 붙여 브라우저 자막을 보인다. */
 #review-video:not(.native-captions)::cue { opacity: 0; }
+/* 영상 아래 끝에서 6px 위에 가운데 정렬한 흰 글자(그림자로 밝은 화면에서도 읽힘). 클릭은 영상으로 통과시킨다. */
 .inline-captions { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: #fff; font-size: 12px; line-height: 1.35; text-align: center; text-shadow: 0 1px 2px #000; }
 /* 음성 파일: 화면이 없으므로 검은 칸 위쪽 가운데에 표시한다(재생 막대·자막을 가리지 않게 클릭은 통과). */
+/* top 28%는 아래쪽 자막 줄·재생 막대와 겹치지 않는 높이다. #9ca3af는 검은 영상 면(--color-video-surface) 위의 흐린 회색으로 양 테마 공통이다. */
 .review-media.audio-only::before { content: '음성 파일 · 화면 없음'; position: absolute; top: 28%; left: 0; right: 0; text-align: center; color: #9ca3af; font-size: 12px; pointer-events: none; }
+/* 자막 한 줄 상자: 75% 검정 면으로 어떤 영상 위에서도 글자 대비를 확보한다. */
 .inline-caption { max-width: 100%; padding: 2px 5px; border-radius: 2px; background: rgb(0 0 0 / 75%); white-space: pre-wrap; overflow-wrap: anywhere; }
 #player-status { overflow-wrap: anywhere; }
 #player-status.error { color: var(--color-danger); }
+/* 자막 끄기·현재 자막 따라가기 줄: 32px 작은 버튼과 체크박스. */
 .player-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .player-options button { height: 32px; font-size: 12px; padding: 0 10px; }
 .player-options button[aria-pressed=true] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
 .player-options label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-label); }
 .player-options input { margin: 0; accent-color: var(--color-primary); width: 15px; height: 15px; }
+/* CC 트랙 상태 문구(읽기 실패 안내 등). 비어 있으면 자리를 차지하지 않는다. */
 #cc-version { color: var(--color-primary-active); }
 #cc-version:empty { display: none; }
+/* 영상을 접은 상태(.player-collapsed). workspace-shell.css가 같은 선택자로 display:none을 덧붙여 실제로는 통째로 숨는다. */
 #review-player.player-collapsed { padding-bottom: 8px; }
 .segment.active-caption .segment-number { color: var(--color-primary); font-weight: 600; }
+/* 자막 행의 '▶ 시각' 이동 버튼(.cue-jump). 모양(면·모서리)은 workspace-shell.css가 덧붙인다. */
 .cue-jump { font-size: 11px; padding: 0 7px; }
 .cue-jump:disabled { background: var(--color-surface-subtle); }
 /* Keep review time and text beside each other, including wrapped text and editors. */
+/* [번호 26px][시각 버튼 칸][글]. 글이 여러 줄이어도 번호·시각은 첫 줄 높이에 붙는다(align-items: start). */
 #subtitle-body .segment { grid-template-columns: 26px var(--review-time-width) minmax(0,1fr); align-items: start; }
 #subtitle-body .segment-number { padding-top: 4px; }
+/* 시각 버튼은 칸 폭을 채우는 28px 높이다. */
 #subtitle-body .cue-jump { width: 100%; min-width: 0; height: 28px; margin: 0; }
+/* 각 줄 맨 앞 공백(transcript.js reviewCaptionText가 span으로 감쌈)은 보이지 않게 한다. DOM 글자는 원문 그대로라 복사하면 공백도 따라온다. */
 #subtitle-body .review-leading-space { display: none; }
 #subtitle-body .segment-time, #subtitle-body .edit-segment-time { margin: 4px 0 0; font-family: var(--font-code); font-size: var(--text-caption); line-height: 20px; color: var(--color-muted); overflow-wrap: anywhere; }
 @media (max-width:480px) { #subtitle-body .segment { grid-template-columns: 20px var(--review-time-width) minmax(0,1fr); } }
+/* 따라가기·키보드 스크롤로 행을 맞출 때 위 8px을 남긴다(#subtitle-body 위 안쪽 여백과 같음). */
 .subtitle-body { scroll-padding: 8px; }
+/* 높이 700px 이하의 넓은 화면은 영상 아래 공간이 모자라 재생 상태 글을 화면에서 숨긴다(오류만 보이고, 화면 낭독기에는 남김). */
 @media (max-height:700px) and (min-width:901px) {
   #player-status:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+/* 900px 이하에서는 알림(#toast)을 화면 위, 헤더(64px) 바로 아래 8px에 띄워 하단 버튼을 가리지 않게 하고, 클릭은 통과시킨다. */
 @media (max-width:900px) { #toast { top: 72px; bottom: auto; pointer-events: none; } }

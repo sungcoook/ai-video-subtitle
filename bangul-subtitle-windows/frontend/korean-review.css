@@ -1,19 +1,34 @@
 /*
  * korean-review.css - 수정 모드 사전 교정 표시: 안내 줄(#korean-review-notice), 입력칸 뒤 주황 강조 층, 제안 버튼. korean-review.js가 그린다.
+ *   korean-review.js가 #korean-review-notice를 .review-main 바로 앞에 만들고, attach()에서 자막 입력칸 하나를
+ *   .review-editor > .review-input(.review-backdrop + textarea) + .review-hints(.review-hint 버튼들)로 감싼다.
+ *
+ * 강조 원리: textarea는 글자 안에 색을 칠할 수 없다. 그래서 같은 글을 투명 글자로 담은 .review-backdrop을 입력칸 바로 뒤에 겹치고,
+ *   틀린 말만 <mark> 면으로 칠한다. 입력칸 배경을 투명하게 해야 뒤 층의 면이 비쳐 보인다. 줄바꿈 규칙이 입력칸과 같아야 위치가 맞는다.
+ * 로드 순서: index.html에서 13번째(batch-download.css 다음). 줄바꿈 규칙은 subtitle-workspace.css(7번째)의
+ *   #subtitle-body .segment textarea와 같은 값으로 맞춘다. 색은 tokens.css의 --color-warning-* 묶음(라이트·다크 각각 값)을 쓴다.
+ * 왜 따로 있는가: 사전 교정은 선택 기능이라 그 층과 버튼 모양을 한곳에 둔다. 없으면 강조 층이 입력칸 위에 보통 글로 겹쳐 보인다.
  */
+/* 좌우 24px은 #dictionary-learning 패널과 같은 들여쓰기다(760px 이하 16px). */
 #korean-review-notice { color: var(--color-warning-ink); background: var(--color-warning-surface); border-bottom: 1px solid var(--color-warning-border); padding: 8px 24px; font-size: 12px; line-height: 1.6; }
 .review-editor, .review-input { position: relative; min-width: 0; }
+/* isolation으로 새 쌓임 맥락을 만들어, 아래 z-index:-1 층이 이 칸 밖(자막 행 면) 뒤로 숨지 않고 입력칸 바로 뒤에만 놓이게 한다. */
 .review-input { isolation: isolate; }
+/* top/left 1px은 textarea 테두리 두께만큼 비켜 글자 위치를 맞춘다. 층의 폭·높이·스크롤은 korean-review.js paint가 입력칸에 맞춘다.
+   클릭은 통과(pointer-events: none)시키고 글자는 투명이라 입력칸 글자만 보인다. */
 .review-backdrop { position: absolute; top: 1px; left: 1px; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; z-index: -1; }
 .review-backdrop mark { color: transparent; background: var(--color-warning-mark); border-bottom: 1px solid var(--color-warning-mark-border); }
+/* 입력칸(subtitle-workspace.css)과 같은 줄바꿈이어야 강조가 같은 줄·같은 글자에 놓인다. */
 #subtitle-body .review-backdrop {
   white-space: pre-wrap;
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+/* 입력칸 면을 투명하게 해 뒤 강조 층이 보이게 한다. */
 .segment .review-input textarea { background: transparent; display: block; }
 .review-hints { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .review-hints:empty { display: none; }
+/* 제안 버튼('"틀린 말" → "고칠 말"'): 공용 36px 버튼을 내용 높이의 11px 작은 주황 칩으로 바꾼다. 누르면 그 교정을 초안에 적용한다. */
 .review-hints .review-hint { height: auto; padding: 2px 6px; font-size: 11px; color: var(--color-warning-ink); border-color: var(--color-warning-border); background: var(--color-warning-surface); text-align: left; white-space: normal; cursor: pointer; }
 .review-hints .review-hint:hover { background: var(--color-warning-mark); border-color: var(--color-warning-mark-border); }
 .review-hints .review-hint:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

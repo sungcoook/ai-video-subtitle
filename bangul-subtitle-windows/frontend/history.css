@@ -1,25 +1,38 @@
 /*
  * history.css - "기록 관리" 대화상자(#history-dialog)와 기록 행 모양. history.js가 그린다.
+ *   대화상자 뼈대(.history-note·.history-tools·.history-views·.history-select·.history-list·.history-footer·#history-message)는
+ *   index.html 정적 마크업이고, 목록 행(.history-row > label.history-choice > .history-copy·.history-blocked, .history-empty)은
+ *   history.js가 node()로 만든다. 사이드바 기록 선택칸 맨 위 '작업 기록 [편집]' 항목(#manage-history)을 고르면 열린다.
+ *
+ * 로드 순서: index.html에서 16번째(analysis.css 다음). style.css의 공용 dialog 크기(1200×800)를 이 대화상자만 760×720으로 줄이고,
+ *   머리·면·그림자·모서리는 뒤에 로드되는 workspace-shell.css(18번째)의 dialog·.dialog-header 규칙을 함께 쓴다.
+ * 왜 따로 있는가: 기록 관리는 한 대화상자 전용 배치라 따로 둔다. 없으면 대화상자가 공용 크기로 커지고 행 간격이 없어진다.
  */
+/* dvh(주소창을 뺀 실제 보이는 높이)를 모르는 브라우저는 앞의 vh 선언을 쓰도록 두 번 쓴다. */
 #history-dialog { width:min(760px,94vw); height:min(720px,86vh); height:min(720px,86dvh); }
 .history-note { margin:0; padding:12px 20px; font-size:12px; line-height:1.7; color:var(--color-muted); border-bottom:1px solid var(--color-divider); }
+/* 도구 줄: 보기 전환(작업 기록·휴지통)과 새로고침 등을 한 줄 양 끝으로 나누고, 좁으면 줄을 바꾼다. */
 .history-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 20px; }
 .history-views { display:flex; gap:6px; }
 .history-views button[aria-pressed=true] { background:var(--color-selected); border-color:var(--color-control-border); }
 #history-summary { font-size:12px; color:var(--color-muted); }
 .history-select { display:flex; align-items:center; gap:8px; padding:0 20px 10px; font-size:12px; }
 .history-select input,.history-choice input { width:16px; height:16px; flex-shrink:0; accent-color:var(--color-action); }
+/* 목록만 스크롤하고 위 도구 줄·아래 버튼 줄은 고정된다(dialog[open]이 세로 flex라 flex:1·min-height:0이 필요하다). */
 .history-list { flex:1; min-height:0; overflow:auto; padding:0 20px; margin:0; list-style:none; }
 .history-row { display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--color-divider); padding:12px 0; }
 .history-choice { display:flex; align-items:center; gap:12px; flex:1; min-width:0; cursor:pointer; }
 .history-copy { display:flex; flex-direction:column; min-width:0; gap:5px; font-size:12px; color:var(--color-muted); }
 .history-copy strong { font-size:13px; font-weight:600; color:var(--color-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .history-copy span,.history-blocked { overflow-wrap:anywhere; }
+/* 지울 수 없는 기록(can_delete=false)의 사유(서버가 준 blocked_reason)는 경고색이다. */
 .history-copy .history-blocked { color:var(--color-warning); }
 .history-row button { flex-shrink:0; min-width:52px; border-color:var(--color-control-border); }
 .history-empty { padding:30px 0; text-align:center; color:var(--color-muted); font-size:13px; }
+/* 결과 문구 줄은 비어 있어도 20px을 잡아, 문구가 생길 때 아래 버튼 줄이 움직이지 않게 한다. */
 #history-message { min-height:20px; padding:4px 20px; font-size:12px; color:var(--color-warning); }
 .history-footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:12px 20px; border-top:1px solid var(--color-border); }
 #history-selected { font-size:12px; color:var(--color-muted); margin-right:auto; }
 .history-footer button { font-size:12px; }
+/* 480px 이하: 좌우 여백을 20px에서 12px로 줄이고, 선택 개수 글자는 버튼 위 한 줄을 따로 쓴다. */
 @media(max-width:480px) { .history-tools,.history-footer { padding:10px 12px; }.history-list { padding-inline:12px; }.history-note { padding:10px 12px; }.history-select { padding-inline:12px; }.history-row { gap:8px; }.history-footer #history-selected { flex-basis:100%; } }
