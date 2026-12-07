@@ -28,7 +28,7 @@
 |---|---|---|
 | `test_whitebox_dictionary.py` | 56 | term_dictionary, dictionary_learning, korean_review |
 | `test_whitebox_batch_upload.py` | 64 | reset_jobs, batch_*, upload_*, file_safety, download_names |
-| `test_whitebox_text.py` | 81 | summary_source·diagnostics·context, *segmentation*, segment_edits, analysis_legacy, subtitle_* |
+| `test_whitebox_text.py` | 81 | diagnostics·summary_context, *segmentation*, segment_edits, subtitle_* |
 | `test_whitebox_core_*.py` (8개) | 234 | main, store, worker, config, qwen_asr, checkpoints, clip_retry, history, media_probe, analysis_* 전부, summary_service·generation |
 
 ### 결과 (관측)

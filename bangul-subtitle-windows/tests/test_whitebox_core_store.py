@@ -4,21 +4,34 @@
 - 모델 기록 해석: 현재 모델, 지원을 끝낸 과거 모델('unsupported'), 이력 파일 불일치 409.
 - 저장·미리보기, 렌더 재사용·교체, 재시작 복구.
 임시 폴더의 실제 SQLite 만 쓴다. 추론·영상 디코딩·사용자 데이터는 쓰지 않는다.
+
+대상: backend.app.store 의 safe_relative·normalize_changes·natural_key 와 Store 의 register·start·
+    change_output_stage·retry·request_stop·restart·finish_batch·complete·save·preview·create_render·
+    update_render·recover·relocate_media, 그리고 모델 이력 파일(outputs/model_metadata) 해석.
+왜: 상태 전이(draft → running → stop_requested/stopped → completed/partial/failed/interrupted)와
+    거절 조건(404·409·410)은 화면에서 모두 재현하기 어렵다. DB 행을 직접 바꿔 각 분기를 하나씩 연다.
+가짜 객체·fixture: StoreBase 가 임시 폴더에 실제 Store·가짜 원본 파일(source.mp4)을 만든다.
+    상태를 직접 만들 때는 store.connection() 으로 SQL 을 실행하고, 실패 경로는 unittest.mock.patch 로 만든다.
+실행: bangul-subtitle-windows 에서 `.venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_whitebox_core_store.py"`
 """
+# 표준 라이브러리
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
+# 검사 대상(앱 백엔드)
 from backend.app.config import MODEL_REPOS
 from backend.app.errors import DomainError, JobStopped
 from backend.app.store import Store, safe_relative, normalize_changes, natural_key
 
-TURBO = MODEL_REPOS['turbo']
+TURBO = MODEL_REPOS['turbo']   # 기본 Large(turbo)의 저장소 이름. jobs.model 에 이 값을 넣어 모델 해석을 검사한다.
 
 
 class StoreBase(unittest.TestCase):
+    """임시 폴더의 실제 Store 와 묶음·영상을 만드는 공통 도우미."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -29,16 +42,19 @@ class StoreBase(unittest.TestCase):
         self.metadata = self.root / 'outputs/model_metadata'
 
     def entry(self, jid, name=None, duration=10):
+        """register 에 넘길 영상 한 개. 모든 영상이 같은 가짜 원본 파일을 가리킨다."""
         return dict(id=jid, name=name or f'{jid}.mp4', relative_path=name or f'{jid}.mp4', path=self.source,
                     digest='a' * 64, duration=duration)
 
     def batch(self, *ids, start=True, **options):
+        """영상 ID 들로 묶음을 등록하고, start=True 면 turbo 로 시작(running)한다. options 는 start 로 넘긴다."""
         bid = self.store.register([self.entry(i) for i in ids])
         if start:
             self.store.start(bid, 'turbo', **options)
         return bid
 
     def completed(self, jid='job'):
+        """시간 간격 분할(interval_seconds=1)로 두 구간 자막을 저장하고 묶음을 닫은 완료 영상을 만든다."""
         bid = self.batch(jid, interval_seconds=1)
         self.assertTrue(self.store.claim_job(jid))
         self.store.complete(jid, [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
@@ -46,6 +62,7 @@ class StoreBase(unittest.TestCase):
         return bid
 
     def assertDomain(self, status, call, *args, **kwargs):
+        """call 이 주어진 HTTP 상태 코드의 DomainError 를 내는지 확인하고 그 예외를 돌려준다."""
         with self.assertRaises(DomainError) as caught:
             call(*args, **kwargs)
         self.assertEqual(caught.exception.status, status)
@@ -53,13 +70,17 @@ class StoreBase(unittest.TestCase):
 
 
 class ValidationTests(unittest.TestCase):
+    """Store 밖 모듈 함수(경로·수정 내용 검증, 자연 정렬 키)의 허용·거절 조건."""
+
     def test_safe_relative_conditions(self):
+        """역슬래시는 '/' 로 바꾸고, 빈 값·500자 초과·빈/'.'/'..' 조각·제어 문자·':'·절대 경로는 거절한다."""
         self.assertEqual(safe_relative('a\\b/c.mp4'), 'a/b/c.mp4')
         for value in ('', 'x' * 501, 'a//b', './a', 'a/..', 'a\x01b', 'C:a', '/a'):
             with self.assertRaises(DomainError, msg=value):
                 safe_relative(value)
 
     def test_normalize_changes_conditions(self):
+        """줄바꿈을 \n 으로 맞춘다. 중복·모르는 ID, 빈 글·빈 줄·NUL·10,000자 초과 글은 거절한다."""
         rows = [dict(id='a'), dict(id='b')]
         self.assertEqual(normalize_changes(rows, [dict(id='a', text='x\r\ny\rz')]), {'a': 'x\ny\nz'})
         for changes in ([dict(id='a', text='1'), dict(id='a', text='2')], [dict(id='c', text='1')]):
@@ -70,6 +91,7 @@ class ValidationTests(unittest.TestCase):
                 normalize_changes(rows, [dict(id='a', text=text)])
 
     def test_natural_key(self):
+        """숫자 덩어리는 수로, 글자는 대소문자 없이 비교한다. '①'·'²' 는 isdecimal 이 아니라 글자 조각이다."""
         self.assertLess(natural_key('a2'), natural_key('a10'))
         self.assertLess(natural_key('B'), natural_key('c'))
         self.assertLess(natural_key('①1강'), natural_key('①2강'))   # ①·² 는 글자로 비교(예전에는 ValueError)
@@ -77,20 +99,25 @@ class ValidationTests(unittest.TestCase):
 
 
 class RegisterAndMetadataTests(StoreBase):
+    """묶음 등록 거절 조건과 모델 기록(DB·이력 파일) 해석."""
+
     def test_register_guards(self):
+        """batch_id·new_batch_id 를 함께 주거나 형식이 틀리면 ValueError. 파일 수 초과 400, 없는 묶음 404,
+        시작한 묶음에 추가 409. 같은 묶음에 더한 영상은 이름의 자연 순서(b2 → b10)로 정렬된다."""
         for kwargs in (dict(batch_id='x', new_batch_id='a' * 32), dict(new_batch_id='XYZ')):
             with self.assertRaises(ValueError):
                 self.store.register([], **kwargs)
         bid = self.store.register([self.entry('b', 'b10.mp4')], new_batch_id='c' * 32)
         self.assertEqual(bid, 'c' * 32)
         self.store.register([self.entry('a', 'b2.mp4')], bid)
-        self.assertEqual([j['id'] for j in self.store.batch(bid)['jobs']], ['a', 'b'])  # natural order
+        self.assertEqual([j['id'] for j in self.store.batch(bid)['jobs']], ['a', 'b'])  # 자연 순서(b2 → b10)
         self.assertDomain(400, self.store.register, [self.entry('c')], bid, max_files=2)
         self.assertDomain(404, self.store.register, [self.entry('c')], 'missing')
         self.store.start(bid, 'turbo')
         self.assertDomain(409, self.store.register, [self.entry('c')], bid)
 
     def test_model_metadata_variants(self):
+        """DB 의 모델 값을 바꿔 현재 모델·지원 종료 모델('unsupported')·이력 파일 불일치(409)를 차례로 연다."""
         bid = self.batch('job', interval_seconds=3)
         self.assertEqual(self.store.batch(bid)['segmentation_mode'], 'time')
         with self.store.connection() as db:
@@ -111,6 +138,7 @@ class RegisterAndMetadataTests(StoreBase):
         self.assertDomain(409, self.store.job, 'job')
 
     def test_model_metadata_file_checks(self):
+        """이력 파일이 맞으면 model_revision 을 읽고, 다른 저장소·JSON 아님·객체 아님·빈 객체면 409 다."""
         self.batch('job', interval_seconds=3)
         with self.store.connection() as db:
             db.execute('UPDATE jobs SET model=?', (TURBO,))
@@ -138,6 +166,7 @@ class RegisterAndMetadataTests(StoreBase):
         self.assertEqual(self.store.batch(healthy)['id'], healthy)
 
     def test_lookups_missing(self):
+        """조회 함수는 없는 ID 에 404 이고, 목록형 조회(segments·batches)는 빈 목록이다."""
         self.assertDomain(404, self.store.job, 'missing')
         self.assertDomain(404, self.store.result, 'missing')
         self.assertDomain(404, self.store.download_name, 'missing', 'srt')
@@ -149,12 +178,16 @@ class RegisterAndMetadataTests(StoreBase):
 
 
 class StartRetryStopTests(StoreBase):
+    """start·change_output_stage·retry·request_stop·finish_batch 의 상태 전이와 거절 조건."""
+
     def test_subtitles_only_is_saved_with_the_batch(self):
+        """start(subtitles_only=True) 가 batches.subtitles_only 에 1 로 남고, 시작 전 기본값은 0 이다."""
         self.assertEqual(self.store.batch(self.batch('a', start=False))['subtitles_only'], 0)
         bid = self.batch('b', subtitles_only=True)
         self.assertEqual(self.store.batch(bid)['subtitles_only'], 1)
 
     def test_skip_summary_is_saved_with_the_batch(self):
+        """skip_summary=True 는 그 열만 1 로 두고 subtitles_only 는 건드리지 않는다."""
         self.assertEqual(self.store.batch(self.batch('a', start=False))['skip_summary'], 0)
         bid = self.batch('b', skip_summary=True)
         self.assertEqual(self.store.batch(bid)['skip_summary'], 1)
@@ -195,6 +228,8 @@ class StartRetryStopTests(StoreBase):
             self.assertEqual(batch['state'], 'stopped')
 
     def test_start_guards(self):
+        """간격(2)과 segmentation_mode='auto' 를 함께 줌·다른 저장소의 model_identity·모델 이름과 맞지 않는 identity·빈 묶음은 400.
+        정상 시작은 묶음·영상 이력 파일을 쓰고, 다른 묶음이 처리 중이어도 running 으로 줄을 선다. draft 아님 409, 없음 404."""
         draft = self.batch('a', start=False)
         self.assertDomain(400, self.store.start, draft, 'turbo', 2, segmentation_mode='auto')
         self.assertDomain(400, self.store.start, draft, 'turbo', model_identity={'model_repo': 'other'})
@@ -205,10 +240,10 @@ class StartRetryStopTests(StoreBase):
         self.assertTrue((self.metadata / f'{draft}.json').is_file() and (self.metadata / 'a.json').is_file())
         self.assertEqual(self.store.batch(draft)['model'], 'turbo')
         other = self.batch('b', start=False)
-        self.store.start(other, 'turbo')                             # another batch running: queues behind it
+        self.store.start(other, 'turbo')                             # 다른 묶음이 처리 중이면 그 뒤에 줄을 선다
         self.assertEqual(self.store.batch(other)['state'], 'running')
         self.store.request_stop(draft)
-        self.assertDomain(409, self.store.start, draft, 'turbo')    # not draft
+        self.assertDomain(409, self.store.start, draft, 'turbo')    # draft 가 아니다
         self.assertDomain(404, self.store.start, 'missing', 'turbo')
 
     def test_started_batches_wait_in_start_order(self):
@@ -283,23 +318,26 @@ class StartRetryStopTests(StoreBase):
         self.assertEqual(self.store.batch(bid)['state'], 'completed')
 
     def test_update_job_rejects_unknown_fields(self):
+        """update_job 은 허용한 열만 바꾼다. revision 같은 다른 열 이름은 ValueError 다."""
         with self.assertRaises(ValueError):
             self.store.update_job('x', revision=3)
 
     def test_retry_guards(self):
+        """일시중지 처리 중·실패 아닌 영상·인식 원본이 이미 있는 영상·초기화 실패 묶음은 409.
+        discard_checkpoint=True 는 체크포인트 행을 지우고 영상을 queued, 묶음을 running 으로 되돌린다."""
         bid = self.batch('a', 'b')
         self.store.claim_job('a')
         self.store.fail_job('a', 'boom')
         self.store.claim_job('b')
         self.store.request_stop(bid)
-        self.assertDomain(409, self.store.retry, 'a')                # pause still settling
+        self.assertDomain(409, self.store.retry, 'a')                # 일시중지 처리 중(b 가 아직 멈추지 않음)
         with self.store.connection() as db:   # 일시중지 요청을 무른 상태로 되돌린다(b 는 아직 처리 중)
             db.execute("UPDATE jobs SET state='processing' WHERE id='b'")
             db.execute("UPDATE batches SET state='running' WHERE id=?", (bid,))
         self.store.complete('b', [dict(start=0, end=1, text='자막')])
         self.store.finish_batch(bid)
         self.assertEqual(self.store.batch(bid)['state'], 'partial')
-        self.assertDomain(409, self.store.retry, 'b')                # not failed
+        self.assertDomain(409, self.store.retry, 'b')                # 실패한 영상이 아니다
         with self.store.connection() as db:
             db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
         self.store.retry('a', discard_checkpoint=True)
@@ -311,17 +349,18 @@ class StartRetryStopTests(StoreBase):
         self.store.finish_batch(bid)
         with self.store.connection() as db:
             db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
-        self.assertDomain(409, self.store.retry, 'a')                # preserved original
+        self.assertDomain(409, self.store.retry, 'a')                # 인식 원본이 이미 있다
         reset = self.batch('c')
         self.store.claim_job('c')
         self.store.fail_job('c', 'boom')
         self.store.finish_batch(reset)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='reset_failed' WHERE id=?", (reset,))
-        self.assertDomain(409, self.store.retry, 'c')                # reset in progress/failed
+        self.assertDomain(409, self.store.retry, 'c')                # 초기화 중·초기화 실패 묶음
         self.assertEqual(self.store.batch(reset)['state'], 'reset_failed')
 
     def test_request_stop_paths(self):
+        """없는 묶음 404, draft 409. 모든 영상이 끝난 묶음은 결과(completed·failed·partial)로 닫히고 두 번째 요청은 False 다."""
         self.assertDomain(404, self.store.request_stop, 'missing')
         draft = self.batch('d', start=False)
         self.assertDomain(409, self.store.request_stop, draft)
@@ -333,11 +372,13 @@ class StartRetryStopTests(StoreBase):
                 self.store.update_job(jid, state=outcome)
             self.assertTrue(self.store.request_stop(bid))
             self.assertEqual(self.store.batch(bid)['state'], expected)
-            self.assertFalse(self.store.request_stop(bid))           # already terminal
+            self.assertFalse(self.store.request_stop(bid))           # 이미 끝난 묶음
             with self.store.connection() as db:
                 db.execute("UPDATE batches SET state='completed' WHERE id=?", (bid,))
 
     def test_request_stop_waits_for_running_derived_stage(self):
+        """영상은 끝났어도 요약 실행(summary_runs)이 running 이면 stop_requested, queued 뿐이면 stopped 다.
+        뒤 단계만 남은 stopped 묶음은 finish_batch 가 닫지 않고, restart 로 다시 running 이 된다."""
         bid = self.batch('a')
         self.store.update_job('a', state='completed')
         with self.store.connection() as db:
@@ -350,45 +391,51 @@ class StartRetryStopTests(StoreBase):
             db.execute("UPDATE batches SET state='running'")
         self.store.request_stop(bid)
         self.assertEqual(self.store.batch(bid)['state'], 'stopped')
-        # finish_batch keeps a paused batch with unstarted derived stages stopped.
+        # 시작 전 뒤 단계만 남은 일시중지 묶음은 finish_batch 가 stopped 로 둔다.
         self.store.finish_batch(bid)
         self.assertEqual(self.store.batch(bid)['state'], 'stopped')
-        # Restart is allowed for derived work alone.
+        # 뒤 단계만 남아도 재시작할 수 있다. 이미 running 이면 False 다.
         self.assertTrue(self.store.restart(bid))
         self.assertEqual(self.store.batch(bid)['state'], 'running')
         self.assertFalse(self.store.restart(bid))
 
 
 class RestartTests(StoreBase):
+    """restart 의 거절 조건과 지정한 체크포인트 삭제."""
+
     def stopped(self, *ids):
+        """시작 직후 일시중지한 묶음. 대기 영상뿐이라 바로 stopped 가 된다."""
         bid = self.batch(*ids)
         self.store.request_stop(bid)
         return bid
 
     def test_restart_guards(self):
+        """없음 404, draft 409, 멈춘 영상 없음 409, 멈춘 영상이 아닌 체크포인트 대상 409,
+        인식 원본이 이미 있음 409, 원본 영상 파일 없음 409. 다른 묶음이 처리 중이면 그 뒤에 줄을 선다."""
         self.assertDomain(404, self.store.restart, 'missing')
         draft = self.batch('d', start=False)
         self.assertDomain(409, self.store.restart, draft)
         bid = self.stopped('a')
         other = self.batch('b')
-        self.assertTrue(self.store.restart(bid))                     # another batch running: queues behind it
+        self.assertTrue(self.store.restart(bid))                     # 다른 묶음이 처리 중이면 그 뒤에 줄을 선다
         self.store.request_stop(bid)
         self.store.request_stop(other)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='completed' WHERE id=?", (other,))
             db.execute("UPDATE jobs SET state='completed' WHERE batch_id=?", (bid,))
-        self.assertDomain(409, self.store.restart, bid)              # nothing stopped
+        self.assertDomain(409, self.store.restart, bid)              # 멈춘 영상이 없다
         with self.store.connection() as db:
             db.execute("UPDATE jobs SET state='stopped' WHERE batch_id=?", (bid,))
-        self.assertDomain(409, self.store.restart, bid, ('other',))  # foreign checkpoint target
+        self.assertDomain(409, self.store.restart, bid, ('other',))  # 멈춘 영상이 아닌 체크포인트 대상
         with self.store.connection() as db:
             db.execute("INSERT INTO recognition_originals VALUES ('a','[]')")
-        self.assertDomain(409, self.store.restart, bid)              # existing original
+        self.assertDomain(409, self.store.restart, bid)              # 인식 원본이 이미 있다
         with self.store.connection() as db:
             db.execute("UPDATE jobs SET path=? WHERE id='a'", (str(self.root / 'gone.mp4'),))
-        self.assertDomain(409, self.store.restart, bid)              # source missing
+        self.assertDomain(409, self.store.restart, bid)              # 원본 영상 파일이 없다
 
     def test_restart_discards_named_checkpoint(self):
+        """discard_checkpoints 로 고른 영상의 inference_checkpoints 행을 지우고 재시작한다."""
         bid = self.stopped('a')
         with self.store.connection() as db:
             db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
@@ -398,7 +445,10 @@ class RestartTests(StoreBase):
 
 
 class CompleteTests(StoreBase):
+    """complete(인식 결과 저장)의 중지 경합·원본 보존·분할 기록(segmentation_metadata)·후속 요청 등록."""
+
     def test_stop_before_and_during_completion(self):
+        """저장 전에 멈춘 영상과, 분할 준비(prepare_generated_segments) 도중 멈춘 영상 모두 JobStopped 이고 구간을 남기지 않는다."""
         bid = self.batch('a')
         self.store.claim_job('a')
         self.store.request_stop(bid)
@@ -420,6 +470,7 @@ class CompleteTests(StoreBase):
         self.assertEqual(self.store.segments('b'), [])
 
     def test_original_is_never_overwritten(self):
+        """이미 인식 원본이 있는 영상에 다시 complete 하면 409 다(원본을 덮어쓰지 않는다)."""
         self.completed()
         self.assertDomain(409, self.store.complete, 'job', [dict(start=0, end=1, text='새')])
 
@@ -451,6 +502,7 @@ class CompleteTests(StoreBase):
         self.assertNotEqual(self.store.result('a')['segmentation_report'].get('status'), 'unavailable')
 
     def test_audit_rename_failure_cleans_partial_even_if_unlink_fails(self):
+        """분할 기록 파일의 replace·unlink 가 모두 실패해도 저장은 끝나고, 분할은 원구간(auto-original)으로 남는다."""
         self.batch('a')
         self.store.claim_job('a')
         with patch.object(Path, 'replace', side_effect=OSError('locked')), \
@@ -459,6 +511,7 @@ class CompleteTests(StoreBase):
         self.assertEqual(self.store.job('a')['segmentation_timing'], 'auto-original')
 
     def test_auto_audit_report_validation(self):
+        """자동 분할 기록을 결과에 붙이고, 기록 파일이 목록·모르는 version·JSON 아님이면 status='unavailable' 로 보인다."""
         self.batch('a')
         self.store.claim_job('a')
         self.store.complete('a', [dict(start=0, end=1, text='하나'), dict(start=1, end=2, text='둘')])
@@ -471,6 +524,8 @@ class CompleteTests(StoreBase):
             self.assertEqual(self.store.result('a')['segmentation_report']['status'], 'unavailable')
 
     def test_time_mode_and_legacy_rows_without_recognition_original(self):
+        """시간 간격 분할 결과에는 segmentation_report 가 없다. recognition_originals 행이 없는 옛 기록은
+        저장된 구간으로 인식 원본을 대신 보여 준다."""
         self.completed()
         result = self.store.result('job')
         self.assertNotIn('segmentation_report', result)
@@ -480,6 +535,7 @@ class CompleteTests(StoreBase):
         self.assertEqual([r['text'] for r in self.store.result('job')['recognition_original']], ['하나', '둘'])
 
     def test_registration_hooks(self):
+        """complete 가 목차·요약 등록 훅의 값을 analysis_requests.register_source·summary_service.register 에 넘긴다."""
         calls = []
         self.store.analysis_registration = lambda: 'analysis-config'
         self.store.summary_registration = lambda: 'summary-config'
@@ -490,16 +546,20 @@ class CompleteTests(StoreBase):
 
 
 class SaveAndPreviewTests(StoreBase):
+    """완료 영상의 글 수정·구조 수정 저장(save)과 저장하지 않는 미리보기(preview)."""
+
     def setUp(self):
         super().setUp()
         self.completed()
         self.rows = self.store.segments('job')
 
     def structure(self, text_a='하나', text_b='둘'):
+        """두 구간을 그대로 둔 구조 수정 본문. 각 구간이 자기 자신을 source_ids 로 가리킨다."""
         return [dict(id=self.rows[0]['id'], start=0, end=1, text=text_a, source_ids=[self.rows[0]['id']]),
                 dict(id=self.rows[1]['id'], start=1, end=2, text=text_b, source_ids=[self.rows[1]['id']])]
 
     def test_save_guards(self):
+        """없음 404, 리비전 불일치 409, 글 수정과 구조 수정을 함께 보내면 400, 초기화 중 묶음·실패 영상 409."""
         self.assertDomain(404, self.store.save, 'missing', 0, [])
         self.assertDomain(409, self.store.save, 'job', 5, [])
         self.assertDomain(400, self.store.save, 'job', 0, [dict(id=self.rows[0]['id'], text='x')], self.structure())
@@ -512,6 +572,7 @@ class SaveAndPreviewTests(StoreBase):
         self.assertDomain(409, self.store.save, 'job', 0, [])
 
     def test_text_then_structure_then_text_on_structure(self):
+        """글 수정 → 구조 수정 → 구조 위 글 수정을 차례로 저장하면 리비전이 0 에서 3 까지 오른다."""
         first = self.store.save('job', 0, [dict(id=self.rows[0]['id'], text='수정')])
         self.assertEqual(first['segments'][0]['saved_text'], '수정')
         self.assertFalse(first['structure_edited'])
@@ -522,9 +583,10 @@ class SaveAndPreviewTests(StoreBase):
         self.assertEqual(third['job']['revision'], 3)
 
     def test_preview_paths(self):
+        """미리보기는 수정 결과를 돌려주지만 DB 에 남기지 않는다. 저장과 같은 400·409 조건을 따른다."""
         changed = self.store.preview('job', 0, [dict(id=self.rows[1]['id'], text='미리')])
         self.assertEqual([r['saved_text'] for r in changed], ['하나', '미리'])
-        self.assertEqual(self.store.segments('job')[1]['saved_text'], '둘')  # never persisted
+        self.assertEqual(self.store.segments('job')[1]['saved_text'], '둘')  # DB 에는 남지 않는다
         self.assertEqual(len(self.store.preview('job', 0, [], self.structure())), 2)
         self.assertDomain(400, self.store.preview, 'job', 0, [dict(id=self.rows[0]['id'], text='x')], self.structure())
         self.assertDomain(409, self.store.preview, 'job', 4, [])
@@ -534,20 +596,25 @@ class SaveAndPreviewTests(StoreBase):
 
 
 class RenderStoreTests(StoreBase):
+    """자막 입힌 영상 렌더 기록의 거절 조건·재사용·교체."""
+
     def setUp(self):
         super().setUp()
         self.bid = self.completed()
 
     def test_render_guards(self):
+        """리비전 불일치·초기화 실패 묶음은 409 다."""
         self.assertDomain(409, self.store.create_render, 'job', 3)
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='reset_failed'")
         self.assertDomain(409, self.store.create_render, 'job', 0)
 
     def test_render_reuse_and_replacement(self):
+        """대기 중이거나 파일이 있는 완료 렌더는 재사용(새 SRT 없음)한다. 파일이 사라졌거나 경로가 없거나
+        stat 이 실패하면 옛 렌더를 failed 로 바꾸고 새 렌더와 SRT 를 만든다."""
         render, srt = self.store.create_render('job', 0)
         self.assertIsNotNone(srt)
-        self.assertEqual(self.store.create_render('job', 0), (render, None))  # queued: reuse
+        self.assertEqual(self.store.create_render('job', 0), (render, None))  # 대기 중 렌더는 재사용한다
         output = self.root / 'out.mp4'
         output.write_bytes(b'mp4')
         self.store.update_render(render['id'], 'completed', path=output)
@@ -557,28 +624,31 @@ class RenderStoreTests(StoreBase):
         fresh, srt = self.store.create_render('job', 0)
         self.assertNotEqual(fresh['id'], render['id'])
         self.assertEqual(self.store.render(render['id'])['state'], 'failed')
-        self.store.update_render(fresh['id'], 'completed', path=None)  # completed without a path
+        self.store.update_render(fresh['id'], 'completed', path=None)  # 경로 없는 완료 렌더
         third, srt = self.store.create_render('job', 0)
         self.assertIsNotNone(srt)
         output.write_bytes(b'mp4')
         self.store.update_render(third['id'], 'completed', path=output)
         with patch.object(Path, 'stat', side_effect=PermissionError('denied')):
             again, srt = self.store.create_render('job', 0)
-        self.assertIsNotNone(srt)  # unreadable output is regenerated, not served
+        self.assertIsNotNone(srt)  # 읽을 수 없는 결과는 내보내지 않고 다시 만든다
         self.assertEqual(self.store.render(third['id'])['state'], 'failed')
 
 
 class RecoverTests(StoreBase):
+    """서버 시작 때의 복구(recover·relocate_media)와 스키마 재적용."""
+
     def test_restart_recovery_state_machine(self):
+        """체크포인트가 있는 처리 중 영상의 묶음은 stopped, 없는 묶음은 영상 failed·묶음 interrupted, 진행 중 렌더는 failed 다."""
         self.completed('e')
         render, _ = self.store.create_render('e', 0)
-        checkpointed = self.batch('a', 'b')                      # processing with checkpoint -> stopped
+        checkpointed = self.batch('a', 'b')                      # 체크포인트 있는 처리 중 → stopped
         self.store.claim_job('a')
         with self.store.connection() as db:
             db.execute("INSERT INTO inference_checkpoints VALUES ('a','{}','d')")
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='completed' WHERE id=?", (checkpointed,))
-        plain = self.batch('c', 'd')                             # processing without checkpoint -> failed
+        plain = self.batch('c', 'd')                             # 체크포인트 없는 처리 중 → failed
         self.store.claim_job('c')
         with self.store.connection() as db:
             db.execute("UPDATE batches SET state='running' WHERE id=?", (checkpointed,))
@@ -590,6 +660,7 @@ class RecoverTests(StoreBase):
         self.assertEqual(self.store.render(render['id'])['state'], 'failed')
 
     def test_stop_requested_recovery(self):
+        """일시중지 처리 중이던 영상·묶음은 재시작 뒤 stopped 로 확정된다."""
         bid = self.batch('a')
         self.store.claim_job('a')
         self.store.request_stop(bid)
@@ -627,6 +698,7 @@ class RecoverTests(StoreBase):
         self.assertEqual(self.store.relocate_media(uploads, outputs), 0)       # 다시 불러도 안전
 
     def test_schema_reopen_is_idempotent(self):
+        """같은 DB 로 Store 를 다시 만들어도 스키마 적용이 기존 기록을 바꾸지 않는다."""
         self.completed()
         again = Store(self.store.path)
         self.assertEqual(again.result('job')['job']['revision'], 0)
