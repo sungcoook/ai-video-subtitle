@@ -4,19 +4,27 @@
  *
  * 화면에서 맡는 부분: #review-player(#review-video, #inline-captions, #player-status, #player-content,
  *   #player-toggle, #cc-toggle, #cc-version, #follow-caption), #subtitle-body 안 .cue-jump 버튼과 .active-caption 강조.
- * API:
- *   GET  /api/videos/{id}/source - 원본 영상(<video src>). 재생 오류 때 HEAD로 다시 물어 원인(404 등)을 구분한다.
- *   POST /api/videos/{id}/preview?format=vtt {revision, changes|segments} → {text: VTT}
- *        저장 안 한 초안까지 넣은 VTT를 받아 <track>으로 붙인다(Blob URL, 바꿀 때 해제).
+ * API (backend/app/video_routes.py):
+ *   GET  /api/videos/{id}/source - 원본 영상(<video src>, 브라우저가 Range 요청으로 필요한 부분만 받는다).
+ *        재생 오류 때 HEAD로 다시 물어 원인(404 등)을 구분한다. 자막 파일 작업은 원본이 없어 요청하지 않는다(서버도 409).
+ *   POST /api/videos/{id}/preview?format=vtt {revision, changes|segments} → {format, encoding, revision, text, cues}
+ *        저장 안 한 초안까지 넣은 VTT(text)를 받아 <track>으로 붙인다(Blob URL, 바꿀 때 해제). 서버는 DB에 쓰지 않는다.
  * 원칙: 자막 원본 데이터는 app.js(state.result·state.draft)가 가진다. 이 파일은 읽기만 한다.
- * 로드 순서: app.js보다 먼저 로드된다(app.js가 window.ReviewPlayer를 쓴다). 그래서 전역 $ 대신
- *   document.getElementById를 쓰고, api·appURL·timecode·draftChanges·editPayload는 함수 안에서만(호출 시점에) 부른다.
+ * 로드 순서: app.js·transcript.js보다 먼저 로드된다(그 파일들이 실행 시점에 window.ReviewPlayer를 부른다).
+ *   그래서 전역 $ 대신 document.getElementById를 쓰고, app.js의 state·api·appURL·timecode·editPayload·selectedJob과
+ *   transcript.js의 segmentRows는 함수 안에서만(호출 시점에) 부른다. DOM 요소 찾기와 이벤트 연결은 로드 즉시 한다
+ *   (defer 스크립트라 그 시점에 index.html의 요소가 이미 있다).
+ * 이 파일이 쓰는 모듈: window.FileWaveforms.review(job, video)(file-waveforms.js, 먼저 로드) - 플레이어 아래 파형.
+ *   파형 그리기(WaveSurfer)는 file-waveforms.js가 맡고, 이 파일은 <video> 요소만 넘긴다.
+ * 왜 따로 있는가: 영상 재생 상태(현재 시각·트랙·전체화면)는 자막 목록 그리기(transcript.js)와 수명이 달라
+ *   영상 교체 세대(generation)·CC 요청 번호로 늦은 응답을 따로 걸러야 한다. 이 파일이 없으면 자막을 음성과 대조할 수 없다.
+ * 전체 흐름에서의 위치: 처리가 끝난(또는 진행 중인) 영상의 검토 단계. 서버 처리에는 관여하지 않는다.
  * 다른 파일과의 연결 (window.ReviewPlayer):
  *   sync() - 선택 영상이 바뀌면 영상을 바꿔 로드한다(transcript.js).
  *   rendered() - 자막 목록을 다시 그린 뒤 행 목록을 다시 모으고 CC를 맞춘다(transcript.js).
  *   jumpButton(segment) - 자막 행에 넣을 '▶ 시각' 버튼을 만든다(transcript.js).
  *   draftChanged() - 초안이 바뀌면 300ms 뒤 CC 미리보기를 다시 받는다(transcript.js).
- *   seek(time, options) - 목차 이동(analysis.js)과 자막 행 버튼이 쓴다.
+ *   seek(time, options) - 목차 이동(analysis.js)과 이 파일의 자막 행 버튼(jump)이 쓴다.
  */
 (() => {
   const CAPTION_DEBOUNCE_MS = 300; // 초안 입력이 멈춘 뒤 CC 미리보기를 다시 받을 때까지
@@ -38,11 +46,12 @@
   let ccWanted = true; // 사용자가 CC를 켜 두었는지
   let replacingTrack = false; // 트랙 교체 중(textTracks change 이벤트를 사용자 조작으로 보지 않기 위해)
   let inlineCaptionKey = ''; // 화면 위 자막에 마지막으로 그린 글
-  let captionTimer;
+  let captionTimer; // draftChanged가 건 CC 재요청 setTimeout ID
   const ownedTracks = new Map(); // 이 파일이 만든 <track> → Blob URL (해제용)
 
   // ─── CC 자막 트랙 ───
 
+  /** <track>을 영상에서 떼고, 이 파일이 만든 Blob URL이면 해제한다(메모리 누수 방지). */
   function disposeTrack(track) {
     track.remove();
     const url = ownedTracks.get(track);
@@ -65,6 +74,7 @@
     el('cc-version').textContent = '';
   }
 
+  /** CC 버튼의 눌림 상태(aria-pressed)와 글자를 ccWanted에 맞춘다. */
   function ccButton() {
     el('cc-toggle').setAttribute('aria-pressed', String(ccWanted));
     el('cc-toggle').textContent = ccWanted ? '자막 끄기' : '자막 켜기';
@@ -114,6 +124,7 @@
     clearTimeout(captionTimer);
     if (!jobId || state.result?.job.id !== jobId || state.result.job.state !== 'completed') return;
     const revision = state.result.job.revision;
+    // editPayload(app.js)는 저장 요청과 같은 모양의 초안 본문이다. 초안이 같으면 같은 키라 다시 받지 않는다.
     const key = JSON.stringify([jobId, revision, editPayload()]);
     if (key === captionKey) return;
     captionKey = key;
@@ -161,6 +172,7 @@
       track.track.addEventListener('cuechange', () => {
         if (captionTrack === track) renderInlineCaptions();
       });
+      // 처음에는 숨김으로 붙인다. 브라우저가 VTT를 읽어야 load가 오고, 그때 syncCaptionDisplay가 보일지 정한다.
       track.track.mode = 'hidden';
     } catch (error) {
       if (request !== captionRequest || version !== generation || error.name === 'AbortError') return;
@@ -214,6 +226,7 @@
     if (changed || forceFollow) follow(rows.get(next.values().next().value));
   }
 
+  /** 자막 목록을 다시 그린 뒤(transcript.js renderResult) 행 지도를 새로 모으고 강조·버튼·CC를 다시 맞춘다. */
   function rendered() {
     rows = segmentRows();
     activeIds = new Set();
@@ -227,6 +240,10 @@
     for (const button of el('subtitle-body').querySelectorAll('.cue-jump')) button.disabled = video.readyState < 1 || Boolean(video.error);
   }
 
+  /**
+   * 자막 행에 넣을 '▶ 시각' 버튼을 만든다(transcript.js가 행마다 부른다). 클릭은 #subtitle-body 위임 처리기가 받는다.
+   * 표시는 시작 초를 반올림한 'HH:MM:SS'(timecode의 ',mmm' 네 글자를 잘라 냄).
+   */
   function jumpButton(segment) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -240,6 +257,7 @@
 
   // ─── 시간 이동 ───
 
+  /** 구간 id의 시작 시각으로 이동해 재생한다('▶ 시각' 버튼 클릭). */
   async function jump(id) {
     const segment = state.result?.segments.find(item => item.id === id);
     if (!segment) return;
@@ -267,6 +285,7 @@
     }
     const resume = options.autoplay !== false || !video.paused;
     if (el('player-content').hidden) setExpanded(true);
+    // 이미 0.05초 이내에 있으면 seeked가 오지 않을 수 있어 기다리지 않고 성공으로 본다.
     const arrived = options.strict && Math.abs(video.currentTime - time) > .05 ? new Promise(resolve => {
       let timer;
       const finish = () => {
@@ -281,6 +300,7 @@
       video.addEventListener('error', finish, { once: true });
       timer = setTimeout(finish, SEEK_TIMEOUT_MS);
     }) : Promise.resolve(true);
+    // 길이를 아직 모르면(duration이 NaN·Infinity) 요청한 시각을 그대로 쓴다.
     video.currentTime = Math.max(0, Math.min(time, Number.isFinite(video.duration) ? video.duration : time));
     try {
       if (resume) await video.play();
@@ -293,6 +313,7 @@
 
   // ─── 이벤트 연결 ───
 
+  // '▶ 시각' 버튼은 행을 다시 그릴 때마다 새로 생기므로 목록 바깥 #subtitle-body에서 한 번만 받는다.
   el('subtitle-body').addEventListener('click', event => {
     const button = event.target.closest('.cue-jump');
     if (button && !button.disabled) jump(button.dataset.cue);
@@ -314,6 +335,7 @@
   for (const eventName of ['webkitbeginfullscreen', 'webkitendfullscreen', 'enterpictureinpicture', 'leavepictureinpicture']) video.addEventListener(eventName, syncCaptionDisplay);
   for (const eventName of ['seeked', 'loadedmetadata', 'emptied', 'error']) video.addEventListener(eventName, renderInlineCaptions);
 
+  /** 플레이어 안내(#player-status)를 바꾼다. error면 오류 모양(.error)으로 보인다. */
   function status(text, error = false) {
     el('player-status').textContent = text;
     el('player-status').classList.toggle('error', error);
@@ -349,6 +371,7 @@
     ccButton();
     el('follow-caption').checked = true;
     activeIds = new Set();
+    // src를 지우고 load()를 불러야 이전 영상의 내려받기·디코딩이 실제로 멈춘다.
     video.pause();
     video.removeAttribute('src');
     video.load();
@@ -405,10 +428,12 @@
     if (content.hidden) video.pause();
   }
   el('player-toggle').addEventListener('click', () => setExpanded(el('player-content').hidden));
+  // 페이지를 떠날 때 재생을 멈추고 진행 중 CC 요청·Blob URL을 정리한다.
   window.addEventListener('pagehide', () => {
     video.pause();
     clearCaptions();
   });
 
+  // 공개 이름. transcript.js·analysis.js와 테스트가 이 이름으로 부른다.
   window.ReviewPlayer = { sync, rendered, jumpButton, draftChanged, seek };
 })();

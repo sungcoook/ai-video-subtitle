@@ -5,21 +5,35 @@
  * 화면에서 맡는 부분: 자막 행마다 붙는 .segment-actions(경고·추천 버튼·'구간 편집' 메뉴),
  *   행 사이 .segment-gap(긴 공백 안내), 편집 대화상자 dialog.segment-dialog(미리보기 .edit-preview),
  *   도구 막대의 '구간 편집 실행 취소'·'자막 자동 정리', 원본 비교 대화상자(#compare-dialog)의 구조 편집 비교.
- * API:
- *   POST /api/videos/{id}/clip-retry {revision, segment_id} → 재인식 작업,  GET /api/clip-retries/{id},  POST …/cancel
- *   POST /api/videos/{id}/reflow {revision, mode: 'adaptive', segments} → {segments, note, report}
+ * API (backend/app/video_routes.py):
+ *   POST /api/videos/{id}/clip-retry {revision, segment_id} → 재인식 요청 {id, job_id, segment_id, status, result, error}
+ *     GET /api/clip-retries/{id} - 상태 확인(status: queued·running·completed·cancelled·failed, result: {candidate, context})
+ *     POST /api/clip-retries/{id}/cancel - 대화상자를 닫으면 취소. 요청·결과는 서버 메모리에만 있고 DB에 쓰지 않는다.
+ *   POST /api/videos/{id}/reflow {revision, mode: 'adaptive', segments} → {revision, segments, note, report}
+ *     (subtitle_reflow_preview.preview_reflow. 저장하지 않는 미리보기다)
+ *   저장 자체는 이 파일이 하지 않는다. payload()가 만든 본문을 app.js editPayload를 거쳐 transcript.js save가 PUT /api/videos/{id}/subtitles로 보낸다.
  * 원칙: 자동 저장하지 않는다. 모든 편집은 미리보기 → '확인하고 초안에 적용' → 사용자가 '변경 저장'을 눌러야 저장된다.
  *   원문 글자는 잃지 않는다(분할 시 앞+뒤 = 원문 검사). 시각 추천은 하지 않는다(사용자가 음성과 대조해 직접 지정).
  * 상태: baseline - 수정 모드를 시작할 때(또는 저장 직후) 결과의 복사본. 이것과 비교해 구조 변경·미저장 여부를 판단한다.
  *   서버 기능 structural_editing === 1 일 때만 켜진다.
- * 로드 순서: app.js보다 먼저 로드된다. 전역($·state·node·icon·api·toast·timecode·renderResult·draftChanges·draftText·segmentRows·inlineDiff)은
- *   모두 함수 안에서, 즉 app.js 로드 뒤 사용자 조작 시점에만 부른다.
+ * 로드 순서: app.js·transcript.js보다 먼저 로드된다. 쓰는 전역은
+ *   app.js의 $·state·node·icon·api·toast·timecode·draftChanges·draftText와
+ *   transcript.js의 renderResult·segmentRows·inlineDiff이며, 모두 함수 안에서, 즉 전부 로드된 뒤 사용자 조작 시점에만 부른다.
  * 다른 파일과의 연결 (window.SegmentEditor, 테스트도 직접 부르는 이름이라 바꾸지 않는다):
- *   begin / cancel / accepted(result) / payload() / active() / dirty() / structureChanged() / serialize() - 편집 시작·취소·저장(app.js·transcript.js)
+ *   begin / cancel / accepted(result) / payload() / active() / dirty() / structureChanged() - 편집 시작·취소·저장
+ *     (transcript.js의 수정 모드 시작·취소·save, app.js의 subtitleDirty·저장 본문 만들기·취소.
+ *      structureChanged는 analysis.js·whole-summary.js도 부른다. 저장 전 구조가 바뀐 동안 목차 이동·자막 사이 목차 제목을 끄고
+ *      요약 초안 대신 저장본을 보인다)
+ *   serialize()는 내보내지 않는 내부 함수다(payload가 쓴다).
  *   attach(content, segment, index) / toolbar(root) / refresh() / changed() - 자막 목록을 그릴 때(transcript.js)
- *   merge / split / timeEdit / add / undo - 편집 작업(브라우저 테스트가 직접 부름)
- *   compare(root) - 원본 비교 대화상자. 구조 편집본이면 true를 돌려주고 직접 그린다.
- *   window.SubtitleQuality(quality-analysis.js) - 경고·공백 판정.
+ *   merge / split / timeEdit / add / undo - 편집 작업(브라우저 테스트 compare-structure·whitebox-*.spec.cjs가 직접 부름)
+ *   compare(root) - 원본 비교 대화상자(transcript.js showCompare가 먼저 부른다). 구조 편집본이면 true를 돌려주고 직접 그린다.
+ *   이 파일이 쓰는 모듈: window.SubtitleQuality(quality-analysis.js, 이 파일보다 먼저 로드) - 경고·공백 판정.
+ * 왜 따로 있는가: 구간 구조(ID·시각·출처)를 바꾸는 편집은 문구 초안(state.draft)만 다루는 transcript.js와 검사·되돌리기 규칙이
+ *   달라 별도 모듈로 묶었다. 이 모듈이 없으면 수정 모드에서 문구만 고칠 수 있다.
+ * 전체 흐름에서의 위치: 처리가 끝난 영상의 검토·수정 단계. 저장하면 서버가 새 구간 구조를 출처(source_ids)와 함께 기록하고,
+ *   원본 비교는 그 출처로 AI 원본 구간과 짝을 맞춘다(compare).
+ * 시간 단위는 모두 초(소수)다.
  */
 'use strict';
 window.SegmentEditor = (() => {
@@ -37,7 +51,7 @@ window.SegmentEditor = (() => {
   let history = []; // 실행 취소용 이전 구간 목록 스냅숏
   let dialog = null; // 열려 있는 편집 대화상자
   let revision = 0; // 초안 세대 번호. 편집을 적용·취소할 때마다 증가해 오래된 대화상자의 적용을 막는다.
-  let timer;
+  let timer; // changed()가 건 경고 재계산 setTimeout ID
   let analysisKey = null; // 마지막 품질 검사 입력 키(같으면 다시 검사하지 않음)
   let analysis = null; // 마지막 SubtitleQuality.analyze 결과
 
@@ -47,10 +61,12 @@ window.SegmentEditor = (() => {
   /** 새 구간 ID: 'draft:' + 무작위 UUID v4 16진수(저장 뒤에도 이 ID를 그대로 쓴다). */
   const uid = () => {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
+    // RFC 4122 형식 맞추기: 7번째 바이트 상위 4비트 = 버전 4, 9번째 바이트 상위 2비트 = 변형 10.
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
     return 'draft:' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   };
+  // 지금 화면에 그려진 구간 목록(구조 편집을 적용하면 state.result.segments 자체가 바뀐다).
   const rows = () => state.result?.segments || [];
   /** 저장 요청에 보낼 전체 구간 목록(구조가 바뀌었을 때 payload로 쓴다). */
   const serialize = () => rows().map(segment => ({
@@ -70,6 +86,7 @@ window.SegmentEditor = (() => {
     revision++;
   }
 
+  /** 구간 편집이 켜져 있는지: baseline이 있고, 수정 모드이며, baseline을 만든 영상이 지금 선택한 영상일 때. */
   function active() {
     return Boolean(baseline && state.editing && baseline.job.id === state.selected);
   }
@@ -152,14 +169,18 @@ window.SegmentEditor = (() => {
       if (!value.trim() || value.includes('\n\n') || value.length > MAX_TEXT_LENGTH || value.includes('\0')) throw Error('문구가 비었거나 빈 줄·최대 길이를 확인해주세요.');
       ids.add(segment.id);
     }
-    const conflicts = [], pairs = new Set();
+    const conflicts = [], pairs = new Set(); // pairs: 이미 알린 행 쌍('작은번호:큰번호'), 같은 겹침을 두 번 알리지 않는다
+    // 두 행이 TIME_EPSILON보다 길게 겹치면 안내 문구를 모은다(최대 MAX_CONFLICT_MESSAGES건, 번호는 1부터 세 자리).
     function compare(first, firstIndex, second, secondIndex) {
       const start = Math.max(first.start, second.start), end = Math.min(first.end, second.end), key = [firstIndex, secondIndex].sort((a, b) => a - b).join(':');
       if (end - start <= TIME_EPSILON || pairs.has(key)) return;
       pairs.add(key);
       if (conflicts.length < MAX_CONFLICT_MESSAGES) conflicts.push(`${String(firstIndex+1).padStart(3,'0')}번 자막 (${stamp(first.start)} ~ ${stamp(first.end)})과 ${String(secondIndex+1).padStart(3,'0')}번 자막 (${stamp(second.start)} ~ ${stamp(second.end)})이 ${stamp(start)} ~ ${stamp(end)} 구간에서 ${(end-start).toFixed(3)}초 겹칩니다.`);
     }
+    // 1단계: 바뀐 행은 모든 행과 비교한다.
     for (const [index, segment] of items.entries()) if (segment._changed) for (const [otherIndex, other] of items.entries()) if (index !== otherIndex) compare(segment, index, other, otherIndex);
+    // 2단계: 나머지는 frontier(지금까지 가장 늦게 끝난 행)와 비교하고, 시작 순서가 뒤집혔는지 본다.
+    //   순서 오류는 겹침 안내가 하나도 없을 때만 던진다(겹침이 있으면 그 안내가 더 구체적이다).
     let frontier = null, previous = null;
     for (const [index, segment] of items.entries()) {
       if (frontier) compare(segment, index, frontier.segment, frontier.index);
@@ -217,6 +238,7 @@ window.SegmentEditor = (() => {
     return dialog;
   }
 
+  /** 구간마다 '시작 ~ 끝' 줄과 문구를 <p>로 root에 붙인다(대화상자의 변경 전·미리보기 표시). */
   function describe(root, items) {
     for (const segment of items) root.append(node('p', '', `${stamp(segment.start)} ~ ${stamp(segment.end)}\n${segment.saved_text}`));
   }
@@ -248,11 +270,13 @@ window.SegmentEditor = (() => {
       if (before !== JSON.stringify(serialize()) || token !== revision) throw Error('편집 내용이 바뀌었습니다. 미리보기를 다시 확인해주세요.');
       valid(items);
       const snapshot = draftRows();
-      const bytes = JSON.stringify(snapshot).length * 2;
+      const bytes = JSON.stringify(snapshot).length * 2; // JS 문자열은 UTF-16이라 글자당 약 2바이트로 어림한다
       if (bytes > UNDO_MEMORY_BYTES) throw Error('안전한 실행 취소 메모리 한도를 초과합니다. 현재 작업은 적용하지 않았습니다.');
       history.push(snapshot);
       while (history.length > UNDO_LIMIT || history.reduce((total, saved) => total + JSON.stringify(saved).length * 2, 0) > UNDO_MEMORY_BYTES) history.shift();
+      // 미리보기 표시용 _changed는 떼고, 화면 번호(sequence)를 1부터 다시 매긴다.
       state.result.segments = items.map(({ _changed, ...item }, index) => ({ ...item, sequence: index + 1 }));
+      // 구조를 바꾼 뒤에는 각 행의 saved_text가 곧 초안이므로 초안 지도를 새 목록으로 다시 만든다.
       state.draft = new Map(rows().map(segment => [segment.id, segment.saved_text]));
       revision++;
       dialog.close();
@@ -286,6 +310,7 @@ window.SegmentEditor = (() => {
       _changed: true
     };
     items.splice(left, 2, combined);
+    // 경고 문구: 두 구간 사이 공백이 1초 이상이면 공백 포함 안내, 결과가 MERGE_LONG_SECONDS·MERGE_LONG_CHARS를 넘으면 가독성 안내.
     preview(root, items, `화자 정보가 없어 같은 화자인지 확인이 필요합니다.${second.start-first.end>=1?' 발화 사이 공백을 포함합니다.':''}${combined.end-combined.start>MERGE_LONG_SECONDS||combined.saved_text.length>MERGE_LONG_CHARS?' 병합 결과가 길어 가독성 확인이 필요합니다.':''}`);
   }
 
@@ -296,6 +321,7 @@ window.SegmentEditor = (() => {
 
   /** 'HH:MM:SS.mmm' → 초. 형식이 틀리면 Error. */
   function parse(value) {
+    // 시는 두 자리 이상, 분·초는 00~59, 밀리초는 정확히 세 자리.
     const match = /^(\d{2,}):([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(value.trim());
     if (!match) throw Error('HH:MM:SS.mmm 형식으로 입력해주세요.');
     return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4]) / 1000;
@@ -307,6 +333,7 @@ window.SegmentEditor = (() => {
     input.value = stamp(value);
     input.setAttribute('aria-label', label);
     line.append(input);
+    // 'review-video'는 video-review.js가 다루는 검토 영상 요소다.
     // 자막 파일 작업은 재생할 영상이 없어 '현재 영상 시각 사용'을 두지 않는다.
     if (!state.result?.job?.subtitle_source) line.append(button('현재 영상 시각 사용', 'time', () => {
       const player = $('review-video');
@@ -332,7 +359,7 @@ window.SegmentEditor = (() => {
     input.readOnly = true;
     input.setAttribute('aria-label', '텍스트 분할 위치');
     root.append(input);
-    let point = 0;
+    let point = 0; // 분할할 글자 위치(UTF-16 인덱스). 커서가 움직이면 낡은 미리보기를 지운다
     for (const eventName of ['click', 'keyup', 'select']) input.addEventListener(eventName, () => {
       if (point !== input.selectionStart) root.querySelector('.edit-preview')?.remove();
       point = input.selectionStart;
@@ -414,6 +441,7 @@ window.SegmentEditor = (() => {
     const actions = node('div', 'segment-actions'), menu = node('details', 'segment-menu'), summary = node('summary', '', '구간 편집');
     menu.append(summary);
     const list = rows();
+    // '앞에 추가'는 이전 구간 끝(첫 구간이면 0)~이 구간 시작, '뒤에 추가'는 이 구간 끝~다음 구간 시작(마지막이면 영상 끝) 범위다.
     menu.append(button('이전과 병합', 'merge', () => merge(segment.id, -1)), button('다음과 병합', 'merge', () => merge(segment.id, 1)), button('자막 분할', 'split', () => split(segment.id)), button('시간 수정', 'time', () => timeEdit(segment.id)), button('앞에 추가', 'add', () => add(index ? list[index - 1].end : 0, segment.start)), button('뒤에 추가', 'add', () => add(segment.end, list[index + 1]?.start ?? state.result.job.duration)));
     // 구간 다시 인식은 음성이 필요하다. 자막 파일 작업에는 두지 않는다(서버도 409).
     if (state.config?.capabilities?.clip_retry === 1 && !state.result.job.subtitle_source) menu.append(button('구간 다시 인식', 'time', () => retryClip(segment.id)));
@@ -447,7 +475,7 @@ window.SegmentEditor = (() => {
     const status = node('p', '', '다른 작업이 끝나면 다시 인식합니다.');
     status.setAttribute('role', 'status');
     root.append(status);
-    let retryId = null, finished = false;
+    let retryId = null, finished = false; // retryId: 서버 요청 id, finished: 대기·실행이 끝나 취소할 필요가 없음
     root.addEventListener('close', () => {
       if (retryId && !finished) api(`/api/clip-retries/${encodeURIComponent(retryId)}/cancel`, { method: 'POST' }).catch(() => {});
     }, { once: true });
@@ -511,6 +539,7 @@ window.SegmentEditor = (() => {
       });
       if (!active() || id !== state.selected || token !== revision || before !== JSON.stringify(serialize()) || !root.isConnected || !root.open) return;
       message.textContent = result.note;
+      // report.applied(정리를 적용한 수)가 0이면 바꿀 것이 없다는 뜻이라 note만 보이고 미리보기는 만들지 않는다.
       if (!result.report.applied) return;
       preview(root, result.segments, result.report.needs_review ? '일부 구간은 정리가 어려워 원래 시각을 유지했습니다. 적용 전 내용을 확인해주세요.' : '적용 후에도 문구·화자 경계를 원문과 대조해주세요.');
     } catch (error) {
@@ -574,6 +603,7 @@ window.SegmentEditor = (() => {
     }
   }
 
+  /** start~end(초) 공백을 알리는 행과 '자막 추가' 버튼을 target 행 앞(없으면 목록 끝)에 넣는다. */
   function gapRow(start, end, target) {
     const row = node('div', 'segment-gap');
     row.append(node('p', 'segment-warning', `${stamp(start)} ~ ${stamp(end)} · ${(end-start).toFixed(1)}초 동안 자막 없음 · 무음일 수 있습니다.`), button('자막 추가', 'add', () => add(start, end)));
@@ -596,7 +626,9 @@ window.SegmentEditor = (() => {
    * 출력: [{original: [...], saved: [...]}] 시작 시각 순
    */
   function comparisonGroups(original, saved) {
+    // parent: 원본은 0..n-1, 저장본은 n..n+m-1 번호를 쓰는 union-find 부모 배열. byId: 원본 구간 id → 번호.
     const parent = Array.from({ length: original.length + saved.length }, (_, index) => index), byId = new Map(original.map((segment, index) => [segment.id, index]));
+    // 대표 번호를 찾는다. 지나가며 부모를 한 단계씩 건너뛰게 바꿔(경로 절반화) 다음 찾기를 빠르게 한다.
     function find(index) {
       while (parent[index] !== index) {
         parent[index] = parent[parent[index]];
@@ -663,10 +695,12 @@ window.SegmentEditor = (() => {
     $('diff-basis').textContent = 'AI 원본 ↔ 마지막 저장본 · 병합·분할은 원본 출처가 연결된 구간끼리 비교';
     const groups = comparisonGroups(data.original_segments || [], data.segments);
     for (const group of groups) {
+      // 원본 쪽은 original_text, 저장본 쪽은 saved_text로 시각·문구 서명을 만들어 묶음이 바뀌었는지 판단한다.
       const signature = (list, side) => JSON.stringify(list.map(segment => [segment.start, segment.end, side ? segment.saved_text : segment.original_text]));
       const changed = signature(group.original, 0) !== signature(group.saved, 1), row = node('div', `diff-row${changed?' changed':''}`);
       row.dataset.originalIds = JSON.stringify(group.original.map(segment => segment.id));
       row.dataset.savedIds = JSON.stringify(group.saved.map(segment => segment.id));
+      // 묶음 안 구간 문구를 '\n'으로 이어 한 번에 비교한다. comparisonCell이 이 구분자 한 글자를 건너뛴다.
       const parts = inlineDiff(group.original.map(segment => segment.original_text).join('\n'), group.saved.map(segment => segment.saved_text).join('\n'));
       row.append(comparisonCell(group.original, 0, parts[0]), comparisonCell(group.saved, 1, parts[1]));
       root.append(row);
@@ -679,6 +713,7 @@ window.SegmentEditor = (() => {
     return true;
   }
 
+  // 공개 이름. 테스트와 다른 파일이 이 이름으로 부르므로 바꾸지 않는다.
   return {
     begin,
     active,

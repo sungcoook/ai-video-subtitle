@@ -7,7 +7,12 @@
  * 다른 파일과의 연결 (window.SubtitleQuality):
  *   analyze(segments, videoDuration) - segment-editor.js가 편집 화면의 공백 행·경고 표시에 쓴다.
  *   LIMITS.gapSeconds - segment-editor.js가 공백 행을 넣는 기준으로 쓴다.
- *   suspicious(text) - 깨진 문자 판정. 호출처는 analyze와 transcript.js다(테스트도 직접 부른다).
+ *   suspicious(text) - 깨진 문자 판정. 호출처는 analyze와 transcript.js garbledWarning이다(테스트도 직접 부른다).
+ *   whitebox-frontend.spec.cjs도 analyze 결과(후보 id·이유·개수)를 고정한다.
+ * 왜 따로 있는가: 순수 계산이라 DOM 없이 Node vm에서 검사할 수 있게 화면 코드(segment-editor.js)와 분리했다.
+ *   서버 API를 부르지 않고, 다른 파일의 함수도 부르지 않는다.
+ * 전체 흐름에서의 위치: 처리(STT·분할)가 끝나 저장된 자막을 사람이 검토할 때 화면에서만 쓰는 보조 판정.
+ * 시간 단위는 모두 초(소수)다.
  */
 'use strict';
 window.SubtitleQuality = (() => {
@@ -24,6 +29,7 @@ window.SubtitleQuality = (() => {
     overlapToleranceSeconds: .1, // 시간 겹침·영상 길이 초과 허용 오차
     gapLeadSeconds: .5 // 공백 후보로 이동할 때 공백 시작보다 이만큼 앞에서 재생
   });
+  // 후보 유형 → 화면 문구. 키는 analyze 결과의 reasons[].type과 counts 키가 된다(segment-editor.js가 그대로 표시).
   const TYPES = Object.freeze({
     gap: '자막 공백 확인 필요',
     short: '표시 시간이 짧은 자막',
@@ -47,6 +53,7 @@ window.SubtitleQuality = (() => {
   function suspicious(text) {
     const value = String(text ?? '');
     if (value.includes('\uFFFD')) return '표시할 수 없는 문자가 있습니다. 원문과 음성을 확인해주세요.';
+    // 히브리(0590-05FF)·아랍(0600-06FF)·키릴(0400-04FF) 범위 글자가 두 개 이어지면 STT가 다른 언어로 잘못 들었을 수 있다.
     if (/[\u0590-\u05ff\u0600-\u06ff\u0400-\u04ff]{2}/u.test(value)) return '다른 문자 체계가 포함되어 있습니다. 정상 외국어일 수도 있습니다.';
     return '';
   }
@@ -63,16 +70,18 @@ window.SubtitleQuality = (() => {
   function analyze(segments, videoDuration) {
     const candidates = [];
     const counts = Object.fromEntries(Object.keys(TYPES).map(type => [type, 0]));
-    let previous = null, frontier = null;
+    let previous = null, frontier = null; // previous: 바로 앞 자막 {start, end, text, valid}, frontier: {end, id}
     for (let index = 0; index < segments.length; index++) {
       const segment = segments[index];
       const start = segment.start, end = segment.end, text = normalized(segment.saved_text);
-      const characters = Array.from(text).length;
-      const visible = Array.from(text.replace(/\s/gu, '')).length;
+      // Array.from으로 세야 서로게이트 쌍(이모지 등)을 한 글자로 센다.
+      const characters = Array.from(text).length; // 공백 포함 글자 수(CPS 계산용)
+      const visible = Array.from(text.replace(/\s/gu, '')).length; // 공백 뺀 글자 수(검사 대상 여부 판단용)
       const finite = Number.isFinite(start) && Number.isFinite(end);
       const duration = finite ? end - start : NaN;
       const valid = finite && start >= 0 && duration > 0;
       const reasons = [];
+      // 같은 유형 이유는 자막 하나에 한 번만 넣는다(겹침·순서 오류가 동시에 나도 'time' 하나).
       const add = (type, detail) => {
         if (!reasons.some(reason => reason.type === type)) reasons.push({ type, label: TYPES[type], detail });
       };
@@ -102,6 +111,8 @@ window.SubtitleQuality = (() => {
         if (duration < LIMITS.shortSeconds) add('short', `표시 시간 ${duration.toFixed(2)}초 · 짧은 발화일 수도 있습니다.`);
         if (duration > LIMITS.longSeconds) add('long', `표시 시간 ${duration.toFixed(2)}초 · 긴 설명은 정상일 수도 있습니다.`);
         if (visible >= LIMITS.minCpsCharacters && characters / duration > LIMITS.cps) add('cps', `공백 포함 ${characters}자 / ${duration.toFixed(2)}초 = ${(characters/duration).toFixed(1)} CPS`);
+        // 반복: 앞 자막과 시간 순서가 맞고 간격이 짧으며 전체 문구가 같을 때. 짧은 맞장구를 빼려고 글자 수 하한을 두고,
+        // 띄어쓰기가 없는 문구는 우연히 같을 수 있어 더 긴 길이를 요구한다.
         if (previous?.valid && start >= previous.start && start - previous.end <= LIMITS.repeatGapSeconds && text === previous.text && visible >= LIMITS.minRepeatCharacters && (text.includes(' ') || visible >= LIMITS.unspacedRepeatCharacters)) add('repeat', '인접 자막의 전체 문구가 같습니다. 의도적인 반복인지 영상과 대조해주세요.');
       }
       if (reasons.length) {
@@ -110,11 +121,12 @@ window.SubtitleQuality = (() => {
           segmentId: segment.id,
           start: finite ? start : null,
           end: finite ? end : null,
-          targetTime: Number.isFinite(start) && start >= 0 ? start : frontier?.end || 0,
+          targetTime: Number.isFinite(start) && start >= 0 ? start : frontier?.end || 0, // 시작 시각이 잘못됐으면 앞 유효 자막 끝(없으면 0)으로 이동
           reasons
         });
         for (const reason of reasons) counts[reason.type]++;
       }
+      // 시간이 잘못된 자막은 frontier에 넣지 않아 뒤 자막의 겹침·공백 판정을 흐리지 않게 한다.
       if (valid && (!frontier || end > frontier.end)) frontier = { end, id: segment.id };
       previous = { start, end, text, valid };
     }

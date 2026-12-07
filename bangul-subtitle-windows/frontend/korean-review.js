@@ -4,32 +4,41 @@
  *
  * 화면에서 맡는 부분: #korean-review-notice(안내 줄, 자막 칸·곁 패널(.review-main) 바로 앞에 만든다),
  *   각 자막 입력칸을 감싸는 .review-editor(입력칸 뒤 강조 층 .review-backdrop + 제안 버튼 .review-hints).
- * API: POST /api/videos/{id}/review {revision, segments: [{id, text}]} → {dictionary_version, items: [{id, text, issues}]}
+ * API: POST /api/videos/{id}/review {revision, segments: [{id, text}]} → {items: [{id, text, issues}], engine, advisory, dictionary_version}
+ *   (video_routes.py → korean_review.KoreanReview.review, 사용자 사전 term_dictionary로 찾는다. DB에 쓰지 않는다)
  *   한 번에 최대 8구간·2000자씩 나눠 보내고, 1000자가 넘는 구간은 검사하지 않는다(수동 확인 안내).
+ *   이 상한은 서버 ReviewBody(최대 8줄, 줄당 1000자)·REVIEW_MAX_TOTAL_CHARS와 맞춘 값이다. 넘으면 서버가 400을 준다.
+ *   issue 한 개: {source: 'dictionary', start, end, original, suggestion, detail, change: {start, end, replacement}, spacing_edits?}
+ *   (start·end는 문구 안 UTF-16 글자 위치)
  * 원칙: 자동으로 저장하지 않는다. 교정은 초안(state.draft)에만 들어가고 사용자가 저장해야 반영된다.
  * 다른 파일과의 연결 (window.KoreanReview, app.js 뒤에 로드):
- *   attach(input, segment) - 자막 목록을 그릴 때 입력칸마다 감싸는 요소를 받아 간다.
- *   changed(id) - 입력칸 문구가 바뀌면 부른다(다시 검사 예약).
- *   sync() - 자막 목록을 다시 그린 뒤 부른다(수정 모드·영상·revision이 바뀌었으면 상태 초기화).
- *   learningExclusions() - 저장 뒤 사전 학습(dictionary-learning.js)에서 이미 사전 제안으로 고친 쌍을 빼려고 쓴다.
+ *   attach(input, segment) - transcript.js editableSegment가 자막 목록을 그릴 때 입력칸마다 감싸는 요소를 받아 간다.
+ *   changed(id) - transcript.js 입력칸 input 처리기가 문구가 바뀌면 부른다(다시 검사 예약).
+ *   sync() - transcript.js가 자막 목록을 다시 그린 뒤(renderResult)와 저장 뒤 부른다(수정 모드·영상·revision이 바뀌었으면 상태 초기화).
+ *   learningExclusions() - transcript.js save가 저장 직전에 받아 DictionaryLearning.afterSave(dictionary-learning.js)로 넘긴다.
+ *     사전 학습 후보에서 이미 사전 제안으로 고친 쌍을 빼기 위해서다.
  *   'server-shutdown' 이벤트(server-control.js) - 진행 중 검사를 멈춘다.
+ *   쓰는 전역: app.js의 state·node·appURL·draftText·refreshToken.
+ * 왜 따로 있는가: 입력칸 위 강조 층·제안 버튼·묶음 요청·늦은 응답 버리기는 자막 행 그리기(transcript.js)와 관심사가 달라 분리했다.
+ *   이 파일이 없으면(window.KoreanReview가 없으면) transcript.js는 입력칸만 그대로 붙이고 사전 교정 표시가 없다.
+ * 전체 흐름에서의 위치: 처리가 끝난 영상의 검토·수정 단계. 저장 뒤 사전 학습(dictionary-learning.js)으로 이어진다.
  */
 'use strict';
 window.KoreanReview = (() => {
   const REVIEW_DELAY_MS = 650; // 입력이 멈춘 뒤 검사를 시작할 때까지 기다리는 시간
-  const RESYNC_DELAY_MS = 50;
+  const RESYNC_DELAY_MS = 50; // 목록을 다시 그린 뒤·범위가 바뀐 뒤 검사를 다시 시작할 때까지(그리기와 겹치지 않게 잠깐 미룬다)
   const FEEDBACK_MS = 2200; // '교정을 적용했습니다' 같은 알림을 보여 주는 시간
   const MAX_SEGMENT_CHARS = 1000; // 이보다 긴 구간은 검사하지 않는다
   const MAX_BATCH_SEGMENTS = 8; // 한 요청에 보낼 최대 구간 수
   const MAX_BATCH_CHARS = 2000; // 한 요청에 보낼 최대 글자 수
   const MAX_RETRIES = 2; // 429(서버 혼잡) 재시도 횟수
-  const RETRY_MS = 1200;
+  const RETRY_MS = 1200; // 429 뒤 다시 보낼 때까지 기다리는 시간
   const BATCH_PAUSE_MS = 60; // 요청 사이 쉬는 시간(서버 부담 완화)
 
   let key = ''; // 지금 검사 중인 범위 '영상ID:revision'. 수정 모드가 아니면 ''.
   let generation = 0; // key가 바뀔 때마다 증가. 늦게 온 응답이 다른 영상·revision에 섞이지 않게 비교한다.
   let cache = new Map(); // 구간 ID → 검사 결과 {id, text, issues}. text가 지금 입력값과 같을 때만 유효.
-  let timer, running = false, controller;
+  let timer, running = false, controller; // timer: 예약된 run, running: run 실행 중, controller: 진행 중 요청 취소용 AbortController
   let message = ''; // 안내 줄의 검사 상태 문구
   let dictionaryVersion = ''; // 사전이 바뀌면 이전 결과를 버린다
   let feedback = '', feedbackTimer; // 잠깐 보여 주는 적용 결과 문구
@@ -64,6 +73,7 @@ window.KoreanReview = (() => {
     if (!entry || !entry.input.isConnected) return;
     const { input, layer, inner, hints } = entry;
     const result = cache.get(id);
+    // signature가 같으면(문구·제안이 그대로면) 강조·버튼 DOM을 다시 만들지 않고 위치·크기만 맞춘다.
     const issues = result?.text === input.value ? result.issues.filter(issue => validIssue(input.value, issue)) : [];
     const signature = JSON.stringify([input.value, issues]);
     if (entry.signature !== signature) {
@@ -101,6 +111,7 @@ window.KoreanReview = (() => {
         hints.append(button);
       }
     }
+    // 강조 층을 입력칸과 같은 글꼴·여백·크기로 맞추고, 입력칸 스크롤만큼 반대로 옮겨 글자 위치를 일치시킨다.
     const style = getComputedStyle(input);
     for (const name of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'tabSize']) layer.style[name] = style[name];
     layer.style.width = input.clientWidth + 'px';
@@ -112,6 +123,7 @@ window.KoreanReview = (() => {
 
   /** 비교용 정규화: NFC, 폭 없는 문자 제거, 연속 공백 하나로. */
   function comparable(text) {
+    // U+200B(폭 없는 공백)·U+2060(단어 결합자)·U+FEFF(BOM)는 보이지 않아 같은 문구로 본다.
     return text.normalize('NFC').replace(/[\u200b\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim();
   }
 
@@ -155,6 +167,7 @@ window.KoreanReview = (() => {
       return;
     }
     const expected = before.slice(0, change.start) + change.replacement + before.slice(change.end);
+    // input.maxLength는 transcript.js가 MAX_CAPTION_LENGTH(10000)로 정한 입력칸 상한이다.
     if (expected.length > input.maxLength) {
       appliedMessage('자막 최대 글자 수를 초과하여 적용하지 않았습니다.');
       return;
@@ -176,6 +189,7 @@ window.KoreanReview = (() => {
       return;
     }
     appliedPairs.add(JSON.stringify([issue.original, issue.suggestion]));
+    // setRangeText는 input 이벤트를 내지 않으므로 초안이 아직 옛 값이면 직접 보내 transcript.js 입력 처리를 태운다.
     if (state.draft.get(id) !== expected) input.dispatchEvent(new Event('input', { bubbles: true }));
     // 남은 제안: 바뀐 범위와 겹치면 버리고, 뒤에 있으면 글자 수 차이만큼 옮긴다.
     const delta = change.replacement.length - (change.end - change.start);
@@ -198,9 +212,11 @@ window.KoreanReview = (() => {
       };
       if (validIssue(expected, moved)) remaining.push(moved);
     }
+    // 옮긴 제안을 바로 보이되 pending에 넣어 서버 검사를 다시 받는다(옮긴 결과는 임시값이다).
     cache.set(id, { id, text: expected, issues: remaining });
     pending.add(id);
     paint(id);
+    // focus·insertText로 바뀐 스크롤 위치를 되돌리고, 그 위치에 맞춰 강조 층을 한 번 더 맞춘다.
     input.scrollTop = top;
     input.scrollLeft = left;
     paint(id);
@@ -226,6 +242,7 @@ window.KoreanReview = (() => {
     const hints = node('div', 'review-hints');
     viewport.append(layer, input);
     wrapper.append(viewport, hints);
+    // 같은 구간을 다시 그리면 이전 입력칸의 크기 관찰을 끊는다(입력칸 크기가 바뀌면 강조 층을 다시 맞춘다).
     const old = wrappers.get(segment.id);
     old?.observer.disconnect();
     const observer = new ResizeObserver(() => paint(segment.id));
@@ -310,7 +327,9 @@ window.KoreanReview = (() => {
             skipped++;
             continue;
           }
+          // 한글 조합 중이거나, 지금 문구로 이미 검사했고 다시 검사할 표시가 없으면 건너뛴다.
           if (wrappers.get(segment.id)?.input.dataset.composing || cache.get(segment.id)?.text === text && !pending.has(segment.id)) continue;
+          // 묶음이 가득 차면 이번 요청은 여기까지 보내고 나머지는 다음 반복에서 보낸다.
           if (segments.length === MAX_BATCH_SEGMENTS || length + text.length > MAX_BATCH_CHARS) break;
           segments.push({ id: segment.id, text });
           length += text.length;
@@ -354,6 +373,7 @@ window.KoreanReview = (() => {
 
         // ── 3. 결과 반영 (늦게 온 응답 검사) ──
         if (version !== generation || !key) break;
+        // 그사이 사전이 바뀌었으면(다른 화면에서 사전 등록 등) 옛 사전으로 만든 결과를 모두 버린다.
         if (dictionaryVersion && result.dictionary_version !== dictionaryVersion) {
           cache.clear();
           for (const id of wrappers.keys()) paint(id);
@@ -383,7 +403,10 @@ window.KoreanReview = (() => {
     }
   }
 
-  /** 사용자가 제안으로 고친 쌍(최대 1000개, 각 100자 이하) → [{incorrect, correct}] */
+  /**
+   * 사용자가 제안으로 고친 쌍(최대 1000개, 각 100자 이하) → [{incorrect, correct}]
+   * 1000개·100자 상한은 서버 DictionaryCandidatesBody.excluded_pairs(최대 1000개)·DictionaryPair(최대 100자)와 맞춘 것이다. 넘는 쌍을 보내면 요청 전체가 거부된다.
+   */
   function learningExclusions() {
     return [...appliedPairs].slice(0, 1000).map(value => {
       const [incorrect, correct] = JSON.parse(value);
@@ -391,6 +414,7 @@ window.KoreanReview = (() => {
     }).filter(pair => pair.incorrect.length <= 100 && pair.correct.length <= 100);
   }
 
+  // 서버 종료가 받아들여지면 범위를 비우고 요청·타이머를 멈춘다(종료 중인 서버에 검사를 계속 보내지 않게).
   window.addEventListener('server-shutdown', () => {
     generation++;
     key = '';
@@ -398,5 +422,6 @@ window.KoreanReview = (() => {
     clearTimeout(timer);
   });
 
+  // 공개 이름. transcript.js가 이 이름으로 부른다.
   return { attach, changed, sync, learningExclusions };
 })();

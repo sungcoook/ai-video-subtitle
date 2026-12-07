@@ -4,25 +4,36 @@
  *
  * 화면에서 맡는 부분: #review-waveform(파형), #review-wave-status(아래 상태 글자).
  *   파형을 쓸 수 없으면 '파형을 표시할 수 없습니다'를 보인다.
- * API: GET /api/videos/{id}/waveform → {duration: 초, peaks: [-1~1 실수, 최대 16384개]}
+ * API: GET /api/videos/{id}/waveform (video_routes.py → waveforms.Waveforms.response)
+ *   → {version, duration: 초, sample_rate, peaks: [-v0, v0, -v1, v1, ...]} (v는 0~1 칸별 음량, -1~1 실수 최대 16384개)
+ *   이 파일은 duration·peaks만 쓴다. 서버(waveforms.py)가 자식 프로세스에서 PyAV로 오디오를 읽어 봉우리 값을 미리 계산해 두므로 브라우저는 영상을 디코딩하지 않는다.
  *   전역 fetch를 이름으로 부른다(테스트가 window.fetch를 바꿔 끼운다). 429(다른 파형 준비 중)는 RETRY_MS 간격으로 계속 다시 묻는다.
+ *   api()가 아닌 fetch를 직접 쓰므로 응답 상태를 그대로 보고 429를 오류가 아닌 '다시 묻기'로 다룬다(GET이라 작업 토큰도 필요 없다).
  * 원칙: 파형은 실제 오디오 봉우리 값만 쓴다. 처리 중인 영상의 진행률은 서버가 확인한 값까지만 부드럽게(EASE_MS) 따라간다.
  *   처리가 끝난 영상에서만 재생 위치를 칠하고, 파형을 누르거나 방향키(5초)·Home/End로 영상을 이동한다(2026-11-01 사용자 결정).
  * 로드 순서: app.js보다 먼저 로드되므로 전역 $ 대신 document.getElementById를 쓴다.
  *   appURL은 실제 요청 시점(app.js 로드 뒤)에만 부른다.
  * 의존: vendor/wavesurfer (window.WaveSurfer), CSP nonce <meta name=wave-style-nonce>.
+ *   WaveSurfer(wavesurfer.js 7.12.12, BSD-3-Clause)는 오디오 파형을 브라우저에서 그려 주는 공개 라이브러리다.
+ *   여기서는 오디오를 넘기지 않고 서버가 계산한 봉우리 값(peaks)만 넘겨 그리기·진행 칠하기(setTime)·위치선만 쓴다.
+ *   CDN 대신 frontend/vendor에 넣어 둔 이유: 인터넷이 없는 환경(Rocky 폐쇄망)에서도 동작해야 하고, CSP가 외부 스크립트를 막는다.
+ *   WaveSurfer가 넣는 <style>은 CSP에 걸리므로 main.py가 페이지마다 만든 nonce를 index.html <meta>에서 읽어 cspNonce로 넘긴다.
+ *   vendor 파일은 수정하지 않는다(SOURCE.json에 출처·해시가 있다).
  * 다른 파일과의 연결 (window.FileWaveforms):
- *   sync(jobs) - 목록이 갱신될 때 부른다(사라진 영상 정리, 진행률 갱신).
- *   review(job, video) - video-review.js가 선택 영상이 바뀌거나 상태가 바뀔 때 부른다.
+ *   sync(jobs) - queue-view.js가 영상 목록을 그릴 때마다 부른다(사라진 영상 정리, 진행률 갱신).
+ *   review(job, video) - video-review.js sync가 선택 영상이 바뀌거나 상태가 바뀔 때 부른다(내부 이름은 showReview).
+ * 왜 따로 있는가: 파형 데이터 요청(한 번에 하나·429 재시도·LRU 캐시)과 진행률 보간 애니메이션은 영상 플레이어와 수명이 달라
+ *   별도 모듈로 둔다. 이 파일이 없으면 검토 칸에 파형·진행률 대신 빈 칸만 남는다.
+ * 전체 흐름에서의 위치: 업로드 뒤 처리 중(STT 진행률 표시)부터 처리 완료 뒤 검토(재생 위치 표시)까지 화면 표시만 맡는다.
  */
 (() => {
   'use strict';
   const EASE_MS = 650; // 진행률이 바뀌었을 때 새 값까지 따라가는 시간. test_waveform_timing.cjs가 같은 이름으로 넣어 준다.
   const MAX_CACHED_PEAKS = 16; // 받아 둔 파형 데이터 개수 상한(오래된 것부터 버림)
-  const MAX_PEAKS = 16384;
+  const MAX_PEAKS = 16384; // 받아들일 봉우리 값 개수 상한(서버는 8192칸 × 2 = 16384개를 보낸다). 넘으면 잘못된 데이터로 본다
   const RETRY_MS = 1500; // 429 뒤 다시 묻기까지 기다리는 시간
 
-  const entries = new Map(); // 영상 ID → 진행 상태 item (아래 entry 참고)
+  const entries = new Map(); // 영상 ID → 진행 상태 item (아래 entry 참고). tick 테스트가 같은 이름으로 넣어 준다
   const views = new Map(); // 파형 칸 DOM(host) → view {host, canvas, hint, item, video, status, wave, visible, duration}
   const cache = new Map(); // 영상 ID → 파형 데이터 {duration, peaks}. Map 순서를 최근 사용 순으로 쓴다.
   // app.js PAUSED_STATES + 'failed'. 이 파일은 app.js보다 먼저 로드되어 자체 목록을 둔다.
@@ -31,10 +42,12 @@
   let frame = 0; // 예약된 requestAnimationFrame ID
   let current = null; // 검토 영역 파형 칸의 view
   const SEEK_STEP = 5; // 방향키 한 번에 이동하는 초
-  // 완료 전에는 99%를 넘기지 않는다(progress-status.js와 같은 규칙).
+  // 완료 전에는 99%를 넘기지 않는다. progress(0~1)가 1이어도 상태가 completed로 바뀌기 전에는 100%를 보이지 않기 위해서다.
+  // (예전 주석은 progress-status.js와 같은 규칙이라 했지만 지금 progress-status.js는 퍼센트를 그리지 않는다.)
   const targetOf = job => job.state === 'completed' ? 100 : Math.min(99, Math.floor(Math.max(0, Math.min(1, Number(job.progress) || 0)) * 100));
 
   // 화면에 보이는 칸만 파형을 만들고, 화면 밖으로 나가면 해제한다.
+  // IntersectionObserver가 없는 브라우저에서는 observer가 null이고 칸을 항상 보이는 것으로 친다(showReview의 visible).
   const observer = 'IntersectionObserver' in window ? new IntersectionObserver(changes => {
     for (const change of changes) {
       const view = views.get(change.target);
@@ -61,8 +74,8 @@
         target: value, // 서버가 확인한 값
         from: value, // 보간 시작 값
         since: 0, // 보간 시작 시각(performance.now 기준 ms)
-        moving: false,
-        views: new Set(),
+        moving: false, // 보간 애니메이션 진행 중인지
+        views: new Set(), // 이 영상을 보여 주는 파형 칸(view) 집합
         error: '', // 파형을 쓸 수 없는 이유(있으면 '파형을 표시할 수 없습니다')
         retryAt: 0 // 429 뒤 다시 요청해도 되는 시각(Date.now ms). 그 전에는 pump가 건너뛴다
       };
@@ -73,6 +86,7 @@
 
   /** item의 현재 값을 그 영상의 모든 칸(파형·숫자·막대·접근성 값)에 그린다. */
   function paint(item) {
+    // 보간 중 값이 목표를 넘거나 0 아래로 가지 않게 자른다.
     const value = Math.min(item.target, Math.max(0, item.value));
     for (const view of item.views) {
       view.host.dataset.value = String(value);
@@ -99,6 +113,7 @@
     const video = view.video;
     const duration = view.duration || (Number.isFinite(video?.duration) ? video.duration : 0);
     const playback = job.state === 'completed';
+    // 역할(slider·progressbar)과 키보드 초점 여부는 모드가 바뀔 때만 다시 단다.
     if (view.playback !== playback) {
       view.playback = playback;
       view.host.setAttribute('role', playback ? 'slider' : 'progressbar');
@@ -122,6 +137,7 @@
       view.host.setAttribute('aria-valuetext', `${clock(time)} / ${clock(duration)}`);
       text = `재생 위치 ${clock(time)} / ${clock(duration)}`;
     } else {
+      // 진행률을 파형 길이 위 시각으로 바꿔 setTime에 넘기면 WaveSurfer가 그 앞부분을 progressColor로 칠한다.
       if (view.wave) view.wave.setTime(value / 100 * view.duration);
       view.host.setAttribute('aria-valuemax', '100');
       view.host.removeAttribute('aria-valuetext');
@@ -167,7 +183,9 @@
   function update(job) {
     const item = entry(job);
     const target = targetOf(job);
+    // 다시 처리(started 변경)이거나 값이 줄었으면 보간하지 않고 바로 맞춘다(거꾸로 움직이는 애니메이션 방지).
     const reset = item.attempt !== job.started || target < item.target;
+    // 종료 상태: 처리 중·대기·완료가 아닌 모든 상태(실패·일시중지 등).
     const terminal = !['processing', 'queued'].includes(job.state) && job.state !== 'completed';
     item.job = job;
     item.attempt = job.started;
@@ -238,6 +256,8 @@
     view.canvas.hidden = false;
     let wave;
     try {
+      // 그리기 전용 설정: 클릭·드래그 이동(interact·dragToSeek)과 스크롤을 끄고 칸 너비에 맞춰 그린다.
+      // 클릭·방향키 이동은 이 파일이 직접 처리한다(아래 reviewHost 처리기). height는 px, normalize는 최대 봉우리를 칸 높이에 맞춘다.
       wave = WaveSurfer.create({
         container: view.canvas,
         height: 112,
@@ -302,6 +322,7 @@
    */
   async function pump() {
     if (active || document.hidden || !window.WaveSurfer) return;
+    // 다음으로 받을 영상: 캐시에 없고, 오류가 없고, 429 대기 시각이 지났고, 보이는 칸이 있는 첫 영상.
     const item = [...entries.values()].find(candidate => !cache.has(candidate.id) && !candidate.error && !(candidate.retryAt > Date.now()) && [...candidate.views].some(view => view.visible));
     if (!item) return;
     const controller = new AbortController();
@@ -318,12 +339,15 @@
       }
       if (!response.ok) throw new Error('이 파일의 파형을 표시할 수 없습니다.');
       const data = await response.json();
+      // 서버 응답도 그대로 믿지 않는다: 길이 양수, 봉우리 2~MAX_PEAKS개, 모두 -1~1 유한수여야 WaveSurfer에 넘긴다.
       if (!Number.isFinite(data.duration) || data.duration <= 0 || !Array.isArray(data.peaks) || data.peaks.length > MAX_PEAKS || data.peaks.length < 2 || data.peaks.some(peak => !Number.isFinite(peak) || Math.abs(peak) > 1)) throw new Error('파형 데이터가 유효하지 않습니다.');
       if (!entries.has(item.id) || controller.signal.aborted) return;
       cache.set(item.id, data);
+      // Map은 넣은 순서를 지키므로 첫 키가 가장 오래 쓰지 않은 데이터다.
       while (cache.size > MAX_CACHED_PEAKS) cache.delete(cache.keys().next().value);
       for (const view of item.views) prepare(view);
     } catch (error) {
+      // 멈춘(실패·일시중지) 영상의 요청이 취소된 것은 오류로 남기지 않는다. 다시 보이면 처음부터 받는다.
       if (inactive(item)) {
         for (const view of item.views) prepare(view);
       } else if (!controller.signal.aborted || [...item.views].some(view => view.visible)) {
@@ -397,7 +421,7 @@
     pump();
   }
 
-  /** 완료 영상의 파형 칸에서 비율(0~1) 위치로 영상을 옮긴다. */
+  /** 완료 영상의 파형 칸에서 비율(0~1) 위치로 영상을 옮긴다. 처리 중(진행률 모드)에는 아무것도 하지 않는다. */
   function seekReview(ratio) {
     const view = current;
     const video = view?.video;
@@ -412,6 +436,7 @@
     const box = reviewHost.getBoundingClientRect();
     if (box.width > 0) seekReview((event.clientX - box.left) / box.width);
   });
+  // 슬라이더 키보드 조작: 좌·하 방향키는 SEEK_STEP초 뒤로, 우·상은 앞으로, Home은 처음, End는 끝.
   reviewHost?.addEventListener('keydown', event => {
     const view = current;
     const video = view?.video;
@@ -446,6 +471,7 @@
   }
 
   document.addEventListener('visibilitychange', finishMotion);
+  // 페이지를 떠날 때 진행 중 요청·WaveSurfer·애니메이션을 모두 정리한다.
   addEventListener('pagehide', () => {
     active?.controller.abort();
     for (const host of [...views.keys()]) dispose(host);
@@ -454,5 +480,6 @@
     if (frame) cancelAnimationFrame(frame);
   });
 
+  // 공개 이름. queue-view.js(sync)와 video-review.js(review)가 부른다.
   window.FileWaveforms = { sync, review: showReview };
 })();
