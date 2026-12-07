@@ -205,6 +205,7 @@ class LlamaTextModel:
         # 문제 생성 어댑터: 서버에 꺼진 채(scale 0) 올리고 문제 요청만 요청별 lora 로 켠다. 제목·요약은 원래 모델 그대로다
         self.question_lora = question_lora_path() if model_env == TEXT_MODEL_ENV else None
         self._question_lora_sha = None
+        self._question_lora_key = None   # 해시를 계산할 때의 (크기, 수정 시각 ns). 바뀌면 다시 해시한다
         # CPU 실행기 경로. GPU 실행기(tools/llama-cuda)는 여기 두지 않고 start 가 그때그때 compute_device 에 묻는다.
         executable = 'llama-server.exe' if os.name == 'nt' else 'llama-server'
         self.binary = Path(os.getenv('SUBTITLE_ANALYSIS_RUNTIME', str(ROOT / 'tools/llama' / executable)))
@@ -234,12 +235,20 @@ class LlamaTextModel:
         """문제 어댑터 SHA256(없으면 None). 문제 결과 지문에 들어가 어댑터가 바뀌면 문제를 다시 만든다.
 
         호출: question_generation 의 지문 계산(getattr 로 찾으므로 이 이름을 바꾸면 안 된다).
-        주의: 처음 물을 때 파일 전체를 한 번 읽어 해시하고 그 뒤로는 이 객체가 기억한 값을 준다.
-              llama-server 를 닫고 다시 띄워도 이 값은 다시 계산하지 않는다. 앱을 다시 시작해 객체를 새로
-              만들어야 바뀐 어댑터 파일의 해시가 반영된다(서버는 다시 뜰 때 새 파일을 읽으므로 그사이 둘이 어긋날 수 있다).
+        주의: 파일 크기·수정 시각이 그대로면 기억한 해시를 준다. 실행 중에 어댑터 파일을 바꾸면 다시 해시해,
+              다시 뜬 llama-server 가 읽는 파일과 지문이 어긋나지 않게 한다.
         """
-        if self.question_lora and self._question_lora_sha is None:
+        if not self.question_lora:
+            return None
+        try:
+            info = self.question_lora.stat()
+        except OSError:
+            # 실행 중에 파일이 지워졌으면 이미 올라간 서버는 옛 어댑터를 쓰고 있으므로 기억한 해시를 그대로 준다.
+            return self._question_lora_sha
+        key = (info.st_size, info.st_mtime_ns)
+        if self._question_lora_key != key:
             self._question_lora_sha = hashlib.sha256(self.question_lora.read_bytes()).hexdigest()
+            self._question_lora_key = key
         return self._question_lora_sha
 
     # ---------------------------------------------------------------------------

@@ -41,6 +41,10 @@ class SummaryStyleTests(unittest.TestCase):
         self.assertEqual(tidy('영상은 교환을 설명한다.'), '교환을 설명한다.')
         self.assertEqual(tidy('영상에서 본 장면을 정리한다.'), '영상에서 본 장면을 정리한다.')
         self.assertEqual(tidy('  '), '')
+        # 문장 사이 공백이 두 칸 이상이거나 전각 부호(。！？) 뒤여도 다음 문장 첫머리로 본다. 소수점(3.5)은 문장 끝이 아니다.
+        self.assertEqual(tidy('필요를 정의한다.  이 영상에서는 사례를 다룬다.'), '필요를 정의한다.  사례를 다룬다.')
+        self.assertEqual(tidy('필요를 정의한다。이 영상에서는 사례를 다룬다.'), '필요를 정의한다。사례를 다룬다.')
+        self.assertEqual(tidy('비율은 3.5 영상은 아니다.'), '비율은 3.5 영상은 아니다.')
 
     def test_instructor_subjects_are_removed_but_content_people_stay(self):
         """'홍길동 교수는' 같은 강사 주어는 뗀다(2026-11-13 사용자 지시). 내용 속 인물·꾸미는 말이 이어지는 주어는 둔다."""

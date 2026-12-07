@@ -19,6 +19,7 @@ clip_retry.py - 저장된 자막 구간 하나를 앞뒤 문맥과 함께 다시
   모듈 수준 import
     errors          - DomainError(화면용 문구·HTTP 상태), JobStopped(취소·종료 신호로 실행을 끊는 데 쓴다)
     subtitle_import - SUBTITLE_MEDIA_MESSAGE (자막 파일로 만든 작업은 음성이 없어 거절할 때의 문구)
+    media_probe     - LOCAL_FILE_ONLY (decode_clip 이 로컬 파일 프로토콜만 열도록 av.open 에 넘긴다)
     worker          - Worker 클래스. 정적 메서드 Worker.inference_options 만 쓴다(본 인식과 같은 옵션)
   함수 안에서 늦게 import
     diagnostics     - ErrorLog(__init__), exception_frames(log_failure)
@@ -39,6 +40,7 @@ import time          # 항목 생성 시각(epoch 초, 보관 시간 계산)
 import uuid          # 요청 ID(retry_id) 생성
 
 from .errors import DomainError, JobStopped
+from .media_probe import LOCAL_FILE_ONLY   # 로컬 파일 프로토콜만 여는 av.open 옵션
 from .subtitle_import import SUBTITLE_MEDIA_MESSAGE
 from .worker import Worker
 
@@ -68,14 +70,14 @@ def decode_clip(path, begin, end, rate=SAMPLE_RATE):
     호출: ClipRetries.execute (Worker 스레드, regular_media_file 로 검사한 경로를 넘긴다). 테스트가 이 이름을 patch 한다.
     입력: path - 원본 영상 경로, begin·end - 원본 시각(초), rate - 샘플레이트(Hz, 기본 16000)
     출력: 길이 round((end - begin) × rate) 의 float32 배열. 소리가 없는(프레임이 덮지 않은) 자리는 0(무음)이다.
-    주의: media_probe 와 달리 LOCAL_FILE_ONLY(protocol_whitelist)를 넘기지 않는다.
+    주의: media_probe·waveforms 와 같이 LOCAL_FILE_ONLY(protocol_whitelist=file)로 로컬 파일만 연다.
     """
     import av
     import numpy as np
     # 결과 자리를 무음으로 먼저 만들어 두고, 디코딩한 프레임을 제 시각 위치에 써 넣는다.
     samples = np.zeros(round((end - begin) * rate), dtype=np.float32)
     written = 0   # 실제로 채운 샘플 수. 0 이면 구간을 하나도 못 읽은 것이다.
-    with av.open(str(path), mode='r', metadata_errors='ignore') as container:
+    with av.open(str(path), mode='r', metadata_errors='ignore', options=LOCAL_FILE_ONLY) as container:
         if not container.streams.audio:
             raise DomainError('원본 영상에 오디오가 없습니다.', 409)
         # begin 근처로 건너뛴다. 스트림을 지정하지 않은 seek 는 av.time_base(마이크로초) 단위이고,

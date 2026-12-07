@@ -178,7 +178,7 @@ def analyze(source, model, check, *, words=None, checkpoint=None, save=None, pha
     출력: {'analysis_kind', 'chapters', 'diagnostics', 'embedding_provenance', 'analysis_timings',
            'pipeline_fingerprint', 'snapshot_hash'}
           diagnostics 는 두 항목이다: code='window_signal'(소요 초·임베딩 측정치·지점 수),
-          code='anchor_plan'(Tier·청크 수·모델 호출 수·anchor 수·잘린 호출 수. plan_chapters 의 report).
+          code='anchor_plan'(Tier·청크 수·모델 호출 수·anchor 수·찾아본·찾은 anchor 수·잘린 호출 수. plan_chapters 의 report).
     호출: analysis_service.Analyses._generate_result (Worker 스레드), tests/run_analysis_quality.py
     부작용: model.close()·model.start()·embedding.close() 로 모델을 내리고 올린다. save·phase 콜백을 부른다.
             목차를 새로 계획했으면 Qwen 은 떠 있는 채로 돌아온다(닫는 것은 호출한 쪽·Worker 의 몫이다).

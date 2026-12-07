@@ -332,8 +332,11 @@ class AnchorMatchingTests(unittest.TestCase):
     def test_failed_anchor_is_filled_evenly_and_snapped_to_next_word(self):
         """찾지 못한 anchor 는 앞뒤 경계 사이를 균등 분할한 시각으로 채우고, 그 뒤 첫 단어 시작으로 옮긴다."""
         settings = AnchorSettings()
+        stats = {'searched': 0, 'found': 0}
         bounds = apply_anchors(['첫 발화', '전혀 다른 문장이 여기에 있습니다 정말로', '다음으로 수돗물 정수 과정의'],
-                               self.words, 0.0, 20.0, settings)
+                               self.words, 0.0, 20.0, settings, stats)
+        # 매칭률 진단: 찾아야 하는 anchor 는 첫 anchor(청크 시작 고정)를 뺀 2개, 그중 실제로 찾은 것은 1개다.
+        self.assertEqual(stats, {'searched': 2, 'found': 1})
         self.assertEqual(bounds[0], 0.0)
         self.assertAlmostEqual(bounds[2], 10.0)
         self.assertAlmostEqual(bounds[1], 40 / 7)   # 0 과 10 사이 균등 분할(5.0) → 다음 단어 시작(5.71)

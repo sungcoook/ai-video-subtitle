@@ -11,14 +11,7 @@
 |---|---|---|
 | 확인 | `backend/app/analysis_overview.py:38` `save` | 수정 저장은 요약의 `chapter_hash`는 다시 묶지만 `question_runs`는 묶지 않는다. 그래서 제목만 고쳐도 문제가 '낡음'이 되고, km101 `question_answer`가 빈 목록이 된다. |
 | 확인 | `backend/app/checkpoints.py:382` `transcribe` | 말소리가 없는 영상은 빈 자막 목록으로 `eof`가 된다. 이때 `store.complete`가 자막 0줄인 결과를 완료로 저장할 수 있다. |
-| 하 | `backend/app/clip_retry.py:78` `decode_clip` | `av.open`에 `options=LOCAL_FILE_ONLY`(protocol_whitelist=file)를 넘기지 않는다. `media_probe`·`waveforms`가 따르는 원칙과 다르다. |
-| 하 | `backend/app/analysis_model.py:231` `question_lora_sha` | 실행 중에 어댑터 파일을 바꾸면, 다시 뜬 llama-server는 새 파일을 쓰는데 지문은 옛 해시로 남아 둘이 어긋난다. |
-| 하 | `backend/app/analysis_model.py:390` | `compute_device.disable('llama', str(exc))`가 DomainError 문구를 `/api/config`와 로그로 내보낸다. diagnostics의 '예외 문구를 남기지 않는다' 원칙과 어긋난다. |
-| 하 | `backend/app/summary_service.py:402` `recover` | `Questions`가 이 메서드를 상속해, 문제 행도 `error_code='SUMMARY_CHAPTERS_REQUIRED'`로 닫힌다. |
-| 하 | `backend/app/summary_style.py:114` `strip_leads` | 문장 경계를 `[.!?…]` 뒤 공백 정확히 한 칸으로만 본다. 공백이 두 칸 이상이거나 전각 부호(。！？) 뒤에 오는 첫머리 지칭어는 떼지 못한다(`SENTENCE_END`에는 전각 부호가 들어 있다). |
 | 하 | `backend/app/sentence_segmentation.py:179` `is_protected_pair` | 오른쪽 검사가 `re.match`라 시작 부분만 본다. 왼쪽이 숫자로 끝나면, '시·분·초'로 시작하는 일반 낱말 앞에서도 끊지 않는다. |
-| 하 | `backend/app/analysis_anchor.py:862` `plan_chapters` | 진단값 `anchors`(matched)는 모델이 낸 anchor 수이고, `find_anchor`로 실제 찾은 수가 아니다. 그래서 매칭 성공률이 어디에도 기록되지 않는다. ENGINEERING 7.1은 '매칭률(로그)'로 판정한다고 적고 있다. |
-| 하 | `backend/app/video_routes.py:323` `preview` | 응답의 `cues`(preview_labels)를 읽는 화면 JS가 없다. 테스트 2개만 이 필드를 검사한다. |
 
 ## 2. 프런트엔드
 

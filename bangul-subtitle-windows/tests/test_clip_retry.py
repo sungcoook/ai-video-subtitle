@@ -108,7 +108,19 @@ class ClipRetryTests(unittest.TestCase):
 
     def test_audio_clip_uses_actual_bounded_timeline(self):
         """1.1~2.4초를 자르면 1.3초 × 16kHz = 20800 표본이고, 위상까지 원래 사인파의 그 구간과 같다."""
-        value = decode_clip(self.path, 1.1, 2.4)
+        import av
+        opened = []
+        real_open = av.open
+
+        def spy(*args, **kwargs):
+            """av.open 에 넘긴 옵션을 기록하고 실제 함수로 연다."""
+            opened.append(kwargs.get('options'))
+            return real_open(*args, **kwargs)
+
+        with patch('av.open', side_effect=spy):
+            value = decode_clip(self.path, 1.1, 2.4)
+        # media_probe·waveforms 와 같이 로컬 파일 프로토콜만 허용한다(원본 경로가 URL 로 해석되지 않게).
+        self.assertEqual(opened, [{'protocol_whitelist': 'file'}])
         self.assertEqual(len(value), 20800)
         # 16비트 정수 진폭 12000 을 float 로 정규화(÷32768)한 기대 파형
         expected = np.sin(np.arange(20800) / 16000 * 2 * math.pi * 440 + 1.1 * 2 * math.pi * 440) * (12000 / 32768)

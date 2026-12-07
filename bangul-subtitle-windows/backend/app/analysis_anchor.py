@@ -473,7 +473,7 @@ def snap_next(sec, words):
     return next((w.start for w in words if w.start >= sec), words[-1].end)
 
 
-def apply_anchors(anchors, words, range_start, range_end, settings):
+def apply_anchors(anchors, words, range_start, range_end, settings, stats=None):
     """청크 안 anchor 목록 → 경계 시각 목록. 첫 anchor 는 청크 시작에 고정, 실패한 anchor 는 이웃 사이 균등 분할.
 
     호출: resolve_boundaries (청크마다 한 번)
@@ -482,6 +482,7 @@ def apply_anchors(anchors, words, range_start, range_end, settings):
     왜 첫 anchor 고정: 프롬프트가 "첫 구간의 anchor 는 처리 범위의 첫 발화"라고 정했다. 찾을 필요가 없고,
         청크 시작이 곧 구간 시작이어야 청크 사이에 빈틈이 생기지 않는다.
     왜 균등 분할: 모델이 구간을 n개로 보았다는 판단은 살리고, 위치만 모를 때 가장 치우치지 않은 자리에 둔다.
+    stats: 주면 {'searched': 찾아본 anchor 수(첫 anchor 제외), 'found': 실제로 찾은 수}에 더한다(매칭률 진단).
     """
     starts = [range_start]
     # 찾을 범위를 이 청크의 단어로 좁힌다(.01초는 반올림된 청크 시작과 단어 시작의 오차 여유).
@@ -491,6 +492,9 @@ def apply_anchors(anchors, words, range_start, range_end, settings):
     #    못 찾으면 None 을 두고, 찾기 시작 위치는 그대로 둔다.
     for anchor in anchors[1:]:
         index, _ = find_anchor(anchor, words, search_from, settings, search_end)
+        if stats is not None:
+            stats['searched'] += 1
+            stats['found'] += index is not None
         if index is None:
             starts.append(None)
             continue
@@ -509,7 +513,7 @@ def apply_anchors(anchors, words, range_start, range_end, settings):
     return [range_start] + [min(max(snap_next(s, words), range_start), range_end) for s in starts[1:]]
 
 
-def resolve_boundaries(anchor_lists, chunks, words, duration, settings):
+def resolve_boundaries(anchor_lists, chunks, words, duration, settings, stats=None):
     """모든 청크의 anchor 를 시각으로 바꿔 [0, …, duration] 경계 목록을 만든다(너무 가까운 경계 제거).
 
     호출: plan_chapters (PLAN 응답을 모두 받은 뒤 한 번)
@@ -518,12 +522,14 @@ def resolve_boundaries(anchor_lists, chunks, words, duration, settings):
     주의: 청크 시작도 경계에 들어간다(각 청크의 첫 anchor 가 청크 시작에 고정되므로). 주제가 이어지는데 청크 때문에
           생긴 경계인지는 T3 에서만 REFINE 이 모델에 다시 묻는다.
           anchor 를 하나도 못 받은 청크는 경계를 더하지 않아 앞 구간에 이어 붙는다.
+    stats: apply_anchors 에 그대로 넘겨 매칭률 진단을 모은다.
     """
     # 집합에 모아 청크 사이에 겹치는 시각을 하나로 만든다(소수 둘째 자리로 반올림).
     found = {0.0, duration}
     for chunk, anchors in zip(chunks, anchor_lists):
         if anchors:
-            found.update(round(s, 2) for s in apply_anchors(anchors, words, chunk['start'], chunk['end'], settings))
+            found.update(round(s, 2) for s in apply_anchors(anchors, words, chunk['start'], chunk['end'], settings,
+                                                            stats))
     # 앞 경계에서 min_boundary_gap_sec(30초) 안 되게 떨어진 경계는 버린다. 영상 끝만은 가까워도 넣는다.
     bounds = [0.0]
     for b in sorted(found)[1:]:
@@ -790,7 +796,8 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
         answer = caller.ask(PLAN_PROMPT, plan_fields(chunk, low, high), 'text', plan_schema(high))
         anchor_lists.append([str(s.get('anchor_text', '')).strip() for s in answer.get('segments', [])
                              if str(s.get('anchor_text', '')).strip()])
-    bounds = resolve_boundaries(anchor_lists, chunks, words, duration, settings)
+    anchor_stats = {'searched': 0, 'found': 0}   # 진단용 anchor 매칭 수(첫 anchor 제외)
+    bounds = resolve_boundaries(anchor_lists, chunks, words, duration, settings, anchor_stats)
 
     # ── 2. LABEL: 구간마다 제목·소제목·요약 ──
     # labels 는 (시작, 끝) → LABEL 결과 캐시다. REFINE·REBALANCE 뒤에 경계가 그대로인 구간은 다시 묻지 않는다.
@@ -854,13 +861,15 @@ def plan_chapters(words, duration, model, check, *, signal, settings, validate_t
     plans = labelled([plans[0]['start']] + [p['end'] for p in plans])
     # 진단(analysis_topics 가 diagnostics 의 'anchor_plan' 항목으로 결과에 남긴다):
     #   tier - 'T1'~'T3', chunks - 청크 수, llm_calls - 모델 요청 수, anchors - PLAN 이 낸 anchor 수(청크 첫 anchor 포함),
+    #   anchors_searched·anchors_found - 단어 목록에서 찾아본 anchor 수(청크 첫 anchor 제외)와 실제로 찾은 수.
+    #     found / searched 가 매칭률이다(못 찾은 anchor 는 균등 분할로 메웠다).
     #   boundaries - PLAN 직후의 구간 수(REFINE·REBALANCE 전), window_points - 창 신호 지점 수,
     #   truncated_calls - 안전장치로 잘라 보낸 요청 수(정상이면 0).
     if report is not None:
-        # 이름과 달리 matched 는 모델이 낸(빈 문자열을 뺀) anchor 수다. find_anchor 로 실제 찾은 수가 아니며,
-        # 못 찾아 균등 분할로 메운 anchor 도 센다. 매칭 성공 수는 지금 어디에도 기록되지 않는다.
+        # matched 는 이름과 달리 모델이 낸(빈 문자열을 뺀) anchor 수다(옛 진단 키를 유지한다). 매칭 성공 수는 anchors_found.
         matched = sum(1 for lst in anchor_lists for _ in lst)
         report.update(tier=f'T{tier}', chunks=len(chunks), llm_calls=caller.calls, anchors=matched,
+                      anchors_searched=anchor_stats['searched'], anchors_found=anchor_stats['found'],
                       boundaries=len(bounds) - 1, window_points=len(signal['positions']) if signal else 0,
                       truncated_calls=caller.truncated)
     return plans

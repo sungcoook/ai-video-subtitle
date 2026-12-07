@@ -28,6 +28,7 @@ test_analysis_model.py - 텍스트 모델(Qwen, llama.cpp 서버) 사양 고정�
 from dataclasses import FrozenInstanceError, replace
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -275,6 +276,21 @@ class ModelContractTests(unittest.TestCase):
         self.assertEqual(calls, ['auto', '0'])
         disable.assert_called_once()
         self.assertEqual(disable.call_args.args[0], 'llama')
+
+    def test_question_lora_sha_follows_a_replaced_adapter_file(self):
+        """실행 중에 어댑터 파일을 바꾸면 지문용 해시도 새 파일 것으로 바뀐다(다시 뜬 llama-server 가 읽는 파일과 맞게).
+
+        막는 결함: 처음 계산한 해시를 객체가 끝까지 기억해, 새 어댑터로 만든 문제가 옛 지문으로 저장될 수 있었다.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            adapter = Path(folder) / 'question-lora.gguf'
+            adapter.write_bytes(b'adapter-1')
+            with patch.dict('os.environ', {'SUBTITLE_QUESTION_LORA': str(adapter)}):
+                model = LlamaTextModel(self.settings())
+            self.assertEqual(model.question_lora_sha, hashlib.sha256(b'adapter-1').hexdigest())
+            adapter.write_bytes(b'adapter-two')
+            os.utime(adapter, ns=(1, 2_000_000_000))   # 수정 시각도 확실히 다르게
+            self.assertEqual(model.question_lora_sha, hashlib.sha256(b'adapter-two').hexdigest())
 
     def test_question_lora_is_loaded_switched_off_and_can_be_disabled(self):
         """문제 어댑터 파일이 있으면 꺼진 채(--lora-init-without-apply) 올리고 SHA256 을 지문용으로 낸다. 'off' 면 올리지 않는다."""
