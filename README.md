@@ -221,6 +221,8 @@ Git에는 모델 가중치, 가상환경, 실행 DB, 영상·음성, 사전 운�
   - import마다 용도, 함수마다 호출처·입력·출력·부수효과, 상수·정규식·계산식의 의미.
   - 지금 코드와 어긋난 기존 주석(의존 목록, 호출처, 상수 설명 등)을 바로잡았다.
 - 주석 작업 중 발견한 의심 버그를 고치지 않고 [BUG_NOTES.md](BUG_NOTES.md)에 기록했다.
+- 코드를 처음 읽을 때 따라갈 단계별 안내서 [GUIDEBOOK.md](GUIDEBOOK.md)를 추가했다.
+- 코드와 어긋나 있던 문서 내용을 고쳤다: `docs/ENGINEERING.md`(테이블·API 표·함수 이름·요약 파이프라인 이름), `docs/WHITE_BOX_TEST_PLAN.md`(whitebox-frontend 66건, 대상 모듈), `DESIGN.md`(파형 안내 위치, 근거 자막 글자), `bangul-subtitle-windows/README_WINDOWS.md`, `bangul-subtitle-windows/tests/README.md`, `finetuning/README.md`(실험 순서, 검증 건수).
 - 이 README를 지금 코드 기준으로 갱신했다.
   - 목차별 객관식 문제 생성, 자막 파일(SRT·SMI·VTT) 등록, 생성 범위 4단계, GPU 자동 사용과 CPU 폴백의 현재 검증 상태를 반영했다.
   - 설치 단계 표, 주요 환경 변수, 주요 사용 흐름, Mermaid 처리 흐름도, 폴더·파일 역할 표, 라이브러리 표를 추가했다.
