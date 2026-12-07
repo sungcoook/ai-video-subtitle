@@ -186,14 +186,15 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 |---|---|
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
-| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs |
+| 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs, job_stage_times |
 | 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
 | 입력 | `media_probe.py`, `subtitle_import.py`(자막 파일 읽기, 5.6), `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
 | 묶음·다운로드 | `batch_routes.py`, `batch_download*.py`, `batch_export_plan.py`, `download_names.py`, `history.py`, `reset_jobs.py`, `workflow_status.py` |
 | 목차 | `analysis_embedding.py`(Harrier 창 임베딩), `analysis_anchor.py`(reference 방식 계획: 압축 텍스트·Tier·청크·anchor 매칭·LABEL·REFINE·REBALANCE·자막 snap), `analysis_topics.py`(단계·체크포인트·검증), `analysis_model*.py`(llama.cpp), `analysis_service.py`(요청·실행)·`analysis_status.py`(화면 상태 판정)·`analysis_requests.py`·`analysis_schema.py`·`analysis_validation.py`, `analysis_compat.py`(결과 조립·km101 투영), `analysis_exports.py`, `analysis_routes.py` |
-| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py` |
+| 전체 요약 | `summary_service.py`, `summary_generation.py`, `summary_context.py`, `summary_style.py` |
+| 목차별 문제 | `question_service.py`(요청·실행), `question_generation.py`(생성·검증·AIHub 형식 변환) |
 
 ### 4.2 프런트엔드 (`frontend/`)
 - 빌드 단계가 없는 정적 HTML·CSS·JS다.
@@ -222,14 +223,14 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 범주 | 엔드포인트 |
 |---|---|
 | 설정·서버 | `GET /api/config`, `POST /api/server/shutdown` |
-
-- `/api/config`의 `capabilities`는 화면이 서버 기능을 확인하는 표시다(`live_preview: 1`이면 SSE 에 미리보기 글 `heard*`를 싣는다). `code_version`(이 서버가 실행 중인 코드 지문), `restart_required`(디스크 코드가 바뀌어 다시 시작해야 함), `busy`(처리·생성·다운로드가 진행·대기 중, 3.1)를 함께 낸다.
 | 업로드 | `POST /api/uploads` |
 | 묶음 | `GET /api/batches`, `/{id}`, `/{id}/events`(SSE)<br>`POST .../start`, `/stop`, `/restart`, `/output-stage`(일시중지 중 생성 범위 변경), `.../reset-plan`, `/reset` |
 | 일괄 다운로드 | `/api/batches/{id}/download-plan`, `/downloads`, `/api/batch-downloads/{id}`(`/cancel`, `/file`) |
-| 영상 | `/api/videos/{id}/` 아래: `retry`, `waveform`, `subtitles`(GET·PUT), `clip-retry`, `reflow`, `review`, `download`, `preview`, `render`, `dictionary-candidates`, `dictionary-register` |
+| 영상 | `/api/videos/{id}/` 아래: `source`(GET·HEAD, 원본 재생), `retry`, `waveform`, `subtitles`(GET·PUT), `clip-retry`, `reflow`, `review`, `download`, `preview`, `render`, `dictionary-candidates`, `dictionary-register` |
 | 목차·요약 | `/api/videos/{id}/analysis`(GET·POST, `/cancel`, `/download`), `/api/videos/{id}/summary`(GET·POST, `/cancel`), `PUT /api/videos/{id}/overview`(수정 모드에서 고친 목차 제목·소제목·구간 요약과 전체 요약·태그 저장) |
 | 기타 | `/api/clip-retries/{id}`, `/api/renders/{id}`, `/api/history` |
+
+- `/api/config`의 `capabilities`는 화면이 서버 기능을 확인하는 표시다(`live_preview: 1`이면 SSE 에 미리보기 글 `heard*`를 싣는다). `code_version`(이 서버가 실행 중인 코드 지문), `restart_required`(디스크 코드가 바뀌어 다시 시작해야 함), `busy`(처리·생성·다운로드가 진행·대기 중, 3.1)를 함께 낸다.
 
 ## 5. 처리 순서와 음성 인식
 
@@ -252,7 +253,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 순서: 단일 Worker가 시작 순서대로 묶음을 끝까지 처리한다. 시작·재시작 시각을 `batches.queued_at`에 남기고, 큐의 묶음 항목과 큐가 빌 때의 재개(`_resume_idle_work`)가 같은 `Worker._run_batches`로 `running` 묶음을 `queued_at`(같으면 만든 시각) 순서로 돈다. 큐 항목은 '처리할 묶음이 생겼다'는 신호로만 쓴다. 항목 순서를 따르면 일시중지했다 재시작한 묶음의 옛 항목이 먼저 시작한 묶음을 앞질렀고, 그동안 앞 묶음은 '대기 중'으로도 보이지 않았다. 남은 옛 항목은 할 일이 없어 지나간다.
 - 휴지통: 차례를 기다리다 일시중지한 묶음은 휴지통에 넣을 수 있다. 그 옛 항목을 꺼내면 `Worker.batch`가 410을 조용히 넘기고, 실패 기록(`_recover_operation`)도 `store.batch()` 대신 영상 상태를 직접 읽는다. 예전에는 같은 410으로 복구까지 실패해 Worker가 `fault`로 멈추고 뒤 묶음이 처리되지 않았다.
 - 재시작 검사: 재시작은 `started`를 지우므로 '재시작 → 차례 전에 다시 일시중지'한 영상은 `started`가 비어 있다. 재시작 라우트는 `started`가 있거나 체크포인트 행이 있으면 체크포인트를 열어 보고, 열 수 없으면 '처음부터 재시작' 확인을 묻는다.
-- 표시: 묶음 응답·작업 목록·기록 관리 목록의 `waiting_turn`이 참이면 '대기 중'이다. 기준은 처리 중 영상이 없고 먼저 시작한 `running`·`stop_requested` 묶음이 있는 것이다(`store._waiting_batch_ids`). 영상 목록은 그동안 모두 '대기', 처리 현황은 '앞 작업이 끝나면 시작'이고 진행 단계는 켜지지 않는다. 시작 안내는 '앞 작업이 끝나면 자동으로 시작합니다.'다.
+- 표시: 묶음 응답·작업 목록·기록 관리 목록의 `waiting_turn`이 참이면 '대기 중'이다. 기준은 처리 중 영상이 없고 먼저 시작한 `running`·`stop_requested` 묶음이 있는 것이다(`store.waiting_batch_ids(db)`). 영상 목록은 그동안 모두 '대기', 처리 현황은 '앞 작업이 끝나면 시작'이고 진행 단계는 켜지지 않는다. 시작 안내는 '앞 작업이 끝나면 자동으로 시작합니다.'다.
 - 서버 비정상 종료: 처리 중 영상이 없는 `running` 묶음(차례를 기다리던 묶음)의 대기 영상은 실패가 아니라 `stopped`로 남겨 재시작만 누르면 된다(`Store.recover`). 정상 종료는 기존처럼 모든 `running` 묶음을 일시중지한다.
 - 실패 영상 재시도(2026-11-09, 사용자 지시): 다른 작업이 처리 중이어도 받는다(`Store.retry`).
   - 끝난 묶음(`partial`·`failed` 등)의 영상이면 묶음이 `running`이 되고 `queued_at`을 지금으로 해 맨 뒤에 줄을 선다. 영상 목록 '대기', 기록 '대기 중', 알림 '앞 작업이 끝나면 이 영상을 다시 처리합니다.'다.
@@ -549,7 +550,7 @@ reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이
 1. 자막 snapshot을 만든다. 단어 시각은 인식 직후(revision 0)에만 인식 원본(`recognition_originals`)의 것을 쓰고, 사용자가 저장한 자막은 줄 문구를 시간에 비례해 어절로 나눈다(고친 문구가 제목·요약에 반영되게).
 2. **창 신호(Harrier):** 영상 길이별 창(30분 미만 30초, 2시간 미만 60초, 그 외 90초)을 15초 간격으로 임베딩해 이웃 창 유사도의 TextTiling depth 점수를 만든다. 단어 10개 이하·60초 미만이면 없음. 진행률 .25 체크포인트.
 3. **압축 텍스트·Tier·청크(Qwen 입력):** 10초마다 `[HH:MM:SS] 텍스트` 줄로 압축하고, 영상 길이(10/30분)와 압축 길이(4,000/12,000자)로 T1~T3를 정한다. 압축 텍스트가 5,000자를 넘는 청크는 신호가 센 곳(간격 180초 이상)에서 둘로 나눈다(최대 12청크). **12청크에 닿아도 PLAN 프롬프트가 문맥에 안 드는 청크는 같은 방법으로 더 나눈다**(2026-11-02, `split_chunks(fits=…)`). 예전에는 4시간 영상의 청크(약 9,400자)가 넘쳐 뒤가 잘렸다. 문맥에 드는 영상은 청크가 예전과 같다. reference의 T1 70,000자 상한은 Qwen 문맥(8,192)에 들어가지 않아 쓰지 않는다.
-4. **PLAN:** 청크마다 Qwen에 압축 텍스트·권장 구간 수(T1 2~6, T2/T3 청크 길이별 1~3)·**임베딩 경계 후보 시각(상위 8개)**을 주고 "각 구간 시작 발화의 첫 6~10단어"(anchor_text)를 JSON 스키마로 받는다. 후보를 프롬프트에 넣는 것은 reference 현 코드에 없던 부분이다. `anchor_text`(REFINE 의 `new_anchor_text`도)는 스키마 `maxLength` 100자다(2026-11-17, `ANCHOR_CHARS`): 상한이 없을 때 모델이 자막 원문을 끝없이 베껴 출력 한도 1,500토큰에 닿았고 목차 전체가 `OUTPUT_TRUNCATED`로 실패했다(8.2 2026-11-17 '목차 실패 원인'). 100자는 지시 최대 15단어(한국어 약 60~75자)에 여유를 둔 값이다.
+4. **PLAN:** 청크마다 Qwen에 압축 텍스트·권장 구간 수(T1은 기본 설정에서 10분 미만 영상에만 나와 2~3, T2/T3 청크 길이별 1~3)·**임베딩 경계 후보 시각(상위 8개)**을 주고 "각 구간 시작 발화의 첫 6~10단어"(anchor_text)를 JSON 스키마로 받는다. 후보를 프롬프트에 넣는 것은 reference 현 코드에 없던 부분이다. `anchor_text`(REFINE 의 `new_anchor_text`도)는 스키마 `maxLength` 100자다(2026-11-17, `ANCHOR_CHARS`): 상한이 없을 때 모델이 자막 원문을 끝없이 베껴 출력 한도 1,500토큰에 닿았고 목차 전체가 `OUTPUT_TRUNCATED`로 실패했다(8.2 2026-11-17 '목차 실패 원인'). 100자는 지시 최대 15단어(한국어 약 60~75자)에 여유를 둔 값이다.
 5. **anchor → 시각:** anchor를 그 청크 안의 단어 목록에서만(REFINE의 새 anchor는 두 구간 안에서만, 2026-11-03) 6~10단어 창 퍼지 매칭(difflib, 유사도 .80 이상)으로 찾아 그 단어의 시작 시각을 경계로 쓴다. 인용이 10단어보다 길면 앞 10단어만 비교한다(2026-11-17: 통째로 비교하면 창보다 긴 인용은 유사도가 기준에 못 미쳐 놓쳤다). 첫 anchor는 청크 시작에 고정, 못 찾은 anchor는 이웃 사이 균등 분할, 모든 경계는 다음 단어 시작으로 snap, 30초보다 가까운 경계는 버린다.
 6. **LABEL:** 구간마다 원문 전체를 주고 제목(20자)·소제목 3~10개·구간 요약(1~2문장, 100자 안팎, 최대 150자)을 JSON 스키마로 받는다.
    - **구간 요약 길이(2026-11-17, 사용자 보고 '목차별 요약이 너무 길고 생성되다 잘렸다'):** 지시가 '150자 이내'였지만 4B 모델은 자주 넘겼고(이 PC CPU 결과 구간 요약 104개 중 85개가 150자 초과, 중앙값 200자, 9개가 300자에서 잘림. GPU 실행도 4개 중 3개가 300자에서 잘림), 서버가 300자에서 글자로 잘라(`summary[:300]`) 낱말 중간에서 끊겼다. 지금은 지시를 '1~2문장, 100자 안팎(최대 150자)'으로 줄이고, 150자(`AnchorSettings.summary_chars`)를 넘으면 그 안에 드는 앞 문장까지만 남긴다(`summary_style.clip_sentences`). 첫 문장부터 150자를 넘으면 첫 문장은 남긴다(끊긴 글보다 긴 한 문장이 낫다). 파이프라인은 v11 이 되어 기존 목차는 '갱신 필요'로 보인다. 검증: 단위 테스트(문장 경계·소수점·첫 문장)만 했고, 새 지시로 실제 모델이 내는 길이는 아직 재지 않았다.
@@ -567,7 +568,7 @@ reference(water_STT)의 anchor 방식을 로컬 CPU Qwen에 맞게 옮긴 것이
 8. **자막 경계로 snap:** 구간 시각을 가장 가까운 자막 시작으로 옮겨 `owned_segment_ids`를 만든다. 경계는 항상 자막 사이이고 소유권은 빠짐·중복 없이 검증된다(`validate_coverage`). 진행률 .9 체크포인트.
    - snap 뒤 제목을 소유 자막만으로 다시 검사한다(`analysis_topics.settle_title`, 2026-11-03). 제목 근거(숫자·한자)가 경계 이동으로 이웃 구간에 넘어가면 LABEL 때와 같은 대체 규칙으로 소유 자막 첫 문장 20자를 쓰고, 그것도 통과하지 못하면 '구간'을 쓴다. 예전에는 이 경우 저장 검증이 실패해 같은 입력으로 다시 해도 계속 실패했다.
 
-LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 잰다. 입력은 자르지 않는다(2026-11-02, 사용자 확정: 시간이 늘어도 품질 유지): PLAN 은 청크를 더 나누고, LABEL 은 구간 원문이 넘치면 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받은 뒤 `LABEL_MERGE_PROMPT` 로 구간 하나의 제목·소제목·요약으로 합친다. 그래도 넘칠 때(180초 미만이라 더 못 나누는 청크 등)만 마지막 안전장치로 뒤를 3/4씩 잘라 보내고 진단 `truncated_calls` 에 센다(정상이면 0). 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
+LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요청 전에 토큰 수를 잰다. 입력은 자르지 않는다(2026-11-02, 사용자 확정: 시간이 늘어도 품질 유지): PLAN 은 청크를 더 나누고, LABEL 은 구간 원문이 넘치면 원문을 빠짐없이 연속 조각으로 나눠 조각마다 LABEL 을 받은 뒤 `LABEL_MERGE_PROMPT` 로 구간 하나의 제목·소제목·요약으로 합친다. 그래도 넘칠 때(360초(`min_chunk_gap_sec` × 2) 미만이거나 남은 자리가 기존 경계와 180초 안쪽뿐이라 더 못 나누는 청크 등)만 마지막 안전장치로 뒤를 3/4씩 잘라 보내고 진단 `truncated_calls` 에 센다(정상이면 0). 동시 요청은 1개다(CPU). 영어(ko2en) 필드는 만들지 않는다(사용자 확정).
 
 설정은 `AnchorSettings`(`analysis_anchor.py`)에 있고 모두 지문에 들어간다. 환경변수로 바꾸지 않는다.
 
@@ -576,7 +577,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - v4(Harrier DP) 이하 결과의 읽기 호환은 없다. 그런 결과는 화면에 '갱신 필요'로 보이고, 다시 생성하면 v5로 저장된다. 옛 행은 DB에 그대로 남는다.
 - 설정이 달라진 결과는 갱신 필요로 표시한다.
 - **수정과 신선도(2026-11-03, 사용자 결정: 문구 수정마다 목차 재생성은 20분 영상 약 7.5분·33분 영상 약 16분이라 비효율):**
-  - 신선도는 결과를 만든 고정 입력(`analysis_requests.source_snapshot`, 요약은 `summary_runs.source_snapshot`)과 지금 저장본의 **구성 해시**(`analysis_schema.layout_hash`: 줄 ID·시작·끝 ms·빈 줄 여부)와 영상 정보가 같은지로 판정한다(`layout_matches`). 목차 상태(`analysis_status.current`)·요약 상태(`Summaries._saved_is_current`)·처리 현황(`workflow_status.fresh`)이 같은 함수를 쓴다. 같은 revision이면 읽지 않고 맞다고 본다.
+  - 신선도는 결과를 만든 고정 입력(`analysis_requests.source_snapshot`, 요약은 `summary_runs.source_snapshot`)과 지금 저장본의 **구성 해시**(`analysis_schema.layout_hash`: 줄 ID·시작·끝 ms·빈 줄 여부)와 영상 정보가 같은지로 판정한다(`layout_matches`). 목차 상태(`analysis_status.current`)·요약 상태(`Summaries.saved_is_current`)·처리 현황(`workflow_status.fresh`)이 같은 함수를 쓴다. 같은 revision이면 읽지 않고 맞다고 본다.
   - 근거: 문구만 고친 저장(`Store.save`의 텍스트 경로)은 줄 ID·시각·순서를 바꾸지 않고, 목차 경계는 `owned_segment_ids`라 그대로 유효하다. 구조 편집(나누기·합치기·시간 수정)은 지금처럼 갱신 필요다.
   - 한계: 문구를 크게 바꿔도 목차 제목·구간 요약·전체 요약은 자동으로 바뀌지 않는다. 사용자가 수정 모드에서 직접 고친다(6장). 필요하면 사용자가 목차·요약 생성을 다시 요청할 수 있지만, 지금은 결과가 '준비됨'이라 생성 버튼이 꺼져 있다.
   - 수동 수정(`PUT /api/videos/{id}/overview`, `analysis_overview.save`): `analysis_runs.result`의 제목·소제목·구간 요약만 그 자리에서 고치고 `review_status='user_edited'`·`edited_at`을 남긴다. 시각·소유 범위는 고치지 않는다. 고친 목차는 형식 검사만 받는다(제목 1~80자, 제목 근거·한국어 검사는 건너뜀: 사람이 쓴 숫자·한자 허용). 현재 전체 요약이 있으면 `summary`·`tags`를 고치고 `diagnostics.chapter_hash`를 고친 목차의 해시로 다시 묶는다(사용자가 수정 화면에서 보고 저장한 요약이므로). 목차·요약 생성이 진행·대기 중이거나, 화면이 불러온 뒤 목차가 다시 생성됐거나(`analysis_run_id`), 목차 ID·순서가 다르면 409다. 편집 이력·되돌리기는 없다.
