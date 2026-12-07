@@ -217,8 +217,8 @@ def register_video_routes(app, *, settings, control, korean_review, dictionary_l
         입력: body(ReflowBody) - revision, mode('adaptive' 기본 또는 'auto'), segments(화면 초안 전체)
         출력: {'revision', 'segments', 'report', 'note'}. 화면이 받아들이면 초안으로 삼고, 저장은 PUT .../subtitles 로 따로 한다.
         실패: 없는 영상 404, 완료되지 않은 영상·revision 불일치 409, 초안 검사 실패·분량 초과 400.
-              초안 시간표가 재구성 계약을 어겨 readable_regroup 이 ValueError 를 내면 DomainError 가 아니므로
-              main 의 일반 예외 처리기가 500 과 일반 안내 문구로 바꾼다(화면용 400 으로 바꾸는 곳이 없다).
+              초안 시간표 문제는 store.preview 가 400 으로 먼저 거른다. 그 뒤 readable_regroup 의 ValueError 는
+              재구성 결과의 내부 오류라 main 의 일반 예외 처리기가 500 으로 바꾼다.
         주의: DB 에 쓰지 않으므로 control 잠금을 잡지 않는다.
         """
         # 지연 import: 다시 나누기를 쓸 때만 그 모듈과 의존 모듈을 불러온다.

@@ -565,16 +565,23 @@ class Store:
         with self.connection() as db:
             return self._with_model_metadata(dict(_job_row(db, job_id)))
 
+    def job_ids(self):
+        """DB 에 있는 모든 영상 ID 집합(휴지통·자막 파일 작업 포함, 상태 무관).
+
+        호출: main.lifespan - remove_orphan_uploads 에 '지우지 않을 영상'으로 넘긴다.
+        왜 따로: waveform_jobs 는 파형이 없는 자막 파일 작업을 빼므로, 그 목록으로 만들면 등록된 자막 작업의
+              업로드 파일이 재시작 때 고아로 지워졌다.
+        """
+        with self.connection() as db:
+            return {row['id'] for row in db.execute('SELECT id FROM jobs')}
+
     def waveform_jobs(self):
         """파형을 미리 만들 영상 목록. 최근에 끝난 영상부터 준다(Waveforms.start_backfill).
 
-        호출: main.lifespan - start_backfill 에 이 메서드를 넘기고, 고아 업로드 폴더 정리(remove_orphan_uploads)에
-              '지금 DB 에 있는 영상 ID' 집합을 만들 때도 쓴다.
+        호출: main.lifespan - start_backfill 에 이 메서드를 넘긴다(고아 업로드 정리는 job_ids 를 쓴다).
         출력: [{'id', 'name', 'path', 'digest', 'duration'(초)}] - 모든 묶음의 영상(휴지통 포함, 상태 무관).
               단 자막 파일로 만든 작업(is_subtitle_source)은 빠진다.
         주의: SQLite 는 내림차순에서 NULL 을 맨 뒤에 둔다. 아직 끝나지 않은 영상(finished 가 NULL)이 마지막에 온다.
-              main 은 이 목록의 ID 를 remove_orphan_uploads 의 '아는 영상' 집합으로도 쓴다. 자막 파일 작업이 빠지므로
-              그 작업의 업로드 폴더는 그 집합에 들어가지 않는다.
         """
         with self.connection() as db:
             rows = db.execute('SELECT id, name, path, digest, duration FROM jobs ORDER BY finished DESC').fetchall()

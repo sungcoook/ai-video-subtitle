@@ -361,6 +361,12 @@ class ReflowRouteTests(ReflowFixture):
             self.assertEqual(client.post(url, json={**body, 'revision': 99}, headers=headers).status_code, 409)
             self.assertEqual(client.post(url, json={**body, 'mode': 'invented'}, headers=headers).status_code, 422)
             self.assertEqual(client.post('/api/videos/missing/reflow', json=body, headers=headers).status_code, 404)
+            # 영상 길이를 넘는 초안은 readable_regroup 의 ValueError(500)까지 가지 않고 store.preview(segment_edits)가
+            # 먼저 400 으로 거른다. 두 검사의 규칙이 어긋나면 이 줄이 500 으로 실패한다.
+            items = self.items(before)
+            items[-1]['end'] = self.store.job('job')['duration'] + 5
+            beyond = client.post(url, json={**body, 'segments': items}, headers=headers)
+            self.assertEqual(beyond.status_code, 400, beyond.text)
 
 
 class PromptCheckpointTests(ReflowFixture):

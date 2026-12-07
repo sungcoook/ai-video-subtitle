@@ -490,11 +490,9 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
                 resetter = ResetJobs(store, settings)
                 resetter.recover()
                 store.recover()
-                # 지우지 않을 영상 ID 집합을 넘긴다. 그 밖의 업로드 폴더가 지울 대상이다.
-                # 주의: store.waveform_jobs() 는 자막 파일(.srt·.smi·.vtt) 작업을 빼고 돌려준다. 그래서 이 집합에는
-                #       DB 에 있는 자막 파일 작업의 ID 가 들어가지 않고, 그 업로드 폴더도 지울 대상이 된다.
+                # 지우지 않을 영상 ID 집합(DB 의 모든 영상, 자막 파일 작업 포함)을 넘긴다. 그 밖의 업로드 폴더가 지울 대상이다.
                 from .upload_storage import remove_orphan_uploads
-                remove_orphan_uploads(settings.uploads, {job['id'] for job in store.waveform_jobs()})
+                remove_orphan_uploads(settings.uploads, store.job_ids())
                 # ── 2. Worker 와 보조 서비스 ──
                 # model_factory 는 테스트용 가짜 Whisper 생성기다. None 이면 Worker 가 실제 모델을 쓴다.
                 worker = Worker(store, settings, model_factory)

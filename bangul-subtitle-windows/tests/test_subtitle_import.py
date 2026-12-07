@@ -120,7 +120,9 @@ class SubtitleImportTests(unittest.TestCase):
     def test_rejects_files_without_cues_or_bad_encoding(self):
         """시각 줄이 없거나 '&nbsp;' 뿐이거나 읽을 수 없는 인코딩이면 DomainError 로 거부한다."""
         for name, data in (('empty.srt', 'no timing here'), ('blank.smi', '<SYNC Start=0><P>&nbsp;'),
-                           ('bad.vtt', b'\xff\x00\xfe\x81\x82')):
+                           ('bad.vtt', b'\xff\x00\xfe\x81\x82'),
+                           # BOM 뒤가 깨진 파일도 UnicodeDecodeError 가 아니라 DomainError 여야 업로드가 그 파일만 거절한다.
+                           ('bom8.srt', b'\xef\xbb\xbf\xff\xfe\x81'), ('bom16.srt', b'\xff\xfe\x41')):
             with self.subTest(name=name), self.assertRaises(DomainError):
                 self.parse(name, data)
 

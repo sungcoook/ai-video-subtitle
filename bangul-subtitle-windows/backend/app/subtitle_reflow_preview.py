@@ -55,8 +55,9 @@ def preview_reflow(store, job_id, revision, items, mode='adaptive'):
               report   - readable_regroup 의 audit v2 (applied·needs_review·before/after·decisions)
               note     - 화면 안내 문구. 바꿀 것이 없으면 '현재 자막은 추가 정리가 필요하지 않습니다.'
     실패: 완료되지 않은 영상·revision 불일치는 store.preview 가 409, 초안이 잘못되면 DomainError,
-          초안 시간표가 재구성 계약을 어기면 readable_regroup 의 ValueError 가 그대로 올라간다.
-          ValueError 는 DomainError 가 아니므로 main 의 일반 예외 처리기가 500 과 일반 안내 문구로 바꾼다.
+          초안 시간표(겹침·0초·영상 길이 초과)는 store.preview(segment_edits)가 먼저 400 으로 거른다.
+          그래서 readable_regroup 의 ValueError 가 여기까지 오면 입력 문제가 아니라 재구성 결과의 내부 오류이고,
+          main 의 일반 예외 처리기가 500 으로 바꾼다(tests/test_readable_cues.py ReflowRouteTests 가 400 경로를 고정).
     주의: 'draft:' ID 는 segment_edits.DRAFT_ID 와 같은 모양이어야 나중에 저장할 때 받아들여진다.
     """
     # ── 1. 초안 검증과 원본 단어 시각 붙이기 ──

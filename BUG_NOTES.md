@@ -1,7 +1,7 @@
 # BUG_NOTES
 
 주석 작업(브랜치 `docs/add-comments`, 2026-12-07) 중 코드를 읽다가 발견한 의심 버그와 문서 불일치 목록이다.
-코드는 고치지 않았다. 줄 번호는 주석을 단 뒤 기준이다. 대부분 코드 판독으로 찾았고, 재현이나 실측을 따로 적은 항목만 확인한 것이다.
+고친 항목은 이 목록에서 지운다(고친 내용과 테스트는 Git 기록에 있다). 줄 번호는 기록 당시 기준이다. 대부분 코드 판독으로 찾았고, 재현이나 실측을 따로 적은 항목만 확인한 것이다.
 
 등급: **중** 사용자 결과나 데이터에 영향이 있을 수 있음 / **하** 표시·로그·수동 도구·드문 경로 / **확인** 의도인지 사용자 판단이 필요함.
 
@@ -9,9 +9,6 @@
 
 | 등급 | 위치 | 내용 |
 |---|---|---|
-| 중 | `bangul-subtitle-windows/backend/app/store.py:568` `Store.waveform_jobs`, `backend/app/main.py:496` `lifespan` | `waveform_jobs`가 자막 파일 작업을 빼므로, 서버를 다시 시작할 때 `remove_orphan_uploads(store.waveform_jobs())`가 자막 파일 작업의 `uploads` 폴더를 고아로 보고 지울 수 있다. 이 경우를 다루는 테스트가 없다(미재현). |
-| 중 | `backend/app/upload_routes.py:204` `uploads`, `backend/app/subtitle_import.py:75` `_decode` | 파일별 처리가 `except (DomainError, OSError)`만 잡는다. `_decode`가 BOM 경로에서 `UnicodeDecodeError`(ValueError 계열)를 올리면, BOM이 붙은 깨진 자막 하나로 요청 전체가 500이 되고 함께 올린 정상 파일도 지워진다. |
-| 중 | `backend/app/subtitle_reflow_preview.py:45` `preview_reflow`, `backend/app/video_routes.py:212` `reflow` | `readable_regroup`의 ValueError(초안 시간표 계약 위반, 영상 길이 0 이하)가 그대로 올라간다. 그러면 `main`의 예외 처리기가 500과 함께 "디스크 공간·파일 권한" 안내를 보낸다. 라우트는 400을 의도한 것으로 보인다. |
 | 확인 | `backend/app/analysis_overview.py:38` `save` | 수정 저장은 요약의 `chapter_hash`는 다시 묶지만 `question_runs`는 묶지 않는다. 그래서 제목만 고쳐도 문제가 '낡음'이 되고, km101 `question_answer`가 빈 목록이 된다. |
 | 확인 | `backend/app/checkpoints.py:382` `transcribe` | 말소리가 없는 영상은 빈 자막 목록으로 `eof`가 된다. 이때 `store.complete`가 자막 0줄인 결과를 완료로 저장할 수 있다. |
 | 하 | `backend/app/clip_retry.py:78` `decode_clip` | `av.open`에 `options=LOCAL_FILE_ONLY`(protocol_whitelist=file)를 넘기지 않는다. `media_probe`·`waveforms`가 따르는 원칙과 다르다. |

@@ -420,7 +420,8 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - **사용자 확정(2026-12-01):** 자막 파일 단독 업로드(영상과 짝짓지 않음). 형식은 SRT·SMI·VTT. 같은 폴더에 확장자만 다른 영상·음성이 있으면 자막 파일은 등록하지 않는다. 작업 길이는 마지막 자막 끝 + 10초다.
 - **판정:** 등록 이름의 확장자로 가른다(`subtitle_import.is_subtitle_source`, 음성 파일의 `audio_only`와 같은 방식, DB 칸 없음). 묶음·영상 응답에 `subtitle_source`를 싣는다. 확장자 목록은 `subtitle_import.SUBTITLE_SUFFIXES`이고 등록(`upload_routes.EXTENSIONS`)·초기화 소유 확인(`reset_jobs.VIDEO_SUFFIXES`)·파일 선택 창이 미디어 목록과 합쳐 쓴다. 재생 MIME(`media_probe.MIME_BY_SUFFIX`)에는 넣지 않는다(`test_supported_extension_lists_agree`).
 - **읽기(`subtitle_import.parse_subtitle`, 표준 라이브러리만):**
-  - 인코딩: BOM(UTF-8·UTF-16) → UTF-8 → CP949 순. 10MB 넘는 파일은 거부한다.
+  - 인코딩: BOM(UTF-8·UTF-16) → UTF-8 → CP949 순. 10MB 넘는 파일은 거부한다. 읽지 못하는 파일(BOM 뒤가 깨진 파일 포함)은 그 파일만 사유와 함께 거절하고 같이 올린 파일은 받는다(`test_subtitle_upload`).
+  - 서버 시작 때의 고아 업로드 정리는 DB의 모든 영상 ID(`Store.job_ids`)를 남긴다. 파형 목록(`waveform_jobs`)은 자막 파일 작업을 빼므로 쓰지 않는다(`test_subtitle_upload`).
   - SRT·VTT: 빈 줄로 나눈 블록의 `-->` 줄 시각(`,`·`.` 모두, `MM:SS.mmm`·cue 설정 허용)과 그 아래 줄. 번호 줄·cue 이름·`WEBVTT` 머리·`NOTE`·`STYLE`·`REGION` 블록은 건너뛴다.
   - SMI: `<SYNC Start=ms>`마다 문구, 끝은 다음 SYNC 시작. `&nbsp;`만 있는 SYNC는 끝 표시다. 여러 언어 `Class`가 있으면 처음 나온 Class만 쓴다. 끝이 없는 마지막 자막은 3초(`SMI_LAST_CUE_SECONDS`, 경험적 값)다.
   - 정리: 태그 제거·HTML 문자 풀기·여러 줄은 공백으로 잇기, 빈 자막·길이 0 이하·완전히 같은 자막 빼기, 시작순 정렬, 겹치면 앞 자막 끝을 뒤 자막 시작으로 자르고 그래서 길이가 0이 되면(같은 시각 시작) 앞 문구를 뒤 자막 앞에 붙인다. 결과는 저장 검사(`validate_generated_segments`)를 늘 통과한다. 1만 자 넘는 자막이나 자막이 하나도 없으면 그 파일만 거부한다.

@@ -92,7 +92,7 @@ def remove_orphan_uploads(root, known_job_ids):
         DB 행 없는 수 GB 파일이 남고, 작업 초기화는 DB 에 있는 영상만 지운다.
     주의: 앱이 만든 모양(32자 16진 묶음 폴더 아래 32자 16진 영상 폴더, 링크 아님, 안에 일반 파일만)일 때만 지운다.
           실패는 로그만 남긴다(정리 때문에 서버 시작을 막지 않는다).
-    입력: root - settings.uploads, known_job_ids - jobs 표의 모든 영상 ID 집합(main 이 Store.waveform_jobs 로 모은다)
+    입력: root - settings.uploads, known_job_ids - jobs 표의 모든 영상 ID 집합(main 이 Store.job_ids 로 모은다)
     출력: 지운 영상 폴더 수(int). uploads 폴더가 없으면 0.
     부작용: 고아 영상 폴더와 그 안의 파일 삭제, 비게 된 묶음 폴더 삭제, 지운 수를 INFO 로그로 남김.
     """

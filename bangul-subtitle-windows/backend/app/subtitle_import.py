@@ -75,19 +75,26 @@ def is_subtitle_source(name):
 def _decode(data):
     """BOM(UTF-8·UTF-16) → UTF-8 → CP949 순서로 글자를 푼다. 국내 SMI 는 CP949 가 많다.
 
-    실패: UTF-8 BOM 뒤가 UTF-8 이 아니거나 UTF-16 BOM 뒤가 깨졌으면 UnicodeDecodeError 가 그대로 올라간다
-          (DomainError 가 아니다). BOM 이 없고 두 인코딩 모두 실패하면 DomainError(400).
+    실패: 어떤 경우든 읽지 못하면 DomainError(400). BOM 이 있는데 그 뒤가 깨진 파일도 같다.
+    왜 DomainError 로 바꾸나: 업로드(upload_routes.uploads)는 파일별로 DomainError·OSError 만 잡아 그 파일만 거절한다.
+          UnicodeDecodeError 가 올라가면 요청 전체가 500 이 되고 함께 올린 정상 파일까지 지워졌다.
     """
-    if data.startswith(b'\xef\xbb\xbf'):
-        return data[3:].decode('utf-8', errors='strict')
-    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
-        return data.decode('utf-16')
+    try:
+        if data.startswith(b'\xef\xbb\xbf'):
+            return data[3:].decode('utf-8', errors='strict')
+        if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+            return data.decode('utf-16')
+    except UnicodeDecodeError:
+        raise DomainError(ENCODING_MESSAGE) from None
     for encoding in ('utf-8', 'cp949'):
         try:
             return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise DomainError('자막 파일의 문자 인코딩을 읽을 수 없습니다. UTF-8 또는 CP949로 저장해주세요.')
+    raise DomainError(ENCODING_MESSAGE)
+
+
+ENCODING_MESSAGE = '자막 파일의 문자 인코딩을 읽을 수 없습니다. UTF-8 또는 CP949로 저장해주세요.'
 
 
 def _clean(text):

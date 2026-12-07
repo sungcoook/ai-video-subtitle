@@ -99,10 +99,25 @@ class SubtitleUploadTests(unittest.TestCase):
         again = self.upload([('강의1.vtt', b'WEBVTT\n\n00:01.000 --> 00:02.000\nx\n')], result['batch']['id'])
         self.assertEqual(again['rejected'][0]['reason'], SAME_NAME_SUBTITLE_MESSAGE)
 
+    def test_restart_keeps_upload_of_registered_subtitle_job(self):
+        """서버를 다시 켜도 DB 에 있는 자막 파일 작업의 업로드 파일은 고아 정리에서 지워지지 않는다.
+
+        막는 결함: 고아 정리에 넘기는 '아는 영상' 집합을 Store.waveform_jobs 로 만들었는데, 그 목록은 파형이 없는
+        자막 파일 작업을 뺀다. 그래서 시작 전 자막 작업은 재시작 뒤 파일이 사라져 처리할 수 없었다.
+        """
+        result = self.upload([('강의.srt', SRT.encode('utf-8'))])
+        path = Path(self.store.job(result['batch']['jobs'][0]['id'])['path'])
+        self.client.__exit__(None, None, None)
+        restarted = TestClient(create_app(self.settings))
+        with restarted:
+            self.assertTrue(path.exists())
+            self.assertEqual(restarted.app.state.store.job(result['batch']['jobs'][0]['id'])['state'], 'waiting')
+
     def test_broken_subtitle_is_rejected_and_reset_removes_subtitle_files(self):
-        """읽을 수 없는 자막은 업로드에서 거부되고, 받아들인 자막 파일은 작업 초기화 때 업로드 폴더에서 지워진다."""
-        result = self.upload([('빈.srt', b'nothing'), ('강의.vtt', b'WEBVTT\n\n00:01.000 --> 00:02.000\nx\n')])
-        self.assertEqual([item['name'] for item in result['rejected']], ['빈.srt'])
+        """읽을 수 없는 자막(BOM 뒤가 깨진 파일 포함)은 그 파일만 업로드에서 거부되고, 받아들인 자막 파일은 작업 초기화 때 업로드 폴더에서 지워진다."""
+        result = self.upload([('빈.srt', b'nothing'), ('깨진BOM.srt', b'\xef\xbb\xbf\xff\xfe'),
+                              ('강의.vtt', b'WEBVTT\n\n00:01.000 --> 00:02.000\nx\n')])
+        self.assertEqual([item['name'] for item in result['rejected']], ['빈.srt', '깨진BOM.srt'])
         batch_id = result['batch']['id']
         path = Path(self.store.job(result['batch']['jobs'][0]['id'])['path'])
         self.store.start(batch_id, 'turbo')
