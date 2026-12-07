@@ -19,7 +19,7 @@
 | `test_basis_*` | 다른 테스트가 전제하는 기본 분기(분할 방식 분기, 체크포인트 열기 등) |
 | `test_*_contract`, `test_behavior_baseline` | 바이트 단위 기준 파일(`fixtures/*.json`)과 대조하는 회귀 계약. 출력 형식이 바뀌면 fixture 를 의도적으로 갱신한다 |
 | `run_*.py` | 테스트가 아니라 수동 도구: 실제 모델 품질 측정(`run_analysis_quality`, `run_summary_quality`, `run_summary_cpu`, `run_analysis_smoke`)과 Playwright 가 띄우는 합성 서버(`run_*_browser.py --serve`) |
-| `summary_fixtures.py`, `support/` | 공용 fixture. `support/`: Playwright 서버 시작·종료(`server.cjs`), 브라우저 준비(`browser.cjs`), 합성 서버 뼈대(`synthetic_server.py`), Store 준비(`store_fixtures.py`) |
+| `summary_fixtures.py`, `support/` | 공용 fixture. `support/`: Playwright 서버 시작·종료(`server.cjs`), 브라우저 준비(`browser.cjs`), CSS 전환 끄기(`still-transitions.cjs`), 합성 서버 뼈대(`synthetic_server.py`), Store 준비(`store_fixtures.py`) |
 
 ## 브라우저 검사 조건
 
