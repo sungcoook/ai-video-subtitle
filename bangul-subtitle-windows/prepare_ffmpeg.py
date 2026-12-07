@@ -1,3 +1,13 @@
+# prepare_ffmpeg.py - 자막을 입힌 MP4 내보내기용 FFmpeg 준비 도구.
+# 아래 모듈 docstring 은 `--help` 출력(argparse description=__doc__)이므로 바꾸지 않고, 보충은 이 주석에 쓴다.
+#
+# 왜 따로 있나: Windows 에는 FFmpeg 가 기본으로 없고, 있더라도 libass(자막 그리기)가 빠진 빌드면 MP4 렌더가 실패한다.
+#   고정 빌드를 설치 단계에서 받아 두지 않으면 화면의 자막 삽입 MP4 다운로드가 꺼진다(main.ffmpeg_status 가 판단).
+# 이 파일을 부르는 곳: start_windows.bat·start_linux.sh(`--check` 뒤 1 이면 인자 없이 실행, 실패해도 앱은 시작),
+#   tests/test_prepare_ffmpeg.py(BUILDS·FONT·ROOT·fetch_verified 를 바꾸고, 두 시작 스크립트에서
+#   'prepare_ffmpeg.py --check' 가 마지막 'run_windows.py' 보다 앞에 있는지 검사한다).
+# 이 파일이 부르는 것: download_models.fetch_verified·sha256.
+# 결과를 읽는 쪽: backend.app.config.Settings.ffmpeg·ffmpeg_fonts → Worker 의 MP4 렌더.
 """
 prepare_ffmpeg.py - 자막을 입힌 MP4 내보내기에 쓸 FFmpeg(libass 포함 정적 빌드)를 고정 버전으로 받는다.
 
@@ -27,19 +37,22 @@ prepare_ffmpeg.py - 자막을 입힌 MP4 내보내기에 쓸 FFmpeg(libass 포�
 
 의존: 표준 라이브러리와 download_models(fetch_verified·sha256)만 쓴다. 테스트가 ROOT·BUILDS·FONT·fetch_verified 를 바꾼다.
 """
-import argparse
-import json
-import os
-import platform as host_platform
-import shutil
-import sys
-import tarfile
-import zipfile
+import argparse                     # --check / --platform 인자
+import json                         # resource-<os>.json 읽기·쓰기
+import os                           # OS 판별, SUBTITLE_FFMPEG 읽기
+import platform as host_platform    # CPU 종류(x86_64) 확인. --platform 인자 이름과 겹치지 않게 별칭을 쓴다
+import shutil                       # 압축본 항목을 파일로 복사
+import sys                          # 종료 코드, 오류 출력
+import tarfile                      # Linux 빌드(tar.xz)
+import zipfile                      # Windows 빌드(zip)
 from pathlib import Path
 
+# 이어 받기·재시도·크기·SHA-256 확인을 하는 공용 내려받기(테스트가 fetch_verified 를 바꿔 끼운다)
 from download_models import fetch_verified, sha256
 
 ROOT = Path(__file__).resolve().parent
+# OS 별 고정 빌드. url·archive(압축본 이름)·bytes·sha256 은 받기 검증에, member·license 는 압축본 안에서 꺼낼 항목 이름,
+# executable 은 tools/ffmpeg/bin 아래 저장 이름, version 은 화면·기록용 설명이다.
 BUILDS = {
     'windows': dict(
         url='https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip',
@@ -61,11 +74,15 @@ FONT = dict(url='https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/OTF/Ko
 
 
 def folder():
+    """FFmpeg 를 두는 폴더 tools/ffmpeg. 함수로 둔 것은 테스트가 ROOT 를 바꾸면 따라 바뀌게 하려는 것이다."""
     return ROOT / 'tools' / 'ffmpeg'
 
 
 def current_platform():
-    """이 PC 에 맞는 BUILDS 키. Linux 는 x86_64 만 준비된 빌드가 있다."""
+    """이 PC 에 맞는 BUILDS 키. Linux 는 x86_64 만 준비된 빌드가 있다.
+
+    호출: main(--platform 을 주지 않았을 때). 그 밖의 CPU(ARM 등)는 RuntimeError(종료 코드 1, 앱은 MP4 없이 시작).
+    """
     if os.name == 'nt':
         return 'windows'
     if host_platform.machine().lower() not in ('x86_64', 'amd64'):
@@ -74,7 +91,11 @@ def current_platform():
 
 
 def ready(target):
-    """target OS 용 실행 파일(과 Linux 글꼴)이 기록된 크기 그대로 있으면 True. 해시는 계산하지 않아 빠르다."""
+    """target OS 용 실행 파일(과 Linux 글꼴)이 기록된 크기 그대로 있으면 True. 해시는 계산하지 않아 빠르다.
+
+    호출: main(--check, 매 실행), prepare(이미 준비됐으면 건너뜀). 입력: target - 'windows' 또는 'linux'.
+    판단: resource-<os>.json 의 sha256 이 지금 BUILDS 고정값과 같아야 한다. 고정 빌드를 바꾸면 다시 받는다.
+    """
     build = BUILDS[target]
     executable = folder() / 'bin' / build['executable']
     try:
@@ -89,7 +110,10 @@ def ready(target):
 
 
 def _members(archive):
-    """압축본에서 이름으로 항목을 여는 함수. zip(Windows)·tar.xz(Linux) 둘 다 같은 모양으로 다룬다."""
+    """압축본에서 이름으로 항목을 여는 함수. zip(Windows)·tar.xz(Linux) 둘 다 같은 모양으로 다룬다.
+
+    호출: prepare. 출력: (닫아야 할 압축본 객체, 이름 → 읽기 파일 객체 함수).
+    """
     if archive.suffix == '.zip':
         bundle = zipfile.ZipFile(archive)
         return bundle, bundle.open
@@ -98,7 +122,10 @@ def _members(archive):
 
 
 def _extract(open_member, name, target, mode=None):
-    """항목 하나를 target.part 에 쓴 뒤 정식 이름으로 바꾼다. 실행 중인 ffmpeg 를 덮어써도 깨진 파일이 남지 않게."""
+    """항목 하나를 target.part 에 쓴 뒤 정식 이름으로 바꾼다. 실행 중인 ffmpeg 를 덮어써도 깨진 파일이 남지 않게.
+
+    호출: prepare(실행 파일은 mode 0o755, 라이선스는 mode 없음). 복사는 8MiB 단위로 한다.
+    """
     partial = target.with_name(target.name + '.part')
     with open_member(name) as source, partial.open('wb') as output:
         shutil.copyfileobj(source, output, 8 * 1024 * 1024)
@@ -108,7 +135,12 @@ def _extract(open_member, name, target, mode=None):
 
 
 def prepare(target):
-    """target OS 용 FFmpeg(와 Linux 글꼴)를 받아 tools/ffmpeg 에 둔다. 이미 준비됐으면 아무것도 하지 않는다."""
+    """target OS 용 FFmpeg(와 Linux 글꼴)를 받아 tools/ffmpeg 에 둔다. 이미 준비됐으면 아무것도 하지 않는다.
+
+    호출: main(인자 없음 또는 --platform). 순서: 압축본 받기(이미 있고 해시가 맞으면 건너뜀) → 실행 파일·라이선스 꺼내기
+          → Linux 면 글꼴 받기 → resource-<os>.json 기록 → 압축본 삭제.
+    주의: resource-<os>.json 은 모든 단계가 끝난 뒤 마지막에 쓴다. 중간에 실패하면 ready 가 False 라 다음 실행이 다시 한다.
+    """
     build = BUILDS[target]
     if ready(target):
         print(f'FFmpeg for {target} is ready.', flush=True)
@@ -141,6 +173,11 @@ def prepare(target):
 
 
 def main(argv=None):
+    """명령줄 진입점. 출력: 종료 코드(--check 는 0 준비됨·1 받아야 함, 받기는 성공 0).
+
+    호출: 아래 __main__(시작 스크립트), tests/test_prepare_ffmpeg.py(argv 를 직접 넘김).
+    실패: prepare 의 예외는 여기서 잡지 않는다. __main__ 블록이 잡아 한 줄 안내 후 1 로 끝낸다.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--check', action='store_true', help='Check without downloading (exit 0 ready, 1 missing).')
     parser.add_argument('--platform', choices=tuple(BUILDS), help='Default: this PC. Use linux to prepare a Rocky carry-in.')

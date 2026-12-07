@@ -1,3 +1,20 @@
+# prepare_analysis.py - 목차·요약·문제 생성에 쓰는 텍스트 모델과 실행기를 설치 단계에서 준비한다.
+# 아래 모듈 docstring 은 `--help` 출력(argparse description=__doc__)이므로 바꾸지 않고, 보충·정정은 이 주석에 쓴다.
+#
+# 왜 따로 있나: 목차(analysis_service)·전체 요약(summary_service)·문제(question_service)는 llama.cpp `llama-server` 와
+#   Qwen3.5-4B GGUF 한 벌, 목차 창 신호용 Harrier 임베딩을 쓴다. 앱은 실행 중에 아무것도 내려받지 않으므로
+#   (폐쇄망 대상), 이 파일이 없으면 이 기능들이 '모델 없음'으로 꺼진다.
+# 이 파일을 부르는 곳(현재 코드 기준):
+#   - start_windows.bat: `prepare_analysis.py --check`(0 준비됨 / 1 받아야 함 / 2 설정 오류).
+#   - prepare_analysis.bat → windows_environment.py --prepare-analysis → 이 파일(인자 없음, 내려받기).
+#   - start_linux.sh: `--check` 뒤 1 이면 windows_environment.py --prepare-analysis 로 같은 내려받기.
+#   - prepare_gpu.py: fetch·extract_runtime 을 가져다 CUDA 런타임을 받는다.
+#   - tests/test_analysis_default.py: ROOT·fetch·zipfile.ZipFile·prepare_embedding 을 바꿔 prepare·check 를 확인한다.
+# 이 파일이 부르는 것: download_models.fetch_verified·sha256(받기·검증), backend.app.analysis_model_spec(고정 사양),
+#   analysis_embedding(Harrier 고정값), analysis_model(TEXT_MODEL_ENV, --check 의 LlamaTextModel.readiness), huggingface_hub.
+# 정정: docstring 의 "목차·요약용 CPU 텍스트 모델"은 지금은 목차 제목·전체 요약·문제 생성이 함께 쓰는 4B 한 벌이다.
+#   문제 생성 LoRA(models/text-analysis/question-lora.gguf)는 Git 으로 배포되므로 여기서 받지 않는다.
+#   GPU 용 CUDA 실행기는 prepare_gpu.py 가 따로 받는다.
 """
 prepare_analysis.py - 목차·요약용 CPU 텍스트 모델, llama.cpp 런타임, Harrier 임베딩을 고정 버전으로 준비한다.
 
@@ -17,20 +34,24 @@ prepare_analysis.py - 목차·요약용 CPU 텍스트 모델, llama.cpp 런타�
 의존: download_models.fetch_verified·sha256, backend.app.analysis_model_spec·analysis_embedding·analysis_model,
       huggingface_hub(임베딩), 테스트가 ROOT·fetch·zipfile·prepare_embedding 이름을 patch 한다.
 """
-import argparse
-import json
-import os
-import sys
-import zipfile
+import argparse          # --check / --profile 인자
+import json              # resource.json 쓰기
+import os                # OS 판별, SUBTITLE_ANALYSIS_RUNTIME 읽기
+import sys               # 설정 오류를 stderr 로
+import zipfile           # llama.cpp 런타임 ZIP 검사·풀기(테스트가 ZipFile 을 바꿔 끼운다)
 from pathlib import Path
 
+# Harrier 임베딩의 저장소·revision·파일별 SHA-256 고정값
 from backend.app.analysis_embedding import HARRIER_HASHES, HARRIER_REPO, HARRIER_REVISION
+# 텍스트 모델 GGUF 경로를 바꾸는 환경 변수 이름(SUBTITLE_TEXT_MODEL). --check 가 앱과 같은 경로를 보게 넘긴다
 from backend.app.analysis_model import TEXT_MODEL_ENV
+# 텍스트 모델 사양(저장소·revision·파일·크기·SHA-256)과 llama.cpp CPU 런타임 압축본 고정값
 from backend.app.analysis_model_spec import (DEFAULT_SPEC, MODEL_SPECS, RUNTIME_BYTES, RUNTIME_FILE,
                                              RUNTIME_SHA, RUNTIME_TAG)
+# 이어 받기·재시도·해시 확인을 하는 공용 내려받기 함수
 from download_models import fetch_verified, sha256
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent   # 앱 폴더. tools/·models/ 기준(테스트가 임시 폴더로 바꾼다)
 MAX_RUNTIME_ENTRY_BYTES = 500 * 1024 * 1024  # 런타임 ZIP 항목 하나의 상한(압축 폭탄 방지, 경험적으로 정한 값)
 
 
@@ -44,6 +65,8 @@ def fetch(url, target, size, expected_sha):
     받기는 download_models.fetch_verified 가 한다: 끊기면 받은 구간부터 이어 받고 재시도하며,
     크기·SHA256 이 맞을 때만 정식 이름으로 바꾼다(예전에는 재시도 없이 2.7GB 를 처음부터 다시 받았다).
     실패: target·partial 이 링크이거나, 모든 시도가 실패하면 RuntimeError 등 마지막 예외.
+    호출: prepare(런타임 ZIP·GGUF), prepare_gpu.install_runtime(CUDA 압축본)
+    입력: url - 주소, target - 저장 경로, size - 바이트 수, expected_sha - SHA-256 16진 문자열
     """
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink():
@@ -59,9 +82,13 @@ def extract_runtime(archive, folder):
     """런타임 ZIP 을 folder 에 푼다. 풀기 전에 모든 항목이 folder 안에 있고 상한 이하인지 확인한다.
 
     호출: prepare(CPU 런타임), prepare_gpu.install_runtime(CUDA 런타임)
+    입력: archive - ZIP 경로, folder - 풀 폴더(tools/llama 또는 tools/llama-cuda). 같은 이름 파일은 덮어쓴다.
+    실패: 폴더 밖을 가리키는 항목(../ 등 경로 탈출)이나 MAX_RUNTIME_ENTRY_BYTES 를 넘는 항목이 하나라도 있으면
+          아무것도 풀지 않고 RuntimeError.
     """
     folder.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
+        # 먼저 전체 항목을 검사하고, 모두 통과해야 extractall 로 푼다.
         for item in bundle.infolist():
             target = (folder / item.filename).resolve()
             if not target.is_relative_to(folder.resolve()) or item.file_size > MAX_RUNTIME_ENTRY_BYTES:
@@ -70,7 +97,13 @@ def extract_runtime(archive, folder):
 
 
 def prepare_embedding():
-    """Harrier 임베딩 파일을 고정 revision 으로 받아 SHA256 을 확인하고 resource.json 을 쓴다."""
+    """Harrier 임베딩 파일을 고정 revision 으로 받아 SHA256 을 확인하고 resource.json 을 쓴다.
+
+    호출: prepare(마지막 단계). 결과: models/harrier/<파일들>·resource.json. 앱(analysis_embedding)이 이 폴더를 읽는다.
+    왜 huggingface_hub: 파일 목록·크기가 아니라 해시만 고정해 두었으므로 저장소 구조를 아는 hf_hub_download 로 받는다.
+    실패: 받은 파일의 해시가 다르면 RuntimeError.
+    """
+    # 필요할 때만 불러온다. --check 는 이 패키지를 쓰지 않고, 테스트는 sys.modules 의 huggingface_hub 를 대역으로 바꾼다.
     from huggingface_hub import hf_hub_download
     folder = ROOT / 'models/harrier'
     for name, expected_sha in HARRIER_HASHES.items():
@@ -91,6 +124,9 @@ def prepare(profile=DEFAULT_SPEC.spec_id):
 
     입력: profile - MODEL_SPECS 의 키. 지금은 기본 프로필 하나뿐이다.
     주의: Windows 가 아니면 런타임을 받지 않는다. SUBTITLE_ANALYSIS_RUNTIME 에 llama-server 를 직접 둔다.
+    호출: 명령줄(인자 없음, windows_environment.py --prepare-analysis 가 실행), tests/test_analysis_default.py
+    결과: tools/llama/(CPU llama-server), models/text-analysis/<GGUF>·resource.json, models/harrier/·resource.json
+    주의: 런타임 ZIP(tools/<RUNTIME_FILE>)은 풀고 나서도 지우지 않는다. 다음 실행의 fetch 가 해시만 확인하고 건너뛴다.
     """
     spec = MODEL_SPECS[profile]
 
@@ -128,9 +164,12 @@ def check(profile):
 
     검사 중 예외는 2 다. 예전에는 처리하지 않은 예외가 1(받아야 함)로 끝나, bat 가 3GB 를 다시 해시하고
     같은 오류로 실패한 뒤 인터넷·디스크를 확인하라고 엉뚱하게 안내했다.
+    호출: 명령줄 --check(start_windows.bat·start_linux.sh), tests/test_analysis_default.py
+    방법: 앱과 같은 LlamaTextModel.readiness() 로 본다(GGUF 크기·실행기 파일 존재, Harrier 준비). 해시는 계산하지 않는다.
     """
     from types import SimpleNamespace
     try:
+        # 준비 확인에는 서버 설정 전체가 필요 없어 cpu_threads 만 가진 가짜 settings 를 넘긴다.
         from backend.app.analysis_model import LlamaTextModel
         model = LlamaTextModel(SimpleNamespace(cpu_threads=1), spec=MODEL_SPECS[profile], model_env=TEXT_MODEL_ENV)
         ready = model.readiness()
@@ -140,6 +179,7 @@ def check(profile):
     return 0 if ready['available'] and ready['embedding']['available'] else 1
 
 
+# 명령줄 처리: --check 는 종료 코드만, 그 밖에는 prepare. prepare 의 예외는 잡지 않아 Python 이 종료 코드 1 로 끝난다.
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=tuple(MODEL_SPECS), default=DEFAULT_SPEC.spec_id)

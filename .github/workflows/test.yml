@@ -1,5 +1,6 @@
 # 가벼운 검사만 CI 에서 돈다: ruff(정적 검사)와 JS node:test.
 # Python unittest 는 torch·faster-whisper 등 수 GB 의존성이 필요해 로컬 scripts/test.* 로 돌린다.
+# 실행 시점: 모든 push 와 pull request. 작업 폴더 기본값은 앱 폴더 bangul-subtitle-windows 다.
 name: test
 on: [push, pull_request]
 jobs:
@@ -15,6 +16,7 @@ jobs:
           python-version: '3.12'
       - run: pip install ruff==0.17.3   # 고정: 새 버전이 규칙을 더하면 코드를 안 바꿔도 CI 가 실패한다
       - run: ruff check .   # 제외 폴더는 pyproject.toml
+      # tests/package.json 의 npm test 는 node:test 단위 검사만 돈다(Playwright 브라우저 테스트는 제외).
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

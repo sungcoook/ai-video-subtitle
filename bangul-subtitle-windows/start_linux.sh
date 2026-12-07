@@ -11,17 +11,28 @@
 #       7. run_windows.py 실행(서버 시작 후 Chrome 열기)
 # 실행: bash start_linux.sh   (또는 ./start_linux.sh)
 # 실제 Rocky Linux 실행은 아직 검증하지 않았다(README_DEPLOYMENT.md 참고).
+# 이 파일이 부르는 것: windows_environment.py, download_models.py, prepare_analysis.py, prepare_gpu.py, prepare_ffmpeg.py,
+#   run_windows.py(이름에 windows 가 있지만 Rocky 에서도 같은 파일을 쓴다), curl·sha256sum·tar(전용 Python 받기).
+# Windows 판과 다른 점: 요약·목차 모델은 prepare_analysis.bat 없이 windows_environment.py --prepare-analysis 를 바로 부르고,
+#   llama.cpp 실행기는 받지 않으므로 tools/llama/llama-server 를 미리 빌드해 둬야 한다. PIP_NO_INDEX 가 있으면 폐쇄망으로 본다.
+# 테스트 주의: tests/test_python_runtime.py 가 python-runtime.txt 와 venv 만드는 줄을, tests/test_prepare_ffmpeg.py 가
+#   FFmpeg 확인이 마지막 run_windows.py 실행보다 앞에 있는지 이 파일 글에서 검사한다.
 # =====================================================================
+# set -u: 정의하지 않은 변수를 쓰면 바로 멈춘다(오타로 빈 경로를 지우는 일을 막는다). -e 는 쓰지 않는다.
+#   선택 단계(GPU·FFmpeg)의 실패를 계속 진행해야 하므로 실패 처리는 줄마다 || fail 로 직접 한다.
 set -u
+# 링크를 따라간 실제 스크립트 폴더(앱 폴더)로 옮긴다. 아래 상대 경로가 모두 이 폴더 기준이다.
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 export PYTHONIOENCODING=utf-8 PYTHONUNBUFFERED=1
 # POSIX·EUC-KR 로캘에서도 한글 경로·로그를 UTF-8 로 유지한다.
 export PYTHONUTF8=1
 mkdir -p .state
 
+# -- 1. 배너. --banner-only 는 배너 표시만 확인하는 검사용 인자다 --
 [ -f bangwooli-banner.txt ] && cat bangwooli-banner.txt
 [ "${1:-}" = "--banner-only" ] && exit 0
 
+# 필수 단계가 실패했을 때 기록 위치를 안내하고 종료 코드 1 로 끝낸다.
 fail() {
   echo
   echo "방울자막을 시작하지 못했습니다. .state/setup.log, .state/analysis-setup.log, .state/launcher.log를 확인하세요."
@@ -34,6 +45,7 @@ is_py312() { "$1" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == 
 
 # 전용 Python 을 tools/python 에 푼다. python-runtime.txt 의 linux 줄: 파일이름 SHA-256 주소.
 # tools/<파일이름> 이 이미 있고 해시가 맞으면(폐쇄망 반입) 받지 않는다. 풀기는 tools/python-new 에 한 뒤 옮긴다.
+# 폐쇄망 설치(PIP_NO_INDEX 지정)에서는 받지 않고 반입 안내만 한다. 실패하면 1 을 돌려 호출한 쪽이 fail 한다.
 get_python() {
   local _ file sha url
   read -r _ file sha url < <(grep -E '^linux ' python-runtime.txt)
@@ -49,6 +61,7 @@ get_python() {
     curl -L --fail --retry 3 --retry-delay 2 -o "tools/$file" "$url" || { echo "전용 Python을 내려받지 못했습니다."; return 1; }
     echo "$sha  tools/$file" | sha256sum -c --status || { rm -f "tools/$file"; echo "내려받은 전용 Python의 SHA-256이 맞지 않아 지웠습니다."; return 1; }
   fi
+  # 아래 세 줄은 && 와 || 로 이어진 한 명령이다. 어느 단계든 실패하면 반쯤 푼 폴더를 지우고 1 을 돌려준다.
   rm -rf tools/python tools/python-new && mkdir tools/python-new &&
     tar -xzf "tools/$file" -C tools/python-new && mv tools/python-new/python tools/python && rmdir tools/python-new ||
     { rm -rf tools/python-new; echo "전용 Python 압축을 풀지 못했습니다."; return 1; }
@@ -75,6 +88,7 @@ else
 fi
 is_py312 "$PY" || { echo "Python 3.12 x64가 아닙니다: $PY"; fail; }
 
+# 고정 버전 패키지 확인. 맞지 않거나 검사 표시가 없으면 설치·검사한다(기록: .state/setup.log).
 if ! "$PY" -B windows_environment.py --check >/dev/null 2>&1; then
   echo "방울자막에 필요한 패키지를 설치합니다. 오프라인이면 PIP_NO_INDEX=1 PIP_FIND_LINKS=<wheelhouse>를 지정하세요."
   "$PY" -u -B windows_environment.py || fail
@@ -116,6 +130,7 @@ fi
 chmod +x tools/ffmpeg/bin/ffmpeg 2>/dev/null   # Windows 에서 받아 반입하면 실행 권한이 빠질 수 있다
 
 # -- 7. 서버 시작과 Chrome. Ctrl+C 또는 터미널을 닫을 때까지 여기서 기다린다 --
+# 터미널을 닫으면(SIGHUP) run_windows.py 가 Ctrl+C 와 같이 서버를 정상 종료한다.
 if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   echo "그래픽 화면(DISPLAY)이 없어 Chrome을 열 수 없을 수 있습니다. 서버 준비 후 표시되는 주소를 같은 PC의 Chrome에서 여세요."
 fi

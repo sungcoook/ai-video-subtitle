@@ -1,4 +1,7 @@
 # Keep source checksums reproducible across Windows checkouts.
+# 저장소 안 텍스트는 LF 로 저장하고 LF 로 꺼낸다. 체크아웃한 OS 에 따라 파일 바이트·해시가 달라지지 않게 하려는 것이다.
+# .bat 는 cmd 가 LF 줄에서 레이블·goto 를 잘못 읽을 수 있어 CRLF 로 내려받게 한다.
+# models·frontend/vendor 는 받은 그대로의 바이트를 지켜야 해 줄 끝 변환을 하지 않는다(-text). 이미지·글꼴은 바이너리다.
 * text=auto eol=lf
 *.bat text eol=crlf
 bangul-subtitle-windows/models/** -text

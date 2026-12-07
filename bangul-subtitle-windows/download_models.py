@@ -6,6 +6,12 @@ download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revis
     1. `download_models.py --check` 로 Small·Medium·Large(turbo) 필수 파일이 있는지만 빠르게 본다.
     2. 하나라도 없으면 `download_models.py` 로 Hugging Face에서 받는다(전체 약 3.6GB).
   받은 모델은 models/<small|medium|turbo>/ 에 저장되고, 앱(config.Settings.model_path)이 그 폴더를 찾는다.
+  같은 두 단계를 start_linux.sh(Rocky)도 부르고, download_models.bat(수동 모델 받기)은 확인 없이 바로 받는다.
+
+왜 따로 있나:
+  faster-whisper 가 실행 중에 Hugging Face 에서 모델을 받게 두면 폐쇄망에서 첫 인식이 실패하고, 어느 revision 을
+  받았는지 고정되지 않는다. 설치 단계에서 고정 revision·해시로 받아 두어 실행은 항상 오프라인으로 한다
+  (run_windows.configure_environment 가 HF_HUB_OFFLINE=1 을 켠다).
 
 원칙:
   - 저장소·revision(커밋 해시)·파일별 크기·SHA256 은 Git 에 든 models/MODEL_MANIFEST.json 이 기준이다.
@@ -17,22 +23,25 @@ download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revis
   - 앱 실행 중에는 모델을 내려받지 않는다. 이 스크립트는 설치 단계에서만 쓴다.
 
 의존: 표준 라이브러리와 backend.app.config·file_safety(표준 라이브러리만 쓰는 모듈)만 사용한다(가상환경이 준비되기 전에도 실행될 수 있도록).
-       prepare_analysis.py 가 이 파일의 fetch_verified()·sha256() 을 가져다 쓴다.
-       테스트가 HUB·RANGE_*·RETRY_SECONDS·ROOT·MANIFEST 를 바꿔 로컬 서버로 받는다.
+       prepare_analysis.py·prepare_ffmpeg.py 가 이 파일의 fetch_verified()·sha256() 을 가져다 쓴다
+       (prepare_gpu.py 는 prepare_analysis.fetch 를 거쳐 쓴다).
+       테스트(tests/test_download_models.py)가 HUB·RANGE_*·RETRY_SECONDS·ROOT·MANIFEST 를 바꿔 로컬 서버로 받는다.
 """
-import json
-import threading
-import time
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import json                                        # 매니페스트 읽기, source.json 쓰기
+import threading                                   # 구간 기록 파일 쓰기 잠금
+import time                                        # 재시도 대기
+import urllib.request                              # HTTPS 내려받기(HEAD·Range 요청)
+from concurrent.futures import ThreadPoolExecutor  # 구간 여러 개를 동시에 받기
 from pathlib import Path
 
+# 앱이 모델 폴더를 "준비됨"으로 보는 필수 파일 목록. missing() 이 같은 기준을 쓰려고 가져온다.
 from backend.app.config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
+# 파일 SHA-256(16진 문자열). 이 모듈에서는 sha256 이라는 이름으로 다시 내보내 prepare_* 가 가져다 쓴다.
 from backend.app.file_safety import sha256_file as sha256
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / 'models' / 'MODEL_MANIFEST.json'   # 모델 폴더별 저장소·revision·파일 크기·SHA256
-HUB = 'https://huggingface.co'
+HUB = 'https://huggingface.co'                       # 받을 주소의 앞부분(테스트가 로컬 서버 주소로 바꾼다)
 
 MIB = 1024 * 1024
 RANGE_DOWNLOAD_MIN_BYTES = 32 * MIB   # 이보다 큰 파일만 구간을 나눠 받는다
@@ -40,7 +49,7 @@ RANGE_BLOCK_BYTES = 8 * MIB           # 구간 하나의 크기
 RANGE_WORKERS = 4                     # 동시에 받는 구간 수
 ATTEMPTS = 5                          # 구간·파일마다 시도 횟수(첫 시도 포함)
 RETRY_SECONDS = 2                     # n 번째 재시도 전에 n × 이 값만큼 기다린다(2·4·6·8초)
-TIMEOUT_SECONDS = 60
+TIMEOUT_SECONDS = 60                  # 요청 하나의 연결·읽기 제한 시간(초). 넘으면 그 시도는 실패로 보고 재시도한다
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +66,8 @@ def transfer(url, partial, size):
       그래서 큰 파일은 8MB씩 Range 요청으로 나눠 4개를 동시에 받는다.
     이어 받기: 다 쓴 구간의 시작 위치를 partial 옆 *.ranges 에 한 줄씩 적는다. 다음 호출은 그 구간을 건너뛴다.
       적힌 구간이 실제로는 깨졌더라도(정전 등) 호출자의 SHA256 확인이 잡아 처음부터 다시 받게 한다.
+    호출: fetch_verified(시도마다). 실패: 네트워크 오류·서버가 Range 를 지키지 않음은 예외로 올린다
+          (구간 하나는 ATTEMPTS 번까지 다시 시도한 뒤 올린다).
     """
     if size < RANGE_DOWNLOAD_MIN_BYTES:
         with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response, partial.open('wb') as output:
@@ -69,6 +80,7 @@ def transfer(url, partial, size):
         resolved = response.url
     record = ranges_file(partial)
     done = None
+    # 이어 받기는 partial 이 이미 최종 크기로 잡혀 있고 기록 파일도 있을 때만 한다.
     if partial.is_file() and partial.stat().st_size == size and record.is_file():
         try:
             done = {int(line) for line in record.read_text(encoding='ascii').split()}
@@ -79,11 +91,14 @@ def transfer(url, partial, size):
         with partial.open('wb') as output:
             output.truncate(size)  # 각 구간을 제자리에 쓸 수 있도록 파일 크기를 먼저 확보한다
         record.write_text('', encoding='ascii')
+    # 받을 구간 목록: (시작, 끝) 바이트(끝 포함). 마지막 구간은 파일 끝에서 자른다. 이미 받은 시작 위치는 뺀다.
     ranges = [(start, min(start + RANGE_BLOCK_BYTES, size) - 1)
               for start in range(0, size, RANGE_BLOCK_BYTES) if start not in done]
     record_lock = threading.Lock()
 
     def fetch_range(bounds):
+        # 작업 스레드에서 구간 하나를 받아 partial 의 제자리에 쓰고, 받은 바이트 수를 돌려준다.
+        # 파일 핸들은 스레드마다 따로 연다(위치가 겹치지 않으므로 쓰기 잠금은 기록 파일에만 둔다).
         start, end = bounds
         for attempt in range(ATTEMPTS):
             try:
@@ -107,10 +122,12 @@ def transfer(url, partial, size):
                     raise
                 time.sleep(RETRY_SECONDS * (attempt + 1))
 
+    # 진행 표시용 누계. 마지막 구간이 짧아도 블록 크기로 세므로 화면에서는 size 로 자른다.
     completed = len(done) * RANGE_BLOCK_BYTES
     if done:
         print(f'  이어 받기: {min(completed, size) / 1e6:.0f} / {size / 1e6:.0f} MB 는 이미 받았습니다', flush=True)
     with ThreadPoolExecutor(max_workers=RANGE_WORKERS) as pool:
+        # pool.map 은 구간 하나라도 끝내 실패하면 그 예외를 여기서 올린다. 진행은 16구간(128MB)마다 한 줄 찍는다.
         for index, count in enumerate(pool.map(fetch_range, ranges), 1):
             completed += count
             if index % 16 == 0 or completed >= size:
@@ -127,6 +144,10 @@ def fetch_verified(url, target, size, expected):
 
     끊기면 다음 시도가 받은 구간부터 이어 간다. 다 받았는데 해시가 다르면 그 파일을 버리고 처음부터 받는다.
     실패: partial 이 링크이거나, 모든 시도가 실패하면 마지막 예외를 그대로 올린다.
+    호출: download(이 파일), prepare_analysis.fetch(텍스트 모델·llama.cpp 런타임, prepare_gpu 의 CUDA 런타임도 이것을 거침),
+          prepare_ffmpeg.prepare(FFmpeg 압축본·Linux 글꼴)
+    입력: url - 주소, target - 최종 파일 경로, size - 기대 바이트 수, expected - 기대 SHA-256(16진 소문자)
+    왜 링크 거부: *.part 가 다른 위치를 가리키는 링크면 내려받은 내용이 앱 폴더 밖 파일을 덮어쓸 수 있다.
     """
     partial = target.with_name(target.name + '.part')
     if partial.is_symlink():
@@ -152,14 +173,20 @@ def fetch_verified(url, target, size, expected):
 # ---------------------------------------------------------------------------
 
 def models():
-    """MODEL_MANIFEST.json 의 모델 목록 {폴더 이름: {repo_id, revision, files: {파일 이름: {bytes, sha256}}}}."""
+    """MODEL_MANIFEST.json 의 모델 목록 {폴더 이름: {repo_id, revision, files: {파일 이름: {bytes, sha256}}}}.
+
+    호출: missing, download, 아래 명령줄 처리(--only 선택지). 부를 때마다 파일을 다시 읽는다.
+    """
     return json.loads(MANIFEST.read_text(encoding='utf-8'))['models']
 
 
 def missing(only='all'):
-    """필수 파일이 없는 모델 폴더 이름 목록. 해시는 계산하지 않아 빠르다(start_windows.bat --check 용).
+    """필수 파일이 없는 모델 폴더 이름 목록. 해시는 계산하지 않아 빠르다(`download_models.py --check` 용).
 
     필수 파일은 config.Settings.model_path 가 모델을 "준비됨"으로 보는 조건과 같다.
+    호출: 아래 명령줄 처리의 --check(start_windows.bat·start_linux.sh 가 매 실행마다 부름)
+    입력: only - 'all' 또는 매니페스트의 폴더 이름 하나. 출력: 빠진 폴더 이름 목록(비면 모두 준비됨).
+    주의: 크기 0 이 아닌지만 보므로, 내용이 손상된 파일은 여기서 잡지 못한다(download 는 해시까지 확인한다).
     """
     absent = []
     for directory in models():
@@ -178,12 +205,16 @@ def download(only='all'):
     """매니페스트의 모델을 받아 models/<폴더>/ 에 두고 source.json(파일별 크기·SHA256)을 남긴다.
 
     이미 매니페스트와 크기·해시가 같은 파일은 다시 받지 않는다. 그래서 중간에 실패해도 다시 실행하면 이어진다.
+    호출: 아래 명령줄 처리(인자 없음 또는 --only). 입력: only - 'all' 또는 폴더 이름 하나.
+    실패: 모델 폴더·파일이 링크이면 RuntimeError, 받기 실패는 fetch_verified 의 예외(종료 코드 1, bat 가 실패 안내).
+    주의: 이미 있는 파일도 SHA-256 을 계산하므로 다시 실행하면 수 GB 를 읽는 데 시간이 걸린다.
     """
     for directory, model in models().items():
         if only not in ('all', directory):
             continue
         folder = ROOT / 'models' / directory
         folder.mkdir(parents=True, exist_ok=True)
+        # 실제 경로와 다르면 경로 어딘가가 링크(정션)다. 앱 폴더 밖에 쓰지 않도록 거부한다.
         if folder.resolve() != folder.absolute():
             raise RuntimeError('Model destination must not be a link.')
         repo, revision = model['repo_id'], model['revision']
@@ -203,6 +234,8 @@ def download(only='all'):
         print(f'Verified {repo} @ {revision}', flush=True)
 
 
+# 명령줄 처리: `--check` 는 빠진 모델이 있으면 1(받지 않음), 그 밖에는 download.
+# 이 파일은 argparse 에 __doc__ 를 넘기지 않으므로 모듈 docstring 을 고쳐도 --help 는 바뀌지 않는다.
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()

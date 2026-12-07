@@ -1,2 +1,5 @@
+# 테스트용 추가 패키지. 실행 패키지 전체(requirements-windows.txt)에 테스트에만 필요한 것을 더한다.
+# 쓰는 법: .venv 의 Python 으로 `pip install -r requirements-test.txt`. 시작 스크립트는 이 파일을 설치하지 않는다.
 -r requirements-windows.txt
+# httpx: fastapi.testclient.TestClient 가 내부에서 쓰는 HTTP 클라이언트(tests 의 API 테스트)
 httpx==0.28.1

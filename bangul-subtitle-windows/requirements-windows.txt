@@ -1,10 +1,29 @@
+# 방울자막 실행에 필요한 Python 패키지의 고정 버전 목록(Windows·Rocky Linux 공용, 이름은 예전 그대로).
+# 읽는 곳: windows_environment.py(설치된 버전과 `이름==버전` 비교, pip install -r), requirements-test.txt(-r 로 포함),
+#   tests/test_prepare_gpu.py(`torch==` 줄이 prepare_gpu 의 CPU·CUDA torch 고정과 맞는지), Dockerfile(pip install -r).
+# 형식 규칙: 한 줄에 `이름==버전` 하나. 주석은 줄 전체 `#` 만 쓴다(windows_environment.environment_issues 는
+#   줄 끝 주석·`>=` 같은 형식을 읽지 못한다).
+# 주의: 이 파일의 바이트가 환경 지문(windows_environment.fingerprint)에 들어간다. 주석만 고쳐도 다음 실행에서
+#   환경 검사(pip check·import 확인, 약 1분)가 한 번 다시 돈다. 버전이 맞으면 패키지를 다시 받지는 않는다.
+#
+# faster-whisper: Whisper 음성 인식(CTranslate2 백엔드). backend/app/recognition_model.py·checkpoints.py
 faster-whisper==1.2.1
+# ctranslate2: faster-whisper 의 추론 엔진. 직접 import 하지 않지만 버전을 고정해 인식 결과·CUDA 12 cuBLAS 의존을 묶는다
+#   (compute_device 가 이 버전의 cuBLAS 12 라이브러리 이름을 전제로 한다. checkpoints 가 버전을 기록한다)
 ctranslate2==4.8.3
+# huggingface-hub: Harrier 임베딩 내려받기(prepare_analysis.prepare_embedding). 실행 중에는 HF_HUB_OFFLINE=1 로 받지 않는다
 huggingface-hub==2.2.0
+# av(PyAV): FFmpeg 라이브러리 바인딩. 영상·오디오 검사와 디코딩. media_probe·waveforms·clip_retry
 av==18.1.0
+# fastapi: HTTP API·라우팅·요청 검증(starlette·pydantic 을 함께 설치). backend/app/main.py 와 *_routes
 fastapi==0.143.0
+# uvicorn: ASGI 서버. run_windows.py --serve 가 앱을 띄운다
 uvicorn==0.54.0
+# python-multipart: 업로드(multipart/form-data) 본문 파싱. fastapi 의 UploadFile 이 쓴다(upload_routes)
 python-multipart==0.0.32
+# kiwipiepy: 한국어 형태소 분석. 문장·어절 경계로 자막을 나눈다(sentence_segmentation)
 kiwipiepy==0.24.0
+# torch: Harrier 임베딩 추론(analysis_embedding). 기본은 CPU 빌드, GPU PC 는 prepare_gpu.py 가 2.8.0+cu128 로 바꾼다
 torch==2.8.0
+# transformers: Harrier 임베딩 모델 불러오기(analysis_embedding)
 transformers==5.20.2

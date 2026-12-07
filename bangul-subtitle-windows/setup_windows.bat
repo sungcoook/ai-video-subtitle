@@ -10,6 +10,12 @@ REM       2. .venv 확인, 없거나 쓸 수 없으면 전용 Python 으로 새�
 REM       3. windows_environment.py 로 패키지 확인과 설치(기록: .state 폴더의 setup.log)
 REM 사용자 PC 에 깔린 Python(버전 무관, 없어도 됨)은 쓰지 않는다(2026-11-16 사용자 결정).
 REM 위 chcp 65001 은 한글 출력용이다. 이 주석도 그 뒤에 두어야 깨지지 않는다.
+REM 왜 따로 있나: 사용자 PC 에 Python 이 없거나 버전이 달라도 같은 환경을 만들기 위해서다. 이 파일이 없으면
+REM   PC 마다 다른 Python 으로 패키지를 깔게 되어 torch 같은 휠이 맞지 않는다.
+REM 이 파일이 부르는 것: curl.exe·tar.exe·certutil, tools\python\python.exe -m venv, windows_environment.py.
+REM 결과: tools\python 전용 Python, .venv 가상환경과 고정 버전 패키지, .state 폴더의 setup.log·environment-verified.
+REM 테스트 주의: tests\test_python_runtime.py 가 이 파일 글에서 python-runtime.txt 와 venv 만드는 줄을 찾고,
+REM   conda 경로 변수를 쓰지 않는지 검사한다.
 REM =====================================================================
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUNBUFFERED=1"
@@ -32,6 +38,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 REM -- 3. 패키지 확인과 설치. 이미 맞으면 pip 를 부르지 않는다 --
+REM windows_environment.py 가 pip 출력을 이 창과 .state 폴더의 setup.log 에 함께 쓰고, pip 의 종료 코드를 그대로 돌려준다.
 echo 방울자막에 필요한 패키지를 확인하고 설치합니다...
 echo 다운로드와 설치 내역이 아래에 실시간으로 표시됩니다.
 ".venv\Scripts\python.exe" -u -B windows_environment.py
@@ -61,6 +68,7 @@ REM   풀기는 tools\python-new 에 한 뒤 옮긴다. 도중에 끊겨도 반�
 REM   주의: 주소의 %2B 가 다시 풀리지 않도록 주소를 쓰는 줄에서는 call 을 쓰지 않는다.
 REM ---------------------------------------------------------------------
 :get_python
+REM python-runtime.txt 에서 windows 로 시작하는 줄의 둘째·셋째·넷째 칸을 읽는다. # 로 시작하는 줄은 건너뛴다.
 set "BANGUL_PY_FILE="
 set "BANGUL_PY_SHA="
 set "BANGUL_PY_URL="
@@ -76,7 +84,9 @@ if not defined BANGUL_PY_URL (
 if not exist "%SystemRoot%\System32\curl.exe" goto :no_tools
 if not exist "%SystemRoot%\System32\tar.exe" goto :no_tools
 if not exist "tools" mkdir "tools"
+REM 여기부터 작업 폴더는 tools 다. 아래에서 끝날 때마다 popd 로 앱 폴더로 돌아간다.
 pushd "tools"
+REM 반입해 둔 압축 파일이 있고 해시가 맞으면 받지 않는다. 없거나 틀리면 지우고 새로 받은 뒤 다시 확인한다.
 call :python_hash_ok
 if errorlevel 1 (
   if exist "%BANGUL_PY_FILE%" del /q "%BANGUL_PY_FILE%"
@@ -95,6 +105,7 @@ if errorlevel 1 (
     exit /b 1
   )
 )
+REM 이전에 끊긴 풀기 흔적과 python.exe 가 빠진 불완전한 tools\python 을 지우고 새로 푼다.
 if exist "python-new" rmdir /s /q "python-new"
 if exist "python" rmdir /s /q "python"
 mkdir "python-new"
@@ -106,9 +117,11 @@ if errorlevel 1 goto :python_unpack_failed
 rmdir "python-new"
 del /q "%BANGUL_PY_FILE%"
 popd
+REM 풀린 Python 이 실행되고 venv·ensurepip 를 쓸 수 있는지 확인한다. 그 종료 코드가 이 서브루틴의 결과다.
 "tools\python\python.exe" -c "import sys, venv, ensurepip; print('전용 Python', sys.version.split()[0], '준비 완료')"
 exit /b %errorlevel%
 
+REM python_unpack_failed: 풀기·옮기기 실패. 반쯤 풀린 폴더를 지우고 앱 폴더로 돌아가 1 을 돌려준다.
 :python_unpack_failed
 if exist "python-new" rmdir /s /q "python-new"
 popd

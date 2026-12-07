@@ -1,3 +1,5 @@
+# 편집기 공통 형식. 이 파일이 있는 저장소 루트에서 찾기를 멈춘다(root = true).
+# 기본: UTF-8, LF, 들여쓰기 공백 4칸. 웹·설정 파일은 2칸, .bat 는 CRLF(.gitattributes 와 같은 규칙).
 root = true
 
 [*]
@@ -14,5 +16,6 @@ indent_size = 2
 [*.bat]
 end_of_line = crlf
 
+# Markdown 은 줄 끝 공백 두 칸이 줄바꿈 표시라 지우지 않는다.
 [*.md]
 trim_trailing_whitespace = false

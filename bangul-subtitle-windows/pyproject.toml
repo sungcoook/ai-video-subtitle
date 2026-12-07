@@ -1,3 +1,5 @@
+# 프로젝트 정보와 ruff(정적 검사) 설정. 패키지로 설치하거나 빌드하지 않는다(build-system 없음).
+# 읽는 곳: ruff(scripts/test.ps1·test.sh 와 .github/workflows/test.yml 의 `ruff check .`).
 [project]
 name = "bangul-subtitle"
 version = "0.1.0"
@@ -6,11 +8,14 @@ requires-python = ">=3.12"
 # 실행 의존성은 requirements-windows.txt 의 고정 버전을 쓴다(windows_environment.py 가 검사).
 
 [tool.ruff]
+# line-length 는 E501 을 끈 상태라 포매터 기준으로만 쓰인다. target-version 은 Python 3.12 문법 기준.
+# extend-exclude: 검사에서 뺄 폴더(가상환경·내려받은 도구와 모델·사용자 데이터·실행 상태·node 패키지·개인 실험·테스트 결과물)
 line-length = 120
 target-version = "py312"
 extend-exclude = [".venv", "tools", "models", "workspace", ".state", "tests/node_modules", "mylab", "test_runs"]
 
 [tool.ruff.lint]
+# E·W: pycodestyle 오류·경고, F: pyflakes(안 쓰는 import·정의 안 된 이름 등). 규칙을 더하면 CI 가 새로 실패할 수 있다
 select = ["E", "F", "W"]
 ignore = ["E501"]   # 줄 길이는 검사하지 않는다
 
