@@ -6,6 +6,12 @@ subtitle_reflow.py - 잘게 쪼개졌거나 너무 긴 자막을, 원문 문자�
             (인식 원본 recognition_originals 는 그대로 두고, audit 은 outputs/segmentation_metadata 에 저장)
   검토 화면: '자막 자동 정리' → subtitle_reflow_preview.preview_reflow → readable_regroup (미리보기만)
   store: quality·fragmented_indices 로 현재 저장본의 분할 품질을 계산해 '분할 검토 필요'를 표시한다.
+  checkpoints: POLICY 를 체크포인트 identity 에 넣어, 정책이 바뀐 뒤 옛 체크포인트로 이어 하지 않게 한다.
+  처리 순서에서는 2단계(자막 분할)의 본체다. '시간' 방식과 자막 파일 등록은 이 모듈을 쓰지 않는다.
+
+왜 따로 있나:
+  Whisper 구간은 '인식하기 좋은 단위'라서 1~2어절로 잘게 쪼개지거나 한 구간이 수십 초가 되기도 한다.
+  그대로 쓰면 화면 자막이 깜빡이거나 읽을 수 없게 길어진다. 이 모듈이 원문을 바꾸지 않는 범위에서만 경계를 다시 정한다.
 
 원칙 (SEGMENTATION_REPAIR_20261026):
   1. 모델 구간은 인식 단위일 뿐 읽기 좋은 자막이라는 약속이 아니다.
@@ -49,16 +55,26 @@ subtitle_reflow.py - 잘게 쪼개졌거나 너무 긴 자막을, 원문 문자�
     sentence_segmentation - timed_units, is_protected_pair
     diagnostics           - exception_frames (후보 거부 위치 기록), describe (예상 밖 실패의 로그 요약)
     이 파일을 쓰는 모듈: segmentation·adaptive_segmentation(지연 import), subtitle_reflow_preview, store, checkpoints
+    테스트: tests/test_readable_cues.py(품질·경계 규칙), tests/test_whitebox_text.py, tests/test_basis_segmentation.py
 """
+# 표준 라이브러리:
+#   bisect   - 원자 끝 위치에 해당하는 Kiwi 토큰을 이분 탐색(_boundaries)
+#   logging  - 예상 밖 후보 실패를 서버 로그에 남김(문구는 남기지 않음)
+#   math     - 유한 값 검사·과분할 창 기준 올림
+#   re       - 문구 모양 규칙(숫자 세기·단독 응답·문장 부호·의존 명사)
+#   deepcopy - 바꾸지 않은 원본을 출력할 때 입력 사전을 공유하지 않게 복사
 import bisect
 import logging
 import math
 import re
 from copy import deepcopy
 
+# 시각이 있는 단위 만들기(timed_units)와 끊으면 안 되는 쌍 판단(is_protected_pair)
 from . import sentence_segmentation as language
+# 공용 계약: 시간 허용 오차, 대화 표시 감지, Kiwi 분석 호출, 자막 지표, 원본 해시, 원문·시간표 검증
 from .adaptive_segmentation import (TIME_TOLERANCE, _dialogue_marker, _language, metrics, source_digest,
                                     validate_candidate, validate_timeline)
+# 예외를 문구 없이 요약(describe)하고 호출 위치 목록(exception_frames)을 audit 에 남긴다
 from .diagnostics import describe, exception_frames
 
 # ---------------------------------------------------------------------------
@@ -77,6 +93,9 @@ AUDIT_VERSION = 2
 MAX_SECONDS = 8.0             # 자막 최대 길이(초)
 MAX_CHARS = 48                # 자막 최대 글자 수(24자×2줄 대리 지표, 실제 두 줄 보증 아님)
 MAX_BLOCK_CHARS = 1200        # 한 번에 재구성하는 연속 묶음의 최대 글자 수(분석 비용 제한)
+# MAX_SECONDS·MAX_CHARS 를 줄이면 재구성 대상과 쪼개는 자막이 늘고, 키우면 긴 자막이 그대로 남는다.
+# 바꾸면 같은 원본에서 다른 자막이 나오므로 POLICY 이름도 바꿔야 한다. MAX_BLOCK_CHARS 는 결과보다 계산량에 영향을 주며,
+# 줄이면 묶음 경계에서 강제로 끊기는 곳이 생긴다.
 
 # ── 휴지(앞 자막 끝 ~ 뒤 자막 시작, 초) 세 단계 ──
 #   LONG_PAUSE   1.2  이상: 강한 경계. 넘어서 합치지 않고, 묶음도 여기서 끊는다.
@@ -95,6 +114,8 @@ CPS_SLACK = .5                # 원래 최대 읽기 속도가 상한보다 높�
 STRONG_PAUSE = .35            # 이 이상 쉬면 경계 비용을 크게 낮추고, 이웃 끌어오기를 막는다(초)
 LIGHT_PAUSE = .15             # 이 이상 쉬면 경계 비용을 조금 낮춘다(초)
 MAX_CUE_ATOMS = 128           # DP 에서 자막 하나가 품을 수 있는 최대 원자 수(계산량 제한)
+# PREFERRED_CPS·PREFERRED_SECONDS 는 _cue_shape_cost 의 목표값이다. PREFERRED_CPS 를 낮추면 더 잘게(느리게) 나누고,
+# PREFERRED_SECONDS 를 늘리면 더 긴 자막을 선호한다. 둘 다 경험적 값(검증: tests/test_readable_cues.py).
 MIN_CPS_CHECK_CHARS = 10      # 이보다 짧은 자막은 읽기 속도 높음으로 세지 않는다
 
 # 과분할 패턴 감지 (SEGMENTATION_REPAIR_20261026: 4개 창에서 75% 이상이 짧은 1~2어절, 중앙 길이 1.8초 미만)
@@ -107,6 +128,8 @@ FRAGMENT_MAX_GAP = .6         # 창 안 이웃 간 휴지가 이보다 길면 �
 FRAGMENT_SMALL_CHARS = 16     # '짧은 구간'의 글자 수 한도(경험값)
 COUNTDOWN_MIN_RUN = 3         # 숫자 세기가 이만큼 이어지면 보호한다
 FAST_SHORT_SECONDS = 2        # adaptive: 이보다 짧고 PREFERRED_CPS 보다 빠르면 재구성 대상
+# FRAGMENT_* 를 느슨하게(SHARE·SMALL_CHARS·MEDIAN 을 키우거나 MAX_GAP 을 늘림) 하면 더 많은 구간이 과분할로 잡혀
+# 합쳐지고, 화면의 '분할 검토 필요'도 더 자주 뜬다. 엄격하게 하면 반복되는 짧은 구간이 그대로 남는다.
 
 # 홀로 남은 짧은 자막 붙이기(_absorb_short_cues). 실측 근거: ENGINEERING 8.2
 # 짧은 자막 = 공백을 뺀 글자 수가 10 이하이거나 표시 시간이 1초 미만(둘 중 하나만 맞아도 된다).
@@ -119,6 +142,8 @@ SHORT_CUE_MAX_GAP = STRONG_PAUSE   # 이 이상 쉬면 따로 한 말로 보고 
 # 모두 원문 문자열 모양만 본다. 형태소 분석(Kiwi) 결과는 _boundaries 에서 따로 쓴다.
 # COUNT: 어절 하나 전체가 고유어·한자어 수사나 아라비아 숫자이고 뒤에 문장 부호만 붙는다.
 # 예: "하나", "3!", "십…" — 숫자 세기 첫 어절
+# 3개 이상 이어지면 _countdown_indices 가 보호한다. 목록을 넓히면 "이 | 사 | 오" 같은 우연한 한 글자 자막 묶음도
+# 숫자 세기로 보아 고치지 않고 남길 수 있다. sentence_segmentation._COUNT(경계 보호용)와 별개 목록이다.
 COUNT = re.compile(r'^(?:하나|둘|셋|넷|다섯|여섯|일|이|삼|사|오|육|칠|팔|구|십|\d+)[.!?,…]*$')
 # RESPONSE: 자막 문구 전체가 응답 말 하나(+문장 부호)일 때만 일치한다. "네, 맞습니다"는 일치하지 않는다.
 # 예: "네.", "감사합니다!" — 단독 응답은 이웃과 합치지 않는다
@@ -133,6 +158,8 @@ _COUNTDOWN_TAIL = re.compile(r'(?:시작|출발|끝)[.!?…]*')   # "셋 시작!
 _NEGATION_LEFT = re.compile(r'(?:지|수)\s*$')              # "하지 | 않다", "할 수 | 없다"
 _NEGATION_RIGHT = re.compile(r'^(?:않|못하|있|없)')
 INTENSIFIERS = ('바로', '아주', '매우', '상당히')           # 뒤 말과 붙여 두는 부사
+# 위 세 규칙(_NEGATION_*, INTENSIFIERS)은 _boundaries 에서 protected 를 켠다. 항목을 늘리면 끊을 수 없는 자리가 늘어
+# 자막이 길어지고, 줄이면 "매우 | 중요하다" 처럼 꾸밈말만 자막 끝에 남는 경우가 생긴다.
 # 경계 왼쪽의 '마지막 말'을 찾을 때 건너뛰는 Kiwi 품사 태그 접두사(문장 부호·기호·웹 토큰).
 # 예: "했습니다." 의 마지막 토큰은 마침표(SF)이므로 그 앞의 어미(EF)를 본다.
 PUNCTUATION_TAGS = ('SF', 'SP', 'SS', 'SE', 'SO', 'SW', 'W_')
@@ -226,6 +253,8 @@ def readable_regroup(sources, duration=None, report=None, *, mode='adaptive', an
           'auto-reflow'·'adaptive-reflow' - 한 곳 이상 재구성함
           'adaptive-original'             - 가독성 방식인데 바꿀 곳이 없었음
           'original'                      - 자동 방식인데 바꿀 곳이 없었음
+          ('auto-original' 은 이 함수가 만들지 않는다. store.complete 가 audit 저장에 실패해 원구간으로 되돌릴 때
+           mode + '-original' 로 붙이는 값이며, store.result 는 그 두 값을 '원구간 유지'로 본다.)
     audit 의 status: 'needs_review'(과분할·긴 자막·빠른 자막이 남았거나 후보가 거부됨) /
           'adjusted'(재구성했고 남은 문제 없음) / 'unchanged'(바꾸지 않았고 문제도 없음)
     실패: 원본 시간표가 계약을 어기면 ValueError(호출자가 화면용 오류로 바꾼다).
@@ -751,6 +780,9 @@ def _boundaries(atoms, analyzer):
           각 항목: {'cost': float, 'terminal': 문장이 끝나는 자리인가, 'protected': bool, 'hard': bool}
     Kiwi 품사 태그: EF 종결 어미, EC 연결 어미, ETM 관형형 전성 어미, MM 관형사, JKG 관형격 조사('의').
     왜 비용인가: 규칙 하나로 끊을 자리를 정하지 않고 여러 단서를 더해, _partition 이 묶음 전체에서 가장 나은 조합을 고르게 한다.
+    계수의 영향: 음수 값을 키우면(−5 → −8 등) 그 단서가 있는 자리에서 더 자주 끊어 자막이 짧아지고 수가 늘며,
+          양수 벌점을 줄이면 꾸밈말 뒤·의존 명사 앞에서 끊기는 자막이 늘어난다. 계수는 _cue_shape_cost 의 값(자막 하나 고정 1.5 등)과
+          크기를 맞춰 정한 것이라 하나만 바꾸면 균형이 깨진다. 바꾸면 POLICY 이름도 바꾼다.
     """
     # ── 1. 원자 문구를 이어 분석용 문자열을 만들고, 원자마다 끝 문자 위치(ends)를 기록한다 ──
     # 서로 다른 원본 사이에는 공백 한 칸을 넣는다(_cue 가 문구를 만드는 규칙과 같다).
@@ -827,6 +859,9 @@ def _cue_shape_cost(text, chars, duration, cps):
     입력: text - 자막 문구, chars - 공백 포함 글자 수, duration - 길이(초), cps - 자/초
     기본값 1.5 는 자막마다 붙는 고정 비용이다. 그래서 자막 수가 늘수록 총비용이 커진다.
     한도 초과 벌점 +20 은 금지가 아니다: 쪼갤 수 없는 원자 하나짜리 자막은 한도를 넘어도 후보로 남아야 분할이 성립한다.
+    계수의 영향: 고정 비용 1.5 를 키우면 자막 수를 줄이는(합치는) 쪽으로, 줄이면 잘게 나누는 쪽으로 기운다.
+          짧은 자막 벌점(12·8·2·5)을 줄이면 1~2초짜리 짧은 자막이 다시 늘어난다(과분할 재발).
+          ENGINEERING 8.7 R10: 이 계수들은 readable-cues-v3 결과를 정하는 값이라 이름 붙은 상수로 옮기지 않았다.
     """
     value = 1.5 + .1 * (duration - PREFERRED_SECONDS) ** 2
     # 짧은 자막 벌점: 1초 미만은 크게, 1~2초는 조금.
@@ -855,6 +890,7 @@ def _partition(atoms, sources, analyzer, reading_limit):
       안에 hard 경계가 있음 / 길이·글자 한도를 넘는데 안 경계가 모두 protected 는 아님 /
       바깥 경계(begin-1, end-1)가 protected / 읽기 속도가 reading_limit 초과
     비용 = 모양 비용 + 끝 경계 cost + 안에 들어간 종결 경계마다 +4(문장 두 개를 한 자막에 넣지 않게).
+          +4 를 키우면 짧은 문장도 따로 자막이 되어 자막 수가 늘고, 줄이면 짧은 문장 여러 개가 한 자막에 모인다.
     실패: 가능한 분할이 없으면 ValueError (호출자가 원본을 유지한다).
 
     호출: _repair_run

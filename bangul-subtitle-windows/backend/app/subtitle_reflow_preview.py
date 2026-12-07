@@ -22,14 +22,19 @@ subtitle_reflow_preview.py - 검토 화면 '자막 자동 정리'의 미리보�
 
 의존:
     subtitle_reflow - readable_regroup
-    store           - preview, connection
+    store           - preview, connection (import 하지 않고 호출자가 Store 객체를 넘긴다)
     errors          - DomainError (화면용 한글 오류)
     이 파일을 쓰는 모듈: video_routes (지연 import)
+    테스트: tests/test_readable_cues.py, tests/test_whitebox_text.py
+    처리 순서에서는 영상 처리가 끝난 뒤의 '검토·수정' 단계에 속한다(2단계 자막 분할 규칙을 초안에 다시 적용).
 """
+# 표준 라이브러리: json - recognition_originals.content(JSON) 읽기, uuid - 새 초안 행 ID(draft:<32자리 hex>)
 import json
 import uuid
 
+# 화면에 그대로 보여 줄 오류(문구·HTTP 상태)
 from .errors import DomainError
+# 실제 재구성. STT 직후 자동 분할과 같은 함수·같은 계약을 쓴다
 from .subtitle_reflow import readable_regroup
 
 # 초안 전체 문구(saved_text) 글자 수의 합에 거는 상한이다. 넘으면 DomainError 로 거부한다.
@@ -51,6 +56,7 @@ def preview_reflow(store, job_id, revision, items, mode='adaptive'):
               note     - 화면 안내 문구. 바꿀 것이 없으면 '현재 자막은 추가 정리가 필요하지 않습니다.'
     실패: 완료되지 않은 영상·revision 불일치는 store.preview 가 409, 초안이 잘못되면 DomainError,
           초안 시간표가 재구성 계약을 어기면 readable_regroup 의 ValueError 가 그대로 올라간다.
+          ValueError 는 DomainError 가 아니므로 main 의 일반 예외 처리기가 500 과 일반 안내 문구로 바꾼다.
     주의: 'draft:' ID 는 segment_edits.DRAFT_ID 와 같은 모양이어야 나중에 저장할 때 받아들여진다.
     """
     # ── 1. 초안 검증과 원본 단어 시각 붙이기 ──
@@ -61,6 +67,7 @@ def preview_reflow(store, job_id, revision, items, mode='adaptive'):
         job = db.execute('SELECT duration FROM jobs WHERE id=?', (job_id,)).fetchone()
         original = db.execute('SELECT content FROM recognition_originals WHERE job_id=?', (job_id,)).fetchone()
     raw = json.loads(original['content']) if original else []
+    # (시작, 끝, 문구) → 인식 원본의 단어 시각. 셋이 정확히 같은 초안 행만 단어 시각을 물려받는다.
     timed = {(segment['start'], segment['end'], segment['text']): segment.get('words')
              for segment in raw if segment.get('words')}
     sources = []
@@ -70,6 +77,7 @@ def preview_reflow(store, job_id, revision, items, mode='adaptive'):
         if words:
             cue['words'] = words
         sources.append(cue)
+    # (시작, 끝, 문구) → 초안 행 번호. 시간표 계약상 두 행의 시각이 같을 수 없어 키가 겹치지 않는다.
     source_keys = {(source['start'], source['end'], source['text']): index
                    for index, source in enumerate(sources)}
 
@@ -88,6 +96,8 @@ def preview_reflow(store, job_id, revision, items, mode='adaptive'):
         else:
             indices = list(dict.fromkeys(span['source_index'] for span in spans))
         first = sources[indices[0]]
+        # same: 초안 행 하나를 시각·문구 그대로 덮는 결과면 바뀌지 않은 행으로 보고 원래 행(id 포함)을 쓴다.
+        # owners: 이 결과 행이 이어받는 불변 원본 ID들. 초안 행의 source_ids(없으면 자기 id)를 순서대로 중복 없이 모은다.
         same = len(indices) == 1 and key == (first['start'], first['end'], first['text'])
         owners = list(dict.fromkeys(owner for index in indices
                                     for owner in rows[index].get('source_ids', [rows[index]['id']])))

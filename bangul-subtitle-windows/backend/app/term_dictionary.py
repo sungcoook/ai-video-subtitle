@@ -7,6 +7,12 @@ term_dictionary.py - 음성 인식 오인식 → 올바른 표현 대응표(CSV)
   → KoreanReview.review(검토 화면 '용어 확인 필요' 밑줄) 와 DictionaryLearning(저장한 수정 → 사전 추가 후보)이
     이 클래스의 load()·inspect()·append_pairs() 를 쓴다.
   Kiwi 형태소 사전과는 별개다. 여기 있는 대응만 명시적으로 찾는다.
+  처리 순서(STT → 분할 → 목차 → 요약 → 문제)에는 끼지 않는다. 영상 처리가 끝난 뒤 검토 화면에서만 쓰인다.
+
+왜 따로 있나:
+  같은 강의 분야에서는 같은 용어가 같은 꼴로 잘못 인식되는 일이 반복된다. 사람이 고친 대응을 CSV 로 모아 두면
+  다음 영상에서 그 자리를 바로 짚어 줄 수 있다. 파일 형식·검증·안전한 쓰기를 한곳에 두어, 검토(KoreanReview)와
+  사전 추가(DictionaryLearning)가 같은 규칙으로 읽고 쓴다.
 
 CSV 형식: 첫 행 'incorrect,correct', 이후 한 행에 오인식 표현 하나와 올바른 표현 하나. UTF-8(BOM 허용).
   사용자가 Excel 로 직접 고칠 수 있으므로 읽을 때마다 SHA256 을 비교해 바뀐 경우에만 다시 컴파일한다.
@@ -33,6 +39,14 @@ CSV 형식: 첫 행 'incorrect,correct', 이후 한 행에 오인식 표현 하�
   이 파일을 쓰는 모듈: korean_review(KoreanReview 가 객체 하나를 가진다), dictionary_learning(그 객체를 빌려 쓴다),
                        tests/test_whitebox_dictionary.py
 """
+# 표준 라이브러리:
+#   csv·io      - CSV 읽기(DictReader)·쓰기(writer)를 메모리 문자열 위에서 한다
+#   hashlib     - 파일 바이트의 SHA256(사전 버전)
+#   os          - fsync(디스크에 확실히 쓰기)·replace(원자적 바꿔치기)
+#   re          - 오인식 표현을 찾는 정규식
+#   tempfile    - 같은 폴더의 임시 파일(.terms-*.tmp)
+#   uuid·datetime - 백업 파일 이름(시각 + 임의 8자리)
+#   pathlib     - 경로 처리
 import csv
 import hashlib
 import io
@@ -43,7 +57,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+# 화면에 보여 줄 오류(문구 + HTTP 상태 503·409)
 from .errors import DomainError
+# 1MiB 바이트 수 상수(파일 크기 상한에 쓴다)
 from .file_safety import MIB
 
 # 경로를 넘기지 않았을 때 읽는 자리(backend/dictionaries/korean_terms.csv).
@@ -53,6 +69,8 @@ DEFAULT_PATH = Path(__file__).resolve().parents[1] / 'dictionaries' / 'korean_te
 # 용어 바로 뒤에 붙어도 같은 용어로 보는 조사(긴 것부터 시도)
 # 정규식 조각이다(_term_pattern 이 붙여 쓴다). 여기 없는 조사·어미가 붙은 꼴은 일치하지 않는다.
 # 수정 쌍에서 조사를 떼는 dictionary_learning.SUFFIXES 와는 별개 목록이다(항목이 조금 다르다).
+# 항목을 늘리면 조사가 붙은 꼴도 더 많이 '용어 확인 필요'로 잡히고, 빼면 그 조사가 붙은 오인식은 밑줄이 사라진다.
+# 정규식은 내용이 바뀐 사전을 load 할 때 컴파일되므로, 이 목록을 바꾸면 서버를 다시 시작해야 반영된다.
 PARTICLES = '(?:에서|에게|으로|부터|까지|처럼|보다|이라|라고|하고|이며|이고|이다|입니다|은|는|이|가|을|를|의|에|도|와|과|로|만)'
 # CSV 첫 행. csv.DictReader 의 fieldnames 와 통째로 비교하므로 열 이름·순서·개수가 모두 같아야 한다.
 HEADER = ['incorrect', 'correct']
@@ -307,11 +325,23 @@ def _term_pattern(wrong):
     """오인식 표현 하나의 정규식. 앞은 단어 경계, 뒤는 끝·비단어 문자·알려진 조사만 허용한다.
 
     예: '타자' 는 '타자를'·'타자.' 에는 맞고, '타자마켓' 처럼 더 긴 다른 단어 안에서는 맞지 않는다.
+
+    호출: load (사전 행마다 한 번)
+    정규식 구성:
+      (?<!\\w)          앞 글자가 단어 문자(한글·영문·숫자·_)가 아니어야 한다(다른 단어의 꼬리에서 시작하지 않음)
+      re.escape(wrong)  표현을 글자 그대로 찾는다(점·괄호 같은 특수 문자도 문자로 본다)
+      (?=$|[^\\w]|조사(?=$|[^\\w]))  뒤는 문장 끝, 비단어 문자, 또는 '조사 하나 + 끝·비단어 문자'만 허용한다
+    일치 구간에는 뒤의 조사가 들어가지 않는다(앞을 보는 조건이라 소비하지 않는다).
     """
     return re.compile(r'(?<!\w)' + re.escape(wrong) + r'(?=$|[^\w]|' + PARTICLES + r'(?=$|[^\w]))')
 
 
 def _write_synced(file, data):
+    """열린 바이너리 파일에 data 를 쓰고 디스크까지 내려보낸다(flush 뒤 fsync).
+
+    호출: append_pairs (임시 파일 쓰기, 백업 파일 쓰기)
+    왜: os.replace 직전에 정전·강제 종료가 나도 새 CSV·백업이 반쯤 빈 파일로 남지 않게 한다.
+    """
     file.write(data)
     file.flush()
     os.fsync(file.fileno())

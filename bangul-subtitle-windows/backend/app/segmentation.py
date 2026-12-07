@@ -8,6 +8,12 @@ segmentation.py - 자막 분할 방식(자동·가독성·시간)을 골라 원�
   원본 인식 결과는 recognition_originals 에 따로 저장되며 여기서 바꾸지 않는다.
   그 밖에 store 가 묶음 시작 때 validate_mode 로 방식·간격 짝을 검사하고,
   download_names 가 파일 이름에 간격을 넣을지 is_valid_interval 로 판단한다.
+  처리 순서에서는 2단계(자막 분할)의 입구다. 자막 파일(.srt·.smi·.vtt)로 등록한 작업은 이 모듈을 거치지 않는다
+  (store.complete 가 올린 자막 줄을 그대로 쓴다, segmentation_timing='imported').
+
+왜 따로 있나:
+  방식 선택·간격 검증을 한곳에 두어 store(묶음 시작 검사)와 저장 경로(segment_subtitles)가 같은 규칙을 쓰게 한다.
+  무거운 재구성 모듈(Kiwi 를 쓰는 subtitle_reflow)은 auto·adaptive 를 실제로 쓸 때만 불러온다.
 
 분할 방식 (ENGINEERING 5.3):
   auto     → subtitle_reflow.readable_regroup(mode='auto')    과분할·긴 구간만 재구성
@@ -31,8 +37,11 @@ segmentation.py - 자막 분할 방식(자동·가독성·시간)을 골라 원�
 
 의존:
     adaptive_segmentation, subtitle_reflow (지연 import)
-    이 파일을 쓰는 모듈: store, download_names
+    이 파일을 쓰는 모듈: store(segment_subtitles·validate_mode), download_names(is_valid_interval),
+                         subtitle_results(store 가 segmenter 인자로 넘긴 segment_subtitles 를 부른다)
+    테스트: tests/test_basis_segmentation.py, tests/test_whitebox_text.py
 """
+# 표준 라이브러리: math - 유한 값 검사·창 번호(floor), re - 추정 경로의 어절 나누기, deepcopy - 원본을 바꾸지 않는 사본
 import math
 import re
 from copy import deepcopy
@@ -43,7 +52,7 @@ MIN_INTERVAL = 1              # 시간 분할 간격의 허용 범위(초)
 MAX_INTERVAL = 60
 # 창 번호를 계산할 때 시작 시각에 더하는 아주 작은 값(초).
 # 왜: 10.0 초에 시작한 단어가 부동소수 오차로 9.999999999 가 되어 앞 창(0~10초)에 들어가는 것을 막는다.
-# 경험적 값.
+# 경험적 값. 크게 키우면 창 경계 바로 앞(경계 − 값 이내)에 시작한 단어가 다음 창으로 넘어가 자막 경계가 앞당겨진다.
 WINDOW_EPSILON = 1e-8         # 창 경계 바로 위 시각이 부동소수 오차로 앞 창에 들어가지 않게 더하는 값
 
 
@@ -211,6 +220,7 @@ def _atoms(segment):
             result.append({'start': start, 'end': end, 'text': word['word']})
             previous = end
         else:
+            # for-else: break 없이 모든 단어를 받아들였을 때만 여기 온다(break 했으면 아래 추정 경로로 간다).
             # W1: 단어 시각이 모두 시점(start=end)이면 자막 경계로 못 쓰므로 구간 추정 시각으로 넘어간다
             if result[-1]['end'] > result[0]['start']:
                 return result, 'word'
@@ -218,6 +228,7 @@ def _atoms(segment):
     # 안전한 대체: 기존 공백에서만 나누고 시각은 비례로 추정한다.
     # 정규식 \s*\S+ : 앞 공백을 포함한 어절 하나. 예: "안녕 하세요" → ['안녕', ' 하세요']
     # 조각 글자 수(앞 공백 포함)의 누적 비율로 구간 길이를 나눠 각 조각의 시작·끝을 정한다.
+    # 문구에 공백이 아닌 글자가 없으면 pieces 가 비어 반복을 돌지 않는다(total 0 으로 나누는 일이 없다).
     pieces = re.findall(r'\s*\S+', text)
     total = sum(len(piece) for piece in pieces)
     duration = max(0, segment['end'] - segment['start'])

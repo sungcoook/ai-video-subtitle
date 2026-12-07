@@ -15,6 +15,13 @@ adaptive_regroup 은 그것을 mode='adaptive' 로 부르는 얇은 입구다.
   subtitle_results - TIME_TOLERANCE (생성 자막 저장 전 검사)
   검증에 실패하면 ValueError 를 던진다. 재구성 쪽(subtitle_reflow._repair_run)은 그것을 '후보 거부'로 받아
   원본 구간을 유지하므로, 화면에는 오류 대신 '분할 검토 필요' 표시로 나타난다.
+  처리 순서에서는 2단계(자막 분할)에 속한다. 결과는 store.complete 가 segments 테이블과
+  outputs/segmentation_metadata/<영상 ID>.json(audit)에 저장한다.
+
+왜 따로 있나:
+  재구성 알고리즘(subtitle_reflow)과 저장·편집 쪽(store·segment_edits·subtitle_results)이 같은 허용 오차와
+  같은 검증 규칙을 써야 '재구성 때는 통과했는데 저장 때 거부'되는 어긋남이 생기지 않는다.
+  이 모듈은 subtitle_reflow 를 모듈 수준에서 import 하지 않으므로, 저장 쪽이 무거운 재구성 코드 없이 상수만 가져갈 수 있다.
 
 주요 공개 함수:
   source_digest      - 원본 자막 목록의 SHA-256
@@ -34,18 +41,23 @@ adaptive_regroup 은 그것을 mode='adaptive' 로 부르는 얇은 입구다.
 의존:
     sentence_segmentation - kiwi_lock, kiwi_analyzer
     subtitle_reflow       - readable_regroup (adaptive_regroup 안에서 지연 import: 두 모듈이 서로를 import 한다)
+    이 파일을 쓰는 모듈: subtitle_reflow, store, segmentation(지연 import), segment_edits, subtitle_results
+    테스트: tests/test_basis_segmentation.py, tests/test_readable_cues.py, tests/test_whitebox_text.py
 """
+# 표준 라이브러리: hashlib·json - 원본 목록 해시(source_digest), math - 유한 값·줄 수 올림, re - 대화 표시 정규식
 import hashlib
 import json
 import math
 import re
 
+# 공용 Kiwi 인스턴스와 그 락(kiwi_analyzer·kiwi_lock)을 빌려 쓴다. _language 가 쓴다.
 from . import sentence_segmentation as language
 
 # 두 허용 오차의 쓰임이 다르다.
 #   TIME_EPSILON   - 계산 과정의 부동소수 오차만 봐준다(0.000001초). 시간표 순서·영상 길이 검사에 쓴다.
 #   TIME_TOLERANCE - 1ms. 시각을 밀리초로 반올림해 저장·표시하는 경로에서 생기는 차이까지 봐준다.
-# 둘 다 경험적 값이다.
+# 둘 다 경험적 값이다. 키우면 겹치거나 길이를 넘는 시간표를 더 많이 받아들이고, 줄이면(특히 TIME_TOLERANCE)
+# ms 반올림을 거친 정상 자막까지 '8초 초과'·'겹침'으로 거부할 수 있다.
 TIME_EPSILON = 1e-6           # 시각 비교 부동소수 허용 오차(초)
 TIME_TOLERANCE = .001         # 밀리초 반올림까지 허용하는 시각·길이 비교 오차(초)
 # metrics 의 line_proxy 계산에만 쓴다. 실제 화면 줄바꿈을 재는 값이 아니다.
@@ -55,6 +67,8 @@ LINE_CHARS = 24               # 한 줄 글자 수 대리 지표. 48자 = 24자�
 #   (?:^|\n)\s*[-–—]    줄 맨 앞(공백 허용)의 하이픈·엔 대시·엠 대시: 대화 표시
 #   \[[^\]\n]{1,30}\]   대괄호 안 1~30자(줄바꿈 없음): 효과음·상황 표시
 # 예: "- 네", "— 그래요", "[웃음]" — 대화 표시·효과음 표시가 있는 자막은 이웃과 합치지 않는다
+# 일치하면 subtitle_reflow._hard_boundary 가 강한 경계로 본다. 그래서 이 패턴을 넓히면 합치지 않는 자막이 늘고
+# (과분할이 덜 고쳐짐), 좁히면 화자가 바뀐 대사가 한 자막으로 합쳐질 수 있다.
 _DIALOGUE_MARKER = re.compile(r'(?:^|\n)\s*[-–—]|\[[^\]\n]{1,30}\]')
 
 
@@ -173,6 +187,7 @@ def _language(text, analyzer=None):
     """text 의 문장 끝 위치 집합과 Kiwi 토큰 목록. subtitle_reflow 가 import 해 쓰고,
     테스트는 backend.app.subtitle_reflow._language 를 patch 한다.
 
+    호출: subtitle_reflow._boundaries (묶음 하나마다 한 번)
     입력: text - 묶음의 원자 문구를 이은 문자열, analyzer - 테스트용 Kiwi 대체물(None 이면 공용 Kiwi)
     출력: ({문장 끝 문자 위치}, [토큰]) — 위치는 text 안의 0 기준이고 문장 끝은 포함하지 않는 쪽 끝이다.
           토큰은 start·end·tag 를 가진 Kiwi 토큰이며 문장 순서대로 이어 붙인다.
@@ -181,7 +196,9 @@ def _language(text, analyzer=None):
     """
     with language.kiwi_lock:
         kiwi = analyzer if analyzer is not None else language.kiwi_analyzer()
+        # split_into_sents(return_tokens=True): 문장마다 start·end(문자 위치)와 그 문장의 형태소 토큰 목록을 준다.
         sentences = kiwi.split_into_sents(text, return_tokens=True)
+    # 토큰이 없는 문장(sentence.tokens 가 None)도 있을 수 있어 빈 목록으로 다룬다.
     tokens = [token for sentence in sentences for token in (sentence.tokens or [])]
     return {sentence.end for sentence in sentences}, tokens
 
