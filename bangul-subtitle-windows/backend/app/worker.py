@@ -534,7 +534,8 @@ class Worker:
         # 테스트가 주입한 가짜 모델(model_factory)은 언제나 'cpu' 로 본다.
         wanted = 'cuda' if compute_device.use(engine) and not self.model_factory else 'cpu'
         # 3) 같은 모델이 이미 올라와 있으면 그대로 쓴다(텍스트 단계 없이 다음 영상으로 넘어온 경우 등).
-        if self.model_key == (*key, wanted) and self.model is not None:
+        # Cohere 는 자식 프로세스가 죽었으면(alive False) 다시 올린다.
+        if self.model_key == (*key, wanted) and self.model is not None and getattr(self.model, 'alive', True):
             return self.model
 
         # 새 모델을 만들기 전에 이전 모델을 먼저 놓아 두 모델이 겹쳐 메모리에 올라가지 않게 한다.
@@ -644,18 +645,18 @@ class Worker:
 
         호출: load_model(다른 모델로 바꾸기 전), prepare_text_model(텍스트 단계 전), speech_gpu_failed,
               _dispatch(구간 다시 인식 뒤), run 의 finally(큐가 비었을 때)
-        주의: GPU 모델의 unload 가 실패해도 경고만 남기고 참조는 놓는다(fault 로 올리지 않는다).
+        주의: unload(Cohere 자식 닫기·turbo GPU VRAM 반환)가 실패해도 경고만 남기고 참조는 놓는다(fault 로 올리지 않는다).
         """
-        if self.model_device == 'cuda':
-            # GC 를 기다리지 않고 VRAM 을 바로 돌려준다(곧 임베딩·Qwen 이 같은 GPU 를 쓴다).
-            # Cohere 는 CohereASR.unload(가중치 놓기 + torch CUDA 캐시 비우기), turbo 는 CTranslate2 unload_model.
+        # Cohere 는 장치와 무관하게 자식 프로세스를 닫는다(CohereASR.unload, 메모리·VRAM 이 프로세스와 함께 돌아간다).
+        # turbo GPU 는 GC 를 기다리지 않고 VRAM 을 바로 돌려준다(곧 임베딩·Qwen 이 같은 GPU 를 쓴다).
+        if self.model_name == 'cohere' or self.model_device == 'cuda':
             try:
                 if self.model_name == 'cohere':
                     self.model.unload()
                 else:
                     self.model.model.unload_model()
             except Exception as exc:
-                logging.warning('GPU speech model unload failed (%s)', describe(exc))
+                logging.warning('Speech model unload failed (%s)', describe(exc))
         self.model = self.model_name = self.model_key = None
         self.model_cpu_threads = None
         self.model_device = None

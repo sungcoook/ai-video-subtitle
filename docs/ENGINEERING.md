@@ -68,7 +68,7 @@
 1. **Python 환경 확인** (전용 Python, 2026-11-16 사용자 결정: PC에 깔린 Python 버전과 무관하게 돌게)
    - 앱 폴더의 `.venv`만 쓴다. `windows_environment.py --check`로 `requirements-windows.txt`의 고정 버전을 모두 확인한다. PC의 conda·PATH Python은 더 찾지 않는다.
    - 맞지 않으면 `setup_windows.bat /auto`가 준비한다.
-     - **전용 Python:** `tools/python/python.exe`가 없으면 `python-runtime.txt`의 windows 줄(파일 이름·SHA-256·주소)대로 python-build-standalone 20261026(CPython 3.12.16, `install_only_stripped`, 22MB)을 받는다. 아직 Python이 없으므로 Windows 10 1803 이후 기본 도구 `curl.exe`·`certutil`·`tar.exe`를 쓴다. SHA-256이 다르면 지우고 멈춘다. `tools/python-new`에 푼 뒤 옮기고 압축본은 지운다(도중에 끊겨도 반쯤 풀린 `tools/python`이 남지 않음). 같은 이름의 압축본을 `tools/`에 미리 두면 받지 않고 해시만 확인한다.
+     - **전용 Python:** `tools/python/python.exe`가 없으면 `python-runtime.txt`의 windows 줄(파일 이름·SHA-256·주소)대로 python-build-standalone 20261026(CPython 3.12.16, `install_only_stripped`, 22MB)을 받는다. 아직 Python이 없으므로 Windows 10 1803 이후 기본 도구 `curl.exe`·`certutil`·`tar.exe`를 쓴다. 회사·학교망처럼 인증서 폐기 목록 서버에 닿지 못해 curl(schannel)이 실패하면(오류 35, `CRYPT_E_NO_REVOCATION_CHECK`) `--ssl-no-revoke`로 한 번만 더 받는다(2026-12-10, 다른 PC에서 관측). 무결성은 다음 SHA-256 확인이 지킨다. SHA-256이 다르면 지우고 멈춘다. `tools/python-new`에 푼 뒤 옮기고 압축본은 지운다(도중에 끊겨도 반쯤 풀린 `tools/python`이 남지 않음). 같은 이름의 압축본을 `tools/`에 미리 두면 받지 않고 해시만 확인한다.
      - 도구들에는 `tools` 폴더 안의 ASCII 상대 이름만 넘긴다. 앱 경로의 한글을 넘기지 않기 위해서다. 주소의 `%2B`가 다시 풀리지 않게 주소를 쓰는 줄에서는 `call`을 쓰지 않는다.
      - **`.venv`:** 전용 Python으로 만든다. 예전 실행기가 PC의 Python 3.12로 만든 `.venv`도 실행되고 3.12면 그대로 쓴다(torch 등을 다시 받지 않기 위해). 만든 Python이 지워졌거나 앱 폴더를 옮겨 실행되지 않는 `.venv`는 지우고 전용 Python으로 다시 만든다.
      - 왜: 실행기가 정확히 3.12만 찾아, 3.12가 없는 PC(예: 3.15만 설치)에서는 시작하지 못했다. 버전 범위를 넓히는 대안은 버리고 이 방식을 골랐다(2026-11-16 PyPI 확인). `av==18.1.0`은 3.11 이상, `torch==2.8.0`은 3.13까지만 휠이 있다. 3.15는 `torch`·`ctranslate2 4.8.3`·`onnxruntime`(faster-whisper 의존) 모두 휠이 없다. 코드의 `Path.is_junction()`도 3.12부터다. 버전마다 인식·목차 결과를 다시 검증해야 하는 부담도 컸다. 컨테이너(Podman)는 Windows에서 WSL2·Podman Desktop 설치가 먼저 필요해 'bat 한 번 실행' 요구에 맞지 않아 쓰지 않았다.
@@ -187,7 +187,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs, job_stage_times |
-| 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`), `cohere_asr.py`(Cohere Transcribe 엔진·30초 창 체크포인트, 5.2) |
+| 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`), `cohere_asr.py`(Cohere Transcribe 엔진(자식 프로세스)·30초 창 체크포인트, 5.2) |
 | 입력 | `media_probe.py`, `subtitle_import.py`(자막 파일 읽기, 5.6), `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
@@ -337,13 +337,17 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - **Cohere Transcribe(`cohere`, `cohere_asr.py`, 2026-12-09):**
   - 모델: `CohereLabs/cohere-transcribe-2.0`(2B Conformer 인코더-디코더, Apache-2.0) revision `48365bd792a8542f8a833ee468c261106a9dc80d`, transformers 5.27.0의 `cohere_asr_v2`. CPU는 float32, NVIDIA GPU는 bfloat16(5.5). 로컬 파일만 연다(`local_files_only=True`).
     - CPU에서 bfloat16을 쓰지 않는 근거: 0단계 실측에서 float32보다 약 10배 느렸다.
+  - 별도 프로세스: 모델은 서버가 아닌 자식 프로세스(`multiprocessing` spawn, `cohere_asr._serve`)에 올린다. 서버 쪽 `CohereASR`는 창 음성(30초 이하 배열)을 보내고 자막 줄을 받는 대리자다. 자막 단계가 끝나 모델을 놓으면(`Worker._drop_speech_model`, 장치와 무관) 자식을 닫아 메모리·VRAM이 OS에 바로 돌아간다.
+    - 근거: 서버 안에서 올리면 Windows PyTorch 할당기(mimalloc)가 해제한 메모리를 돌려주지 않아 약 14GB 커밋이 서버 재시작 때까지 남았다(8.2 2026-12-09). 할당기 설정으로 돌려받는 방법은 인식이 65~75% 느려져 버렸다.
+    - 오류: 자식의 예외는 종류·문구·상태 코드로 넘어와 다시 만든다(`DomainError`는 상태 그대로, `MemoryError`는 그대로, 나머지는 `RuntimeError`). 자식이 죽으면(메모리 부족으로 OS가 끝낸 경우 등) `RuntimeError`로 그 영상이 실패하고, 다음 작업은 새 자식을 띄운다(`alive`). 서버가 죽으면 자식은 연결이 끊긴 것(EOF)을 보고 스스로 끝난다.
+    - 비용: spawn 자식이 torch·transformers를 새로 import하므로 모델을 올릴 때마다 몇 초 더 든다(로드 약 20~32초 측정). 인식 속도는 같은 PC에서 번갈아 잰 결과 일관된 차이가 없었다.
   - 호출: `language='ko'`(고정, 사용자 결정), `transcript_mode='verbatim'`(말한 그대로, 사용자 확정), greedy(`do_sample=False`), `return_alignment_logits=True` → `processor.align_word_timestamps`로 낱말 시각을 얻는다. 낱말 정렬(`forced_align`)에 torchaudio가 필요해 `torchaudio==2.8.0`을 함께 고정한다(2.9부터 이 함수가 빠짐).
   - 프롬프트·사용자 어휘는 모델이 지원하지 않아 쓰지 않는다. turbo의 앞 창 문맥(`text-context-v2`)에 해당하는 것이 없다.
   - 창: Silero VAD(turbo와 같은 `faster_whisper.vad`) 음성 구간을 30초 이하 창으로 묶는다. 30초 넘는 구간은 시작+10초~30초 사이에서 가장 조용한 20ms 프레임(200ms 이동 평균)에서 자른다(`plan_windows`, 정책 이름 `vad-quiet-30s-v1`). 모델은 35초 넘는 입력을 안에서 다시 나누므로 앱이 먼저 자른다. 창 목록은 처음 준비할 때 체크포인트(`payload['chunks']`)에 저장하고 일시중지·재개는 창 단위다(재개 위치는 0이거나 창 끝이어야 하고, 아니면 409).
   - 원문 보존: 정렬 낱말을 원문 위치에 맞춰 이어 붙여 '낱말을 이은 글 = 자막 줄 글'을 지킨다(`word_cues`). 정렬 못 한 낱말·길이 0 낱말의 글자는 이웃 낱말에 붙인다. 낱말을 원문에서 찾지 못하거나 정렬이 오류를 내면 그 창을 단어 시각 없이 한 줄로 낸다(글을 버리지 않고 경고 로그만 남김). 자막 줄은 쉼 0.6초 초과, 6초, 52자, 문장 끝 부호에서 나눈다.
   - 출력이 max_length(512 토큰)에 닿아 끝나지 않았거나 한 창에서 시퀀스가 둘 이상 나오면 잘린 자막을 저장하지 않고 409로 멈춘다.
-  - 체크포인트 identity: 공통 항목(원본·모델 저장소·옵션·분할 정책)에 Cohere 파일 목록, transformers 버전, torch 기본 버전(`+cu128`·`+cpu` 표시 제외), 창 정책을 더한다. 장치는 넣지 않는다(5.5).
-  - 메모리 (0단계 실측, i7-1360P·RAM 15.7GB·16스레드, CPU float32): 로드 뒤 작업 집합 약 8.5GB, 최대 커밋 메모리 14.2GB(BF16 가중치를 float32로 바꾸는 순간). 계획의 기준(12GB 미만)을 넘었고 사용자가 그대로 진행하기로 했다. Windows에서는 모델을 놓아도 이 메모리가 서버 재시작 때까지 프로세스에 남는다(8.2·8.4). int8 동적 양자화는 이 PC에서 MemoryError로 실패해 쓰지 않는다. 서버·VM은 RAM 16GB 이상을 권장한다(README_DEPLOYMENT).
+  - 체크포인트 identity: 공통 항목(원본·모델 저장소·옵션·분할 정책)에 Cohere 파일 목록, transformers 버전, torch 기본 버전(`+cu128`·`+cpu` 표시 제외), 창 정책을 더한다. 장치와 별도 프로세스 여부는 넣지 않는다(5.5, 같은 창에서 같은 글).
+  - 메모리 (0단계 실측, i7-1360P·RAM 15.7GB·16스레드, CPU float32): 로드 뒤 작업 집합 약 8.5GB, 최대 커밋 메모리 14.2GB(BF16 가중치를 float32로 바꾸는 순간). 계획의 기준(12GB 미만)을 넘었고 사용자가 그대로 진행하기로 했다. 이 메모리는 자식 프로세스가 쓰며, 자막 단계 뒤 자식을 닫아 돌려준다(위 '별도 프로세스'). int8 동적 양자화는 이 PC에서 MemoryError로 실패해 쓰지 않는다. 서버·VM은 RAM 16GB 이상을 권장한다(README_DEPLOYMENT).
   - 속도 (같은 0단계): 5분 강의 구간 인식 136.4초(RTF 0.455, 창 13개, 가장 긴 창 29.8초), 60초 구간 RTF 0.29~0.41. 로드 7~12초.
   - 한계: 한국어 낱말 시각 정확도는 제작사가 평가하지 않았다. 0단계에서 같은 5분을 turbo 단어 시각과 비교하면 시작 차이 중앙값 0.08초, 90% 0.30초, 1초 초과 0.23%(대응 낱말 429/450)였다. 사람이 고친 자막이 없어 CER(글자 오류율) 비교는 하지 않았다. 품질 우위는 사용자 시험 관측이며 앱 경로 측정이 아니다.
 - **CPU 스레드:**
@@ -408,7 +412,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 목차·요약(`analysis_model.py`): GPU 실행기를 `-ngl auto`로 띄운다. 뜨지 못하면 CPU 실행기(`-ngl 0`)로 띄운다. 생성 도중 GPU 서버가 스스로 종료되면 CPU 서버로 한 번 다시 요청한다. 문맥 크기(`-c 8192`)는 항상 명시한다.
   - 한 번 실패한 엔진은 서버를 다시 시작할 때까지 CPU로 고정한다. 같은 오류를 영상마다 되풀이하지 않기 위해서다.
   - 폴백 직전에 항상 정지·취소를 먼저 확인한다. 취소는 이벤트를 세운 뒤 서버를 닫으므로, 사용자가 멈춘 것을 GPU 실패로 잘못 알아 GPU를 끄는 일이 없다.
-  - 모델을 바꿀 때 VRAM을 바로 돌려준다: 음성 인식 Whisper `unload_model()`·Cohere `CohereASR.unload()`(가중치 놓기 + `torch.cuda.empty_cache()`), 임베딩 `torch.cuda.empty_cache()`, llama-server는 프로세스 종료.
+  - 모델을 바꿀 때 VRAM을 바로 돌려준다: 음성 인식 Whisper `unload_model()`·Cohere `CohereASR.unload()`(자식 프로세스 닫기, 5.2), 임베딩 `torch.cuda.empty_cache()`, llama-server는 프로세스 종료.
 - **판단 근거:**
   - `torch.cuda.is_available()` 하나로 정하지 않는다. 음성 인식은 CTranslate2, 목차·요약은 llama.cpp라 torch의 결과가 그 엔진을 보장하지 않는다. 설치된 CPU 빌드 torch에서는 이 함수가 항상 False이기도 하다.
   - 설치된 `ctranslate2.dll`(4.8.3)이 참조하는 GPU 라이브러리는 `cublas64_12.dll`과 드라이버(`nvcuda.dll`)뿐이다(DLL 안의 문자열로 확인, cuDNN 참조 없음). cuBLAS 12는 CUDA torch 휠(`torch/lib`)에 들어 있어 따로 받지 않는다. CTranslate2는 이 파일을 이름만으로 열므로, 서버 시작 때 전체 경로로 미리 열어 둔다(`preload_cublas`).
@@ -716,6 +720,14 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-12-10, Cohere 별도 프로세스, 5.2, 이 PC):** 아래 2026-12-09 항목의 '해제 뒤 메모리가 남는다'를 고친 뒤 다시 쟀다.
+  - 메모리: Worker로 Cohere를 올려 120초 인식 → `_drop_speech_model` 후 부모 커밋 0.60GB, 자식 프로세스 0개(올린 동안 자식 13.6~14.0GB). 실제 서버 기본 생성 범위(문제 생성까지) 3분 영상에서 자막 단계가 끝나는 순간 시스템 커밋이 31.2GB → 18.4GB로 떨어졌고, 목차·제목·요약·문제 단계는 약 23GB에서 돌았다(고치기 전 같은 단계 32~33GB). 이어 돈 turbo 작업도 최대 24.5GB(전 32.7GB).
+  - 속도: 같은 120초를 같은 프로세스(`CohereEngine` 직접)와 자식 프로세스로 번갈아 두 쌍: 49.5 / 74.2초, 70.2 / 67.5초. 이 노트북은 실행마다 50~106초로 흔들려 일관된 차이를 보지 못했다. 로드는 약 20~32초(spawn 자식의 torch·transformers import 포함).
+  - 검사: Python 880건 통과(건너뜀 2, 새 검사: 자식과 주고받는 규칙·오류 종류와 상태 코드 보존·두 번 unload·죽은 자식·로드 실패·실제 spawn 1회, Worker가 CPU Cohere도 unload하고 죽은 자식은 다시 올림), ruff 통과, 실제 영상 통합 검사 75/75 통과(코드 변경 뒤 다시 실행), 기본 생성 범위 Cohere·turbo 둘 다 완료·서버 기록 예외 없음. 이번 실행은 다른 앱이 커밋 16.5GB를 쓰는 중이라 단계 시간이 앞 실행보다 길었다(Cohere 자막 170초).
+  - 미확인: Linux에서 spawn 자식·메모리 반환, GPU 자식 프로세스.
+- **관측 (2026-12-10, 다른 Windows PC 실행 실패):** `git pull` 뒤 실행 bat가 `'ment.py'`, `'를'` 같은 주석 조각을 명령으로 실행하고, 전용 Python 받기가 curl 오류 35(`CRYPT_E_NO_REVOCATION_CHECK`)로 실패했다.
+  - 조각 실행: 이 PC에서 `setup_windows.bat`를 LF 줄바꿈으로 바꿔 돌리면 같은 종류의 조각 오류가 재현되고 CRLF로는 나지 않는다. `.gitattributes`의 `*.bat text eol=crlf`는 저장소 처음부터 있어, 그 PC의 bat가 왜 LF인지는 확인하지 못했다(그 PC에서 `git ls-files --eol`로 확인 필요).
+  - curl: 위 3.1 '전용 Python'의 `--ssl-no-revoke` 재시도를 넣었다. 이 PC에서 받을 수 없는 주소로 두 시도와 실패 안내가 차례로 나오는 것만 확인했고, 실제 폐기 확인 실패 환경에서는 돌려 보지 않았다.
 - **관측 (2026-12-09, Cohere Transcribe 도입·Whisper Small·Medium 삭제, 5.2, 이 PC i7-1360P·RAM 15.7GB·CPU):**
   - 0단계 실측(구현 전, 같은 KOCW 마케팅 강의, 저장소 밖 측정 스크립트): 위 5.2의 속도·메모리·낱말 시각 비교. 판정 기준 중 단어 계약(엄격, 미정렬 낱말 0·정렬 오류 0)·출력 잘림 없음(창 최대 126토큰)·시각(중앙값 ≤ 0.2초, 1초 초과 ≤ 2%)·RTF·Harrier 불변(transformers 5.20.2 → 5.27.0, 100문장 코사인 최솟값 1.0, 목차 창 신호 동일)·깨끗한 venv 설치는 통과, 메모리(최대 커밋 14.2GB > 기준 12GB)는 미달이며 사용자가 진행을 결정했다. CER은 사람이 고친 자막이 없어 실행하지 않았다.
   - 실제 모델·앱 코드 경로: `models/cohere`를 `HF_HUB_OFFLINE=1`로 `Worker.load_model('cohere')`가 열었다(CPU float32, 로드 28.6초). 강의 앞 120초를 임시 작업 폴더의 `CohereCheckpoints`로 인식하며 2번째 창 뒤에 정지 → 다시 열어 재개했다: 창 6개(13.7~19.3초), 정지 위치 34.6초(창 끝), 재개 뒤 앞서 저장한 3줄은 그대로, 상태 `eof`, 자막 23줄 모두 단어 시각 있음, '낱말을 이은 글 = 줄 글' 계약과 시작 시각 순서 유지, 인식 71.5초. 구간 다시 인식 모양(`CohereASR.transcribe`)으로 60초도 9줄·66낱말로 인식했다.
@@ -728,7 +740,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
   - 실제 영상 통합 검사(`tests/integration_real.cjs`, 같은 강의 0~12분을 조각으로): 75/75 통과. 기본 모델 Cohere로 3분 영상 전체 처리(자막 → 목차 → 제목 → 요약, 308.7초), 자막만 생성, 묶음 일시중지 → 서버 재시작 → 이어 하기, Cohere·turbo 구간 다시 인식, OpenAI Whisper(turbo) 처리, 파형, 작업 중단, 서버 기록 예외 없음.
   - 기본 생성 범위(문제 생성까지) 3분 영상(저장소 밖 임시 스크립트, 같은 서버에서 Cohere → turbo 순서): 둘 다 끝까지 완료, 서버 기록 예외 없음. 단계 초(Cohere / turbo): 음성 준비 24.9 / 7.6, 자막 84.2 / 78.9, 목차 6.0 / 6.3, 제목 122 / 157, 요약 27 / 48, 문제 618 / 602. turbo 실행 때도 앞선 Cohere가 남긴 메모리(아래)가 그대로 있어 깨끗한 비교는 아니다.
   - **메모리가 해제 뒤에도 프로세스에 남는다(Windows CPU, 측정):** `_drop_speech_model`(Cohere는 `unload()`까지) 뒤 살아 있는 텐서는 0개인데 서버 프로세스의 커밋(private) 13.5~14GB·작업 집합 약 8.4GB가 그대로였다. PyTorch Windows 빌드의 할당기(mimalloc)가 해제한 메모리를 OS에 돌려주지 않기 때문이다(작은 `torch.empty` 4GB도 해제 뒤 그대로). 그래서 Cohere 작업 뒤의 목차·요약·문제(llama-server)와 그 뒤 turbo 작업도 이 메모리를 안은 채 돈다. 위 기본 범위 실행 중 시스템 커밋 최대 33.3GB / 한도 33.7~34.7GB(실행 전 다른 앱으로 13.8GB), 사용 가능 물리 메모리 최소 0.17GB였다. 서버를 다시 시작해야 돌아온다.
-    - 버린 우회: `MIMALLOC_PURGE_DELAY=0` + `HF_DEACTIVATE_ASYNC_LOAD=1`이면 해제 뒤 1.5GB로 돌아오지만 인식이 65~75% 느려졌다(120초 인식 49초 → 82~86초). 지연 100·1000ms는 속도는 같고 돌려주지 않았다. `mi_collect`는 `c10.dll`이 내보내지 않는다. 확실한 방법은 Cohere를 별도 프로세스에서 돌려 끝날 때 프로세스째 닫는 것이고 아직 하지 않았다.
+    - 버린 우회: `MIMALLOC_PURGE_DELAY=0` + `HF_DEACTIVATE_ASYNC_LOAD=1`이면 해제 뒤 1.5GB로 돌아오지만 인식이 65~75% 느려졌다(120초 인식 49초 → 82~86초). 지연 100·1000ms는 속도는 같고 돌려주지 않았다. `mi_collect`는 `c10.dll`이 내보내지 않는다. 그래서 Cohere를 별도 프로세스에서 돌리도록 바꿨다(아래 '관측 (2026-12-09, Cohere 별도 프로세스)').
     - Linux(glibc)에서의 동작은 재지 않았다(미확인).
   - 미실행: `방울자막 실행.bat` 자체를 새 PC에서 처음부터, GPU, Rocky, CER 비교.
 - **관측 (2026-12-01, 자막 파일 등록, 5.6):**
@@ -1059,7 +1071,7 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 ### 8.4 미검증 항목
 - **Cohere Transcribe(5.2, 2026-12-09 도입):**
   - 품질: 사람이 고친 자막이 없어 turbo와의 CER 비교를 하지 않았다. 앱 안 품질 우위는 확인 전이다(사용자 시험 관측만).
-  - 메모리: CPU 최대 커밋 14.2GB는 RAM 16GB 미만 PC·VM에서 로드 실패·페이지 파일 사용이 날 수 있다. 12GB VM에서는 돌려 보지 않았다. Windows에서는 Cohere를 놓은 뒤에도 서버 프로세스가 약 14GB 커밋을 서버 재시작 때까지 들고 있다(8.2 2026-12-09). 해결 후보는 Cohere 별도 프로세스 실행이다. Linux는 미확인.
+  - 메모리: CPU 최대 커밋 14.2GB는 RAM 16GB 미만 PC·VM에서 로드 실패·페이지 파일 사용이 날 수 있다. 12GB VM에서는 돌려 보지 않았다. 놓은 뒤 메모리가 남던 문제는 별도 프로세스로 고쳤다(5.2, Windows 측정). Linux에서 자식 프로세스 방식(spawn)과 메모리 반환은 실행해 보지 않았다.
   - GPU: NVIDIA GPU에서 bfloat16 로드·예열·폴백·VRAM 반환은 단위 테스트(가짜 모델)만 했다. 실제 GPU 실행과 Qwen·Harrier와 VRAM을 나누는 순서는 미확인이다.
   - Rocky: torchaudio 2.8.0+cpu·kernels·hf-xet Linux 휠의 폐쇄망 설치와 실제 인식은 미확인이다.
   - 긴 강의: 0단계는 5분까지 쟀다. 1시간 이상 영상의 전체 처리·일시중지 재개는 실제 영상으로 돌리지 않았다(합성 체크포인트 테스트만).

@@ -1,12 +1,15 @@
 """test_cohere_asr.py - Cohere Transcribe 엔진(cohere_asr.py)의 원문 보존·창 나누기·체크포인트·연결을 고정한다.
 
 대상: word_cues(정렬 결과 → 원본 자막 줄), plan_windows(30초 이하 창), CohereCheckpoints(창 단위 저장·재개),
-      checkpoint_manager·Worker.inference_options 의 모델 id 분기, 매니페스트·config 의 cohere 파일 목록.
+      checkpoint_manager·Worker.inference_options 의 모델 id 분기, 매니페스트·config 의 cohere 파일 목록,
+      CohereASR 대리자와 자식 프로세스(_serve)가 주고받는 규칙(스레드로 대신 돌림)과 실제 spawn 한 번.
 가짜 객체: 실제 가중치를 읽지 않는다. 인식은 recognize 만 가진 가짜 모델, 디코딩·VAD 는 patch 한 대역이다.
 실행(bangul-subtitle-windows 에서): .venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_cohere_asr.py"
 """
 import json
+import multiprocessing
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -219,6 +222,106 @@ class ModelFileTests(unittest.TestCase):
             (folder / 'alignment_tokenizer/tokenizer.json').write_bytes(b'')   # 받다가 끊긴 빈 파일
             self.assertFalse(model_folder_complete('cohere', folder))
             self.assertFalse(model_folder_complete('turbo', folder))
+
+
+class FakeEngine:
+    """자식 프로세스의 CohereEngine 대역. offset 99 는 DomainError, 98 은 일반 오류를 낸다."""
+
+    def __init__(self, path, device, threads):
+        if path == 'broken':
+            raise MemoryError('not enough memory')
+
+    def recognize(self, audio, offset):
+        if offset == 99:
+            raise DomainError('Cohere 출력 길이 제한에 도달했습니다.', 409)
+        if offset == 98:
+            raise ValueError('bad window')
+        return [dict(start=offset, end=offset + len(audio) / SAMPLE_RATE, text='말')]
+
+
+class ThreadProcess:
+    """multiprocessing.Process 대신 같은 프로세스의 스레드로 target 을 돌린다(patch 한 FakeEngine 이 보이게)."""
+
+    def __init__(self, target, args, name, daemon):
+        self.thread = threading.Thread(target=target, args=args, name=name, daemon=daemon)
+
+    def start(self):
+        self.thread.start()
+
+    def is_alive(self):
+        return self.thread.is_alive()
+
+    def join(self, timeout=None):
+        self.thread.join(timeout)
+
+    def terminate(self):
+        raise AssertionError('close 요청으로 끝나야 한다')
+
+
+class ChildEnd:
+    """자식 쪽 연결 끝. 진짜 spawn 은 자식이 핸들 사본을 받아 부모가 자기 사본을 닫아도 되므로, close 를 무시해 흉내 낸다."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+    def close(self):
+        pass
+
+
+class ThreadContext:
+    """get_context('spawn') 대역: 진짜 Pipe(자식 끝은 ChildEnd)와 ThreadProcess."""
+    Process = ThreadProcess
+
+    @staticmethod
+    def Pipe():
+        parent, child = multiprocessing.Pipe()
+        return parent, ChildEnd(child)
+
+
+class ChildProcessTests(unittest.TestCase):
+    """CohereASR 는 자식의 답을 그대로 돌려주고, 오류는 종류·상태를 살려 다시 내며, unload 로 자식을 끝낸다."""
+
+    def make(self, path='model'):
+        with patch('backend.app.cohere_asr.CohereEngine', FakeEngine),                 patch('multiprocessing.get_context', return_value=ThreadContext()):
+            return cohere_asr.CohereASR(path, 'cpu', 2)
+
+    def test_round_trip_errors_and_close(self):
+        with patch('backend.app.cohere_asr.CohereEngine', FakeEngine):
+            model = self.make()
+            self.assertTrue(model.alive)
+            self.assertEqual(model.recognize(np.zeros(SAMPLE_RATE), 5.), [dict(start=5., end=6., text='말')])
+            with self.assertRaises(DomainError) as caught:
+                model.recognize(np.zeros(10), 99)
+            self.assertEqual(caught.exception.status, 409)   # 상태 코드가 자식 경계를 넘어도 그대로
+            with self.assertRaisesRegex(RuntimeError, 'ValueError'):
+                model.recognize(np.zeros(10), 98)
+            self.assertEqual(model.recognize(np.zeros(10), 1.)[0]['text'], '말')   # 오류 뒤에도 계속 쓴다
+            model.unload()
+            model.unload()   # 두 번 불러도 안전
+            self.assertFalse(model.alive)
+            with self.assertRaisesRegex(RuntimeError, '실행 중이 아닙니다'):
+                model.recognize(np.zeros(10), 0.)
+
+    def test_load_failure_is_raised_and_child_ends(self):
+        with patch('backend.app.cohere_asr.CohereEngine', FakeEngine),                 patch('multiprocessing.get_context', return_value=ThreadContext()):
+            with self.assertRaises(MemoryError):
+                cohere_asr.CohereASR('broken', 'cpu', 1)
+
+    def test_dead_child_raises(self):
+        model = self.make()
+        model._conn.close()   # 자식이 갑자기 끝난 것과 같이 연결이 끊긴다
+        model._process.is_alive = lambda: True
+        with self.assertRaises((RuntimeError, OSError)):
+            model.recognize(np.zeros(10), 0.)
+
+    def test_real_spawn_reports_missing_model_folder(self):
+        """진짜 spawn 자식: 없는 모델 폴더면 자식의 로드 오류가 부모 예외로 오고 자식은 끝나 있다."""
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(RuntimeError):
+                cohere_asr.CohereASR(Path(temp) / 'missing', 'cpu', 1)
 
 
 if __name__ == '__main__':

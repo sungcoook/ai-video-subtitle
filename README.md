@@ -221,6 +221,8 @@ Git에는 모델 가중치, 가상환경, 실행 DB, 영상·음성, 사전 운�
 - 의존성: transformers 5.27.0, huggingface-hub 2.6.0, torchaudio 2.8.0, kernels 0.19.1. GPU PC는 torch·torchaudio를 함께 `+cu128`로 바꾼다.
 - 실행 bat가 옛 `models/small`·`models/medium`을 지우고 `models/cohere`(약 4.3GB)를 받는다. 멈춰 둔 Turbo 작업은 그대로 이어 하고, Small·Medium 작업은 보기만 된다.
 - 한계·실측: [ENGINEERING](docs/ENGINEERING.md) 5.2·8.2·8.4(CPU 최대 커밋 메모리 약 14GB, 앱 안 CER 비교는 미실행).
+- 2026-12-10: Cohere 모델을 별도 프로세스에서 돌린다. 서버 안에서 올리면 Windows에서 놓은 뒤에도 약 14GB가 재시작 때까지 남았다. 이제 자막 단계가 끝나면 프로세스째 닫아 돌려준다.
+- 2026-12-10: 전용 Python 받기가 인증서 폐기 확인 실패(curl 오류 35)로 멈추면 폐기 확인 없이 한 번 더 받는다(받은 파일은 SHA-256 확인).
 
 ### 2026-12-07 코드 주석 보강과 설명서 갱신 (`docs/add-comments` 브랜치)
 - 앱·실행기·설치 스크립트·설정 파일·테스트·`finetuning/` 스크립트 전체에 한국어 주석을 보강했다. 코드 동작은 바꾸지 않았다(주석·docstring만 변경, 파일마다 AST·코드 줄 비교로 확인).

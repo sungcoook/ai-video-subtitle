@@ -92,6 +92,13 @@ if errorlevel 1 (
   if exist "%BANGUL_PY_FILE%" del /q "%BANGUL_PY_FILE%"
   echo 방울자막 전용 Python 3.12를 처음 준비합니다. 인터넷 연결이 필요하며 약 22MB를 내려받습니다...
   "%SystemRoot%\System32\curl.exe" -L --fail --retry 3 --retry-delay 2 -o "%BANGUL_PY_FILE%" "%BANGUL_PY_URL%"
+  REM 회사·학교망 등에서 인증서 폐기 목록 서버에 닿지 못하면 Windows curl(schannel)이 오류 35(CRYPT_E_NO_REVOCATION_CHECK)로 멈춘다.
+  REM 그때만 폐기 확인을 빼고 한 번 더 받는다. 받은 파일은 아래 SHA-256 확인을 통과해야 쓰므로 변조된 파일은 쓰지 않는다.
+  if errorlevel 1 (
+    if exist "%BANGUL_PY_FILE%" del /q "%BANGUL_PY_FILE%"
+    echo 인증서 폐기 확인 없이 한 번 더 받습니다^(받은 뒤 SHA-256으로 확인^)...
+    "%SystemRoot%\System32\curl.exe" -L --fail --ssl-no-revoke --retry 3 --retry-delay 2 -o "%BANGUL_PY_FILE%" "%BANGUL_PY_URL%"
+  )
   if errorlevel 1 (
     popd
     echo 전용 Python을 내려받지 못했습니다. 인터넷 연결을 확인한 뒤 다시 실행하세요.

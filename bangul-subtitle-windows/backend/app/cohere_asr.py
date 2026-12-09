@@ -7,6 +7,8 @@ cohere_asr.py - Cohere Transcribe 2.0 음성 인식(transformers)과 창 단위 
     Worker._process_job → CohereCheckpoints.transcribe → 창마다 CohereASR.recognize → 원본 자막(raw)
     → Store.complete(자막 분할 auto·adaptive·interval 은 turbo 와 같은 경로)
   구간 다시 인식(clip_retry)은 faster-whisper 와 같은 모양의 CohereASR.transcribe 를 부른다(코드 분기 없음).
+  모델은 서버가 아닌 자식 프로세스(spawn)에 올라간다. CohereASR 는 창 음성을 보내고 자막 줄을 받는 대리자이고,
+  실제 인식은 자식의 CohereEngine 이 한다. unload 가 자식을 닫아 메모리를 OS 에 바로 돌려준다(원칙 7).
   'OpenAI Whisper'(turbo)는 이 모듈을 쓰지 않는다(checkpoints.Checkpoints 그대로).
 
 핵심 원칙:
@@ -18,6 +20,8 @@ cohere_asr.py - Cohere Transcribe 2.0 음성 인식(transformers)과 창 단위 
   4. 출력 길이 한도(generation_config.max_length)에 걸려 끝(EOS)이 없으면 잘린 글을 저장하지 않고 실패시킨다.
   5. 장치(CPU·GPU)와 dtype 은 체크포인트 identity 에 넣지 않는다. GPU 실패 뒤 CPU 로 같은 체크포인트를 이어 한다(ENGINEERING 5.5).
   6. 실행 중 내려받지 않는다(local_files_only=True). 파일은 download_models.py 가 models/cohere 에 받는다.
+  7. 별도 프로세스: Windows 의 PyTorch 할당기(mimalloc)는 해제한 메모리를 OS 에 돌려주지 않아, 서버 안에서 올리면
+     놓은 뒤에도 약 14GB 커밋이 재시작 때까지 남았다(2026-12-09 측정, ENGINEERING 8.2). 그래서 프로세스째 닫는다.
 
 0단계 실측(2026-12-09, i7-1360P CPU, 한국어 강의 1편 앞 5분, ENGINEERING 8.2):
   float32 RTF 0.46, 최대 작업 집합 8.8GB·최대 커밋 14.2GB, turbo 와 낱말 시작 차이 중앙값 0.08초.
@@ -28,7 +32,6 @@ cohere_asr.py - Cohere Transcribe 2.0 음성 인식(transformers)과 창 단위 
       torch·transformers 는 호출 시점에 import 한다(turbo 만 쓰는 실행에서 수 초·수 GB 를 쓰지 않게).
 """
 import copy                                    # 체크포인트 raw 를 고치지 않고 사본으로 이어 붙인다
-import gc                                      # unload 뒤 메모리를 바로 돌려준다
 import logging                                 # 단어 정렬 실패 경고(글은 보존)
 import math                                    # 시각이 유한한지
 from importlib.metadata import version         # identity 에 넣는 transformers·torch 버전
@@ -178,13 +181,11 @@ def _cue(words):
                 text=''.join(word['word'] for word in words).strip(), words=words)
 
 
-class CohereASR:
-    """Cohere Transcribe 2.0 모델 하나. 30초 이하 음성 창을 받아 원본 자막 줄을 돌려준다.
+class CohereEngine:
+    """Cohere Transcribe 2.0 모델 하나(자식 프로세스 안). 30초 이하 음성 창을 받아 원본 자막 줄을 돌려준다.
 
     장치: CPU 는 float32(0단계 실측: bf16 은 CPU 에서 10배 느리다), GPU 는 bfloat16.
-    호출: Worker.load_model(만들기·GPU 시험), CohereCheckpoints.transcribe(recognize), clip_retry(transcribe),
-          Worker._drop_speech_model(unload)
-    주의: torch.set_num_threads 는 프로세스 전체 설정이다(Harrier 는 올릴 때 자기 값으로 다시 정한다).
+    호출: _serve(자식 프로세스 본체)만 만든다. 서버 쪽은 CohereASR 를 쓴다.
     """
 
     def __init__(self, path, device='cpu', threads=1):
@@ -233,6 +234,94 @@ class CohereASR:
             return word_cues(text, [], [], offset, len(clip) / SAMPLE_RATE)
         return word_cues(text, item['chunks'], item['unaligned_words'], offset, len(clip) / SAMPLE_RATE)
 
+
+def _serve(conn, path, device, threads):
+    """자식 프로세스 본체. 모델을 올린 뒤 conn 으로 요청을 받아 답한다(한 번에 하나, 순서대로).
+
+    주고받는 것: 시작 → ('ready',) 또는 ('error', 종류, 문구, 상태)
+                 ('recognize', 음성, offset) → ('ok', 자막 줄 목록) 또는 ('error', ...)
+                 ('close',) 또는 부모 끝 닫힘(EOFError) → 끝낸다. 부모 서버가 죽어도 자식이 남지 않는다.
+    """
+    try:
+        engine = CohereEngine(path, device, threads)
+    except BaseException as exc:   # MemoryError 도 문구로 부모에게 넘긴다
+        conn.send(_error_reply(exc))
+        return
+    conn.send(('ready',))
+    while True:
+        try:
+            message = conn.recv()
+        except EOFError:
+            return
+        if message[0] == 'close':
+            return
+        try:
+            conn.send(('ok', engine.recognize(message[1], message[2])))
+        except Exception as exc:
+            conn.send(_error_reply(exc))
+
+
+def _error_reply(exc):
+    """예외 → ('error', 종류 이름, 문구, DomainError 상태 또는 None). 예외 객체는 그대로 pickle 하면 상태 코드가 빠진다."""
+    return ('error', type(exc).__name__, str(exc), exc.status if isinstance(exc, DomainError) else None)
+
+
+def _rebuild_error(reply):
+    """_error_reply 를 부모 쪽 예외로 되돌린다. DomainError 는 문구·상태 그대로, 메모리 부족은 MemoryError."""
+    _, kind, message, status = reply
+    if status is not None:
+        return DomainError(message, status)
+    if kind == 'MemoryError':
+        return MemoryError(message)
+    return RuntimeError(f'Cohere 인식 프로세스 오류({kind}): {message}')
+
+
+class CohereASR:
+    """서버 쪽 대리자. 자식 프로세스의 CohereEngine 에 창 음성을 보내 원본 자막 줄을 받는다(원칙 7).
+
+    호출: Worker.load_model(만들기·GPU 시험), CohereCheckpoints.transcribe(recognize), clip_retry(transcribe),
+          Worker._drop_speech_model(unload, 장치와 무관하게 늘 부른다)
+    실패: 모델 로드 실패는 만들 때 예외(자식은 이미 끝남), 자식이 죽으면(메모리 부족으로 OS 가 끝낸 경우 등) RuntimeError.
+    """
+
+    def __init__(self, path, device='cpu', threads=1):
+        import multiprocessing
+        context = multiprocessing.get_context('spawn')   # fork 는 서버의 스레드·잠금을 복사하므로 쓰지 않는다
+        self.device = device
+        self._conn, child = context.Pipe()
+        self._process = context.Process(target=_serve, args=(child, str(path), device, threads),
+                                        name='cohere-asr', daemon=True)
+        self._process.start()
+        child.close()
+        try:
+            self._receive()
+        except BaseException:
+            self.unload()
+            raise
+
+    @property
+    def alive(self):
+        """자식 프로세스가 살아 있는지. Worker.load_model 이 죽은 모델을 다시 쓰지 않게 본다."""
+        return self._process is not None and self._process.is_alive()
+
+    def _receive(self):
+        """자식의 답 하나를 받아 내용(또는 None)을 돌려준다. 오류 답이면 예외로 바꿔 낸다."""
+        try:
+            reply = self._conn.recv()
+        except (EOFError, OSError):
+            raise RuntimeError('Cohere 인식 프로세스가 예기치 않게 끝났습니다(메모리 부족 등).') from None
+        if reply[0] == 'error':
+            raise _rebuild_error(reply)
+        return reply[1] if len(reply) > 1 else None
+
+    def recognize(self, audio, offset):
+        """창 하나를 자식에게 보내 인식한다. 입력·출력·실패는 CohereEngine.recognize 와 같다."""
+        import numpy as np
+        if not self.alive:
+            raise RuntimeError('Cohere 인식 프로세스가 실행 중이 아닙니다.')
+        self._conn.send(('recognize', np.ascontiguousarray(audio, dtype=np.float32), offset))
+        return self._receive()
+
     def transcribe(self, audio, **_options):
         """faster-whisper 의 model.transcribe 와 같은 모양으로 인식한다: (segment 반복자, None).
 
@@ -253,12 +342,19 @@ class CohereASR:
         self.recognize(np.zeros(WARMUP_SAMPLES, dtype=np.float32), 0.)
 
     def unload(self):
-        """가중치를 놓는다. GPU 면 캐시를 바로 비워 곧 쓸 Harrier·Qwen 이 VRAM 을 쓰게 한다."""
-        import torch
-        self.model = self.processor = None
-        gc.collect()
-        if self.device == 'cuda':
-            torch.cuda.empty_cache()
+        """자식 프로세스를 닫는다. 메모리·VRAM 이 프로세스와 함께 OS 에 돌아간다. 여러 번 불러도 안전하다."""
+        process, self._process = self._process, None
+        if process is None:
+            return
+        try:
+            self._conn.send(('close',))
+        except (OSError, ValueError):
+            pass
+        process.join(30)
+        if process.is_alive():
+            process.terminate()
+            process.join(5)
+        self._conn.close()
 
 
 class CohereCheckpoints(Checkpoints):

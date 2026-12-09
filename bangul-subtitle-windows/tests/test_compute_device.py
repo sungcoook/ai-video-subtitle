@@ -257,6 +257,8 @@ class SpeechModelTests(SpeechCase):
         made = []
 
         class FakeCohere:
+            alive = True
+
             def __init__(self, path, device, threads):
                 self.device, self.unloaded = device, 0
                 made.append(self)
@@ -283,6 +285,16 @@ class SpeechModelTests(SpeechCase):
             self.assertEqual(self.worker.model_device, 'cuda')
             self.worker._drop_speech_model()
             self.assertEqual(gpu.unloaded, 1)
+            # CPU Cohere 도 버릴 때 unload(자식 프로세스 닫기)한다. 자식이 죽은 모델(alive False)은 다시 쓰지 않는다.
+            force('whisper')
+            cpu = self.worker.load_model('cohere')
+            self.assertEqual(self.worker.model_device, 'cpu')
+            cpu.alive = False
+            again = self.worker.load_model('cohere')
+            self.assertIsNot(again, cpu)
+            self.assertEqual(cpu.unloaded, 1)
+            self.worker._drop_speech_model()
+            self.assertEqual(again.unloaded, 1)
 
     def test_speech_gpu_failed_only_for_gpu_models(self):
         """speech_gpu_failed 는 GPU 모델일 때만 참이고 모델을 버리며 GPU 를 끈다. CPU 모델 오류는 GPU 실패가 아니다."""
