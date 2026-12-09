@@ -250,7 +250,7 @@ def register_upload_routes(app, *, settings, control, model_factory):
 
         HTTP: POST /api/batches/{batch_id}/start, JSON 본문 StartBody
         호출: 화면 generation-controls.js 의 '생성 시작' 버튼
-        입력: body(StartBody) - model('small'·'medium'·'turbo', 기본 Large = turbo),
+        입력: body(StartBody) - model('cohere'·'turbo', 기본 Cohere Transcribe = cohere),
               interval_seconds(시간 간격 분할의 초, 1~60 또는 None), segmentation_mode, output_stage(생성 범위).
               output_stage 를 보내지 않으면 StartBody 검증기가 옛 subtitles_only 값으로 채운다(라우트는 output_stage 만 읽는다).
         출력: 묶음 상세 → 화면 처리 현황이 '대기 중'으로 바뀌고 SSE 로 진행률을 받는다.

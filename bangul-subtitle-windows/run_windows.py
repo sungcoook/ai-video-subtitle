@@ -171,7 +171,7 @@ def configure_environment() -> None:
 
     - 작업 폴더·용어 사전 경로, 허용 Host(이 PC 주소만)
     - HF_HUB_OFFLINE 등: 실행 중에는 인터넷에서 모델을 받지 않는다(설치 단계에서만 받는다).
-    - SUBTITLE_MODEL_SMALL/MEDIUM/TURBO: 사용자가 정하지 않았으면 models/<이름> 폴더
+    - SUBTITLE_MODEL_COHERE/TURBO: 사용자가 정하지 않았으면 models/<이름> 폴더(config.ACTIVE_MODELS 와 같은 목록)
     - SUBTITLE_CPU_THREADS: 사용자가 정하지 않았으면 CPU 논리 코어 수
     호출: main(잠금보다 먼저, 한 번). 바꾼 os.environ 은 start_server 가 복사해 자식 서버에 넘긴다.
     읽는 쪽: backend.app.config.Settings(SUBTITLE_*), huggingface_hub·transformers(HF_*·TRANSFORMERS_OFFLINE).
@@ -186,7 +186,7 @@ def configure_environment() -> None:
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     # 기본은 이 PC 주소만. nginx 같은 역방향 프록시 뒤에 둘 때 운영자가 준 값은 덮어쓰지 않는다
     os.environ.setdefault("SUBTITLE_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
-    for model in ("small", "medium", "turbo"):
+    for model in ("cohere", "turbo"):
         env_name = "SUBTITLE_MODEL_" + model.upper()
         # 모델 없음 오류가 이 변수를 확인하라고 안내하므로 사용자 값을 덮어쓰지 않는다
         os.environ.setdefault(env_name, str(ROOT / "models" / model))

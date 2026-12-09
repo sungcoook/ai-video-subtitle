@@ -492,7 +492,7 @@ class Store:
 
         호출: batches·batch·public_job·job·retry (화면이나 Worker 로 나가는 모든 묶음·영상 사전)
         입력: item - batches 또는 jobs 행 사전(model 에 저장소 이름이 들어 있다). 'id' 가 있어야 한다.
-        출력: 같은 사전(제자리 수정). model='small'|'medium'|'turbo'|'unsupported'
+        출력: 같은 사전(제자리 수정). model='cohere'|'turbo'|'unsupported'(예전 small·medium 작업도 unsupported)
               model_repo - 저장소 이름, model_revision - 이력 파일의 revision(파일이 없으면 None)
               model 이 비어 있으면(draft 묶음·waiting 영상) 이 세 값은 건드리지 않는다.
               segmentation_mode 도 읽을 때 지금 값('time'·'auto' 등)으로 맞춘다(DB 는 고치지 않는다).

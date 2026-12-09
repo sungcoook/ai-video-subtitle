@@ -51,9 +51,11 @@ NAME_MAX_BYTES = 240          # 전체 이름 UTF-8 바이트 상한
 # 이름 줄기가 비었거나 다 잘려 나갔을 때 쓰는 이름
 FALLBACK_STEM = '영상'
 
-# 파일명에 쓰는 모델 이름. turbo 는 'Turbo' 로 쓴다. config.MODEL_LABELS('Large')와 일부러 다르다.
-# 화면 표시는 Large 지만 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다.
-MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo'}
+# 파일명에 쓰는 모델 이름. turbo 는 'Turbo' 로 쓴다. config.MODEL_LABELS('OpenAI Whisper')와 일부러 다르다.
+# 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다. small·medium 은 지원을 끝냈지만
+# 예전 작업의 다운로드 이름을 그대로 두려고 남긴다. cohere-transcribe-2.0 은 저장소 이름의 마지막 조각이다.
+MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo',
+                'cohere': 'Cohere', 'cohere-transcribe-2.0': 'Cohere'}
 # 파일명에 쓰는 분할 방식 이름. 'time' 은 간격 초('5초')로 쓰므로 여기에 없다(간격이 잘못되면 '분할미상').
 SEGMENTATION_LABELS = {'auto': '자동', 'adaptive': '가독성최적화-실험'}
 
@@ -131,7 +133,7 @@ def _run_label(job):
     """'_<모델>_<분할>_<묶음 생성 시각 KST>' 꼬리.
 
     모델 이름은 model_repo(저장소 경로)의 마지막 조각에서 'faster-whisper-' 를 떼어 MODEL_LABELS 로 바꾼다.
-    model_repo 가 없으면 model('small'·'medium'·'turbo')을 그대로 찾는다.
+    model_repo 가 없으면 model('cohere'·'turbo', 예전 작업은 'small'·'medium')을 그대로 찾는다.
     """
     model = job.get('model_repo') or job.get('model') or ''
     alias = model.rsplit('/', 1)[-1].removeprefix('faster-whisper-')

@@ -4,7 +4,7 @@
 # 순서: 1. 배너 출력(--banner-only 이면 여기서 끝, 검사용)
 #       2. 전용 Python 3.12(tools/python) 준비 → .venv 생성 → windows_environment.py 로 패키지 설치
 #          PC 에 깔린 Python(버전 무관)은 쓰지 않는다(2026-11-16). 폐쇄망은 python-runtime.txt 의 압축 파일을 tools/ 에 반입한다.
-#       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
+#       3. 지원을 끝낸 Whisper Small·Medium 폴더 정리, 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 5.9GB)
 #       4. 요약과 목차 모델 확인, 없으면 windows_environment.py --prepare-analysis 로 받기
 #       5. NVIDIA GPU 가 있으면 GPU용 torch 확인, 없으면 prepare_gpu.py 로 설치(실패해도 계속)
 #       6. 자막 입힌 MP4용 FFmpeg·한국어 글꼴 확인, 없으면 prepare_ffmpeg.py 로 받기(인터넷이 될 때만, 실패해도 계속)
@@ -94,9 +94,11 @@ if ! "$PY" -B windows_environment.py --check >/dev/null 2>&1; then
   "$PY" -u -B windows_environment.py || fail
 fi
 
-# -- 3. 음성 인식 모델(Small, Medium, Large) --
+# -- 3. 음성 인식 모델(Cohere Transcribe, OpenAI Whisper) --
+# 예전 models/small·models/medium 폴더를 지운다(링크·읽기 전용 마운트는 안내만 하고 계속한다).
+"$PY" -B download_models.py --prune-retired
 if ! "$PY" -B download_models.py --check >/dev/null; then
-  echo "음성 인식 모델(Small, Medium, Large)을 처음 준비합니다. 인터넷 연결이 필요하며 약 3.6GB를 내려받습니다..."
+  echo "음성 인식 모델(Cohere Transcribe, OpenAI Whisper)을 준비합니다. 인터넷 연결이 필요하며 처음에는 약 5.9GB를 내려받습니다..."
   "$PY" -u -B download_models.py || fail
 fi
 

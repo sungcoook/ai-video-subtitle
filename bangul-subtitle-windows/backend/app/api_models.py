@@ -51,7 +51,7 @@ SHA256_HEX_LENGTH = 64
 # ---------------------------------------------------------------------------
 
 # POST /api/batches/{id}/start
-#   model: 화면 모델 ID(small·medium·turbo). 기본은 Large(turbo).
+#   model: 화면 모델 ID(cohere·turbo). 기본은 Cohere Transcribe(cohere).
 #   interval_seconds: '시간 간격'(time) 분할의 간격(초). 1 이상 60 이하의 숫자만 받는다(문자열 "5" 는 422).
 #   segmentation_mode: 자막 분할 방식. None 이면 interval_seconds 유무로 time/auto 를 정한다
 #     (upload_routes._segmentation_mode).
@@ -60,7 +60,7 @@ SHA256_HEX_LENGTH = 64
 #     None 이면 옛 화면·호출의 subtitles_only 로 정한다. 둘이 어긋나면 422 다.
 class StartBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    model: Literal['small', 'medium', 'turbo'] = DEFAULT_MODEL
+    model: Literal['cohere', 'turbo'] = DEFAULT_MODEL
     interval_seconds: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False, strict=True)
     segmentation_mode: Literal['adaptive', 'auto', 'time'] | None = None
     subtitles_only: bool = Field(default=False, strict=True)  # 참이면 자막만 생성하고 목차·요약을 만들지 않는다

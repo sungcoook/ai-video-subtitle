@@ -37,9 +37,9 @@ Python을 미리 설치할 필요가 없습니다. 처음 실행할 때 방울�
 
 ## 모델과 기능
 
-작업 기록과 자막 분할 방식 사이의 **모델 선택**에서 왼쪽부터 **Small · Medium · Large**를 선택합니다. 기본값은 **Large**이며, 현재의 **Faster Whisper Large-v3 Turbo** (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 내부 ID `turbo`)를 사용합니다. 원래 Large-v3는 새 작업에서 선택하거나 실행하지 않습니다. Small은 `Systran/faster-whisper-small`, Medium은 `Systran/faster-whisper-medium`입니다. 세 모델 모두 한국어·CTranslate2로 실행합니다(CPU는 int8, NVIDIA GPU는 float16).
+작업 기록과 자막 분할 방식 사이의 **모델 선택**에서 왼쪽 **Cohere Transcribe**, 오른쪽 **OpenAI Whisper** 중 하나를 고릅니다. 기본값은 **Cohere Transcribe**(`CohereLabs/cohere-transcribe-2.0`, 내부 ID `cohere`)이며 말한 그대로(verbatim) 한국어로 적습니다(CPU는 float32, NVIDIA GPU는 bfloat16). **OpenAI Whisper**는 기존 Large 모델인 Faster Whisper Large-v3 Turbo(`mobiuslabsgmbh/faster-whisper-large-v3-turbo`, 내부 ID `turbo`)입니다(CPU는 int8, NVIDIA GPU는 float16). Small·Medium은 2026-12-09에 삭제했습니다. Cohere Transcribe를 CPU로 쓰면 모델을 여는 순간 메모리를 약 14GB까지 쓰므로 RAM 16GB 이상 PC를 권장합니다.
 
-`모델 선택` 옆 빨간 별표에 마우스를 올리거나 키보드 초점을 두면 속도와 정확도 안내가 살짝 둥근 상자에 짧고 부드러운 전환으로 표시됩니다. 일반적으로 작은 모델은 적은 자원과 빠른 처리에 유리하지만 어려운 음성의 인식 정확도가 낮아질 수 있습니다. Large는 Turbo 최적화 모델이므로 실제 속도 순서는 모델 크기와 다를 수 있으며, 영상과 PC 환경에 따라 달라집니다. 생성 시작 전 모델을 선택하며, 시작한 작업·일시중지 후 재개·실패 재시도는 해당 작업에 저장된 모델을 유지합니다. 새 작업은 Large가 기본입니다. 과거 자막은 기존대로 조회·편집·다운로드합니다.
+`모델 선택` 옆 회색 `?`에 마우스를 올리거나 키보드 초점을 두면 두 모델의 안내가 표시됩니다. 생성 시작 전 모델을 선택하며, 시작한 작업·일시중지 후 재개·실패 재시도는 해당 작업에 저장된 모델을 유지합니다. 새 작업은 Cohere Transcribe가 기본입니다. 과거 자막은 기존대로 조회·편집·다운로드합니다. Small·Medium으로 만들다 멈춘 작업은 결과 보기·수정·다운로드만 되고 다시 시작할 수 없으니 새 작업으로 올려 주세요.
 
 같은 낱말을 인식이 계속 틀리게 적었다면(예: '댐'이 '땜'으로) `수정`을 누른 뒤 아래의 **찾아 바꾸기**(또는 Ctrl+F·Ctrl+H)를 쓰세요. 찾을 말과 바꿀 말을 넣으면 찾은 곳 수가 보이고, `바꾸기`는 한 곳씩, `모두 바꾸기`는 찾은 곳 목록에서 체크한 곳만 바꿉니다. '땜질'처럼 바꾸면 안 되는 곳은 체크를 풀면 됩니다. 바꾼 내용은 `변경 저장`을 눌러야 저장되고, 저장 전에는 `실행 취소`로 마지막 모두 바꾸기를 되돌릴 수 있습니다. 지금 열린 영상 한 개에만 적용됩니다.
 
@@ -56,7 +56,7 @@ Python을 미리 설치할 필요가 없습니다. 처음 실행할 때 방울�
 
 처리 중인 작업이 있어도 `+`(새 작업)로 영상을 올리고 **시작**을 누르면 됩니다. 새 작업은 앞 작업이 끝나면 바로 이어서 처리되고, 그동안 영상 목록은 `대기`, 작업 기록은 `대기 중`, 처리 현황은 `앞 작업이 끝나면 시작`으로 보입니다. 여러 작업을 걸어 두면 시작을 누른 순서대로 처리합니다. 이미 시작한 작업에는 영상을 더 넣을 수 없습니다. 실패한 영상의 **재시도**는 다른 작업이 처리 중이어도 누를 수 있습니다. 끝난 작업의 영상이면 맨 뒤에 줄을 서고, 지금 처리 중인 작업의 영상이면 그 작업의 남은 영상을 끝낸 뒤 다시 처리합니다. 일시중지를 정리하는 중이거나 작업 초기화 중에는 재시도 버튼이 꺼집니다.
 
-GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 Python을 따로 설치하지 않고 `git clone`(또는 `git pull`)한 폴더의 `방울자막 실행.bat`을 인터넷이 되는 상태에서 한 번 실행하세요. 전용 Python과 환경 준비, 빠진 Small·Medium·Large(Turbo) 음성 모델 다운로드, 목차·요약 모델 준비, 자막 삽입 MP4용 FFmpeg 다운로드(약 115MB)를 자동으로 진행한 뒤 Chrome으로 엽니다. `setup_windows.bat`과 `download_models.bat`으로 같은 준비를 수동으로 할 수도 있습니다. 가중치는 앱의 `models/small`, `models/medium`, `models/turbo`에 각각 저장합니다. 다운로드 도구는 고정한 revision과 SHA256을 검증하며 `.venv\Scripts\python.exe -B download_models.py --only small`처럼 한 모델만 준비할 수도 있습니다. 실행 중에는 모델을 내려받지 않으며, 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내합니다. 모델 선택 복원은 서버를 정상 종료한 뒤 다시 실행하고 화면을 새로고침하면 적용됩니다.
+GitHub에는 모델 가중치를 올리지 않습니다. 새 PC에서는 Python을 따로 설치하지 않고 `git clone`(또는 `git pull`)한 폴더의 `방울자막 실행.bat`을 인터넷이 되는 상태에서 한 번 실행하세요. 전용 Python과 환경 준비, 빠진 음성 모델(Cohere Transcribe·OpenAI Whisper, 약 5.9GB) 다운로드, 예전 Small·Medium 모델 폴더 삭제, 목차·요약 모델 준비, 자막 삽입 MP4용 FFmpeg 다운로드(약 115MB)를 자동으로 진행한 뒤 Chrome으로 엽니다. `setup_windows.bat`과 `download_models.bat`으로 같은 준비를 수동으로 할 수도 있습니다. 가중치는 앱의 `models/cohere`, `models/turbo`에 각각 저장합니다. 다운로드 도구는 고정한 revision과 SHA256을 검증하며 `.venv\Scripts\python.exe -B download_models.py --only turbo`처럼 한 모델만 준비할 수도 있습니다. 실행 중에는 모델을 내려받지 않으며, 선택한 모델 파일이 없으면 생성을 시작하지 않고 준비 방법을 안내합니다. 모델 선택 복원은 서버를 정상 종료한 뒤 다시 실행하고 화면을 새로고침하면 적용됩니다.
 
 자막을 영상에 입혀 MP4로 내보내는 데 쓰는 FFmpeg는 첫 실행 때 `tools/ffmpeg`에 자동으로 받습니다(Gyan.dev FFmpeg 9.0.2, 고정한 SHA256으로 확인). 인터넷이 끊겨 받지 못하면 자막 삽입 MP4만 꺼진 채로 시작하고, 다음 실행 때 이어서 받습니다. 수동으로 받으려면 `.venv\Scripts\python.exe -B prepare_ffmpeg.py`를 실행합니다. 다른 FFmpeg를 쓰려면 `SUBTITLE_FFMPEG`에 경로를 지정합니다(`subtitles/libass` 필터 필요). FFmpeg는 GPL 라이선스이며 라이선스 파일이 `tools/ffmpeg`에 함께 저장됩니다.
 

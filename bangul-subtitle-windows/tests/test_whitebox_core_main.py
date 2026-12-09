@@ -414,11 +414,11 @@ class MissingModelTests(ApiBase):
         self.app.state.worker.submit_batch.assert_called_once_with(bid)
 
     def test_start_restart_retry_require_local_model(self):
-        """모델이 없으면 시작(환경 변수 SUBTITLE_MODEL_SMALL 안내)·재시작·실패 영상 재시도가 모두 409 다."""
+        """모델이 없으면 시작(환경 변수 SUBTITLE_MODEL_COHERE 안내)·재시작·실패 영상 재시도가 모두 409 다."""
         draft = self.job('a', start=False)
-        response = self.post(f'/api/batches/{draft}/start', json={'model': 'small'})
+        response = self.post(f'/api/batches/{draft}/start', json={'model': 'cohere'})
         self.assertEqual(response.status_code, 409)
-        self.assertIn('SUBTITLE_MODEL_SMALL', response.json()['detail'])
+        self.assertIn('SUBTITLE_MODEL_COHERE', response.json()['detail'])
         bid = self.job('b')
         self.store.request_stop(bid)
         self.assertEqual(self.post(f'/api/batches/{bid}/restart').status_code, 409)

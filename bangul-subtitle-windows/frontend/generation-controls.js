@@ -21,13 +21,13 @@
 /**
  * 작업에 기록된 모델(id 또는 저장소 이름)을 선택 모델로 정한다.
  * 모델이 없으면(새 작업) 서버 기본 모델, 서버가 모르는 모델이면 null(시작 불가)로 둔다.
- * 입력: model - 'small'·'medium'·'turbo' 같은 id, 저장소 이름(repo_id), 또는 null
+ * 입력: model - 'cohere'·'turbo' 같은 id, 저장소 이름(repo_id), 또는 null('unsupported' 같은 모르는 값은 선택 없음)
  * 호출: app.js openBatch(작업을 열 때), 모델 버튼 클릭. 부수효과: state.model을 바꾼다(화면 반영은 updateControls).
- * 주의: 설정(state.config)을 받기 전에는 match가 없다. 이때 model이 없으면 'turbo', 있으면 null이 된다.
+ * 주의: 설정(state.config)을 받기 전에는 match가 없다. 이때 model이 없으면 'cohere', 있으면 null이 된다.
  */
 function setModelChoice(model) {
   const match = state.config?.models.find(item => item.id === model || item.repo_id === model);
-  state.model = match?.id || (model ? null : state.config?.default_model || 'turbo');
+  state.model = match?.id || (model ? null : state.config?.default_model || 'cohere');
 }
 
 /**

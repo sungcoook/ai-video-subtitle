@@ -51,7 +51,7 @@ class CpuConfigurationTests(unittest.TestCase):
             with patch.dict(os.environ, {'SUBTITLE_MODEL_TURBO': str(root / 'mine')}, clear=True):
                 self.configure(root)
                 self.assertEqual(os.environ['SUBTITLE_MODEL_TURBO'], str(root / 'mine'))
-                self.assertEqual(os.environ['SUBTITLE_MODEL_SMALL'], str(root / 'models' / 'small'))
+                self.assertEqual(os.environ['SUBTITLE_MODEL_COHERE'], str(root / 'models' / 'cohere'))
 
     def test_allowed_hosts_default_and_operator_override(self):
         """기본은 이 PC 주소만 허용하고, 역방향 프록시용으로 운영자가 준 값은 덮어쓰지 않는다."""

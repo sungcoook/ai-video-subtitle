@@ -84,35 +84,35 @@ class ModelPathTests(ConfigBase):
         self.assertIsNone(self.settings.model_path('large-v3'))
         # 보관된 Korean Turbo 저장소는 현재 Turbo 저장소가 아니므로 찾지 않는다.
         self.assertIsNone(self.settings.model_path('turbo', 'ghost613/faster-whisper-large-v3-turbo-korean'))
-        self.assertIsNone(self.settings.model_path('small', MODEL_REPOS['medium']))
+        self.assertIsNone(self.settings.model_path('turbo', MODEL_REPOS['cohere']))
 
     def test_absolute_override(self):
-        """SUBTITLE_MODEL_SMALL 의 절대 경로가 완전한 폴더면 그 경로(링크를 푼 절대 경로)를 쓴다."""
+        """SUBTITLE_MODEL_TURBO 의 절대 경로가 완전한 폴더면 그 경로(링크를 푼 절대 경로)를 쓴다."""
         folder = whisper_folder(self.tmp / 'override')
-        with patch.dict(os.environ, {'SUBTITLE_MODEL_SMALL': str(folder)}):
-            self.assertEqual(self.settings.model_path('small'), folder.resolve())
+        with patch.dict(os.environ, {'SUBTITLE_MODEL_TURBO': str(folder)}):
+            self.assertEqual(self.settings.model_path('turbo'), folder.resolve())
 
     def test_relative_override_resolves_against_root(self):
         """환경 변수의 상대 경로는 작업 폴더가 아니라 ROOT(앱 폴더) 기준으로 푼다."""
-        whisper_folder(self.fake_root / 'rel/medium-model')
-        with patch.dict(os.environ, {'SUBTITLE_MODEL_MEDIUM': 'rel/medium-model'}):
-            self.assertEqual(self.settings.model_path('medium'), (self.fake_root / 'rel/medium-model').resolve())
+        whisper_folder(self.fake_root / 'rel/turbo-model')
+        with patch.dict(os.environ, {'SUBTITLE_MODEL_TURBO': 'rel/turbo-model'}):
+            self.assertEqual(self.settings.model_path('turbo'), (self.fake_root / 'rel/turbo-model').resolve())
 
     def test_workspace_models_folder_first(self):
         """환경 변수가 없으면 <작업 폴더>/models/<이름> 을 먼저 본다. 어휘 파일은 vocabulary.txt 여도 된다."""
-        folder = whisper_folder(self.settings.root / 'models/small', vocabulary='vocabulary.txt')
-        self.assertEqual(self.settings.model_path('small'), folder.resolve())
+        folder = whisper_folder(self.settings.root / 'models/turbo', vocabulary='vocabulary.txt')
+        self.assertEqual(self.settings.model_path('turbo'), folder.resolve())
 
     def test_root_models_folder_fallback(self):
         """작업 폴더에 없으면 ROOT/models/<이름> 을 쓴다."""
-        folder = whisper_folder(self.fake_root / 'models/small')
-        self.assertEqual(self.settings.model_path('small'), folder.resolve())
+        folder = whisper_folder(self.fake_root / 'models/turbo')
+        self.assertEqual(self.settings.model_path('turbo'), folder.resolve())
 
     def test_incomplete_folders_are_skipped(self):
         """0바이트 model.bin 이나 어휘 파일이 없는 폴더는 완전하지 않아 건너뛰고, 남은 후보가 없으면 None 이다."""
-        whisper_folder(self.settings.root / 'models/small', empty=('model.bin',))  # zero-size weight
-        whisper_folder(self.fake_root / 'models/small', vocabulary=None)  # no vocabulary
-        self.assertIsNone(self.settings.model_path('small'))
+        whisper_folder(self.settings.root / 'models/turbo', empty=('model.bin',))  # zero-size weight
+        whisper_folder(self.fake_root / 'models/turbo', vocabulary=None)  # no vocabulary
+        self.assertIsNone(self.settings.model_path('turbo'))
 
     def test_hub_ref_snapshot_then_newest_snapshot(self):
         """HF 캐시에서는 refs/main 이 가리키는 snapshot 을 먼저 쓰고, refs/main 이 없으면 수정 시각이 가장 최근인 snapshot 이다."""
@@ -147,28 +147,28 @@ class IdentityTests(ConfigBase):
 
     def test_identity_source_json(self):
         """모델 폴더의 source.json(download_models.py 가 쓴다)에 revision 이 있으면 그 값이다."""
-        folder = whisper_folder(self.settings.root / 'models/small')
+        folder = whisper_folder(self.settings.root / 'models/turbo')
         (folder / 'source.json').write_text(json.dumps({'revision': 'r1'}), encoding='utf-8')
-        self.assertEqual(self.settings.model_identity('small')['model_revision'], 'r1')
+        self.assertEqual(self.settings.model_identity('turbo')['model_revision'], 'r1')
 
     def test_identity_download_metadata(self):
         """source.json 이 없으면 .cache/huggingface/download/model.bin.metadata 의 첫 줄, 파일이 비면 None 이다."""
-        folder = whisper_folder(self.settings.root / 'models/small')
+        folder = whisper_folder(self.settings.root / 'models/turbo')
         metadata = folder / '.cache/huggingface/download/model.bin.metadata'
         metadata.parent.mkdir(parents=True)
         metadata.write_text('rev-meta\nhash\n', encoding='utf-8')
-        self.assertEqual(self.settings.model_identity('small')['model_revision'], 'rev-meta')
+        self.assertEqual(self.settings.model_identity('turbo')['model_revision'], 'rev-meta')
         metadata.write_text('', encoding='utf-8')
-        self.assertIsNone(self.settings.model_identity('small')['model_revision'])
+        self.assertIsNone(self.settings.model_identity('turbo')['model_revision'])
 
     def test_identity_snapshot_name_and_plain_folder(self):
         """HF 캐시 snapshot 이면 폴더 이름이 revision 이고, 표식 없는 일반 폴더(작업 폴더 models)면 None 이다."""
-        repo = self.cache / ('models--' + MODEL_REPOS['small'].replace('/', '--'))
+        repo = self.cache / ('models--' + MODEL_REPOS['turbo'].replace('/', '--'))
         whisper_folder(repo / 'snapshots/snap1')
-        self.assertEqual(self.settings.model_identity('small')['model_revision'], 'snap1')
-        # 작업 폴더 models/small 이 생기면 찾는 순서상 그쪽이 먼저 뽑힌다.
-        whisper_folder(self.settings.root / 'models/small')
-        self.assertIsNone(self.settings.model_identity('small')['model_revision'])
+        self.assertEqual(self.settings.model_identity('turbo')['model_revision'], 'snap1')
+        # 작업 폴더 models/turbo 가 생기면 찾는 순서상 그쪽이 먼저 뽑힌다.
+        whisper_folder(self.settings.root / 'models/turbo')
+        self.assertIsNone(self.settings.model_identity('turbo')['model_revision'])
 
 
 class FfmpegAndStateTests(ConfigBase):

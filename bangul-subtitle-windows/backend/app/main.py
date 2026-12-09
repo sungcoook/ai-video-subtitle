@@ -589,7 +589,7 @@ def create_app(settings=None, model_factory=None, analysis_factory=None, shutdow
               코드 지문 계산(backend/app 의 .py 전부 읽기)을 다시 한다.
         """
         app.state.ffmpeg = ffmpeg_status(settings)
-        # 모델 선택지: config.ACTIVE_MODELS 순서(small·medium·turbo). available 이 False 면 화면이 시작을 막는다.
+        # 모델 선택지: config.ACTIVE_MODELS 순서(cohere·turbo, 화면 왼쪽부터). available 이 False 면 화면이 시작을 막는다.
         models = [{'id': model, 'label': MODEL_LABELS[model], 'repo_id': MODEL_REPOS[model],
                    'description': MODEL_DESCRIPTIONS[model],
                    'available': settings.model_path(model) is not None}

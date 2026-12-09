@@ -124,6 +124,9 @@ RECOVERY_RETRY_DELAY = .1         # 재시도 사이 대기(초)
 RENDER_POLL_SECONDS = .25         # FFmpeg 진행 중 취소·용량·디스크 검사 간격(초)
 RENDER_TERMINATE_GRACE = 5        # terminate 후 kill 하기 전 기다리는 시간(초)
 WHISPER_WEIGHTS = 'model.bin'     # CTranslate2 변환 가중치 파일. 크기·수정 시각이 바뀌면 모델을 다시 연다
+COHERE_WEIGHTS = 'model.safetensors'   # Cohere Transcribe 가중치 파일. 같은 용도
+# 모델 id → compute_device 엔진 이름. turbo 는 CTranslate2(whisper), cohere 는 torch(cohere) 조건으로 GPU 를 정한다.
+SPEECH_ENGINES = {'cohere': 'cohere', 'turbo': 'whisper'}
 GPU_WARMUP_SAMPLES = 16000        # GPU 로드 직후 시험 인식할 무음 길이(16kHz 1초). 경험적 값(GPU PC 검증 스크립트)
 
 # 처리 현황(progress_snapshot)에 싣는 실시간 미리보기와, 처리 중이 아닌 영상의 화면 단계 표시
@@ -209,7 +212,7 @@ class Worker:
         self.thread = None
         # 지금 메모리에 있는 STT 모델과 그 신원(같은 키면 다시 불러오지 않는다)
         self.model = None
-        self.model_name = None               # 'small'·'medium'·'turbo'. _failure_message 가 로드 성공 여부 판단에 쓴다
+        self.model_name = None               # 'cohere'·'turbo'. _failure_message 가 로드 성공 여부 판단에 쓴다
         self.model_key = None                # (이름, 저장소 ID, 경로, 가중치 크기·수정 시각, 스레드 수, 장치)
         self.model_cpu_threads = None        # 이 모델을 올릴 때 쓴 스레드 수(health 의 loaded_model_threads)
         self.model_device = None             # 지금 STT 모델이 올라간 장치('cuda'·'cpu'). 모델이 없으면 None
@@ -502,8 +505,10 @@ class Worker:
     def load_model(self, name, repo_id=None):
         """작업에 저장된 STT 모델을 불러온다. 같은 모델·파일·스레드 수·장치면 이미 있는 것을 다시 쓴다.
 
-        입력: name - 'small'·'medium'·'turbo' (config.ACTIVE_MODELS), repo_id - 작업에 저장된 저장소 ID
-        장치: compute_device 가 GPU 를 허용하면 GPU 로 올려 보고, 실패하면 CPU int8 로 올린다(ENGINEERING 5.5).
+        입력: name - 'cohere'·'turbo' (config.ACTIVE_MODELS), repo_id - 작업에 저장된 저장소 ID
+        엔진: 모델 id 로 고른다. cohere 는 cohere_asr.CohereASR(transformers), turbo 는 faster-whisper.
+        장치: compute_device 가 GPU 를 허용하면 GPU 로 올려 보고, 실패하면 CPU 로 올린다(ENGINEERING 5.5).
+              CPU 는 turbo int8·cohere float32, GPU 는 turbo float16·cohere bfloat16 이다.
         주의: 로컬 파일이 없으면 다른 모델로 대체하지 않고 실패시킨다(사용자 확정 요구).
         호출: _process_job, ClipRetries.execute, tests/run_gpu_check.py (모두 Worker 스레드 또는 단독 실행)
         출력: 모델 객체. self.model·model_name·model_key·model_cpu_threads·model_device 를 함께 갱신한다.
@@ -514,19 +519,20 @@ class Worker:
         from .config import ACTIVE_MODELS, MODEL_REPOS
         # 1) 이름 검사. ACTIVE_MODELS 밖의 이름(새 추론에 쓰지 않는 원래 Large-v3 등)이 작업에 저장돼 있으면 여기서 막는다.
         if name not in ACTIVE_MODELS:
-            raise DomainError('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409)
+            raise DomainError('Cohere Transcribe·OpenAI Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409)
         repo_id = repo_id or MODEL_REPOS[name]
+        engine = SPEECH_ENGINES[name]
         # 2) 로컬 모델 폴더(없으면 None)와 가중치 파일 지문. 파일을 바꿔 넣으면 지문이 달라져 다시 올린다.
         path = self.settings.model_path(name, repo_id)
         signature = None
         if path:
-            weights = (path / WHISPER_WEIGHTS).stat()
+            weights = (path / (COHERE_WEIGHTS if name == 'cohere' else WHISPER_WEIGHTS)).stat()
             signature = (weights.st_size, weights.st_mtime_ns)
         # 스레드 수도 키에 넣는다. 설정이 바뀌면 같은 모델이라도 새 스레드 수로 다시 올린다.
         key = (name, repo_id, str(path), signature, self.settings.cpu_threads)
         # 장치를 키에 넣는다. 없으면 GPU 실패로 끈 뒤에도 깨진 GPU 모델을 그대로 다시 쓴다.
         # 테스트가 주입한 가짜 모델(model_factory)은 언제나 'cpu' 로 본다.
-        wanted = 'cuda' if compute_device.use('whisper') and not self.model_factory else 'cpu'
+        wanted = 'cuda' if compute_device.use(engine) and not self.model_factory else 'cpu'
         # 3) 같은 모델이 이미 올라와 있으면 그대로 쓴다(텍스트 단계 없이 다음 영상으로 넘어온 경우 등).
         if self.model_key == (*key, wanted) and self.model is not None:
             return self.model
@@ -540,16 +546,10 @@ class Worker:
         else:
             if not path:
                 raise DomainError(f'로컬 모델 파일이 없습니다: {repo_id}. 다른 모델로 대체하지 않습니다.')
-            from .recognition_model import create_whisper_model
-            if wanted == 'cuda':
-                # 실패하면 None 이고 compute_device 에서 whisper 가 꺼진다. 아래 CPU 분기가 이어받는다.
-                self.model = self._load_on_gpu(create_whisper_model, path)
-            if self.model is None:
-                # CPU 경로: int8 양자화, 내려받기 없이 로컬 파일만(local_files_only).
-                self.model = create_whisper_model(str(path), device='cpu', compute_type='int8',
-                                                  local_files_only=True, cpu_threads=self.settings.cpu_threads)
+            if name == 'cohere':
+                self.model, device = self._load_cohere(path, wanted)
             else:
-                device = 'cuda'
+                self.model, device = self._load_whisper(path, wanted)
         # 5) 신원 기록. 키의 장치는 '원한 장치'가 아니라 '올라간 장치'다. GPU 가 꺼진 뒤에는 wanted 도 'cpu' 가 되어
         #    다음 호출에서 이 CPU 모델을 그대로 다시 쓴다.
         self.model_name = name
@@ -559,12 +559,46 @@ class Worker:
         # 어느 장치로 올렸는지 uvicorn 로거로 남긴다. 이 로그 문구는 바꾸지 않는다.
         if device == 'cuda':
             logging.getLogger('uvicorn.error').info(
-                'GPU inference: model=%s compute_type=%s', name, compute_device.WHISPER_COMPUTE_TYPE)
+                'GPU inference: model=%s compute_type=%s', name,
+                'bfloat16' if name == 'cohere' else compute_device.WHISPER_COMPUTE_TYPE)
         else:
             logging.getLogger('uvicorn.error').info(
                 'CPU inference: model=%s threads=%s logical_processors=%s',
                 name, self.model_cpu_threads, os.cpu_count() or 1)
         return self.model
+
+    def _load_whisper(self, path, wanted):
+        """faster-whisper(turbo) 모델을 올려 (모델, 실제 장치)를 돌려준다. GPU 가 실패하면 CPU int8 로 올린다."""
+        from .recognition_model import create_whisper_model
+        if wanted == 'cuda':
+            # 실패하면 None 이고 compute_device 에서 whisper 가 꺼진다. 아래 CPU 분기가 이어받는다.
+            model = self._load_on_gpu(create_whisper_model, path)
+            if model is not None:
+                return model, 'cuda'
+        # CPU 경로: int8 양자화, 내려받기 없이 로컬 파일만(local_files_only).
+        return create_whisper_model(str(path), device='cpu', compute_type='int8',
+                                    local_files_only=True, cpu_threads=self.settings.cpu_threads), 'cpu'
+
+    def _load_cohere(self, path, wanted):
+        """Cohere Transcribe 모델을 올려 (모델, 실제 장치)를 돌려준다.
+
+        GPU 를 원하면 bfloat16 으로 올리고 무음 1초를 시험 인식한다. 실패하면 GPU 의 Cohere 인식을 끄고
+        (compute_device.disable('cohere')) 반쯤 올라간 모델을 치운 뒤 CPU float32 로 올린다.
+        주의: CPU 로드는 최대 커밋 메모리가 약 14GB 다(0단계 실측, bf16 가중치를 float32 로 바꾸는 순간). 실패하면 예외 그대로.
+        """
+        from .cohere_asr import CohereASR
+        if wanted == 'cuda':
+            model = None
+            try:
+                model = CohereASR(path, device='cuda', threads=self.settings.cpu_threads)
+                model.warmup()
+                return model, 'cuda'
+            except Exception as exc:
+                compute_device.disable('cohere', describe(exc))
+                if model is not None:
+                    model.unload()
+                gc.collect()
+        return CohereASR(path, device='cpu', threads=self.settings.cpu_threads), 'cpu'
 
     def _load_on_gpu(self, create_whisper_model, path):
         """모델을 GPU 에 올리고 무음 1초를 시험 인식한다. 실패하면 GPU 음성 인식을 끄고 None 을 돌려준다.
@@ -601,7 +635,7 @@ class Worker:
         """
         if self.model_device != 'cuda':
             return False
-        compute_device.disable('whisper', describe(exc))
+        compute_device.disable(SPEECH_ENGINES.get(self.model_name, 'whisper'), describe(exc))
         self._drop_speech_model()
         return True
 
@@ -614,8 +648,12 @@ class Worker:
         """
         if self.model_device == 'cuda':
             # GC 를 기다리지 않고 VRAM 을 바로 돌려준다(곧 임베딩·Qwen 이 같은 GPU 를 쓴다).
+            # Cohere 는 CohereASR.unload(가중치 놓기 + torch CUDA 캐시 비우기), turbo 는 CTranslate2 unload_model.
             try:
-                self.model.model.unload_model()
+                if self.model_name == 'cohere':
+                    self.model.unload()
+                else:
+                    self.model.model.unload_model()
             except Exception as exc:
                 logging.warning('GPU speech model unload failed (%s)', describe(exc))
         self.model = self.model_name = self.model_key = None
@@ -1048,9 +1086,10 @@ class Worker:
             self.set_phase(job['id'], 'audio_analysis')
 
             # ── 3. 인식 ──
-            # feature_extractor 속성으로 진짜 faster-whisper 모델과 테스트용 가짜 모델을 가른다.
-            if hasattr(model, 'feature_extractor'):
-                # 실제 faster-whisper 모델: 확정 디코딩 창 단위로 체크포인트를 남기며 인식한다.
+            # 진짜 모델(faster-whisper 는 feature_extractor, CohereASR 는 recognize 가 있다)과 테스트용 가짜 모델을 가른다.
+            # 어느 체크포인트 관리자(창 방식)를 쓸지는 위 checkpoint_manager 가 모델 id 로 이미 골랐다.
+            if hasattr(model, 'feature_extractor') or hasattr(model, 'recognize'):
+                # 실제 모델: 확정 창 단위로 체크포인트를 남기며 인식한다.
                 # 연 payload 를 넘긴다. 다시 열면 원본 영상(수 GB) 전체 SHA-256 을 한 번 더 계산한다.
                 try:
                     segments = checkpoints.transcribe(model, job, options, checkpoint, report_phase, payload)
@@ -1194,18 +1233,23 @@ class Worker:
 
     @staticmethod
     def inference_options(job):
-        """faster-whisper transcribe 옵션. 한국어·beam 5·VAD·단어 시각(ENGINEERING 5.2).
+        """음성 인식 옵션. turbo 는 faster-whisper transcribe 옵션(한국어·beam 5·VAD·단어 시각, ENGINEERING 5.2),
+        cohere 는 Cohere 방식 표시(한국어·verbatim·엔진·창 길이)다.
 
         체크포인트 파일에 이 옵션이 함께 저장되어, 재개할 때 옵션이 다르면 이어 붙이지 않는다.
         호출: _process_job, clip_retry(구간 다시 인식도 같은 옵션으로 인식), upload_routes(재시작·재시도 전에
               체크포인트를 열어 볼 때), 체크포인트 테스트들. 정적 메서드라 Worker.inference_options(job) 로 부른다.
-        입력: job - 지금은 쓰지 않는다(모든 영상이 같은 옵션). 호출 형식을 지키려고 받는다.
-        출력: model.transcribe(**options) 에 그대로 넘기는 사전.
+        입력: job - 영상 사전(model 만 본다. 'cohere' 가 아니면 turbo 옵션).
+        출력: model.transcribe(**options) 에 그대로 넘기는 사전(CohereASR.transcribe 는 옵션을 읽지 않는다).
               language 'ko' 고정(언어 자동 감지 없음), task 'transcribe'(번역하지 않음), beam_size 5,
               vad_filter True(무음 구간을 빼고 인식), word_timestamps True(자막 분할이 단어 시각을 쓴다).
         주의: 값을 바꾸면 체크포인트 identity 가 달라져 그 전에 멈춘 작업은 이어 하지 못하고 처음부터 다시 시작해야 한다.
               장치·compute_type 은 여기에 없다(체크포인트 identity 에 장치를 넣지 않는다, ENGINEERING 5.5).
         """
+        if job.get('model') == 'cohere':
+            from .cohere_asr import ENGINE, WINDOW_SECONDS
+            return {'language': 'ko', 'engine': ENGINE, 'transcript_mode': 'verbatim', 'window_seconds': WINDOW_SECONDS}
+        # turbo 옵션은 Cohere 도입 전과 바이트 단위로 같아야 한다(tests/test_turbo_frozen.py).
         return {'language': 'ko', 'task': 'transcribe', 'beam_size': 5, 'vad_filter': True,
                 'word_timestamps': True}
 

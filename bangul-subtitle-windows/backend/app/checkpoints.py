@@ -115,11 +115,16 @@ def checkpoint_manager(store, settings, job):
     worker·upload_routes 가 이 이름으로 호출하고 테스트가 이 이름을 바꿔 끼운다(patch 이음새).
     Checkpoints 도 호출 시점에 이름으로 찾으므로 테스트가 Checkpoints 를 patch 할 수 있다.
     입력: store - Store, settings - Settings(data 폴더·model_path 를 쓴다)
-          job - 지금은 쓰지 않는다. 호출 형식을 지키려고 받는다(관리자는 영상마다 새로 만든다).
-    출력: Checkpoints 객체. 만드는 것만으로는 DB·파일을 건드리지 않는다.
+          job - 영상 사전. model 이 'cohere' 면 Cohere 용 관리자를 준다(관리자는 영상마다 새로 만든다).
+    출력: Checkpoints(turbo) 또는 cohere_asr.CohereCheckpoints(cohere) 객체. 만드는 것만으로는 DB·파일을 건드리지 않는다.
     주의: 호출자는 `from .checkpoints import checkpoint_manager` 를 함수 안에서 한다(호출 시점 import).
           모듈 머리에서 import 하면 테스트의 patch('backend.app.checkpoints.checkpoint_manager') 가 통하지 않는다.
+          엔진은 모델 id 로 고른다(모델 객체의 모양으로 가리지 않는다).
     """
+    if job and job.get('model') == 'cohere':
+        # cohere_asr 가 이 모듈의 Checkpoints 를 상속하므로 순환 import 를 피해 호출 시점에 가져온다.
+        from .cohere_asr import CohereCheckpoints
+        return CohereCheckpoints(store, settings)
     return Checkpoints(store, settings)
 
 

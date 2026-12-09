@@ -1,9 +1,12 @@
-Speech recognition: Faster Whisper, CTranslate2, Korean (CPU int8; NVIDIA GPU float16 when available)
-The user picks Small / Medium / Large before starting a job. Large (internal ID turbo) is the default.
-  Small : Systran/faster-whisper-small @ 536b0662742c02347bc0e980a01041f333bce120 -> models/small/model.bin (483546902 bytes)
-  Medium: Systran/faster-whisper-medium @ 08e178d48790749d25932bbc082711ddcfdfbc4f -> models/medium/model.bin (1527906378 bytes)
-  Large : mobiuslabsgmbh/faster-whisper-large-v3-turbo @ 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf -> models/turbo/model.bin (1617884929 bytes)
-The original Large-v3 is not used for new inference.
+Speech recognition: the user picks Cohere Transcribe (default, left) or OpenAI Whisper (right) before starting a job.
+  Cohere Transcribe (ID cohere): CohereLabs/cohere-transcribe-2.0 @ 48365bd792a8542f8a833ee468c261106a9dc80d
+    -> models/cohere (10 files, model.safetensors 4294823566 bytes, Apache-2.0)
+    Transformers 5.27.0, Korean, verbatim; CPU float32, NVIDIA GPU bfloat16 when available
+  OpenAI Whisper (ID turbo): mobiuslabsgmbh/faster-whisper-large-v3-turbo @ 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf
+    -> models/turbo/model.bin (1617884929 bytes)
+    Faster Whisper, CTranslate2, Korean; CPU int8, NVIDIA GPU float16 when available
+Per-file sizes and SHA256 are in models/MODEL_MANIFEST.json. Whisper Small/Medium were removed on 2026-12-09
+(the start script deletes old models/small and models/medium). The original Large-v3 is not used for new inference.
 
 Semantic boundaries: microsoft/harrier-oss-v1-270m (MIT)
 Revision: 31de22b673913c7d658c0f03f792d77c2dcf8ebd
@@ -20,9 +23,9 @@ Runtime: official llama.cpp b11789 Windows CPU x64 (tools/llama), embedded Qwen3
 GPU runtime (NVIDIA GPU PCs only): official llama.cpp b11789 Windows CUDA 13.4 x64 + cudart (tools/llama-cuda)
 
 Preparation on a new PC: run "방울자막 실행.bat" once with internet access.
-It creates the Python 3.12 environment, downloads any missing Small/Medium/Large checkpoint
+It creates the Python 3.12 environment, downloads any missing Cohere Transcribe / OpenAI Whisper checkpoint (about 5.9GB)
 (download_models.py, pinned revision + size/SHA256 check), then prepares Harrier, Qwen and llama.cpp
 (prepare_analysis.py). download_models.bat / prepare_analysis.bat do the same steps manually.
-On a PC with an NVIDIA GPU it also installs torch 2.8.0+cu128 and the CUDA llama.cpp runtime (prepare_gpu.py, about 4GB).
+On a PC with an NVIDIA GPU it also installs torch/torchaudio 2.8.0+cu128 and the CUDA llama.cpp runtime (prepare_gpu.py, about 4GB).
 If that step fails the app still runs on CPU. GPU execution has not been verified on real hardware yet.
 After preparation the app runs offline. Weights, runtimes, videos, results and dictionaries are excluded from Git.

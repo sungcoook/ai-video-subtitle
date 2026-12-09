@@ -3,11 +3,11 @@ compute_device.py - NVIDIA GPU 를 쓸 수 있는지 한 번 정하고, 엔진�
 
 전체 흐름에서의 위치:
   run_windows.serve() 가 서버를 띄우기 직전에 detect() 를 한 번 부른다.
-  Worker.load_model(음성 인식)·HarrierEmbedding.start(임베딩)이 use() 로 묻고,
+  Worker.load_model(음성 인식: turbo 는 'whisper', Cohere 는 'cohere')·HarrierEmbedding.start(임베딩)이 use() 로 묻고,
   LlamaTextModel.start(목차·요약·문제)는 runtime() 으로 GPU 실행기 경로를 받는다(None 이면 CPU 실행기).
   GPU 로딩·연산이 실패하면 disable() 로 그 엔진만 이 프로세스에서 CPU 로 고정한다.
   결과는 Worker.health() → /api/config 의 worker.device 에 보인다(화면에는 표시하지 않는다).
-  config(Settings.model_identity)도 묶음을 시작할 때 적는 모델 메타데이터의 device·compute_type 을 use('whisper') 로 정한다.
+  config(Settings.model_identity)도 묶음을 시작할 때 적는 모델 메타데이터의 device·compute_type 을 use('whisper'·'cohere') 로 정한다.
 
 상태 형식(_state, _lock 으로만 읽고 쓴다):
   gpu     - gpu_info() 결과 사전 또는 None
@@ -22,6 +22,7 @@ compute_device.py - NVIDIA GPU 를 쓸 수 있는지 한 번 정하고, 엔진�
        whisper   - CTranslate2 는 cuBLAS 12 만 쓴다(설치된 ctranslate2.dll 은 cuDNN 을 참조하지 않는다).
                    CUDA torch 휠에 들어 있는 cuBLAS 를 전체 경로로 미리 열어 둔다(preload_cublas).
        embedding - CUDA 빌드 torch. torch.cuda.is_available() 은 모델을 올릴 때 확인한다.
+       cohere    - Cohere Transcribe 음성 인식(torch). 조건은 embedding 과 같다(CUDA 빌드 torch).
        llama     - tools/llama-cuda 의 CUDA llama-server 가 --list-devices 로 장치를 보여야 한다.
   5. 여기서 정하는 것은 "GPU 를 시도해 볼 수 있다"까지다. 실제 로딩·연산의 성공은 각 엔진이 확인하고,
      실패하면 disable 로 끈다. 한 번 끈 엔진은 서버를 다시 시작할 때까지 CPU 다.
@@ -60,8 +61,9 @@ import threading
 # 앱 폴더(bangul-subtitle-windows/). 이 파일이 backend/app/ 아래라 두 단계 위다. tools/llama-cuda 의 기준 경로.
 ROOT = Path(__file__).resolve().parents[2]
 
-# 따로 정하는 엔진 이름. whisper=음성 인식(CTranslate2), embedding=목차 창 임베딩(torch), llama=목차·요약·문제(llama.cpp)
-ENGINES = ('whisper', 'embedding', 'llama')
+# 따로 정하는 엔진 이름. whisper=turbo 음성 인식(CTranslate2), cohere=Cohere 음성 인식(torch),
+# embedding=목차 창 임베딩(torch), llama=목차·요약·문제(llama.cpp)
+ENGINES = ('whisper', 'cohere', 'embedding', 'llama')
 DEVICE_ENV = 'SUBTITLE_DEVICE'                      # auto(기본) 또는 cpu
 GPU_RUNTIME_ENV = 'SUBTITLE_ANALYSIS_GPU_RUNTIME'   # CUDA llama-server 경로(Linux 는 직접 빌드해 지정)
 QUERY_TIMEOUT_SECONDS = 15    # nvidia-smi·--list-devices 응답 한도. 경험적 값(GPU PC 검증 스크립트로 확인)
@@ -243,7 +245,7 @@ def detect(root=ROOT):
     if os.getenv(DEVICE_ENV, 'auto').strip().lower() == 'cpu':
         reset(FORCED_CPU)
         return state()
-    # 2) NVIDIA GPU 가 안 보이면 세 엔진 모두 CPU 다.
+    # 2) NVIDIA GPU 가 안 보이면 모든 엔진이 CPU 다.
     gpu = gpu_info()
     if gpu is None:
         reset(NO_GPU)
@@ -252,10 +254,10 @@ def detect(root=ROOT):
     # 3) 엔진별로 못 쓰는 이유를 모은다. 이유가 없는 엔진만 GPU 다.
     reasons = {}
     if not torch_cuda_build():
-        # CPU 빌드 torch: 임베딩은 GPU 를 못 쓰고, 음성 인식도 cuBLAS 를 가져올 곳이 없다.
-        reasons['whisper'] = reasons['embedding'] = NO_CUDA_TORCH
+        # CPU 빌드 torch: 임베딩·Cohere 는 GPU 를 못 쓰고, turbo 음성 인식도 cuBLAS 를 가져올 곳이 없다.
+        reasons['whisper'] = reasons['cohere'] = reasons['embedding'] = NO_CUDA_TORCH
     elif not preload_cublas():
-        # CUDA torch 는 있는데 cuBLAS 를 못 열었다: 음성 인식만 CPU, 임베딩은 GPU 를 시도한다.
+        # CUDA torch 는 있는데 cuBLAS 를 못 열었다: turbo 음성 인식만 CPU, Cohere·임베딩은 GPU 를 시도한다.
         reasons['whisper'] = NO_CUBLAS
     # llama 는 torch 와 무관하게 CUDA llama-server 실행기만 본다. 쓸 수 있으면 이유는 None 이다.
     runtime, reasons['llama'] = llama_gpu_runtime(root)
@@ -269,9 +271,9 @@ def detect(root=ROOT):
 
 
 def use(engine):
-    """engine('whisper'·'embedding'·'llama')을 지금 GPU 로 시도해도 되는가.
+    """engine('whisper'·'cohere'·'embedding'·'llama')을 지금 GPU 로 시도해도 되는가.
 
-    호출: Worker.load_model('whisper'), HarrierEmbedding.start('embedding'), config(모델 메타데이터의 device)
+    호출: Worker.load_model('whisper'·'cohere'), HarrierEmbedding.start('embedding'), config(모델 메타데이터의 device)
     주의: detect 를 부르지 않았거나 disable 된 엔진은 False 다. ENGINES 에 없는 이름은 KeyError 다.
     """
     with _lock:

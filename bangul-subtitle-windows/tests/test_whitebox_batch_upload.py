@@ -152,11 +152,12 @@ class DownloadNameTests(unittest.TestCase):
         self.assertTrue(self.name(name='x' * 200 + '.mp4').startswith('x' * 90 + '_'))
 
     def test_model_labels(self):
-        """모델 이름·저장소에서 Small·Medium·Turbo 라벨을 고르고, 모르거나 지원을 끝낸 모델은 '모델미상'이다."""
+        """모델 이름·저장소에서 Cohere·Turbo(예전 작업은 Small·Medium) 라벨을 고르고, 모르거나 지원을 끝낸 모델은 '모델미상'이다."""
         # Korean Turbo·Large-v3 는 리팩토링에서 지원을 끝내 파일명 라벨도 '모델미상'이다.
         cases = {'ghost613/faster-whisper-large-v3-turbo-korean': '모델미상', 'small': 'Small',
                  'Systran/faster-whisper-medium': 'Medium', 'large-v3': '모델미상', 'turbo': 'Turbo',
-                 'mobiuslabsgmbh/faster-whisper-large-v3-turbo': 'Turbo', 'other/repo': '모델미상', '': '모델미상'}
+                 'mobiuslabsgmbh/faster-whisper-large-v3-turbo': 'Turbo', 'other/repo': '모델미상', '': '모델미상',
+                 'cohere': 'Cohere', 'CohereLabs/cohere-transcribe-2.0': 'Cohere'}
         for model, label in cases.items():
             self.assertIn('_' + label + '_', self.name(model=model), model)
         self.assertIn('_Small_', self.name(model='turbo', model_repo='small'))

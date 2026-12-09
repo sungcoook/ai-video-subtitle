@@ -124,7 +124,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         levels
       });
       check(width + ': shared sidebar typography follows dark baseline', levels.every((s, i) => s.size === ['17px', '13px', '13px', '13px', '17px', '17px', '13px', '12px', '12px', '12px', '11px', '11px', '11px'][i] && s.weight === ['700', '500', '500', '500', '700', '700', '400', '400', '600', '600', '600', '400', '400'][i]), levels);
-      check(width + ': all models lock after start, Large remains checked', await page.locator('[data-model]').evaluateAll(es => es.every(e => e.disabled) && es.find(e => e.dataset.model === 'turbo').getAttribute('aria-checked') === 'true'));
+      check(width + ': all models lock after start, OpenAI Whisper remains checked', await page.locator('[data-model]').evaluateAll(es => es.every(e => e.disabled) && es.find(e => e.dataset.model === 'turbo').getAttribute('aria-checked') === 'true'));
       check(width + ': locked model and interval keep 1px borders without shadows; video rows have no white enclosure (only the selected row carries its blue ring)', await page.evaluate(() => {
         const es = ['[data-model=turbo]', '#interval-select'].map(q => getComputedStyle(document.querySelector(q)));
         return es.every(s => s.boxShadow === 'none' && s.borderTopWidth === '1px' && s.borderLeftWidth === '1px') && [...document.querySelectorAll('.queue-row')].every(e => {
@@ -133,7 +133,7 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
         });
       }));
       check(width + ': locked-task sidebar buttons are flat', await page.locator('.setup button').evaluateAll(es => es.filter(e => e.getClientRects().length).every(e => getComputedStyle(e).boxShadow === 'none')));
-      check(width + ': unselected disabled model has a separate surface', await page.evaluate(() => getComputedStyle(document.querySelector('[data-model=small]')).backgroundColor !== getComputedStyle(document.querySelector('[data-model=turbo]')).backgroundColor));
+      check(width + ': unselected disabled model has a separate surface', await page.evaluate(() => getComputedStyle(document.querySelector('[data-model=cohere]')).backgroundColor !== getComputedStyle(document.querySelector('[data-model=turbo]')).backgroundColor));
       check(width + ': processing surface matches the sidebar base', await page.evaluate(() => getComputedStyle(document.querySelector('.progress-section')).backgroundColor === getComputedStyle(document.querySelector('.setup')).backgroundColor));
       await audit(width + ' completed');
       await page.locator('#new-batch').click();
@@ -164,13 +164,14 @@ test('light sidebar separates labels, selection, hover, disabled and processing'
       await page.mouse.move(0, 0);
       await page.mouse.up();
       check(width + ': pressed button differs from hover', pressedFill !== hoverFill);
-      await page.locator('[data-model=medium]').hover();
-      const hover = await page.locator('[data-model=medium]').evaluate(e => getComputedStyle(e).backgroundColor);
-      check(width + ': hover is distinct from selection', hover !== (await page.locator('[data-model=turbo]').evaluate(e => getComputedStyle(e).backgroundColor)));
-      // 모델 칩은 라디오처럼 방향키로 고른다: Large 에서 ← 는 Medium. 초점 외곽선이 따로 보여야 한다.
-      await page.locator('[data-model=turbo]').focus();
-      await page.keyboard.press('ArrowLeft');
-      check(width + ': keyboard selects Medium and retains an independent focus ring', await page.locator('[data-model=medium]').evaluate(e => e.getAttribute('aria-checked') === 'true' && e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none'));
+      // 새 작업은 기본 모델 Cohere Transcribe 가 선택돼 있다. 선택되지 않은 OpenAI Whisper 에 hover 한다.
+      await page.locator('[data-model=turbo]').hover();
+      const hover = await page.locator('[data-model=turbo]').evaluate(e => getComputedStyle(e).backgroundColor);
+      check(width + ': hover is distinct from selection', hover !== (await page.locator('[data-model=cohere]').evaluate(e => getComputedStyle(e).backgroundColor)));
+      // 모델 칩은 라디오처럼 방향키로 고른다: Cohere Transcribe 에서 → 는 OpenAI Whisper. 초점 외곽선이 따로 보여야 한다.
+      await page.locator('[data-model=cohere]').focus();
+      await page.keyboard.press('ArrowRight');
+      check(width + ': keyboard selects OpenAI Whisper and retains an independent focus ring', await page.locator('[data-model=turbo]').evaluate(e => e.getAttribute('aria-checked') === 'true' && e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none'));
       // 분할 방식 선택 상자: 키보드 ↓ + Enter 로 첫 다음 항목('adaptive')이 골라져야 한다.
       await page.locator('#interval-select').click();
       await page.keyboard.press('ArrowDown');

@@ -9,7 +9,7 @@
   확장자와 내용(컨테이너)이 다르면 거부한다. Xing 헤더 없는 VBR MP3 의 길이는 패킷으로 잰다.
 - 등록·형식 확인·재생 MIME·초기화·파일 선택 창(frontend/index.html 의 files-input accept)의 확장자 목록이 같다.
 - 묶음 시작의 output_stage 는 저장되고 옛 subtitles_only 와 어긋나면 422 다.
-가짜 객체: Model 이 faster-whisper WhisperModel(feature_extractor·max_length·transcribe)을 흉내 내고,
+가짜 객체: Model 이 faster-whisper WhisperModel(feature_extractor·max_length·transcribe)을 흉내 내고(그래서 시작 요청은 model='turbo'),
 VAD 는 고정 음성 구간을 돌려주도록 patch 한다. 영상은 PyAV 로 메모리에서 합성한다(실제 사용자 파일 없음).
 대상: backend/app/media_probe.py 의 probe 와 업로드·시작·재시도 API, Worker 의 오디오 트랙 확인.
 실행(bangul-subtitle-windows 에서 .venv 의 Python 으로):
@@ -163,7 +163,7 @@ class MediaProbeTests(unittest.TestCase):
         self.assertEqual((result['accepted'], result['rejected']), (1, []))
         job = result['batch']['jobs'][0]
         self.assertGreaterEqual(job['duration'], 1)
-        started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={})
+        started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={'model': 'turbo'})
         self.assertEqual(started.status_code, 200, started.text)
         self.client.app.state.worker.queue.join()
         self.assertEqual(self.store.job(job['id'])['state'], 'completed')
@@ -231,7 +231,7 @@ class MediaProbeTests(unittest.TestCase):
 
         mp3 = next(job for job in jobs if job['name'] == '강의.mp3')
         with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
-            started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={})
+            started = self.client.post(f"/api/batches/{result['batch']['id']}/start", headers=self.headers, json={'model': 'turbo'})
             self.assertEqual(started.status_code, 200, started.text)
             self.client.app.state.worker.queue.join()
         for job in self.store.batch(result['batch']['id'])['jobs']:
@@ -311,7 +311,7 @@ class MediaProbeTests(unittest.TestCase):
         batch_id = result['batch']['id']
         # 음성 구간을 고정해 컨테이너 검사 결과가 VAD 품질에 흔들리지 않게 한다.
         with patch('faster_whisper.vad.get_speech_timestamps', return_value=[dict(start=0, end=16000)]):
-            response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json={})
+            response = self.client.post(f'/api/batches/{batch_id}/start', headers=self.headers, json={'model': 'turbo'})
             self.assertEqual(response.status_code, 200, response.text)
             self.client.app.state.worker.queue.join()
         job = self.store.batch(batch_id)['jobs'][0]

@@ -18,7 +18,7 @@ prepare_gpu.py - NVIDIA GPU 가 있는 PC 에서만 GPU 가속 구성 요소(CUD
     1. `prepare_gpu.py --check` : 받지 않고 할 일이 있는지만 본다. 종료 코드 0=할 일 없음, 1=받아야 함.
        GPU 가 없거나 SUBTITLE_DEVICE=cpu 면 언제나 0 이다(아무것도 받지 않는다).
     2. 1 이면 `prepare_gpu.py` 로 받는다. 실패해도 앱은 CPU 로 시작하고 다음 실행 때 다시 시도한다(FFmpeg 단계와 같다).
-  결과 위치: 이 Python 환경의 torch(2.8.0+cu128), tools/llama-cuda/(llama-server·CUDA DLL·resource.json)
+  결과 위치: 이 Python 환경의 torch·torchaudio(2.8.0+cu128), tools/llama-cuda/(llama-server·CUDA DLL·resource.json)
   앱(backend.app.compute_device.detect)이 서버를 시작할 때 이 둘이 있는지 보고 GPU 사용 여부를 정한다.
 
 원칙 (ENGINEERING 5.5):
@@ -26,6 +26,7 @@ prepare_gpu.py - NVIDIA GPU 가 있는 PC 에서만 GPU 가속 구성 요소(CUD
     GPU 준비가 어떻게 실패해도 CPU 실행은 그대로 된다.
   - requirements-windows.txt 의 `torch==2.8.0` 고정은 그대로다. `2.8.0+cu128` 은 이 고정을 만족하며,
     일반 고정만으로는 pip 가 이미 설치된 CPU 빌드를 바꾸지 않으므로 여기서 `+cu128` 을 명시해 설치한다.
+  - torchaudio(Cohere 단어 시각 정렬)는 torch 와 같은 빌드여야 하므로 같은 pip 명령으로 함께 바꾸고 함께 되돌린다.
   - torch 를 바꾼 뒤 import 가 안 되면 CPU 빌드로 되돌리고 환경 검사 표시를 지운다(다음 실행이 다시 검사한다).
   - CUDA 압축본의 주소·크기·SHA256 은 analysis_model_spec.CUDA_RUNTIME_FILES 에 고정되어 있다.
     다 풀면 압축본을 지우고 resource.json 에 해시를 적어 다시 받지 않는다.
@@ -37,6 +38,7 @@ prepare_gpu.py - NVIDIA GPU 가 있는 PC 에서만 GPU 가속 구성 요소(CUD
       windows_environment(stream_command·VERIFIED_FILE). 테스트가 ROOT·stream_command·fetch·extract_runtime 을 바꾼다.
 """
 import argparse      # --check 인자
+import importlib.metadata   # 설치된 torchaudio 버전(빌드 표지)
 import json          # tools/llama-cuda/resource.json 읽기·쓰기
 import os            # OS 판별, SUBTITLE_DEVICE 읽기
 import shutil        # 디스크 여유 공간
@@ -56,17 +58,18 @@ from windows_environment import CPU_TORCH_INDEX, PIP_INSTALL, VERIFIED_FILE, str
 
 ROOT = Path(__file__).resolve().parent   # 앱 폴더(테스트가 임시 폴더로 바꾼다)
 # RTX 50 계열은 CUDA 12.8 이상 빌드가 필요하다(PyTorch 2.8.0 릴리스 노트). Windows 휠은 약 3.46GB 다.
-CUDA_TORCH = 'torch==2.8.0+cu128'
+CUDA_TORCH = ['torch==2.8.0+cu128', 'torchaudio==2.8.0+cu128']
 CUDA_TORCH_INDEX = 'https://download.pytorch.org/whl/cu128'
 # 되돌릴 CPU 빌드. Windows 는 PyPI 의 2.8.0 이 CPU 빌드이고, Linux 는 CPU 색인의 2.8.0+cpu 다(windows_environment.install).
-CPU_TORCH = ['torch==2.8.0'] if os.name == 'nt' else [
-    '--extra-index-url', CPU_TORCH_INDEX, 'torch==2.8.0+cpu']
+CPU_TORCH = ['torch==2.8.0', 'torchaudio==2.8.0'] if os.name == 'nt' else [
+    '--extra-index-url', CPU_TORCH_INDEX, 'torch==2.8.0+cpu', 'torchaudio==2.8.0+cpu']
 # GPU용 torch 가 디스크에 놓이는 몫. 받는 휠(Windows 3.46GB)은 임시 폴더에, 풀린 torch 는 site-packages 에 놓인다.
 # 풀린 크기는 Linux 실측(2026-11-17, CPU torch 를 바꾼 뒤 .venv 가 5.6GiB 늘어남, ENGINEERING 8.2)에 여유를 더한 값이다.
 TORCH_WHEEL_BYTES = 4 * 1024 ** 3
 TORCH_INSTALLED_BYTES = 7 * 1024 ** 3
 # 설치 뒤 torch 가 실제로 불러와지는지 보는 한 줄 검사(CUDA 사용 가능 여부는 출력만 하고 판정에 쓰지 않는다)
-TORCH_IMPORT_CHECK = 'import torch; print("torch", torch.__version__, "cuda", torch.cuda.is_available())'
+TORCH_IMPORT_CHECK = ('import torch, torchaudio; print("torch", torch.__version__, "torchaudio", torchaudio.__version__, '
+                      '"cuda", torch.cuda.is_available())')
 PIP_INSTALL = [*PIP_INSTALL, '--no-cache-dir']   # --no-cache-dir: 3.46GB 휠이 pip 캐시에 한 벌 더 남지 않게 한다
 
 
@@ -100,9 +103,21 @@ def needed():
     items = []
     if os.name == 'nt' and not runtime_ready():
         items.append('llama')
-    if not compute_device.torch_cuda_build():
+    if not compute_device.torch_cuda_build() or not torchaudio_cuda_build():
         items.append('torch')
     return items
+
+
+def torchaudio_cuda_build():
+    """설치된 torchaudio 가 CUDA 빌드인가(버전에 '+cu'). 없으면 False.
+
+    왜: 예전에 torch 만 CUDA 로 바꾼 PC 는 requirements 설치가 CPU 빌드 torchaudio 를 넣는다. 그대로 두면 torch 와
+        빌드가 어긋나므로 needed 가 'torch' 단계를 다시 하게 한다.
+    """
+    try:
+        return '+cu' in importlib.metadata.version('torchaudio')
+    except importlib.metadata.PackageNotFoundError:
+        return False
 
 
 def install_runtime():
@@ -143,7 +158,7 @@ def disk_shortage():
 
 
 def install_torch(log):
-    """torch 를 CUDA 빌드로 바꾼다. 바뀌었으면 True.
+    """torch·torchaudio 를 CUDA 빌드로 바꾼다. 바뀌었으면 True.
 
     실패 처리:
       - pip 가 받는 도중 실패하면 예전 torch 가 그대로 남는다(import 검사 통과) → False 만 돌려준다.
@@ -155,7 +170,7 @@ def install_torch(log):
         print(f'디스크 여유 공간이 부족해 GPU용 torch 를 받지 않습니다 '
               f'({folder}: 여유 {free / 1024 ** 3:.1f}GB, 필요 {need / 1024 ** 3:.0f}GB).', flush=True)
         return False
-    code = stream_command([*PIP_INSTALL, '--extra-index-url', CUDA_TORCH_INDEX, CUDA_TORCH], log, 'GPU용 torch 설치')
+    code = stream_command([*PIP_INSTALL, '--extra-index-url', CUDA_TORCH_INDEX, *CUDA_TORCH], log, 'GPU용 torch 설치')
     if stream_command([sys.executable, '-B', '-c', TORCH_IMPORT_CHECK], log, 'torch 로딩 확인') == 0:
         return code == 0
     VERIFIED_FILE.unlink(missing_ok=True)

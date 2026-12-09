@@ -64,7 +64,7 @@ PIP_INSTALL = [sys.executable, '-u', '-m', 'pip', 'install', '--disable-pip-vers
 CPU_TORCH_INDEX = 'https://download.pytorch.org/whl/cpu'   # CPU 빌드 torch 색인(prepare_gpu 의 되돌리기도 쓴다)
 # 컴파일된 라이브러리가 실제로 로드되는지 보는 한 줄 검사. 앱 실행에 꼭 필요한 패키지만 import 한다
 # (huggingface_hub 는 prepare_analysis 만, ctranslate2 는 faster_whisper 가 불러온다).
-IMPORT_CHECK = ('import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, transformers; '
+IMPORT_CHECK = ('import fastapi, uvicorn, faster_whisper, av, kiwipiepy, torch, torchaudio, transformers; '
                 'print("필수 패키지 로딩 확인 완료")')
 
 

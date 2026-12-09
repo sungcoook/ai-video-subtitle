@@ -205,7 +205,7 @@ class LoadModelTests(WorkerFixture):
         """settings.model_path 가 None 이면 다운로드하지 않고 '로컬 모델 파일이 없습니다'로 거절한다."""
         with patch.object(self.settings, 'model_path', return_value=None):
             with self.assertRaisesRegex(DomainError, '로컬 모델 파일이 없습니다'):
-                self.worker.load_model('small')
+                self.worker.load_model('turbo')
 
     def test_real_loader_is_cached_by_signature(self):
         """같은 모델 파일이면 적재 결과를 재사용하고, 파일 내용이 바뀌면 다시 만든다. CPU 에서는 compute_type=int8 이다."""
@@ -214,10 +214,10 @@ class LoadModelTests(WorkerFixture):
         (folder / 'model.bin').write_bytes(b'w')
         with patch.object(self.settings, 'model_path', return_value=folder), \
              patch('backend.app.recognition_model.create_whisper_model', side_effect=lambda *a, **k: object()) as create:
-            first = self.worker.load_model('small')
-            self.assertIs(self.worker.load_model('small'), first)
+            first = self.worker.load_model('turbo')
+            self.assertIs(self.worker.load_model('turbo'), first)
             (folder / 'model.bin').write_bytes(b'changed')
-            self.assertIsNot(self.worker.load_model('small'), first)
+            self.assertIsNot(self.worker.load_model('turbo'), first)
         self.assertEqual(create.call_count, 2)
         self.assertEqual(create.call_args.kwargs['compute_type'], 'int8')
         self.assertEqual(self.worker.health()['cpu']['loaded_model_threads'], self.settings.cpu_threads)

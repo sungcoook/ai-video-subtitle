@@ -322,7 +322,9 @@ dialog { border-radius: 20px; }
 .setup .batch-row select, .setup .interval-controls select { height: 36px; }
 .setup .model-grid button { min-height: 36px; }
 @media(max-height:820px) and (min-width:761px) {
- .setup .batch-row select, .setup .interval-controls select, .setup .model-grid button { height: 34px; min-height: 34px; }
+ .setup .batch-row select, .setup .interval-controls select { height: 34px; min-height: 34px; }
+ /* 모델 칩은 고정 높이를 주지 않는다. 이름이 두 줄이 되면 34px 에 잘리므로 최소 높이만 맞춘다. */
+ .setup .model-grid button { height: auto; min-height: 34px; }
  .setup .batch-row .icon-button { width: 34px; height: 34px; }
 }
 /* 위계 두 단계(TDS title-1 / 보조 라벨): 사이드바 섹션 제목(작업 설정·영상 목록·처리 현황)은 17px·700 본문색,

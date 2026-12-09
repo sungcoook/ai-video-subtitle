@@ -34,7 +34,7 @@
 - **작업 방식:** 검증한 변경은 `main`에 직접 커밋하고 푸시한다. 큰 실험만 별도 브랜치에서 진행한다.
 - **Git에서 제외하는 것** (루트 `.gitignore`):
   - 런타임 상태와 사용자 데이터: `.venv`, `.state`, `workspace`, `mylab`
-  - 다운로드되는 모델·실행 파일: `models/{small,medium,harrier,text-analysis}`, `tools/llama`, `tools/ffmpeg`
+  - 다운로드되는 모델·실행 파일: `models/{cohere,harrier,text-analysis}`, `tools/llama`, `tools/ffmpeg`(지원을 끝낸 `models/{small,medium}`도 계속 제외한다. 실행 bat가 지우지 못한 PC에서 실수로 올라가지 않게)
   - `reference_project/`
   - 에이전트 임시 폴더: `.harrier-*`, `.refactor-*`, `.work-*` 등
 - **Git에 남기는 모델 파일:** `models/turbo`의 메타데이터 JSON과 `models/MODEL_MANIFEST.json`만 추적한다.
@@ -45,7 +45,7 @@
 | ID | 요구사항 | 상태 |
 |---|---|---|
 | R-01 | NVIDIA GPU를 쓸 수 있으면 모든 AI 모델을 GPU로 실행하고, 없거나 실패하면 자동으로 CPU로 실행한다(2026-11-13 개정). 배포한 뒤에는 로컬에서만 처리한다. | CPU 실행 구현·확인. GPU 실행은 Linux RTX 4080에서 첫 관측(2026-11-17, 8.2). Windows·RTX 50 실행 전(5.5) |
-| R-02 | 음성 인식 모델은 Small·Medium·Large 중에서 고른다. 기본 Large는 Faster Whisper Large-v3 Turbo(`turbo`)이며, 원래 Large-v3는 새 추론에 쓰지 않는다. | 구현 |
+| R-02 | 음성 인식 모델은 왼쪽 **Cohere Transcribe**(`cohere`, `CohereLabs/cohere-transcribe-2.0`, 기본)와 오른쪽 **OpenAI Whisper**(`turbo`, Faster Whisper Large-v3 Turbo) 중에서 고른다(2026-12-09 개정). Small·Medium은 삭제했고, 원래 Large-v3는 새 추론에 쓰지 않는다. | 구현(5.2). Cohere의 앱 안 품질(CER) 비교는 미실행 |
 | R-03 | 영상별 자막 텍스트로 전체 요약을 만든다. | 구현. 요약은 독립된 상태·실패·재시도·저장 버전을 가진다 |
 | R-04 | 영상별 원문을 시간순 주제 구간으로 나눠 목차를 만든다. | 구현 |
 | R-05 | 각 목차에 구체적이고 간단한 제목을 붙인다. | 구현 |
@@ -79,8 +79,9 @@
      - 업데이트 직후 첫 실행은 이 검사 때문에 1분쯤 더 걸린다(이 PC 측정 51초, 대부분 torch·transformers 불러오기). 그 뒤로는 0.4초다. `requirements-windows.txt`가 바뀌어도 지문이 바뀌어 한 번 다시 검사한다.
    - `librosa`·`soynlp`는 쓰는 곳이 없어 목록에서 뺐다(2026-11-01). 새 PC에서는 이 둘 때문에만 깔리던 scipy·scikit-learn·numba·llvmlite 등 17개 배포본(약 310MB)을 받지 않는다. 이미 깔린 PC에서는 지우지 않고 그대로 둔다(버전 확인 대상에서만 빠진다).
 2. **음성 모델 확인**
-   - `download_models.py --check`가 Small·Medium·Large(turbo) 체크포인트의 필수 파일(`model.bin`·`config.json`·`tokenizer.json`·어휘 파일)이 있는지 확인한다.
-   - 하나라도 없으면 `download_models.py`가 고정 revision에서 받아 크기와 SHA256을 검증한다. 전체 약 3.6GB다.
+   - 먼저 `download_models.py --prune-retired`가 지원을 끝낸 `models/small`·`models/medium` 폴더를 지운다(2026-12-09, 사용자 결정). 대상은 앱 폴더의 그 두 이름뿐이다. 링크·정션이거나 `models`가 다른 곳을 가리키면 지우지 않고, 권한 오류·읽기 전용 마운트(Docker `:ro`)는 경고만 남기고 계속한다. 늘 종료 코드 0이다.
+   - `download_models.py --check`가 두 모델의 필수 파일을 확인한다. Cohere Transcribe(`models/cohere`)는 매니페스트의 10개 파일(`alignment_tokenizer/` 하위 폴더 포함)이 모두 있고 비어 있지 않아야 하고(`config.COHERE_MODEL_FILES`), OpenAI Whisper(`models/turbo`)는 `model.bin`·`config.json`·`tokenizer.json`·어휘 파일이다.
+   - 하나라도 없으면 `download_models.py`가 고정 revision에서 받아 크기와 SHA256을 검증한다. 전체 약 5.9GB다(Cohere 4.3GB + Whisper 1.6GB).
      - 기준은 Git에 든 `models/MODEL_MANIFEST.json`이다(2026-11-01). 이미 있는 파일과 작은 설정 파일까지 모두 그 크기·SHA256과 맞춘다. 예전에는 Hugging Face 목록 API의 해시로만, 작은 파일은 크기로만 확인했다.
      - 큰 파일은 받은 구간을 `*.part.ranges`에 적고, 끊기면 남은 구간만 이어 받는다. 구간·파일마다 5번까지 2·4·6·8초 간격으로 다시 시도한다. 다 받았는데 해시가 다르면 그 파일을 버리고 처음부터 받는다. 요약 모델(`prepare_analysis.py`)의 GGUF·런타임도 같은 함수(`fetch_verified`)를 쓴다.
 3. **분석 모델 확인**
@@ -89,7 +90,7 @@
 4. **GPU 가속 확인** (`prepare_gpu.py`, 2026-11-13, 5.5)
    - `prepare_gpu.py --check`는 NVIDIA GPU가 없거나(`nvidia-smi` 응답 없음) `SUBTITLE_DEVICE=cpu`면 0으로 끝나고 아무것도 받지 않는다.
    - GPU가 있으면 두 가지를 준비한다. 처음 한 번 약 4.05GB를 받는다.
-     - CUDA 빌드 torch: `pip install torch==2.8.0+cu128`(색인 `https://download.pytorch.org/whl/cu128`, Windows 휠 3.46GB). torch가 놓일 site-packages 디스크의 여유가 7GB, pip 임시 폴더 디스크의 여유가 4GB보다 적으면 받지 않는다(둘이 같은 디스크면 합쳐 11GB, `disk_shortage`). 2026-11-17 전에는 앱 폴더 디스크에 고정 12GB를 요구해, Linux에서는 받지 않는 llama 실행기 몫까지 세었고 여유 10.9GB인 GPU 서버에서 설치를 거부했다(8.2). 설치 뒤 `import torch`가 안 되면 CPU 빌드로 되돌리고 `.state/environment-verified`를 지워 다음 실행이 환경을 다시 검사하게 한다.
+     - CUDA 빌드 torch: `pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128`(색인 `https://download.pytorch.org/whl/cu128`, Windows 휠 3.46GB). torch가 놓일 site-packages 디스크의 여유가 7GB, pip 임시 폴더 디스크의 여유가 4GB보다 적으면 받지 않는다(둘이 같은 디스크면 합쳐 11GB, `disk_shortage`). 2026-11-17 전에는 앱 폴더 디스크에 고정 12GB를 요구해, Linux에서는 받지 않는 llama 실행기 몫까지 세었고 여유 10.9GB인 GPU 서버에서 설치를 거부했다(8.2). 설치 뒤 `import torch`가 안 되면 CPU 빌드로 되돌리고 `.state/environment-verified`를 지워 다음 실행이 환경을 다시 검사하게 한다.
      - CUDA llama.cpp 실행기(Windows): b11789의 `llama-b11789-bin-win-cuda-13.4-x64.zip`(160MB)과 `cudart-llama-bin-win-cuda-13.4-x64.zip`(424MB)을 크기·SHA256 확인 뒤 `tools/llama-cuda`에 풀고 압축본은 지운다. 고정 값은 `analysis_model_spec.CUDA_RUNTIME_FILES`에 있다(2026-11-13에 직접 받아 계산, GitHub 공개 값과 같음). 가장 큰 항목(`cublasLt64_13.dll`, 470MiB)이 압축 항목 상한 500MiB 안이라 CPU 런타임과 같은 검사를 쓴다.
    - 실패해도 앱은 시작한다. 준비되지 않은 엔진만 CPU로 돌고 다음 실행 때 다시 시도한다. 과정은 `.state/gpu-setup.log`에 남는다.
    - 필수 설치 흐름(1~3단계의 판정)은 바꾸지 않았다. GPU 준비가 어떻게 실패해도 CPU 실행은 그대로 된다.
@@ -131,7 +132,7 @@
 Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-subtitle-windows/README_DEPLOYMENT.md)의 Rocky Linux 절에 있다.
 - 실행: `bash start_linux.sh`. Windows와 같이 전용 Python(`python-runtime.txt`의 linux 줄, python-build-standalone x86_64 linux-gnu, glibc 2.17 이상)을 `tools/python`에 받아 `.venv`를 만든다. `dnf install python3.12`는 필요 없다. 폐쇄망(`PIP_NO_INDEX`)에서는 받지 않으므로 같은 이름의 압축본을 `tools/`에 반입한다. `BANGUL_PYTHON`으로 직접 지정한 인터프리터(3.12)는 그대로 쓴다(개발·점검용).
 - llama.cpp b11789 공식 Ubuntu 빌드는 glibc 2.35라 Rocky 8/9에서 쓸 수 없다. 대상 기기에서 소스 빌드해 `tools/llama/llama-server`에 둔다.
-- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계가 torch만 `2.8.0+cu128`로 바꾼다. llama.cpp CUDA 실행기는 받지 않으므로 직접 빌드해 `SUBTITLE_ANALYSIS_GPU_RUNTIME`으로 지정한다(미검증). 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
+- Linux에서는 CPU 전용 torch 색인을 추가해 CUDA 패키지를 받지 않는다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계가 torch·torchaudio를 `2.8.0+cu128`로 바꾼다. CPU 색인은 torch·torchaudio 모두 `+cpu` 빌드를 준다. llama.cpp CUDA 실행기는 받지 않으므로 직접 빌드해 `SUBTITLE_ANALYSIS_GPU_RUNTIME`으로 지정한다(미검증). 고정 휠은 모두 manylinux_2_28 이하라 Rocky 8 glibc 2.28을 충족한다(2026-12-09 바꾼 transformers 5.27.0·huggingface-hub 2.6.0은 순수 Python 휠이다. 새로 들어온 torchaudio 2.8.0·kernels 0.19.1과 의존 hf-xet의 Linux 휠이 glibc 2.28을 충족하는지는 확인하지 않았다(8.4)). 폐쇄망에는 `models/cohere`(약 4.3GB)를 인터넷 PC에서 `download_models.py`로 받아 해시 확인 뒤 반입한다. 단 `kiwipiepy_model`은 소스 배포뿐이라 폐쇄망 설치 전 휠로 만들어 둔다.
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
 - 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. 폐쇄망 Rocky는 인터넷이 되는 PC(Windows도 됨)에서 `python prepare_ffmpeg.py --platform linux`로 받은 `tools/ffmpeg`를 반입한다. `start_linux.sh`는 없으면 받기를 시도하고, `PIP_NO_INDEX`가 있으면(폐쇄망 설치) 시도하지 않는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(함께 받은 글꼴 또는 시스템 글꼴)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
@@ -170,13 +171,12 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 | 역할 | 모델 | 경로 |
 |---|---|---|
-| 음성 인식 Small | `Systran/faster-whisper-small` | `models/small` |
-| 음성 인식 Medium | `Systran/faster-whisper-medium` | `models/medium` |
-| 음성 인식 Large (기본) | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | `models/turbo` |
+| 음성 인식 Cohere Transcribe (기본) | `CohereLabs/cohere-transcribe-2.0`, BF16 가중치(CPU float32·GPU bfloat16로 연다) | `models/cohere` |
+| 음성 인식 OpenAI Whisper | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | `models/turbo` |
 | 목차 경계 | `microsoft/harrier-oss-v1-270m`, float32 | `models/harrier` |
 | 제목·전체 요약 | `unsloth/Qwen3.5-4B-GGUF` Q4_K_M, llama.cpp b11789 | `models/text-analysis`, `tools/llama`(CPU), `tools/llama-cuda`(NVIDIA GPU PC만) |
 
-- 지원을 끝낸 음성 인식 모델(qwen3-asr·komix-medium·large-v3)의 코드는 2026-10-31에 삭제했다. 그 모델로 만든 과거 기록은 목록·결과 보기·수정 저장이 되고 모델은 `unsupported`로 표시되며, 재시도·재시작은 409로 막힌다.
+- 지원을 끝낸 음성 인식 모델(qwen3-asr·komix-medium·large-v3는 2026-10-31, Whisper Small·Medium은 2026-12-09)의 코드는 삭제했다. 그 모델로 만든 과거 기록은 목록·결과 보기·수정 저장이 되고 모델은 `unsupported`로 표시되며, 재시도·재시작은 409로 막힌다.
 
 ## 4. 구조
 
@@ -187,7 +187,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 | 앱·보안 | `main.py`: FastAPI 조립(서비스 생성 순서, 작업 토큰, same-origin·Host 검사, CSP nonce, 정적 파일). `instance_lock.py`(같은 데이터 폴더 중복 실행 방지), `api_models.py`(요청 본문 형식), `upload_routes.py`·`video_routes.py`·`batch_routes.py`·`batch_download_routes.py`·`analysis_routes.py`(API 등록) |
 | 설정·공용 | `config.py`: 설정, 모델 경로 해석, FFmpeg 위치. `errors.py`(DomainError), `states.py`(묶음·영상·렌더·목차/요약 상태 묶음의 단일 출처), `file_safety.py`(링크 검사·SHA256·원자적 쓰기), `json_text.py`(해시용 JSON), `diagnostics.py`(JSONL 진단 로그, 일반 로그용 실패 요약 `describe`: 예외 종류 + 마지막 호출 위치 `파일명:줄 함수`. 경로·예외 문구는 남기지 않는다) |
 | 저장 | `store.py`: SQLite WAL, `workspace/data/workspace.sqlite3`, 상태 전이. `store_schema.py`: 테이블·트리거·추가 마이그레이션<br>테이블: batches, jobs, segments, revisions, renders, inference_checkpoints, reset_intents, recognition_originals, analysis_requests, analysis_runs, summary_runs, question_runs, job_stage_times |
-| 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`) |
+| 작업 실행 | `worker.py`(단일 직렬 Worker), `derived_runs.py`(목차·요약 서비스의 공통 실행 뼈대), `checkpoints.py`(재개 체크포인트), `recognition_model.py`(Whisper 래퍼 `text-context-v2`), `cohere_asr.py`(Cohere Transcribe 엔진·30초 창 체크포인트, 5.2) |
 | 입력 | `media_probe.py`, `subtitle_import.py`(자막 파일 읽기, 5.6), `upload_guard.py`, `upload_storage.py`, `upload_transfer.py`, `file_safety.py`, `waveforms.py` |
 | 자막 | `segmentation.py`, `sentence_segmentation.py`, `adaptive_segmentation.py`, `subtitle_reflow*.py`, `segment_edits.py`, `subtitle_results.py`, `subtitle_exports.py`, `clip_retry.py` |
 | 사전 | `term_dictionary.py`, `korean_review.py`, `dictionary_learning.py` |
@@ -318,7 +318,10 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
 
 ### 5.2 음성 인식 (구현)
-- **설정:** faster-whisper/CTranslate2, 한국어, beam 5, VAD, 단어 시각. CPU는 int8, NVIDIA GPU는 float16이다(5.5). VAD는 장치와 무관하게 CPU로 돈다(faster-whisper가 onnxruntime CPU로 고정).
+- **두 엔진 (2026-12-09, 사용자 확정):** 화면 왼쪽 **Cohere Transcribe**(`cohere`, 기본)와 오른쪽 **OpenAI Whisper**(`turbo`) 중 고른다. 엔진은 작업에 저장된 모델 id로 고른다(`checkpoints.checkpoint_manager`, `worker.load_model`). 두 엔진 모두 같은 원본 결과 형식(`{start, end, text, words}`)을 내므로 저장·세 분할 방식·편집·실시간 미리보기는 같은 경로다.
+  - turbo 작업의 모델 id·저장소·추론 옵션·체크포인트 identity는 Cohere 도입 전과 같다(`tests/test_turbo_frozen.py`가 도입 전 값을 고정). 멈춰 둔 turbo 작업은 그대로 이어 한다. 바뀐 것은 화면 이름(Large → OpenAI Whisper)뿐이다.
+  - Small·Medium으로 만들다 멈춘 작업은 모델이 `unsupported`로 보이고 결과 보기·수정·다운로드만 된다. 재시작·재시도는 409다(DB는 고치지 않는다).
+- **OpenAI Whisper(`turbo`) 설정:** faster-whisper/CTranslate2, 한국어, beam 5, VAD, 단어 시각. CPU는 int8, NVIDIA GPU는 float16이다(5.5). VAD는 장치와 무관하게 CPU로 돈다(faster-whisper가 onnxruntime CPU로 고정). 아래 '어댑터'·'창 경계' 항목은 turbo에만 해당한다.
 - **모델 선택:** 생성을 시작하기 전에 고르고, 시작한 작업에서는 잠근다. 재개와 재시도는 그 작업에 저장된 모델을 그대로 쓴다.
 - **어댑터 `text-context-v2`:** 앞 창에서 넘겨받는 prompt에서 timestamp token과 쉼표가 들어간 token(어휘 30개)을 뺀다. 마침표·낱말 문맥은 그대로 넘긴다.
   - timestamp 제거(v1, 2026-10-26)는 앞 구간의 시각 패턴이 뒤로 번지는 것을 줄인다.
@@ -331,6 +334,18 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 지금은 그 조각을 원본 결과(raw)에서만 빼고 경고 로그를 남긴 뒤 계속 인식한다. 그 음성은 다음 창이 경계부터 다시 인식한다. 조각의 토큰은 prompt에 남겨, 끊김 없이 인식할 때 라이브러리가 쓰는 문맥과 같게 한다.
   - 계속 거부(409)하는 경우: seek가 뒤로 가거나, 단어 시각이 **있는** 조각이 경계를 넘을 때. 라이브러리 코드상 생기지 않는 경우라 원인을 모른 채 저장하지 않는다.
   - 한계: 뺀 조각의 글자를 다음 창이 다시 내놓는다는 보장은 없다. 문장부호가 아닌 글자였다면 그 글자가 자막에서 빠질 수 있다. 실제 영상으로 이 경우를 재현해 확인하지는 않았다(합성 테스트만).
+- **Cohere Transcribe(`cohere`, `cohere_asr.py`, 2026-12-09):**
+  - 모델: `CohereLabs/cohere-transcribe-2.0`(2B Conformer 인코더-디코더, Apache-2.0) revision `48365bd792a8542f8a833ee468c261106a9dc80d`, transformers 5.27.0의 `cohere_asr_v2`. CPU는 float32, NVIDIA GPU는 bfloat16(5.5). 로컬 파일만 연다(`local_files_only=True`).
+    - CPU에서 bfloat16을 쓰지 않는 근거: 0단계 실측에서 float32보다 약 10배 느렸다.
+  - 호출: `language='ko'`(고정, 사용자 결정), `transcript_mode='verbatim'`(말한 그대로, 사용자 확정), greedy(`do_sample=False`), `return_alignment_logits=True` → `processor.align_word_timestamps`로 낱말 시각을 얻는다. 낱말 정렬(`forced_align`)에 torchaudio가 필요해 `torchaudio==2.8.0`을 함께 고정한다(2.9부터 이 함수가 빠짐).
+  - 프롬프트·사용자 어휘는 모델이 지원하지 않아 쓰지 않는다. turbo의 앞 창 문맥(`text-context-v2`)에 해당하는 것이 없다.
+  - 창: Silero VAD(turbo와 같은 `faster_whisper.vad`) 음성 구간을 30초 이하 창으로 묶는다. 30초 넘는 구간은 시작+10초~30초 사이에서 가장 조용한 20ms 프레임(200ms 이동 평균)에서 자른다(`plan_windows`, 정책 이름 `vad-quiet-30s-v1`). 모델은 35초 넘는 입력을 안에서 다시 나누므로 앱이 먼저 자른다. 창 목록은 처음 준비할 때 체크포인트(`payload['chunks']`)에 저장하고 일시중지·재개는 창 단위다(재개 위치는 0이거나 창 끝이어야 하고, 아니면 409).
+  - 원문 보존: 정렬 낱말을 원문 위치에 맞춰 이어 붙여 '낱말을 이은 글 = 자막 줄 글'을 지킨다(`word_cues`). 정렬 못 한 낱말·길이 0 낱말의 글자는 이웃 낱말에 붙인다. 낱말을 원문에서 찾지 못하거나 정렬이 오류를 내면 그 창을 단어 시각 없이 한 줄로 낸다(글을 버리지 않고 경고 로그만 남김). 자막 줄은 쉼 0.6초 초과, 6초, 52자, 문장 끝 부호에서 나눈다.
+  - 출력이 max_length(512 토큰)에 닿아 끝나지 않았거나 한 창에서 시퀀스가 둘 이상 나오면 잘린 자막을 저장하지 않고 409로 멈춘다.
+  - 체크포인트 identity: 공통 항목(원본·모델 저장소·옵션·분할 정책)에 Cohere 파일 목록, transformers 버전, torch 기본 버전(`+cu128`·`+cpu` 표시 제외), 창 정책을 더한다. 장치는 넣지 않는다(5.5).
+  - 메모리 (0단계 실측, i7-1360P·RAM 15.7GB·16스레드, CPU float32): 로드 뒤 작업 집합 약 8.5GB, 최대 커밋 메모리 14.2GB(BF16 가중치를 float32로 바꾸는 순간). 계획의 기준(12GB 미만)을 넘었고 사용자가 그대로 진행하기로 했다. int8 동적 양자화는 이 PC에서 MemoryError로 실패해 쓰지 않는다. 서버·VM은 RAM 16GB 이상을 권장한다(README_DEPLOYMENT).
+  - 속도 (같은 0단계): 5분 강의 구간 인식 136.4초(RTF 0.455, 창 13개, 가장 긴 창 29.8초), 60초 구간 RTF 0.29~0.41. 로드 7~12초.
+  - 한계: 한국어 낱말 시각 정확도는 제작사가 평가하지 않았다. 0단계에서 같은 5분을 turbo 단어 시각과 비교하면 시작 차이 중앙값 0.08초, 90% 0.30초, 1초 초과 0.23%(대응 낱말 429/450)였다. 사람이 고친 자막이 없어 CER(글자 오류율) 비교는 하지 않았다. 품질 우위는 사용자 시험 관측이며 앱 경로 측정이 아니다.
 - **CPU 스레드:**
   - 기본값은 논리 프로세서 전체(`os.cpu_count()`)이고, `SUBTITLE_CPU_THREADS`를 지정하면 그 값을 쓴다.
   - `/api/config`의 `worker.cpu`는 논리 수, 설정값, 로드된 모델에 실제로 적용된 값을 따로 보여 준다.
@@ -348,7 +363,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - 등록할 때 오디오 트랙이 없으면 거부하고, 여러 파일을 함께 올렸으면 해당 파일만 제외한다.
   - 추론을 시작하거나 재시도할 때 모델을 로딩하기 전에 다시 검사한다.
   - 트랙이 있다고 해서 실제 음성이 있거나 디코딩이 정상이라는 보증은 아니다.
-- **미측정:** 세 모델의 같은 영상 기준 속도·메모리·품질 비교는 하지 않았다.
+- **미측정:** 두 모델의 같은 영상 기준 품질(CER) 비교는 하지 않았다(사람이 고친 자막 없음). Cohere의 속도·메모리는 위 0단계 실측만 있다.
 
 ### 5.3 자막 분할과 과분할 복구 (구현)
 - **분할 방식:** 자동, 가독성(실험), 시간. 문장 방식은 화면에서 뺀 뒤 2026-11-02 코드에서도 삭제했고, 옛 작업의 `sentence` 값은 읽을 때 `auto`로 본다.
@@ -370,7 +385,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 ### 5.4 구간 다시 인식 (구현)
 - **대상:** 저장된 30초 이하의 자막 구간.
-- **처리:** 앞뒤 15초를 포함한 최대 60초를 16kHz로 읽어, 그 영상에 저장된 모델로 다시 인식한다.
+- **처리:** 앞뒤 15초를 포함한 최대 60초를 16kHz로 읽어, 그 영상에 저장된 모델로 다시 인식한다. Cohere Transcribe는 같은 창 나누기(30초 이하)로 나눠 인식한 낱말을 합친다(`CohereASR.transcribe`가 faster-whisper의 `transcribe`와 같은 모양을 돌려줘 `clip_retry.py`는 그대로다).
 - **반영:** 결과는 후보로만 보여 준다. 사용자가 확인해야 초안에 반영되고, 저장은 기존 변경 저장과 revision 충돌 검사를 거친다.
 - **제한:** 한 번에 하나만 실행한다. 완료 항목은 30분 뒤 정리하고 최대 10개만 둔다. 서버를 재시작하면 대기·결과가 사라진다.
 - **오류 기록:** `.state/clip-retry-errors.jsonl`에 단계·예외 종류·코드만 남긴다. 자막과 모델 응답 본문은 기록하지 않으며, 4MiB에서 회전하고 이전 3개를 보존한다.
@@ -381,23 +396,24 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 
 - **탐지 (`backend/app/compute_device.py`):** 서버 프로세스가 뜰 때 `run_windows.serve`가 `detect()`를 한 번 부른다. 엔진마다 필요한 것이 달라 따로 정한다.
   - 공통: `nvidia-smi`가 GPU를 보여야 한다. 없으면 전부 CPU다. `SUBTITLE_DEVICE=cpu`면 찾아보지 않고 전부 CPU다(기본 `auto`).
-  - 음성 인식: 설치된 torch가 CUDA 빌드이고, 그 안의 cuBLAS 12 라이브러리를 열 수 있어야 한다.
+  - 음성 인식 OpenAI Whisper(`whisper` 엔진): 설치된 torch가 CUDA 빌드이고, 그 안의 cuBLAS 12 라이브러리를 열 수 있어야 한다.
+  - 음성 인식 Cohere Transcribe(`cohere` 엔진, 2026-12-09): 임베딩과 같이 설치된 torch가 CUDA 빌드여야 한다(torch로 돌므로 cuBLAS 미리 열기와 무관하다).
   - 임베딩: 설치된 torch가 CUDA 빌드여야 한다. `torch.cuda.is_available()`은 모델을 올릴 때 확인한다.
   - 목차·요약: `tools/llama-cuda`(또는 `SUBTITLE_ANALYSIS_GPU_RUNTIME`)의 llama-server가 `--list-devices`로 장치를 보여야 한다.
   - `detect()`를 부르지 않은 실행(단위 테스트, 측정 스크립트)은 전부 CPU다. 그래서 테스트 결과가 실행 PC의 GPU 유무에 좌우되지 않는다.
   - 결과와 CPU로 도는 이유는 `/api/config`의 `worker.device`와 `server.log`에 남는다. 화면에는 표시하지 않는다.
 - **엔진별 실행과 폴백:** GPU가 없는 PC의 명령·인자는 이전과 같다(`device='cpu'`·`int8`, `-ngl 0`).
-  - 음성 인식(`worker.py`): `device='cuda'`, `compute_type='float16'`로 올리고 무음 1초를 시험 인식한다. 올리기나 시험 인식이 실패하면 CPU int8로 올린다. 인식 도중 오류가 나면 모델을 버리고 CPU로 다시 올려, 저장된 체크포인트의 마지막 창부터 이어 한다. 구간 다시 인식도 CPU로 한 번 다시 한다.
+  - 음성 인식(`worker.py`): Whisper는 `device='cuda'`, `compute_type='float16'`, Cohere는 bfloat16으로 올리고 무음 1초를 시험 인식한다. 올리기나 시험 인식이 실패하면 그 엔진만 끄고 CPU(Whisper int8, Cohere float32)로 올린다. 인식 도중 오류가 나면 모델을 버리고 CPU로 다시 올려, 저장된 체크포인트의 마지막 창부터 이어 한다. 구간 다시 인식도 CPU로 한 번 다시 한다.
   - 임베딩(`analysis_embedding.py`): CPU에 올린 뒤 GPU로 옮긴다(float32 유지). 옮기기에 실패하면 CPU에 둔다. 계산 도중 오류가 나면 CPU로 다시 올려 처음부터 다시 계산한다.
   - 목차·요약(`analysis_model.py`): GPU 실행기를 `-ngl auto`로 띄운다. 뜨지 못하면 CPU 실행기(`-ngl 0`)로 띄운다. 생성 도중 GPU 서버가 스스로 종료되면 CPU 서버로 한 번 다시 요청한다. 문맥 크기(`-c 8192`)는 항상 명시한다.
   - 한 번 실패한 엔진은 서버를 다시 시작할 때까지 CPU로 고정한다. 같은 오류를 영상마다 되풀이하지 않기 위해서다.
   - 폴백 직전에 항상 정지·취소를 먼저 확인한다. 취소는 이벤트를 세운 뒤 서버를 닫으므로, 사용자가 멈춘 것을 GPU 실패로 잘못 알아 GPU를 끄는 일이 없다.
-  - 모델을 바꿀 때 VRAM을 바로 돌려준다: 음성 인식 `unload_model()`, 임베딩 `torch.cuda.empty_cache()`, llama-server는 프로세스 종료.
+  - 모델을 바꿀 때 VRAM을 바로 돌려준다: 음성 인식 Whisper `unload_model()`·Cohere `CohereASR.unload()`(가중치 놓기 + `torch.cuda.empty_cache()`), 임베딩 `torch.cuda.empty_cache()`, llama-server는 프로세스 종료.
 - **판단 근거:**
   - `torch.cuda.is_available()` 하나로 정하지 않는다. 음성 인식은 CTranslate2, 목차·요약은 llama.cpp라 torch의 결과가 그 엔진을 보장하지 않는다. 설치된 CPU 빌드 torch에서는 이 함수가 항상 False이기도 하다.
   - 설치된 `ctranslate2.dll`(4.8.3)이 참조하는 GPU 라이브러리는 `cublas64_12.dll`과 드라이버(`nvcuda.dll`)뿐이다(DLL 안의 문자열로 확인, cuDNN 참조 없음). cuBLAS 12는 CUDA torch 휠(`torch/lib`)에 들어 있어 따로 받지 않는다. CTranslate2는 이 파일을 이름만으로 열므로, 서버 시작 때 전체 경로로 미리 열어 둔다(`preload_cublas`).
   - 장치는 결과 지문·신원에 넣지 않는다. 목차 신원(`identity`), 요약·임베딩 지문, 체크포인트 지문 모두 그대로다. 넣으면 기존 결과가 전부 '갱신 필요'가 되고, 폴백이 날 때마다 결과가 낡은 것으로 뒤집힌다. 체크포인트 지문에 장치가 없어야 GPU 실패 뒤 CPU로 이어 할 수 있다. 실제 장치는 결과의 `execution`·`metrics`의 `device`(목차·요약)와 로그에 남긴다.
-  - torch는 `2.8.0+cu128`이다. RTX 50 계열은 CUDA 12.8 이상 빌드가 필요하다(PyTorch 2.8.0 릴리스 노트). `requirements-windows.txt`의 `torch==2.8.0` 고정은 그대로 두며 `+cu128`은 이 고정을 만족한다.
+  - torch는 `2.8.0+cu128`이다. RTX 50 계열은 CUDA 12.8 이상 빌드가 필요하다(PyTorch 2.8.0 릴리스 노트). `requirements-windows.txt`의 `torch==2.8.0` 고정은 그대로 두며 `+cu128`은 이 고정을 만족한다. torchaudio도 같은 빌드(`2.8.0+cu128`)로 함께 바꾼다(2026-12-09). torch만 바꾸면 CPU 빌드 torchaudio가 맞지 않아 낱말 정렬이 실패한다. `prepare_gpu.py`는 둘 중 하나라도 CUDA 빌드가 아니면 다시 설치한다.
   - llama.cpp는 같은 b11789 릴리스의 CUDA 13.4 빌드다(RTX 50 계열 지원이 분명함). CPU 실행기(`tools/llama`)는 그대로 두고 `tools/llama-cuda`에 따로 둔다. NVIDIA 드라이버 580 이상이 필요하다(CUDA 13.x 앱의 최소 드라이버, NVIDIA CUDA 호환 문서).
 - **대안:**
   - 별도 프로세스에서 GPU를 먼저 시험하는 방식: cuDNN이 없을 때 프로세스가 통째로 죽는 것을 막으려던 안이다. 이 빌드는 cuDNN을 쓰지 않아 넣지 않았다. GPU PC에서 프로세스가 죽는 일이 관측되면 넣는다.
@@ -700,6 +716,15 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 실제 영상 인식·목차·요약이 도는 동안에는 돌리지 않는다. CPU가 차면 `browser.close()`가 수십 초로 늘고 검사 전체가 느려져 시간 초과로 실패한다(8.2 2026-11-04 측정).
 
 ### 8.2 최근 결과
+- **관측 (2026-12-09, Cohere Transcribe 도입·Whisper Small·Medium 삭제, 5.2, 이 PC i7-1360P·RAM 15.7GB·CPU):**
+  - 0단계 실측(구현 전, 같은 KOCW 마케팅 강의, 저장소 밖 측정 스크립트): 위 5.2의 속도·메모리·낱말 시각 비교. 판정 기준 중 단어 계약(엄격, 미정렬 낱말 0·정렬 오류 0)·출력 잘림 없음(창 최대 126토큰)·시각(중앙값 ≤ 0.2초, 1초 초과 ≤ 2%)·RTF·Harrier 불변(transformers 5.20.2 → 5.27.0, 100문장 코사인 최솟값 1.0, 목차 창 신호 동일)·깨끗한 venv 설치는 통과, 메모리(최대 커밋 14.2GB > 기준 12GB)는 미달이며 사용자가 진행을 결정했다. CER은 사람이 고친 자막이 없어 실행하지 않았다.
+  - 실제 모델·앱 코드 경로: `models/cohere`를 `HF_HUB_OFFLINE=1`로 `Worker.load_model('cohere')`가 열었다(CPU float32, 로드 28.6초). 강의 앞 120초를 임시 작업 폴더의 `CohereCheckpoints`로 인식하며 2번째 창 뒤에 정지 → 다시 열어 재개했다: 창 6개(13.7~19.3초), 정지 위치 34.6초(창 끝), 재개 뒤 앞서 저장한 3줄은 그대로, 상태 `eof`, 자막 23줄 모두 단어 시각 있음, '낱말을 이은 글 = 줄 글' 계약과 시작 시각 순서 유지, 인식 71.5초. 구간 다시 인식 모양(`CohereASR.transcribe`)으로 60초도 9줄·66낱말로 인식했다.
+    - 이 실행이 찾은 결함(수정): `align_word_timestamps`에 넘기는 `alignment_logits`는 텐서 묶음(`CohereAsrV2AlignmentLogits`)인데 코드가 `.float()`를 불러 실제 모델에서는 첫 창부터 AttributeError가 났다. 가짜 모델 단위 테스트로는 드러나지 않았다. processor가 이미 float32·CPU로 바꾸므로 변환을 뺐다.
+    - 앱 경로 속도가 0단계(60초 RTF 0.29~0.41)보다 느렸다(RTF 약 0.6~1.2). 같은 PC에서 사용자의 다른 Cohere 실험 커널이 메모리를 쓰고 있었고 로드도 7초 → 28.6초로 느려, 메모리 경합으로 보이나 따로 재지 않았다.
+  - 자동 검사: Python 876건 통과(건너뜀 2), Node 단위 12건, Playwright whitebox-frontend 66·whitebox 17·design 22·ui·whitebox-batch 7건 통과. whitebox의 장 목차 검사 1건이 한 번 합성 서버 시작 실패(빈 로그)로 떨어졌고 다시 돌려 통과했다.
+    - 새 검사: `test_cohere_asr.py`(원문 보존·미정렬·길이 0 낱말, 창 나누기·조용한 지점, 창 단위 정지·재개, 재개 위치 검증, 매니페스트·필수 파일, 구간 다시 인식 모양), `test_turbo_frozen.py`(turbo 체크포인트 재료가 도입 전과 같음), 다운로드 하위 폴더·옛 폴더 정리, Cohere GPU 예열 실패 → CPU 폴백·unload.
+    - 화면: `web_design.spec.cjs`가 7개 창 크기 × 라이트·다크에서 모델 칩 42개 항목을 검사했다. 1920·1440은 두 칩 모두 한 줄 36px, 1366·1024·800·390은 두 칩 모두 두 줄 43px로 높이·윗선·폭이 같고, 글자 넘침·가로 스크롤이 없다. 처음에는 1440에서도 굵게 선택된 `Cohere Transcribe`(104.6px)가 칩 안쪽 102px를 넘어 두 줄이었고, 좌우 여백을 5px → 3px로 줄였다. `whitebox-upload`가 시작 요청 본문의 `model`이 마지막으로 고른 버튼과 같은지 본다.
+  - 미실행: 옛 `models/small`·`medium` 실제 폴더 삭제(임시 폴더 테스트만, 이 PC 폴더는 다음 실행 bat가 지운다), `방울자막 실행.bat` 새 PC 전체 흐름, GPU, Rocky, 실제 영상 전체(자막 → 목차 → 요약) 처리.
 - **관측 (2026-12-01, 자막 파일 등록, 5.6):**
   - 검사: 새 `tests/test_subtitle_import.py` 7건(SRT 태그·여러 줄·빈 자막, VTT 머리·NOTE·짧은 시각, SMI CP949·첫 Class·`&nbsp;`·마지막 3초, BOM·UTF-16, 겹침 자르기·같은 시각 합치기·중복, 자막 없음·인코딩 오류 거부)과 `tests/test_subtitle_upload.py` 4건(인식 모델 파일 없이 시작해 모델을 올리지 않고 자막을 다시 나누지 않고 저장, 목차 구성 범위면 목차 요청 등록, 같은 이름 영상·음성이 있으면 자막 제외(이미 등록된 영상 포함), 재생·파형 409, 일괄 MP4 제외, 작업 초기화로 자막 파일 삭제). `test_supported_extension_lists_agree`는 미디어 목록과 '미디어 + 자막' 목록을 나눠 검사한다. Python unittest 856건 통과(건너뜀 3), ruff 통과(바꾼 파일), Node 단위 12건 통과. Playwright `whitebox-frontend`·`ui` 69건 중 68건 통과, 실패한 `history dialog`(라이트) 1건은 Python 전체 검사와 동시에 돌던 때였고 따로 다시 돌리자 양 테마 통과했다. `MP4 render polling…` 검사에 자막 작업(MP4 끔·안내 문구·플레이어 칸 숨김·처리 현황 앞 두 줄 숨김)을 더했다.
   - 실제 실행(이 PC, CPU, Qwen3.5-4B·Harrier, 저장소 밖 격리 작업 폴더): 기존 작업 DB의 강의 자막을 읽기 전용으로 뽑아 마케팅 강의 SRT(UTF-8, 350줄)와 서양철학 강의 SMI(CP949, 416줄)를 만들어 한 묶음으로 올렸다. 줄 수가 그대로 등록됐고(길이 1,498.6초·1,850.56초), 화면은 모델·분할 방식이 꺼진 채 '2개 · 자막 파일 · 음성 인식 없이 목차 구성부터 처리합니다.'로 시작할 수 있었다. 생성 범위 내용 요약으로 시작하자 처리 현황이 목차 구성부터 보였고, 두 영상 모두 목차·전체 요약까지 완료했다(1,895초). 목차는 5개·6개, 단계 시간은 목차 구성 58·60초, 제목·구간 요약 633·1,027초, 전체 요약 55·69초. 문구만 고친 저장 뒤 목차는 '준비됨' 그대로였고, 마지막 자막 뒤(여유 10초 안)에 자막을 더한 구조 저장은 받아들여져 목차가 '갱신 필요'가 됐다(영상과 같은 규칙). SRT 다운로드 이름은 `마케팅의_정의_ko.srt`, 화면은 원본·파형을 요청하지 않았다. 목차 내용의 사람 평가와 문제 생성 범위는 실행하지 않았다.
@@ -1026,6 +1051,12 @@ LLM 호출은 모두 `LlamaTextModel.generate`(JSON 스키마 제약)이며 요�
 - 원인, 수정 내용, 검증은 [WHITE_BOX_TEST_PLAN](WHITE_BOX_TEST_PLAN.md) 첫 절에 있다.
 
 ### 8.4 미검증 항목
+- **Cohere Transcribe(5.2, 2026-12-09 도입):**
+  - 품질: 사람이 고친 자막이 없어 turbo와의 CER 비교를 하지 않았다. 앱 안 품질 우위는 확인 전이다(사용자 시험 관측만).
+  - 메모리: CPU 최대 커밋 14.2GB는 RAM 16GB 미만 PC·VM에서 로드 실패·페이지 파일 사용이 날 수 있다. 12GB VM에서는 돌려 보지 않았다.
+  - GPU: NVIDIA GPU에서 bfloat16 로드·예열·폴백·VRAM 반환은 단위 테스트(가짜 모델)만 했다. 실제 GPU 실행과 Qwen·Harrier와 VRAM을 나누는 순서는 미확인이다.
+  - Rocky: torchaudio 2.8.0+cpu·kernels·hf-xet Linux 휠의 폐쇄망 설치와 실제 인식은 미확인이다.
+  - 긴 강의: 0단계는 5분까지 쟀다. 1시간 이상 영상의 전체 처리·일시중지 재개는 실제 영상으로 돌리지 않았다(합성 체크포인트 테스트만).
 - **NVIDIA GPU 실행 전체(5.5):** Linux RTX 4080에서 세 엔진의 GPU 탐지, cuBLAS 미리 열기, STT·목차 경계·제목 단계의 GPU 실행은 관측했다(8.2, 2026-11-17). 남은 것: 같은 영상 목차 계획이 GPU에서 출력 한도에 걸린 것이 CPU에서도 생기는지, 요약·문제 생성의 GPU 실행, Windows GPU PC에서 `방울자막 실행.bat`이 GPU 구성 요소를 받아 설치하는지, RTX 50 계열에서 CTranslate2 4.8.3이 동작하는지, 속도와 CPU 대비 결과 차이, 실패 시 CPU 전환의 실제 동작. 확인 방법: `tests/run_gpu_check.py --audio <한국어 영상>`과 영상 1개 전체 처리.
 - reference 방식 목차·요약(7.1·7.2)의 실제 Qwen 실행은 20분·33분 영상 각 1건만 돌렸다. 다른 주제·10분 미만(T1)·60분 이상 영상, REFINE 병합 한도의 다른 영상 검증은 아직이다.
 - 문제 내용 검증(7.3)의 사람 채점: 2단 적중률·오경보율, 근거 대조 오경보율(Claude 채점 33문항만 있다). 조치 뒤 실측은 영상 1건뿐이다

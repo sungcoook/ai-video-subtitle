@@ -154,6 +154,37 @@ class DownloadModelsTests(unittest.TestCase):
         source = json.loads((folder / 'source.json').read_text(encoding='utf-8'))
         self.assertEqual((source['revision'], source['files']), ('r1', manifest['models']['tiny']['files']))
 
+    def test_download_places_subfolder_files(self):
+        """매니페스트 이름에 '/' 가 있으면(cohere 의 alignment_tokenizer/…) 하위 폴더를 만들어 그 안에 받는다."""
+        data = b'{"aligner": true}'
+        manifest = {'models': {'tiny': {'repo_id': 'org/tiny', 'revision': 'r1', 'files': {
+            'sub/tokenizer.json': {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}}}}}
+        (self.root / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        self.hub.files['/org/tiny/resolve/r1/sub/tokenizer.json'] = data
+        with self.quiet():
+            download_models.download()
+        self.assertEqual((self.root / 'models/tiny/sub/tokenizer.json').read_bytes(), data)
+
+    def test_prune_retired_removes_only_small_and_medium(self):
+        """옛 models/small·medium 은 지우고 다른 폴더는 남긴다. 링크 폴더는 지우지 않고, 지울 수 없어도 멈추지 않는다."""
+        models = self.root / 'models'
+        for name in ('small', 'medium', 'turbo', 'cohere'):
+            (models / name).mkdir(parents=True)
+            (models / name / 'model.bin').write_bytes(b'x')
+        with self.quiet():
+            self.assertEqual(download_models.prune_retired(self.root), ['small', 'medium'])
+        self.assertEqual(sorted(path.name for path in models.iterdir()), ['cohere', 'turbo'])
+        # 링크(정션)인 옛 폴더: 가리키는 곳을 지우지 않는다. 실제 링크는 Windows 권한이 필요해 판정만 바꾼다.
+        (models / 'small').mkdir()
+        with self.quiet(), patch.object(Path, 'is_junction', return_value=True):
+            self.assertEqual(download_models.prune_retired(self.root), [])
+        self.assertTrue((models / 'small').is_dir())
+        # 읽기 전용 마운트·권한 오류: 경고만 하고 다음 폴더로 넘어간다(예외를 올리지 않는다).
+        (models / 'medium').mkdir()
+        with self.quiet(), patch.object(download_models.shutil, 'rmtree', side_effect=PermissionError('read-only')):
+            self.assertEqual(download_models.prune_retired(self.root), [])
+        self.assertTrue((models / 'medium').is_dir())
+
 
 if __name__ == '__main__':
     unittest.main()

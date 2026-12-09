@@ -67,8 +67,8 @@ for (const theme of ['light', 'dark']) test(`folder registration and reset (${th
     await expect(page.locator('#file-position')).toContainText('2 / 2');
     await page.locator('#queue .queue-name').first().click();
     await expect(page.locator('#file-position')).toContainText('1 / 2');
-    // 시작 전에는 모델(Small·Medium·Large=turbo)과 분할 방식을 모두 고를 수 있다.
-    for (const model of ['small', 'medium', 'turbo']) {
+    // 시작 전에는 모델(Cohere Transcribe=cohere·OpenAI Whisper=turbo)과 분할 방식을 모두 고를 수 있다.
+    for (const model of ['cohere', 'turbo']) {
       await page.locator(`#models [data-model="${model}"]`).click();
       await expect(page.locator(`#models [data-model="${model}"]`)).toHaveAttribute('aria-checked', 'true');
     }
@@ -79,7 +79,10 @@ for (const theme of ['light', 'dark']) test(`folder registration and reset (${th
     // 시작하면 설정이 잠긴다. #generation-control 은 처리 중에는 '일시중지', 일시중지 뒤에는 '작업 중단'(작업 초기화)이다.
     // 일시중지 → 다시 시작 → 일시중지 → 초기화 확인 창 취소(그대로 stopped) → 수락(작업이 사라짐).
     await page.locator('#interval-select').selectOption('5');
+    // 시작 요청 본문의 model 이 마지막으로 고른 버튼(turbo)이어야 한다(다른 모델로 바꿔 보내지 않는다).
+    const startRequest = page.waitForRequest(request => /\/api\/batches\/[^/]+\/start$/.test(request.url()) && request.method() === 'POST');
     await page.locator('#start').click();
+    expect((await startRequest).postDataJSON().model).toBe('turbo');
     await page.waitForFunction(() => state.batch?.state === 'running' && !state.busy);
     await expect(page.locator('#interval-select')).toBeDisabled();
     await expect(page.locator('#models [data-model="turbo"]')).toBeDisabled();

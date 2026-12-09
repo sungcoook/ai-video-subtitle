@@ -1,23 +1,19 @@
 {
   "models": {
-    "small": {
-      "repo_id": "Systran/faster-whisper-small",
-      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "cohere": {
+      "repo_id": "CohereLabs/cohere-transcribe-2.0",
+      "revision": "48365bd792a8542f8a833ee468c261106a9dc80d",
       "files": {
-        "config.json": {"bytes": 2370, "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"},
-        "model.bin": {"bytes": 483546902, "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"},
-        "tokenizer.json": {"bytes": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
-        "vocabulary.txt": {"bytes": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
-      }
-    },
-    "medium": {
-      "repo_id": "Systran/faster-whisper-medium",
-      "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
-      "files": {
-        "config.json": {"bytes": 2257, "sha256": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807"},
-        "model.bin": {"bytes": 1527906378, "sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae"},
-        "tokenizer.json": {"bytes": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"},
-        "vocabulary.txt": {"bytes": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
+        "config.json": {"bytes": 1938, "sha256": "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"},
+        "generation_config.json": {"bytes": 250, "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"},
+        "model.safetensors": {"bytes": 4294823566, "sha256": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"},
+        "processor_config.json": {"bytes": 1187, "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"},
+        "special_tokens_map.json": {"bytes": 4086, "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"},
+        "tokenizer.json": {"bytes": 1816684, "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"},
+        "tokenizer_config.json": {"bytes": 4238, "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"},
+        "chat_template.jinja": {"bytes": 1921, "sha256": "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c"},
+        "alignment_tokenizer/tokenizer.json": {"bytes": 1639617, "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"},
+        "alignment_tokenizer/tokenizer_config.json": {"bytes": 269, "sha256": "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"}
       }
     },
     "turbo": {

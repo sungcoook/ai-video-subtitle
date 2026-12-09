@@ -37,7 +37,7 @@ const $ = id => document.getElementById(id);
  */
 const state = {
   config: null,          // GET /api/config 응답(토큰·모델 목록·업로드 한도·ffmpeg·capabilities). 받기 전에는 null
-  model: 'turbo',        // 선택한 음성 인식 모델 id(small·medium·turbo). 서버에 없는 모델이면 null
+  model: 'cohere',       // 선택한 음성 인식 모델 id(cohere·turbo). 서버에 없는 모델이면 null
   batches: [],           // 작업 기록 목록(GET /api/batches)
   batch: null,           // 지금 열린 작업(영상 묶음) 전체. SSE 메시지가 올 때마다 통째로 바뀐다
   selected: null,        // 검토 화면에 띄운 영상(job) id

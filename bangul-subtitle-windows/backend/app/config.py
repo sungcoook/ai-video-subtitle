@@ -29,12 +29,12 @@ config.py - 앱 전체 설정(환경 변수)과 음성 인식 모델 위치를 �
   SUBTITLE_UPLOAD_MAX_MB(8192)  SUBTITLE_UPLOAD_RESERVE_MB(512)  SUBTITLE_CPU_THREADS(논리 프로세서 수)
   SUBTITLE_BATCH_MAX_MB(10240)  SUBTITLE_BATCH_RESERVE_MB(512)  SUBTITLE_BATCH_TTL_SECONDS(3600)
   SUBTITLE_ROOT_PATH('')  SUBTITLE_ALLOWED_HOSTS(localhost,127.0.0.1,[::1],testserver)
-  SUBTITLE_MODEL_SMALL·_MEDIUM·_TURBO(없음)  SUBTITLE_FFMPEG(없음)  HF_HUB_CACHE(~/.cache/huggingface/hub)
+  SUBTITLE_MODEL_COHERE·_TURBO(없음)  SUBTITLE_FFMPEG(없음)  HF_HUB_CACHE(~/.cache/huggingface/hub)
   다른 SUBTITLE_* 변수(텍스트 모델·임베딩·장치 등)는 그 값을 쓰는 모듈이 직접 읽는다.
 
 의존: 표준 라이브러리만 사용한다. model_identity() 만 compute_device 를 호출 시점에 import 한다.
       이 모듈을 import 하는 곳: main(Settings·모델 표), store·upload_routes·worker(MODEL_REPOS·ACTIVE_MODELS),
-      checkpoints·루트의 download_models.py(REQUIRED_MODEL_FILES·VOCABULARY_FILES), api_models(DEFAULT_MODEL),
+      checkpoints(REQUIRED_MODEL_FILES·VOCABULARY_FILES)·루트의 download_models.py(model_folder_complete), api_models(DEFAULT_MODEL),
       analysis_embedding·analysis_model(ROOT, 모델 폴더 기준). 루트의 run_windows.py 는 import 하지 않고 환경 변수만 채운다.
 """
 # 표준 라이브러리: json(source.json 의 revision 읽기), os(환경 변수·CPU 수), shutil(PATH 에서 ffmpeg 찾기),
@@ -50,31 +50,49 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 # ---------------------------------------------------------------------------
-# 음성 인식 모델 (사용자 확정 R-02: Small·Medium·Large 중 선택, 기본 Large=turbo)
+# 음성 인식 모델 (사용자 확정 R-02, 2026-12-09: Cohere Transcribe(기본)·OpenAI Whisper 중 선택)
 # ---------------------------------------------------------------------------
 
 # 화면·DB에서 쓰는 모델 ID → Hugging Face 저장소. DB의 jobs.model 에는 저장소 이름이 기록된다.
-# 모두 CTranslate2 형식(faster-whisper 용)이다. 'turbo' 가 화면의 Large 이며 원래 Large-v3 저장소는 표에 없다.
-# 이 표에 없는 ID 는 model_path() 가 None 을 주고, 요청 본문(api_models.StartBody)도 422 로 거절한다.
+#   cohere - Cohere Transcribe 2.0(transformers, cohere_asr.py 가 돌린다)
+#   turbo  - Faster Whisper Large-v3 Turbo(CTranslate2, checkpoints.py 가 돌린다). 화면 이름이 OpenAI Whisper 다
+# 이 표에 없는 ID(예전 small·medium 등)는 model_path() 가 None 을 주고, 요청 본문(api_models.StartBody)도 422 로 거절한다.
+# 예전 small·medium 작업은 store._with_model_metadata 가 unsupported 로 표시한다(보기·수정·다운로드만 된다).
 MODEL_REPOS = {
-    'small':  'Systran/faster-whisper-small',
-    'medium': 'Systran/faster-whisper-medium',
+    'cohere': 'CohereLabs/cohere-transcribe-2.0',
     'turbo':  'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
 }
 # 요청에 model 이 없을 때의 값이자 /api/config 의 default_model.
-DEFAULT_MODEL = 'turbo'
-ACTIVE_MODELS = ('small', 'medium', 'turbo')   # 화면 선택지 순서
+DEFAULT_MODEL = 'cohere'
+ACTIVE_MODELS = ('cohere', 'turbo')   # 화면 선택지 순서(왼쪽부터)
 # 화면에 보이는 이름과 한 줄 설명. /api/config 의 models[].label·description 으로 나간다.
-MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Large'}
+MODEL_LABELS = {'cohere': 'Cohere Transcribe', 'turbo': 'OpenAI Whisper'}
 MODEL_DESCRIPTIONS = {
-    'small':  'Whisper Small · 적은 메모리와 빠른 처리를 우선',
-    'medium': 'Whisper Medium · 처리 속도와 인식 정확도의 균형',
-    'turbo':  'Whisper Large-v3 Turbo · 인식 품질을 우선하는 기본 모델',
+    'cohere': 'Cohere Transcribe 2.0 · 인식 정확도를 우선하는 기본 모델',
+    'turbo':  'Whisper Large-v3 Turbo · 기존 방식',
 }
-# 모델 폴더가 "준비됨"이려면 있어야 하는 파일. 루트의 download_models.missing() 과 checkpoints.MODEL_FILES 도 이 값을 쓴다.
-#   model.bin(가중치)·config.json·tokenizer.json 은 모두 있고 크기가 0 보다 커야 한다(model_path 의 검사).
+# Whisper(CTranslate2) 폴더가 "준비됨"이려면 있어야 하는 파일. checkpoints.MODEL_FILES 도 이 값을 쓴다.
+#   model.bin(가중치)·config.json·tokenizer.json 은 모두 있고 크기가 0 보다 커야 한다.
 REQUIRED_MODEL_FILES = ('model.bin', 'config.json', 'tokenizer.json')
 VOCABULARY_FILES = ('vocabulary.json', 'vocabulary.txt')   # 둘 중 하나만 있으면 된다
+# Cohere(transformers) 폴더가 "준비됨"이려면 있어야 하는 파일. models/MODEL_MANIFEST.json 의 cohere 목록과 같다
+# (tests/test_cohere_asr.py 가 맞는지 검사한다). 하위 폴더 alignment_tokenizer 는 단어 시각 정렬용이다.
+COHERE_MODEL_FILES = ('config.json', 'generation_config.json', 'model.safetensors', 'processor_config.json',
+                      'special_tokens_map.json', 'tokenizer.json', 'tokenizer_config.json', 'chat_template.jinja',
+                      'alignment_tokenizer/tokenizer.json', 'alignment_tokenizer/tokenizer_config.json')
+
+
+def model_folder_complete(name, path):
+    """path 가 모델 name 의 완전한 폴더인지. 필수 파일이 모두 있고 크기가 0 보다 커야 한다(내용 해시는 보지 않는다).
+
+    호출: Settings.model_path, 루트의 download_models.missing(설치 단계의 빠른 확인)
+    왜: 받다가 끊긴 폴더(빈 가중치 등)를 준비된 것으로 보지 않기 위해서다.
+    """
+    def present(file):
+        return (path / file).is_file() and (path / file).stat().st_size > 0
+    if name == 'cohere':
+        return all(present(file) for file in COHERE_MODEL_FILES)
+    return all(present(file) for file in REQUIRED_MODEL_FILES) and any((path / file).is_file() for file in VOCABULARY_FILES)
 
 # 1 MiB 의 바이트 수. 환경 변수의 "MB" 값은 이 값을 곱해 바이트로 바꾼다(2048 → 2 GiB).
 MIB = 1024 * 1024
@@ -180,7 +198,7 @@ class Settings:
     def model_path(self, name, repo_id=None):
         """음성 인식 모델 name 의 로컬 폴더를 돌려준다. 파일이 하나라도 없으면 None.
 
-        입력: name    - 'small' | 'medium' | 'turbo'
+        입력: name    - 'cohere' | 'turbo'
               repo_id - 작업에 기록된 저장소. 지정하면 현재 표의 저장소와 같을 때만 찾는다
                         (다른 모델로 몰래 바꿔 인식하지 않기 위해서다).
         출력: 모델 폴더 Path 또는 None. None 이면 화면에 "모델 파일 없음"이 뜨고 시작 버튼이 막힌다.
@@ -190,8 +208,7 @@ class Settings:
           3. Hugging Face 캐시의 snapshots (refs/main 이 가리키는 것 먼저, 그다음 최신순)
         호출: /api/config(선택지의 available), upload_routes 의 시작·재시작·재시도 라우트, Worker(모델 로딩),
               Checkpoints.identity, model_identity()
-        "완전하다"의 기준: REQUIRED_MODEL_FILES 가 모두 있고 크기가 0 보다 크며, VOCABULARY_FILES 중 하나가 있다.
-              받다가 끊긴 폴더(빈 model.bin 등)를 준비된 것으로 보지 않기 위해서다. 내용 해시는 검사하지 않는다.
+        "완전하다"의 기준: model_folder_complete(모델별 필수 파일). 내용 해시는 검사하지 않는다.
         주의: 환경 변수를 주면 그 경로만 본다(2·3 으로 넘어가지 않는다). 부를 때마다 파일 시스템을 다시 본다(캐시 없음).
         """
         # 1) 표에 없는 모델 ID, 또는 작업에 기록된 저장소가 지금 표와 다름 → 찾지 않는다.
@@ -219,8 +236,7 @@ class Settings:
             candidates.extend(sorted(snapshots.glob('*'), key=lambda path: path.stat().st_mtime, reverse=True))
         # 3) 앞에서부터 처음으로 완전한 폴더를 돌려준다(링크를 푼 절대 경로).
         for path in candidates:
-            complete = all((path / file).is_file() and (path / file).stat().st_size for file in REQUIRED_MODEL_FILES)
-            if complete and any((path / file).is_file() for file in VOCABULARY_FILES):
+            if model_folder_complete(name, path):
                 return path.resolve()
         return None
 
@@ -231,9 +247,11 @@ class Settings:
         모델 이력과 체크포인트 재개 검사에 쓰인다. revision 은 아래 순서로 찾는다:
           source.json(download_models.py 가 남김) → HF 다운로드 메타데이터 → snapshots 폴더 이름
         호출: upload_routes 의 시작 라우트(POST /api/batches/{id}/start)가 Store.start 에 넘긴다.
-        입력: name - 'small' | 'medium' | 'turbo' (표에 없는 값이면 KeyError)
+        입력: name - 'cohere' | 'turbo' (표에 없는 값이면 KeyError)
         출력: {'model_repo', 'model_revision'(못 찾으면 None), 'language': 'ko', 'task': 'transcribe',
-               'device': 'cuda' | 'cpu', 'compute_type': compute_device.WHISPER_COMPUTE_TYPE | 'int8'}
+               'device': 'cuda' | 'cpu', 'compute_type'}
+               compute_type 은 turbo 면 compute_device.WHISPER_COMPUTE_TYPE | 'int8',
+               cohere 면 GPU 'bfloat16', CPU 'float32' 이다(cohere_asr.CohereASR 와 같은 규칙).
         주의: 모델 폴더가 없어도(path 가 None) 예외 없이 revision=None 으로 돌려준다.
               source.json 이 깨졌거나 'revision' 키가 없으면 예외가 그대로 올라간다.
         """
@@ -254,10 +272,15 @@ class Settings:
                 revision = path.name
         # 묶음을 시작하는 시점에 음성 인식이 쓰려는 장치다. 인식 중 GPU 가 실패해 CPU 로 넘어가면 실제와 다를 수 있다.
         from . import compute_device
-        gpu = compute_device.use('whisper')
+        if name == 'cohere':
+            gpu = compute_device.use('cohere')
+            compute_type = 'bfloat16' if gpu else 'float32'
+        else:
+            gpu = compute_device.use('whisper')
+            compute_type = compute_device.WHISPER_COMPUTE_TYPE if gpu else 'int8'
         return {'model_repo': MODEL_REPOS[name], 'model_revision': revision,
                 'language': 'ko', 'task': 'transcribe', 'device': 'cuda' if gpu else 'cpu',
-                'compute_type': compute_device.WHISPER_COMPUTE_TYPE if gpu else 'int8'}
+                'compute_type': compute_type}
 
     def ffmpeg(self):
         """MP4 렌더에 쓸 FFmpeg 경로. 없으면 None (화면의 MP4 다운로드만 비활성화된다).

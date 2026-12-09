@@ -11,8 +11,9 @@ faster-whisper==1.2.1
 # ctranslate2: faster-whisper 의 추론 엔진. 직접 import 하지 않지만 버전을 고정해 인식 결과·CUDA 12 cuBLAS 의존을 묶는다
 #   (compute_device 가 이 버전의 cuBLAS 12 라이브러리 이름을 전제로 한다. checkpoints 가 버전을 기록한다)
 ctranslate2==4.8.3
-# huggingface-hub: Harrier 임베딩 내려받기(prepare_analysis.prepare_embedding). 실행 중에는 HF_HUB_OFFLINE=1 로 받지 않는다
-huggingface-hub==2.2.0
+# huggingface-hub: Harrier 임베딩 내려받기(prepare_analysis.prepare_embedding). 실행 중에는 HF_HUB_OFFLINE=1 로 받지 않는다.
+#   transformers 5.27.0 이 2.4 이상을 요구한다(hf-xet 1.8 이상이 함께 설치된다)
+huggingface-hub==2.6.0
 # av(PyAV): FFmpeg 라이브러리 바인딩. 영상·오디오 검사와 디코딩. media_probe·waveforms·clip_retry
 av==18.1.0
 # fastapi: HTTP API·라우팅·요청 검증(starlette·pydantic 을 함께 설치). backend/app/main.py 와 *_routes
@@ -23,7 +24,13 @@ uvicorn==0.54.0
 python-multipart==0.0.32
 # kiwipiepy: 한국어 형태소 분석. 문장·어절 경계로 자막을 나눈다(sentence_segmentation)
 kiwipiepy==0.24.0
-# torch: Harrier 임베딩 추론(analysis_embedding). 기본은 CPU 빌드, GPU PC 는 prepare_gpu.py 가 2.8.0+cu128 로 바꾼다
+# torch: Harrier 임베딩·Cohere 음성 인식 추론(analysis_embedding·cohere_asr). 기본은 CPU 빌드,
+#   GPU PC 는 prepare_gpu.py 가 2.8.0+cu128 로 바꾼다. torchaudio 2.9 에서 forced_align 이 빠지므로 2.8 대에 묶는다
 torch==2.8.0
-# transformers: Harrier 임베딩 모델 불러오기(analysis_embedding)
-transformers==5.20.2
+# torchaudio: Cohere 단어 시각 정렬(transformers 의 align_word_timestamps 가 torchaudio.functional.forced_align 을 쓴다).
+#   torch 와 같은 빌드여야 한다(GPU PC 는 prepare_gpu.py 가 2.8.0+cu128 로 함께 바꾼다)
+torchaudio==2.8.0
+# transformers: Harrier 임베딩·Cohere Transcribe 2.0 불러오기. cohere_asr_v2 는 5.27.0 부터 들어 있다
+transformers==5.27.0
+# kernels: transformers 5.27.0 의 필수 의존(네이티브 휠). 직접 쓰지 않지만 환경 검사가 빠진 설치를 잡도록 고정한다
+kernels==0.19.1

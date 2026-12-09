@@ -5,7 +5,7 @@ REM =====================================================================
 REM start_windows.bat - 방울자막 시작 순서. 방울자막 실행.bat 이 이 파일을 부른다.
 REM 순서: 1. 배너 출력(/banner-only 이면 여기서 끝, 검사용)
 REM       2. 앱 폴더 .venv 확인, 없거나 맞지 않으면 setup_windows.bat /auto 로 전용 Python·.venv·패키지 준비
-REM       3. 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 3.6GB)
+REM       3. 지원을 끝낸 Whisper Small·Medium 폴더 정리, 음성 인식 모델 확인, 없으면 download_models.py 로 받기(약 5.9GB)
 REM       4. 요약과 목차 모델 확인, 없으면 prepare_analysis.bat /auto 로 받기
 REM       5. NVIDIA GPU 가 있으면 GPU 가속 구성 요소 확인, 없으면 prepare_gpu.py 로 받기(약 4GB, 실패해도 계속)
 REM       6. 자막 입힌 MP4용 FFmpeg 확인, 없으면 prepare_ffmpeg.py 로 받기(약 115MB, 실패해도 계속)
@@ -42,11 +42,13 @@ if not defined BANGUL_PYTHON (
   set "BANGUL_PYTHON=%CD%\.venv\Scripts\python.exe"
 )
 
-REM -- 3. 음성 인식 모델(Small, Medium, Large) --
+REM -- 3. 음성 인식 모델(Cohere Transcribe, OpenAI Whisper) --
 echo 패키지 확인 완료. 방울자막을 시작합니다...
+REM 예전 models\small·models\medium 폴더를 지운다(링크·지울 수 없는 폴더는 안내만 하고 계속한다).
+"%BANGUL_PYTHON%" -B download_models.py --prune-retired
 "%BANGUL_PYTHON%" -B download_models.py --check >nul
 if errorlevel 1 (
-  echo 음성 인식 모델^(Small, Medium, Large^)을 처음 준비합니다. 인터넷 연결이 필요하며 약 3.6GB를 내려받습니다...
+  echo 음성 인식 모델^(Cohere Transcribe, OpenAI Whisper^)을 준비합니다. 인터넷 연결이 필요하며 처음에는 약 5.9GB를 내려받습니다...
   "%BANGUL_PYTHON%" -u -B download_models.py
   if errorlevel 1 goto :failed
 )

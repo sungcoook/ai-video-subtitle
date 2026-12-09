@@ -71,10 +71,10 @@ test('control flags preserve loading reset availability and undefined values', (
   assert.deepEqual(normalize(fixture.states.map(flags)), fixture.expected.controls);
 });
 
-// 모델 준비 여부는 '선택한' 모델 하나만 본다. Large 의 id 는 turbo(Faster Whisper Large-v3 Turbo)다.
-test('availability follows the selected Small Medium or Large model', () => {
-  for (const model of ['small', 'medium', 'turbo']) {
-    const state = {...fixture.states[1], model, config: {models: ['small', 'medium', 'turbo'].map(id => ({id, available: id !== model}))}};
+// 모델 준비 여부는 '선택한' 모델 하나만 본다. cohere 는 Cohere Transcribe, turbo 는 OpenAI Whisper(Large-v3 Turbo)다.
+test('availability follows the selected Cohere or Whisper model', () => {
+  for (const model of ['cohere', 'turbo']) {
+    const state = {...fixture.states[1], model, config: {models: ['cohere', 'turbo'].map(id => ({id, available: id !== model}))}};
     assert.equal(values.controlState(state).available, false);
     state.config.models.find(item => item.id === model).available = true;
     assert.equal(values.controlState(state).available, true);

@@ -79,7 +79,7 @@ def create_whisper_model(path, **kwargs):
                 끊김 없이 인식한 결과와 재개한 결과의 문맥이 같다.
             주의: checkpoints 는 hasattr(model, 'prompt_context') 로 확인하고 부른다(이 메서드 이름에 의존).
             """
-            # Small·Medium 의 tokenizer.json 에는 <|0.00|> 이 없다. faster-whisper 의 timestamp_begin 과 같은 계산을 쓴다.
+            # 일부 Whisper tokenizer.json(예전 Small·Medium)에는 <|0.00|> 이 없다. faster-whisper 의 timestamp_begin 과 같은 계산을 쓴다.
             # (<|notimestamps|> 바로 다음 ID 가 첫 timestamp 토큰이다.)
             last_special = self.hf_tokenizer.token_to_id('<|notimestamps|>')
             if last_special is None:

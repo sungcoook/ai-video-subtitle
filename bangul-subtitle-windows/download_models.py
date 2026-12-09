@@ -1,12 +1,13 @@
 """
-download_models.py - 음성 인식(Whisper) 체크포인트 3개를 고정 revision에서 내려받아 검증한다.
+download_models.py - 음성 인식 모델 2개(Cohere Transcribe, OpenAI Whisper turbo)를 고정 revision에서 내려받아 검증한다.
 
 전체 흐름에서의 위치:
   방울자막 실행.bat → start_windows.bat 이 앱 실행 전에 이 스크립트를 부른다.
-    1. `download_models.py --check` 로 Small·Medium·Large(turbo) 필수 파일이 있는지만 빠르게 본다.
-    2. 하나라도 없으면 `download_models.py` 로 Hugging Face에서 받는다(전체 약 3.6GB).
-  받은 모델은 models/<small|medium|turbo>/ 에 저장되고, 앱(config.Settings.model_path)이 그 폴더를 찾는다.
-  같은 두 단계를 start_linux.sh(Rocky)도 부르고, download_models.bat(수동 모델 받기)은 확인 없이 바로 받는다.
+    0. `download_models.py --prune-retired` 로 더는 쓰지 않는 models/small·models/medium 폴더를 지운다.
+    1. `download_models.py --check` 로 cohere·turbo 필수 파일이 있는지만 빠르게 본다.
+    2. 하나라도 없으면 `download_models.py` 로 Hugging Face에서 받는다(전체 약 5.9GB: cohere 4.3GB + turbo 1.6GB).
+  받은 모델은 models/<cohere|turbo>/ 에 저장되고, 앱(config.Settings.model_path)이 그 폴더를 찾는다.
+  같은 단계를 start_linux.sh(Rocky)도 부르고, download_models.bat(수동 모델 받기)은 확인 없이 바로 받는다.
 
 왜 따로 있나:
   faster-whisper 가 실행 중에 Hugging Face 에서 모델을 받게 두면 폐쇄망에서 첫 인식이 실패하고, 어느 revision 을
@@ -34,14 +35,19 @@ import urllib.request                              # HTTPS 내려받기(HEAD·Ra
 from concurrent.futures import ThreadPoolExecutor  # 구간 여러 개를 동시에 받기
 from pathlib import Path
 
-# 앱이 모델 폴더를 "준비됨"으로 보는 필수 파일 목록. missing() 이 같은 기준을 쓰려고 가져온다.
-from backend.app.config import REQUIRED_MODEL_FILES, VOCABULARY_FILES
+import os                                          # 옛 모델 폴더가 링크인지 확인(lexists)
+import shutil                                      # 옛 모델 폴더 지우기(rmtree)
+
+# 앱이 모델 폴더를 "준비됨"으로 보는 기준(모델별 필수 파일). missing() 이 같은 기준을 쓰려고 가져온다.
+from backend.app.config import model_folder_complete
 # 파일 SHA-256(16진 문자열). 이 모듈에서는 sha256 이라는 이름으로 다시 내보내 prepare_* 가 가져다 쓴다.
 from backend.app.file_safety import sha256_file as sha256
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST = ROOT / 'models' / 'MODEL_MANIFEST.json'   # 모델 폴더별 저장소·revision·파일 크기·SHA256
 HUB = 'https://huggingface.co'                       # 받을 주소의 앞부분(테스트가 로컬 서버 주소로 바꾼다)
+# 지원을 끝낸 모델 폴더 이름(2026-12-09 Whisper Small·Medium 삭제). prune_retired 가 models/ 아래에서만 지운다.
+RETIRED_MODELS = ('small', 'medium')
 
 MIB = 1024 * 1024
 RANGE_DOWNLOAD_MIN_BYTES = 32 * MIB   # 이보다 큰 파일만 구간을 나눠 받는다
@@ -183,7 +189,7 @@ def models():
 def missing(only='all'):
     """필수 파일이 없는 모델 폴더 이름 목록. 해시는 계산하지 않아 빠르다(`download_models.py --check` 용).
 
-    필수 파일은 config.Settings.model_path 가 모델을 "준비됨"으로 보는 조건과 같다.
+    필수 파일은 config.Settings.model_path 가 모델을 "준비됨"으로 보는 조건(config.model_folder_complete)과 같다.
     호출: 아래 명령줄 처리의 --check(start_windows.bat·start_linux.sh 가 매 실행마다 부름)
     입력: only - 'all' 또는 매니페스트의 폴더 이름 하나. 출력: 빠진 폴더 이름 목록(비면 모두 준비됨).
     주의: 크기 0 이 아닌지만 보므로, 내용이 손상된 파일은 여기서 잡지 못한다(download 는 해시까지 확인한다).
@@ -192,11 +198,7 @@ def missing(only='all'):
     for directory in models():
         if only not in ('all', directory):
             continue
-        folder = ROOT / 'models' / directory
-        has_required = all((folder / name).is_file() and (folder / name).stat().st_size
-                           for name in REQUIRED_MODEL_FILES)
-        has_vocabulary = any((folder / name).is_file() for name in VOCABULARY_FILES)
-        if not (has_required and has_vocabulary):
+        if not model_folder_complete(directory, ROOT / 'models' / directory):
             absent.append(directory)
     return absent
 
@@ -219,8 +221,10 @@ def download(only='all'):
             raise RuntimeError('Model destination must not be a link.')
         repo, revision = model['repo_id'], model['revision']
         for name, expected in model['files'].items():
+            # 이름에 '/' 가 있으면 하위 폴더 파일이다(cohere 의 alignment_tokenizer/…). 하위 폴더도 링크면 거부한다.
             target = folder / name
-            if target.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink() or target.parent.resolve() != target.parent.absolute():
                 raise RuntimeError('Model file must not be a link.')
             if (target.is_file() and target.stat().st_size == expected['bytes']
                     and sha256(target) == expected['sha256']):
@@ -234,14 +238,45 @@ def download(only='all'):
         print(f'Verified {repo} @ {revision}', flush=True)
 
 
-# 명령줄 처리: `--check` 는 빠진 모델이 있으면 1(받지 않음), 그 밖에는 download.
+def prune_retired(root=None):
+    """지원을 끝낸 models/small·models/medium 폴더를 지우고, 지운 폴더 이름 목록을 돌려준다(2026-12-09 사용자 결정).
+
+    호출: 아래 명령줄 처리의 --prune-retired(start_windows.bat·start_linux.sh 가 모델 확인 전에 매번 부름)
+    입력: root - 앱 폴더(테스트가 임시 폴더를 넘긴다. 없으면 ROOT)
+    지우지 않는 것: RETIRED_MODELS 밖의 폴더, 링크·정션인 폴더(가리키는 곳을 지우지 않는다), models 폴더 자체가 링크인 경우,
+                    SUBTITLE_MODEL_* 로 지정한 외부 폴더(여기서는 보지도 않는다).
+    실패: 지우지 못하면(읽기 전용 마운트·권한·사용 중 파일) 경고만 찍고 다음으로 넘어간다. 앱 실행을 막지 않는다.
+    """
+    models_dir = (root or ROOT) / 'models'
+    removed = []
+    for name in RETIRED_MODELS:
+        folder = models_dir / name
+        if not os.path.lexists(folder):
+            continue
+        if folder.is_symlink() or folder.is_junction() or models_dir.resolve() != models_dir.absolute():
+            print(f'Skipped retired model folder (link): {folder}', flush=True)
+            continue
+        try:
+            shutil.rmtree(folder)
+            removed.append(name)
+            print(f'Removed retired model folder: {folder}', flush=True)
+        except OSError as exc:
+            print(f'Could not remove retired model folder {folder}: {exc.__class__.__name__}', flush=True)
+    return removed
+
+
+# 명령줄 처리: `--prune-retired` 는 옛 폴더 정리 후 0, `--check` 는 빠진 모델이 있으면 1(받지 않음), 그 밖에는 download.
 # 이 파일은 argparse 에 __doc__ 를 넘기지 않으므로 모듈 docstring 을 고쳐도 --help 는 바뀌지 않는다.
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--only', choices=('all', *models()), default='all')
     parser.add_argument('--check', action='store_true', help='exit 1 when a checkpoint is missing')
+    parser.add_argument('--prune-retired', action='store_true', help='remove models/small and models/medium')
     args = parser.parse_args()
+    if args.prune_retired:
+        prune_retired()
+        raise SystemExit(0)
     if args.check:
         absent = missing(args.only)
         if absent:

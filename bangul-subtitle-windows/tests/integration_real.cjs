@@ -12,12 +12,12 @@
 //   2. 자막만 생성: 2단계, llama-server 미실행, 칩 꺼짐, 409, 요청 행 0개
 //   3. 영상 2개 묶음: 일시중지 → 서버 재시작 → 이어서 완료, 일괄 ZIP
 //   4. 구간 다시 인식: 실제 Whisper로 후보 생성, 자막은 저장 전까지 그대로
-//   5. Small·Medium 모델: 선택한 모델로 실제 인식
+//   5. OpenAI Whisper 모델: 기본이 아닌 모델을 골라 실제 인식(1~4는 기본 Cohere Transcribe)
 //   6. 파형 미리 만들기: 저장본을 지우고 화면 없이 재시작해 서버 혼자 다시 만드는지, 재시작 뒤 표시 시간
 //   7. 작업 중단: 처리 중 멈춘 뒤 초기화, 파일 정리
 // 결과: 표준 출력 PASS/FAIL 줄과 <작업 폴더>/report.json. 실패가 하나라도 있으면 종료 코드 1.
 // 주의: 도는 동안 노트북 덮개를 닫거나 대기 모드에 들어가면 시간 초과로 실패한다. 다른 작업을 처리 중일 때도 돌리지 않는다.
-// 필요한 것: 앱 .venv(PyAV·모델 실행 라이브러리)와 내려받아 둔 모델(Whisper Small·Medium·Large, Harrier, Qwen GGUF),
+// 필요한 것: 앱 .venv(PyAV·모델 실행 라이브러리)와 내려받아 둔 모델(models/cohere·models/turbo, Harrier, Qwen GGUF),
 //   tools/llama 의 llama-server, 설치된 Chrome. 모델을 내려받지 않도록 HF_HUB_OFFLINE·TRANSFORMERS_OFFLINE 을 켠다.
 // support/server.cjs 를 쓰지 않는다: 합성 서버가 아니라 실제 진입점을 띄우고, 같은 작업 폴더로 서버를 여러 번 다시 띄워야 하기 때문이다.
 const fs = require('node:fs'); // 작업 폴더·조각·보고서, 파형 저장본 확인
@@ -218,7 +218,8 @@ async function download(url, id, format, route = 'download') {
 async function fullPipeline(context) {
   const page = await openPage(context, server.url);
   const config = await page.evaluate(() => state.config);
-  check('음성 인식 모델 Large 준비됨', config.models.find(model => model.id === 'turbo' || model.name === 'turbo')?.available !== false);
+  // 전체 처리는 기본 모델(Cohere Transcribe)로 한다. 다른 모델(OpenAI Whisper)은 시나리오 5에서 본다.
+  check('음성 인식 기본 모델 Cohere Transcribe 준비됨', config.default_model === 'cohere' && config.models.find(model => model.id === 'cohere')?.available === true);
   await freshBatch(page, '#files-input', path.join(clips, 'full.mp4'));
   // 생성 범위 4단계(문제 생성까지)일 때 처리 현황 항목은 5개, 3단계(내용 요약까지)면 4개다.
   check('등록 직후 기본 생성 범위가 문제 생성까지(처리 현황 5단계)', await page.locator('#workflow-stages li:visible').count() === 5);
@@ -391,9 +392,9 @@ async function clipRetry(name = 'only.mp4') {
   check(`${name} 저장 전에는 자막이 그대로`, JSON.stringify(after.segments) === JSON.stringify(before.segments) && after.job.revision === before.job.revision);
 }
 
-/** 시나리오 5: Small·Medium을 골라 실제로 그 모델로 인식한다. */
+/** 시나리오 5: 기본이 아닌 OpenAI Whisper(turbo)를 골라 실제로 그 모델로 인식한다. */
 async function otherModels(context) {
-  for (const model of ['small', 'medium']) {
+  for (const model of ['turbo']) {
     const page = await openPage(context, server.url);
     await freshBatch(page, '#files-input', path.join(clips, `${model}.mp4`));
     await page.locator(`[data-model=${model}]`).click();
@@ -482,12 +483,11 @@ async function resetBatch(context) {
   cut(path.join(clips, 'folder', 'first.mp4'), 300, 420);
   cut(path.join(clips, 'folder', 'second.mp4'), 420, 540);
   cut(path.join(clips, 'reset.mp4'), 540, 660);
-  cut(path.join(clips, 'small.mp4'), 660, 720);
-  cut(path.join(clips, 'medium.mp4'), 720, 780);
+  cut(path.join(clips, 'turbo.mp4'), 660, 720);
   server = await startServer();
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
-  const scenarios = [['전체 처리', fullPipeline], ['자막만 생성', subtitlesOnly], ['일시중지·재시작', pauseRestart], ['구간 다시 인식', () => clipRetry()], ['Small·Medium 모델', otherModels], ['파형 미리 만들기', waveformBackfill], ['작업 중단', resetBatch]];
+  const scenarios = [['전체 처리', fullPipeline], ['자막만 생성', subtitlesOnly], ['일시중지·재시작', pauseRestart], ['구간 다시 인식', () => clipRetry()], ['OpenAI Whisper 모델', otherModels], ['파형 미리 만들기', waveformBackfill], ['작업 중단', resetBatch]];
   for (const [name, run] of scenarios) {
     console.log(`=== ${name} ${new Date().toLocaleTimeString()}`);
     try {

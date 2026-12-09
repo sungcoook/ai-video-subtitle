@@ -300,6 +300,49 @@ test('blue workspace visual and interaction contracts', async () => {
     await page.waitForFunction(() => state.batch === null);
     await screenshot('empty-1440');
     check('empty workspace disables grouped video control', await page.locator('#player-toggle').isDisabled());
+    // 모델 칩 두 개(Cohere Transcribe·OpenAI Whisper): 7개 창 크기 × 라이트·다크에서 순서·이름·글자 넘침·두 칩의 높이와
+    // 윗선·폭이 같은지, 칩이 사이드바 안에 있는지, 페이지 가로 스크롤이 없는지 본다. 끝나면 테마·창 크기를 되돌린다.
+    const firstTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+      for (const [width, height] of [[1440, 900], [1366, 768], [1024, 768], [1024, 600], [800, 900], [720, 450], [390, 844]]) {
+        await page.setViewportSize({
+          width,
+          height
+        });
+        await page.locator('#models').scrollIntoViewIfNeeded();
+        const chips = await page.evaluate(() => {
+          const buttons = [...document.querySelectorAll('#models [data-model]')],
+            rects = buttons.map(b => b.getBoundingClientRect()),
+            setup = document.querySelector('.setup').getBoundingClientRect();
+          return {
+            models: buttons.map(b => b.dataset.model),
+            names: buttons.map(b => b.textContent.trim()),
+            enabled: buttons.every(b => !b.disabled),
+            fits: buttons.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1),
+            rects: rects.map(r => [Math.round(r.top), Math.round(r.height), Math.round(r.width)]),
+            inside: rects.every(r => r.left >= setup.left - 1 && r.right <= setup.right + 1),
+            noScroll: document.documentElement.scrollWidth <= innerWidth + 1
+          };
+        });
+        measurements.push({
+          name: 'model chips',
+          theme,
+          width,
+          height,
+          rects: chips.rects
+        });
+        const [a, b] = chips.rects;
+        check(`${theme} ${width}x${height}: two model chips in order with full names`, JSON.stringify([chips.models, chips.names]) === JSON.stringify([['cohere', 'turbo'], ['Cohere Transcribe', 'OpenAI Whisper']]) && chips.enabled);
+        check(`${theme} ${width}x${height}: model chip text fits, chips share top, height and width`, chips.fits && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1 && Math.abs(a[2] - b[2]) <= 1 && a[1] >= 33, chips.rects);
+        check(`${theme} ${width}x${height}: model chips stay inside the sidebar without page scroll`, chips.inside && chips.noScroll);
+      }
+    }
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), firstTheme);
+    await page.setViewportSize({
+      width: 1440,
+      height: 900
+    });
     await page.locator('#model-hint').focus();
     await page.waitForFunction(() => document.querySelector('#model-help').classList.contains('is-visible'));
     await screenshot('tooltip');
@@ -314,12 +357,12 @@ test('blue workspace visual and interaction contracts', async () => {
     check('keyboard opens upload choices', await page.locator('#upload-choice-menu').isVisible());
     await page.keyboard.press('Escape');
     check('Escape closes upload choices', !(await page.locator('#upload-choice-menu').isVisible()));
-    // 모델 칩은 라디오 그룹 키보드 규칙을 따른다: ← 는 이전(Medium), End 는 마지막(Large).
-    await page.locator('[data-model=turbo]').focus();
-    await page.keyboard.press('ArrowLeft');
-    check('model radio keyboard arrow selects Medium', (await page.locator('[data-model=medium]').getAttribute('aria-checked')) === 'true');
-    await page.keyboard.press('End');
-    check('model radio End selects Large', (await page.locator('[data-model=turbo]').getAttribute('aria-checked')) === 'true');
+    // 모델 칩은 라디오 그룹 키보드 규칙을 따른다: → 는 다음(OpenAI Whisper), Home 은 처음(Cohere Transcribe).
+    await page.locator('[data-model=cohere]').focus();
+    await page.keyboard.press('ArrowRight');
+    check('model radio keyboard arrow selects OpenAI Whisper', (await page.locator('[data-model=turbo]').getAttribute('aria-checked')) === 'true');
+    await page.keyboard.press('Home');
+    check('model radio Home selects Cohere Transcribe', (await page.locator('[data-model=cohere]').getAttribute('aria-checked')) === 'true');
     // 1440×900 을 200% 확대한 것과 같은 CSS 창 크기.
     await page.setViewportSize({
       width: 720,

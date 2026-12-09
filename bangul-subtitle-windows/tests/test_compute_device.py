@@ -73,7 +73,7 @@ class DetectTests(DeviceCase):
         self.assertEqual({item['reason'] for item in state['engines'].values()}, {compute_device.FORCED_CPU})
 
     def test_engines_are_decided_separately(self):
-        """엔진(whisper·embedding·llama)마다 CUDA torch·cuBLAS·CUDA 실행기 유무로 따로 정한다."""
+        """엔진(whisper·cohere·embedding·llama)마다 CUDA torch·cuBLAS·CUDA 실행기 유무로 따로 정한다."""
         binary = Path('llama-server.exe')
         with patch.dict(os.environ, {compute_device.DEVICE_ENV: 'auto'}), \
                 patch.object(compute_device, 'gpu_info', return_value=dict(GPU)), \
@@ -84,18 +84,18 @@ class DetectTests(DeviceCase):
             self.assertEqual({item['device'] for item in state['engines'].values()}, {'cuda'})
             self.assertEqual(compute_device.runtime(), binary)
             self.assertEqual(state['gpu'], GPU)
-            # CUDA torch 가 없으면 음성 인식·임베딩만 CPU 이고, llama 는 실행기가 있으니 GPU 다.
+            # CUDA torch 가 없으면 음성 인식(whisper·cohere)·임베딩만 CPU 이고, llama 는 실행기가 있으니 GPU 다.
             with patch.object(compute_device, 'torch_cuda_build', return_value=False):
                 state = compute_device.detect()
             self.assertEqual([state['engines'][engine]['device'] for engine in compute_device.ENGINES],
-                             ['cpu', 'cpu', 'cuda'])
+                             ['cpu', 'cpu', 'cpu', 'cuda'])
             self.assertEqual(state['engines']['whisper']['reason'], compute_device.NO_CUDA_TORCH)
-            # cuBLAS 를 못 열면 음성 인식만 CPU 다. 실행기가 없으면 llama 도 CPU 다.
+            # cuBLAS 를 못 열면 whisper 만 CPU 다(cohere 는 torch 로 돈다). 실행기가 없으면 llama 도 CPU 다.
             with patch.object(compute_device, 'preload_cublas', return_value=False), \
                     patch.object(compute_device, 'llama_gpu_runtime', return_value=(None, '없음')):
                 state = compute_device.detect()
             self.assertEqual([state['engines'][engine]['device'] for engine in compute_device.ENGINES],
-                             ['cpu', 'cuda', 'cpu'])
+                             ['cpu', 'cuda', 'cuda', 'cpu'])
             self.assertIsNone(compute_device.runtime())
 
     def test_disable_is_sticky_and_keeps_other_engines(self):
@@ -212,21 +212,21 @@ class SpeechModelTests(SpeechCase):
 
     def test_cpu_path_is_unchanged_without_gpu(self):
         """GPU 가 없으면 CPU·int8 로 한 번 올리고 같은 모델을 다시 쓴다."""
-        model = self.worker.load_model('small')
+        model = self.worker.load_model('turbo')
         self.assertEqual(self.created, [('cpu', 'int8')])
         self.assertEqual(self.worker.model_device, 'cpu')
-        self.assertIs(self.worker.load_model('small'), model)
-        self.assertEqual(self.settings.model_identity('small')['compute_type'], 'int8')
+        self.assertIs(self.worker.load_model('turbo'), model)
+        self.assertEqual(self.settings.model_identity('turbo')['compute_type'], 'int8')
 
     def test_gpu_model_is_loaded_warmed_up_and_cached(self):
         """GPU 를 쓸 수 있으면 cuda·float16 으로 올리고 상태·모델 신원에 장치를 남기며, 버릴 때 VRAM 을 바로 푼다."""
         force('whisper')
-        model = self.worker.load_model('small')
+        model = self.worker.load_model('turbo')
         self.assertEqual(self.created, [('cuda', 'float16')])
         self.assertEqual(self.worker.model_device, 'cuda')
-        self.assertIs(self.worker.load_model('small'), model)
+        self.assertIs(self.worker.load_model('turbo'), model)
         self.assertEqual(self.worker.health()['device']['engines']['whisper']['device'], 'cuda')
-        identity = self.settings.model_identity('small')
+        identity = self.settings.model_identity('turbo')
         self.assertEqual((identity['device'], identity['compute_type']), ('cuda', 'float16'))
         # GPU 모델을 버릴 때는 VRAM 을 바로 돌려준다.
         self.worker._drop_speech_model()
@@ -243,21 +243,54 @@ class SpeechModelTests(SpeechCase):
                 self.broken.clear()
                 self.worker._drop_speech_model()
                 setup()
-                model = self.worker.load_model('small')
+                model = self.worker.load_model('turbo')
                 self.assertEqual(self.created[-1], ('cpu', 'int8'))
                 self.assertEqual(self.worker.model_device, 'cpu')
                 self.assertFalse(compute_device.use('whisper'))
                 count = len(self.created)
-                self.assertIs(self.worker.load_model('small'), model)   # 꺼진 뒤에는 다시 올리지 않는다
+                self.assertIs(self.worker.load_model('turbo'), model)   # 꺼진 뒤에는 다시 올리지 않는다
                 self.assertEqual(len(self.created), count)
+
+    def test_cohere_gpu_warmup_failure_falls_back_to_cpu(self):
+        """Cohere 도 GPU 예열이 실패하면 cohere 엔진만 끄고 반쯤 올린 모델을 치운 뒤 CPU 로 올린다. GPU 모델은 버릴 때 unload 한다."""
+        (self.folder / 'model.safetensors').write_bytes(b'w')
+        made = []
+
+        class FakeCohere:
+            def __init__(self, path, device, threads):
+                self.device, self.unloaded = device, 0
+                made.append(self)
+
+            def warmup(self):
+                if self.device == 'cuda' and len(made) == 1:
+                    raise RuntimeError('CUDA error: out of memory')
+
+            def unload(self):
+                self.unloaded += 1
+
+        force('cohere', 'whisper')
+        with patch('backend.app.cohere_asr.CohereASR', FakeCohere):
+            model = self.worker.load_model('cohere')
+            self.assertEqual([item.device for item in made], ['cuda', 'cpu'])
+            self.assertEqual(made[0].unloaded, 1)
+            self.assertIs(model, made[1])
+            self.assertEqual(self.worker.model_device, 'cpu')
+            self.assertFalse(compute_device.use('cohere'))
+            self.assertTrue(compute_device.use('whisper'))   # 다른 엔진은 끄지 않는다
+            # GPU 로 올라간 Cohere 는 버릴 때 CohereASR.unload 로 VRAM 을 바로 돌려준다.
+            force('cohere')
+            gpu = self.worker.load_model('cohere')
+            self.assertEqual(self.worker.model_device, 'cuda')
+            self.worker._drop_speech_model()
+            self.assertEqual(gpu.unloaded, 1)
 
     def test_speech_gpu_failed_only_for_gpu_models(self):
         """speech_gpu_failed 는 GPU 모델일 때만 참이고 모델을 버리며 GPU 를 끈다. CPU 모델 오류는 GPU 실패가 아니다."""
-        self.worker.load_model('small')
+        self.worker.load_model('turbo')
         self.assertFalse(self.worker.speech_gpu_failed(RuntimeError('cpu error')))
         self.assertIsNotNone(self.worker.model)
         force('whisper')
-        self.worker.load_model('small')
+        self.worker.load_model('turbo')
         self.assertTrue(self.worker.speech_gpu_failed(RuntimeError('cuda error')))
         self.assertIsNone(self.worker.model)
         self.assertFalse(compute_device.use('whisper'))
@@ -267,7 +300,7 @@ class SpeechModelTests(SpeechCase):
         force('whisper')
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
-        register_videos(self.store, source, {'job': '영상.mp4'}, model='small')
+        register_videos(self.store, source, {'job': '영상.mp4'}, model='turbo')
         calls = []
 
         class Checkpoint:
@@ -299,7 +332,7 @@ class SpeechModelTests(SpeechCase):
         """CPU 모델에서 난 인식 오류는 다시 하지 않고 영상을 실패로 둔다."""
         source = self.root / 'synthetic.mp4'
         source.write_bytes(b'never decoded')
-        register_videos(self.store, source, {'job': '영상.mp4'}, model='small')
+        register_videos(self.store, source, {'job': '영상.mp4'}, model='turbo')
         checkpoint = MagicMock()
         checkpoint.transcribe.side_effect = RuntimeError('decode error')
         with patch('backend.app.checkpoints.checkpoint_manager', return_value=checkpoint), \

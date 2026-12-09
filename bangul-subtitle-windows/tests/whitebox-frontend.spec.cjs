@@ -431,49 +431,52 @@ for (const theme of ['light', 'dark']) {
       await newBatch(page);
       // 모델: 이동 tabindex 가 방향키·Home·End 를 따라가며 끝에서 돌아간다. 다른 키와 초점 없는 대상은 무시한다.
       const checked = () => page.evaluate(() => document.querySelector('#models [aria-checked=true]').dataset.model);
+      // 버튼은 두 개(cohere·turbo)라 오른쪽·아래는 다음, 왼쪽·위는 이전으로 가며 끝에서 돌아간다.
       await page.locator('#models [data-model=turbo]').focus();
       await page.keyboard.press('ArrowRight');
-      expect(await checked()).toBe('small');
+      expect(await checked()).toBe('cohere');
       await page.keyboard.press('ArrowLeft');
       expect(await checked()).toBe('turbo');
       await page.keyboard.press('ArrowUp');
-      expect(await checked()).toBe('medium');
-      await page.keyboard.press('Home');
-      expect(await checked()).toBe('small');
+      expect(await checked()).toBe('cohere');
       await page.keyboard.press('End');
       expect(await checked()).toBe('turbo');
+      await page.keyboard.press('Home');
+      expect(await checked()).toBe('cohere');
       await page.keyboard.press('ArrowDown');
-      expect(await checked()).toBe('small');
+      expect(await checked()).toBe('turbo');
+      await page.keyboard.press('Home');
       await page.keyboard.press('a');
-      expect(await checked()).toBe('small');
-      expect(await page.evaluate(() => document.activeElement.dataset.model)).toBe('small');
+      expect(await checked()).toBe('cohere');
+      expect(await page.evaluate(() => document.activeElement.dataset.model)).toBe('cohere');
       await page.evaluate(() => document.activeElement.blur());
       await page.locator('#models').dispatchEvent('keydown', {
         key: 'ArrowRight'
       });
-      expect(await checked()).toBe('small');
+      expect(await checked()).toBe('cohere');
       // 설정에 없는 모델은 비활성, 첫 활성 라디오가 탭 정지점이 된다.
-      // state.config.models 를 직접 줄여 서버 설정에 small 이 없는 경우를 흉내 낸다. 아래에서 /api/config 를 다시 받아 되돌린다.
+      // state.config.models 를 직접 줄여 서버 설정에 cohere 가 없는 경우를 흉내 낸다. 아래에서 /api/config 를 다시 받아 되돌린다.
       await page.evaluate(() => {
-        state.config.models = state.config.models.filter(m => m.id !== 'small');
-        setModelChoice('small');
+        state.config.models = state.config.models.filter(m => m.id !== 'cohere');
+        setModelChoice('cohere');
         updateControls();
       });
-      expect(await page.evaluate(() => [...document.querySelectorAll('#models [data-model]')].map(b => [b.disabled, b.tabIndex, b.title.includes('다시 시작')]))).toEqual([[true, -1, true], [false, 0, false], [false, -1, false]]);
+      expect(await page.evaluate(() => [...document.querySelectorAll('#models [data-model]')].map(b => [b.disabled, b.tabIndex, b.title.includes('다시 시작')]))).toEqual([[true, -1, true], [false, 0, false]]);
       await expect(page.locator('#start-reason')).toHaveText('모델을 선택해주세요.');
       await page.evaluate(() => {
-        state.config.models.find(m => m.id === 'medium').available = false;
-        setModelChoice('medium');
+        state.config.models.find(m => m.id === 'turbo').available = false;
+        setModelChoice('turbo');
         updateControls();
       });
       await expect(page.locator('#start-reason')).toContainText('로컬 파일이 없습니다');
-      expect(await page.locator('#models [data-model=medium]').getAttribute('title')).toContain('로컬 모델 파일');
+      expect(await page.locator('#models [data-model=turbo]').getAttribute('title')).toContain('로컬 모델 파일');
       await page.evaluate(async () => {
         state.config = await api('/api/config');
         setModelChoice(null);
         updateControls();
       });
-      expect(await checked()).toBe('turbo');
+      // 작업에 모델이 없으면 서버 기본 모델(Cohere Transcribe)이 선택된다.
+      expect(await checked()).toBe('cohere');
       // 업로드 선택 메뉴: Enter·Space·아래 방향키로 열고, 방향키·Home·End 로 이동, Tab·Escape·바깥 클릭으로 닫는다.
       const menu = page.locator('#upload-choice-menu'),
         focused = () => page.evaluate(() => document.activeElement.id);

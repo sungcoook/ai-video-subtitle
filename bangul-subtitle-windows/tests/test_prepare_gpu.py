@@ -78,8 +78,12 @@ class PrepareGpuTests(unittest.TestCase):
             self.assertEqual(prepare_gpu.needed(), expected)
             self.assertEqual(prepare_gpu.main(['--check']), 1)
         info, build = self.gpu(cuda_torch=True)
-        with info, build, patch.object(prepare_gpu, 'runtime_ready', return_value=True):
+        with info, build, patch.object(prepare_gpu, 'runtime_ready', return_value=True),                 patch.object(prepare_gpu, 'torchaudio_cuda_build', return_value=True):
             self.assertEqual(prepare_gpu.main(['--check']), 0)
+        # torch 만 CUDA 이고 torchaudio 가 CPU 빌드면(예전에 torch 만 바꾼 PC) torch 단계를 다시 한다.
+        info, build = self.gpu(cuda_torch=True)
+        with info, build, patch.object(prepare_gpu, 'runtime_ready', return_value=True),                 patch.object(prepare_gpu, 'torchaudio_cuda_build', return_value=False):
+            self.assertEqual(prepare_gpu.needed(), ['torch'])
 
     def test_torch_is_replaced_with_the_pinned_cuda_build(self):
         """torch 교체는 고정 CUDA 빌드(cu128 색인, 캐시 없이)를 설치한 뒤 import 검사를 하고, 성공하면 환경 검사 표시를 둔다."""
@@ -87,9 +91,10 @@ class PrepareGpuTests(unittest.TestCase):
             self.assertTrue(prepare_gpu.install_torch(self.tmp / 'log'))
         install, check = self.commands
         self.assertIn('torch==2.8.0+cu128', install)
+        self.assertIn('torchaudio==2.8.0+cu128', install)   # torch 와 같은 빌드로 함께 바꾼다
         self.assertEqual(install[install.index('--extra-index-url') + 1], 'https://download.pytorch.org/whl/cu128')
         self.assertIn('--no-cache-dir', install)
-        self.assertIn('import torch', check[-1])
+        self.assertIn('import torch, torchaudio', check[-1])
         self.assertTrue(self.verified.is_file())
 
     def test_low_disk_space_downloads_nothing(self):
@@ -130,14 +135,16 @@ class PrepareGpuTests(unittest.TestCase):
         rollback = self.commands[-1]
         self.assertIn('--force-reinstall', rollback)
         self.assertTrue(any(item.startswith('torch==2.8.0') and '+cu' not in item for item in rollback))
+        self.assertTrue(any(item.startswith('torchaudio==2.8.0') and '+cu' not in item for item in rollback))
         self.assertFalse(self.verified.exists())   # 다음 실행이 환경을 다시 검사한다
 
     def test_cpu_torch_pin_matches_requirements(self):
-        """CUDA·CPU torch 고정 버전이 requirements-windows.txt 의 torch 버전과 같다(버전을 올릴 때 한쪽만 바꾸지 않게)."""
-        pinned = next(line.strip() for line in (ROOT / 'requirements-windows.txt').read_text(encoding='utf-8').splitlines()
-                      if line.startswith('torch=='))
-        self.assertEqual(prepare_gpu.CUDA_TORCH, pinned + '+cu128')
-        self.assertTrue(prepare_gpu.CPU_TORCH[-1].startswith(pinned))
+        """CUDA·CPU torch·torchaudio 고정 버전이 requirements-windows.txt 와 같다(버전을 올릴 때 한쪽만 바꾸지 않게)."""
+        lines = (ROOT / 'requirements-windows.txt').read_text(encoding='utf-8').splitlines()
+        pinned = [next(line.strip() for line in lines if line.startswith(name + '==')) for name in ('torch', 'torchaudio')]
+        self.assertEqual(prepare_gpu.CUDA_TORCH, [pin + '+cu128' for pin in pinned])
+        for pin, item in zip(pinned, prepare_gpu.CPU_TORCH[-2:]):
+            self.assertTrue(item.startswith(pin))
 
     def test_runtime_archives_are_verified_extracted_and_removed(self):
         """CUDA 실행기 압축본은 크기·해시 확인 뒤 tools/llama-cuda 에 풀고 지우며, 고정 해시가 바뀌면 다시 받는다."""

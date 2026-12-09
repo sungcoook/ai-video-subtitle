@@ -3,11 +3,11 @@
 #
 # 언제·어떻게 실행하나:
 #   NVIDIA GPU 가 있는 PC 에서 사람이 직접, 앱 폴더(bangul-subtitle-windows)에서
-#   `.venv/Scripts/python.exe tests/run_gpu_check.py --audio <한국어 영상> [--model small|medium|turbo]`
+#   `.venv/Scripts/python.exe tests/run_gpu_check.py --audio <한국어 영상> [--model cohere|turbo]`
 #   로 실행한다(README_DEPLOYMENT 의 GPU 확인 절차). 자동 테스트(scripts/test.ps1)는 이 파일을 부르지 않는다.
 #   앱이 실제 영상을 처리하는 동안에는 돌리지 않는다(같은 GPU·CPU 를 두고 경합하고 측정값이 흔들린다).
 # 필요한 것:
-#   앱 .venv, 내려받아 둔 Whisper 가중치(--model 에 맞는 것)·Harrier·Qwen GGUF, tools/llama 의 llama-server,
+#   앱 .venv, 내려받아 둔 음성 인식 가중치(--model 에 맞는 것: models/cohere 또는 models/turbo)·Harrier·Qwen GGUF, tools/llama 의 llama-server,
 #   prepare_gpu.py 가 준비한 CUDA 런타임. 하나라도 없으면 그 엔진 결과에 error 가 남고 나머지는 계속 돈다.
 # 결과:
 #   .state/gpu-check.json(또는 --output) 보고서. 엔진별 장치·시간·여유 VRAM 과 GPU/CPU 결과 비교가 들어간다.
@@ -16,7 +16,7 @@
 #   compute_device 의 GPU 판정·끄기 상태는 프로세스 전역이다. GPU 실행 도중 실패한 엔진은 compute_device.disable 로
 #   꺼지고, 그 이유가 after_gpu_run 에 남는다. 이어서 reset() 으로 모든 엔진을 CPU 로 바꾼 뒤 비교 실행을 한다.
 """
-run_gpu_check.py - NVIDIA GPU PC 에서 세 모델이 실제로 GPU 로 도는지 확인하고 CPU 와 속도·결과를 비교한다. 다운로드하지 않는다.
+run_gpu_check.py - NVIDIA GPU PC 에서 음성 인식·임베딩·텍스트 모델이 실제로 GPU 로 도는지 확인하고 CPU 와 속도·결과를 비교한다. 다운로드하지 않는다.
 
 전체 흐름에서의 위치:
   사람이 GPU PC 에서 직접 실행하는 수동 검증 도구다(자동 테스트가 부르지 않는다). ENGINEERING 5.5·8.4 의
@@ -31,7 +31,7 @@ run_gpu_check.py - NVIDIA GPU PC 에서 세 모델이 실제로 GPU 로 도는�
 
 명령줄:
   --audio PATH    비교에 쓸 한국어 음성·영상 파일(없으면 무음 3초로 로딩·실행만 확인한다. 글 비교는 의미가 없다)
-  --model NAME    small | medium | turbo (기본 small)
+  --model NAME    cohere | turbo (기본 cohere. 음성 인식 결과는 보고서의 cohere 또는 whisper 항목)
   --output PATH   보고서 경로(기본 .state/gpu-check.json)
 
 의존: backend.app.compute_device, worker(Worker), analysis_embedding(HarrierEmbedding), analysis_model(LlamaTextModel)
@@ -70,13 +70,17 @@ def free_vram():
 
 
 def run_whisper(settings, name, audio):
-    """앱과 같은 Worker.load_model 로 Whisper 를 올려 audio 를 한국어로 인식하고 보고서 dict 를 돌려준다.
+    """앱과 같은 Worker.load_model 로 음성 인식 모델을 올려 audio 를 한국어로 인식하고 보고서 dict 를 돌려준다.
 
-    입력: name - small|medium|turbo, audio - 파일 경로(str) 또는 16kHz float32 numpy 배열
+    입력: name - cohere|turbo, audio - 파일 경로(str) 또는 16kHz float32 numpy 배열
     출력: device('cuda'·'cpu')·load_seconds·run_seconds·free_vram_mib·text
     왜 Worker 를 쓰나: GPU 시험 인식·CPU 폴백 규칙까지 앱과 똑같이 거쳐야 실제 장치를 확인할 수 있다.
     Store 는 쓰지 않으므로 None 을 넘긴다. 끝나면 _drop_speech_model 로 모델을 내려 다음 엔진에 메모리를 비운다.
     """
+    if isinstance(audio, str):
+        # CohereASR.transcribe 는 16kHz 배열만 받는다. 두 모델이 같은 입력을 쓰게 여기서 한 번 디코딩한다.
+        from faster_whisper.audio import decode_audio
+        audio = decode_audio(audio)
     worker = Worker(None, settings)
     began = time.perf_counter()
     model = worker.load_model(name)
@@ -125,9 +129,9 @@ def run_llama(settings):
 
 
 def run_all(settings, name, audio):
-    """세 엔진을 차례로 실행한다. 한 엔진이 실패해도 나머지는 실행하고 오류를 보고서에 남긴다."""
+    """음성 인식(--model 하나)·임베딩·텍스트 모델을 차례로 실행한다. 한 엔진이 실패해도 나머지는 실행하고 오류를 보고서에 남긴다."""
     report = {}
-    for engine, run in (('whisper', lambda: run_whisper(settings, name, audio)),
+    for engine, run in ((speech_engine(name), lambda: run_whisper(settings, name, audio)),
                         ('embedding', lambda: run_embedding(settings)), ('llama', lambda: run_llama(settings))):
         try:
             report[engine] = run()
@@ -136,6 +140,11 @@ def run_all(settings, name, audio):
         print(f'  {engine}: ' + json.dumps({key: value for key, value in report[engine].items() if key != 'vectors'},
                                            ensure_ascii=False), flush=True)
     return report
+
+
+def speech_engine(name):
+    """모델 id 의 compute_device 엔진 이름(cohere → 'cohere', turbo → 'whisper'). 보고서 항목 이름으로도 쓴다."""
+    return 'cohere' if name == 'cohere' else 'whisper'
 
 
 def cosine_minimum(first, second):
@@ -151,7 +160,7 @@ def main(argv=None):
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--audio')
-    parser.add_argument('--model', default='small', choices=('small', 'medium', 'turbo'))
+    parser.add_argument('--model', default='cohere', choices=('cohere', 'turbo'))
     parser.add_argument('--output', default=str(ROOT / '.state/gpu-check.json'))
     args = parser.parse_args(argv)
     settings = Settings()
@@ -170,8 +179,9 @@ def main(argv=None):
     cpu = run_all(settings, args.model, audio)
 
     comparison = {}
-    if 'text' in gpu['whisper'] and 'text' in cpu['whisper']:
-        comparison['whisper_text_equal'] = gpu['whisper']['text'] == cpu['whisper']['text']
+    speech = speech_engine(args.model)
+    if 'text' in gpu[speech] and 'text' in cpu[speech]:
+        comparison[speech + '_text_equal'] = gpu[speech]['text'] == cpu[speech]['text']
     if 'vectors' in gpu['embedding'] and 'vectors' in cpu['embedding']:
         comparison['embedding_cosine_min'] = cosine_minimum(gpu['embedding'].pop('vectors'), cpu['embedding'].pop('vectors'))
     if 'text' in gpu['llama'] and 'text' in cpu['llama']:
@@ -179,8 +189,9 @@ def main(argv=None):
     for report in (gpu, cpu):
         report['embedding'].pop('vectors', None)
     # detect 가 GPU 로 정한 엔진이 실제로도 GPU 에서 끝났는가(도중에 CPU 로 넘어가면 after 에 이유가 남는다).
+    # 음성 인식은 --model 로 고른 엔진 하나만 돌리므로 돌리지 않은 엔진(cohere 또는 whisper)은 판정에서 뺀다.
     passed = all(gpu[engine].get('device') == 'cuda' for engine, item in planned['engines'].items()
-                 if item['device'] == 'cuda')
+                 if item['device'] == 'cuda' and engine in gpu)
     report = dict(planned=planned, after_gpu_run=after, gpu=gpu, cpu=cpu, comparison=comparison,
                   model=args.model, audio=args.audio, passed=passed)
     output = Path(args.output)

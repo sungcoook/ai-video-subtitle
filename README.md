@@ -19,7 +19,7 @@ Python을 미리 설치할 필요가 없다. 다른 PC에서는 `git clone`(또�
 |---|---|---|---|
 | 1 | 전용 Python 3.12(python-build-standalone, SHA-256 확인) | `setup_windows.bat`, `python-runtime.txt` | `tools/python` |
 | 2 | 가상환경과 고정 버전 패키지 | `setup_windows.bat`, `windows_environment.py`, `requirements-windows.txt` | `.venv` |
-| 3 | 음성 인식 모델 Small·Medium·Large(Turbo), 고정 revision·SHA256 | `download_models.py` | `models/small`, `models/medium`, `models/turbo` |
+| 3 | 음성 인식 모델 Cohere Transcribe·OpenAI Whisper(Turbo), 고정 revision·SHA256. 예전 Small·Medium 폴더는 지움 | `download_models.py` | `models/cohere`, `models/turbo` |
 | 4 | 목차·요약 모델(Harrier 270M, Qwen3.5-4B Q4_K_M)과 llama.cpp b11789 | `prepare_analysis.bat`, `prepare_analysis.py` | `models/harrier`, `models/text-analysis`, `tools/llama` |
 | 5 | NVIDIA GPU가 있으면 GPU 구성 요소(CUDA torch, llama.cpp CUDA 빌드) | `prepare_gpu.py` | `.venv`, `tools/llama-cuda` |
 | 6 | 자막 입힌 MP4용 FFmpeg(실패해도 MP4만 꺼진 채 시작) | `prepare_ffmpeg.py` | `tools/ffmpeg` |
@@ -45,7 +45,7 @@ Python을 미리 설치할 필요가 없다. 다른 PC에서는 `git clone`(또�
 ## 주요 사용 흐름
 
 1. **등록:** `+`(새 작업)로 영상(MP4·MOV·MKV·AVI·WEBM·WMV), 음성(MP3·M4A·WAV·FLAC·OGG), 자막(SRT·SMI·VTT) 파일이나 폴더를 올린다. 폴더는 여러 영상을 한 번에 등록하는 묶음일 뿐이며, 결과는 영상 한 개 단위로 만든다.
-2. **설정:** 음성 인식 모델(Small·Medium·Large, 기본 Large=Turbo), 자막 분할 방식, **생성 범위**(자막 생성 · 목차 구성 · 내용 요약 · 문제 생성, 기본 내용 요약)를 고른다.
+2. **설정:** 음성 인식 모델(Cohere Transcribe·OpenAI Whisper, 기본 Cohere Transcribe), 자막 분할 방식, **생성 범위**(자막 생성 · 목차 구성 · 내용 요약 · 문제 생성, 기본 내용 요약)를 고른다.
 3. **처리:** **시작**을 누르면 영상마다 음성 인식 → 목차 → 전체 요약 → (문제 생성)을 끝낸 뒤 다음 영상으로 넘어간다. 처리 현황에 단계별 진행과 파형이 보인다. 일시중지·재시작·실패 재시도가 된다.
 4. **검토·편집:** 자막을 고치고(찾아 바꾸기, 구간 다시 인식, 자막 자동 정리, 용어 사전 검토) 저장한다. `목차/요약` 패널에서 목차를 누르면 그 시점으로 이동하고, 수정 모드에서 목차 제목·요약을 직접 고친다. 자막 구성이 바뀌면 목차·요약이 '갱신 필요'로 표시된다.
 5. **내려받기:** 자막 TXT·SRT·VTT·SMI, 자막 입힌 MP4, 목차 TXT·VTT·JSON(km101)·CSV, 묶음 전체 ZIP.
@@ -214,6 +214,13 @@ Python 단위·계약 테스트는 `tests/test_*.py`(unittest), JS 순수 로직
 Git에는 모델 가중치, 가상환경, 실행 DB, 영상·음성, 사전 운영본을 넣지 않는다. 예외는 문제 생성 LoRA 어댑터 `models/text-analysis/question-lora.gguf` 한 파일이다.
 
 ## 변경 이력
+
+### 2026-12-09 음성 인식 모델 교체: Cohere Transcribe 도입, Whisper Small·Medium 삭제
+- 모델 선택이 두 개가 됐다: 왼쪽 **Cohere Transcribe**(`CohereLabs/cohere-transcribe-2.0`, 기본), 오른쪽 **OpenAI Whisper**(기존 Large = Turbo). Small·Medium 버튼·코드를 지웠다.
+- 새 엔진 `backend/app/cohere_asr.py`: 한국어·verbatim, VAD 음성 구간을 30초 이하 창으로 나눠 인식하고 창마다 체크포인트를 남긴다. 낱말 시각을 원문과 맞춰 세 분할 방식·편집·구간 다시 인식이 Whisper와 같은 경로로 돈다.
+- 의존성: transformers 5.27.0, huggingface-hub 2.6.0, torchaudio 2.8.0, kernels 0.19.1. GPU PC는 torch·torchaudio를 함께 `+cu128`로 바꾼다.
+- 실행 bat가 옛 `models/small`·`models/medium`을 지우고 `models/cohere`(약 4.3GB)를 받는다. 멈춰 둔 Turbo 작업은 그대로 이어 하고, Small·Medium 작업은 보기만 된다.
+- 한계·실측: [ENGINEERING](docs/ENGINEERING.md) 5.2·8.2·8.4(CPU 최대 커밋 메모리 약 14GB, 앱 안 CER 비교는 미실행).
 
 ### 2026-12-07 코드 주석 보강과 설명서 갱신 (`docs/add-comments` 브랜치)
 - 앱·실행기·설치 스크립트·설정 파일·테스트·`finetuning/` 스크립트 전체에 한국어 주석을 보강했다. 코드 동작은 바꾸지 않았다(주석·docstring만 변경, 파일마다 AST·코드 줄 비교로 확인).

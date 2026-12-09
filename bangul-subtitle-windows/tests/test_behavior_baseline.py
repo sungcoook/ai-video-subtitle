@@ -114,9 +114,10 @@ class RetiredModelTests(unittest.TestCase):
         return store, batch_id
 
     def test_old_model_results_remain_listed_readable_and_editable(self):
-        """지원 종료 모델은 'unsupported', 지금 모델은 별칭(small·turbo)으로 보이고 목록·결과·저장이 모두 된다."""
+        """지원 종료 모델은 'unsupported', 지금 모델은 별칭(cohere·turbo)으로 보이고 목록·결과·저장이 모두 된다."""
         for model, alias in (('Qwen/Qwen3-ASR-0.6B-hf', 'unsupported'), ('komix-medium', 'unsupported'),
-                             ('small', 'small'), (MODEL_REPOS['turbo'], 'turbo')):
+                             ('small', 'unsupported'), ('Systran/faster-whisper-medium', 'unsupported'),
+                             (MODEL_REPOS['cohere'], 'cohere'), (MODEL_REPOS['turbo'], 'turbo')):
             with self.subTest(model=model), tempfile.TemporaryDirectory() as directory:
                 store, batch_id = self.make_completed(Path(directory), model)
                 self.assertEqual([batch['id'] for batch in store.batches()], [batch_id])
@@ -134,7 +135,7 @@ class RetiredModelTests(unittest.TestCase):
             with self.assertRaises(DomainError) as caught:
                 Worker(store, Settings(root=root)).load_model(store.job('history')['model'])
             self.assertEqual((str(caught.exception), caught.exception.status),
-                             ('Small·Medium·Large(Turbo)만 지원합니다. 새 작업으로 시작해주세요.', 409))
+                             ('Cohere Transcribe·OpenAI Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409))
 
 
 if __name__ == '__main__':
