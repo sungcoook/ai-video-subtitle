@@ -17,7 +17,7 @@
 | torch | Linux에서는 CPU 전용 `2.8.0+cpu`를 `https://download.pytorch.org/whl/cpu`에서 설치합니다(PyPI 기본 빌드는 약 3GB의 CUDA 패키지를 함께 받음). 설치기가 자동으로 이 색인을 추가합니다. torchaudio도 같은 색인의 `2.8.0+cpu`입니다. NVIDIA GPU가 있으면 `start_linux.sh`의 GPU 단계(`prepare_gpu.py`)가 둘 다 `2.8.0+cu128`로 바꿉니다(아래 "NVIDIA GPU" 절, 미검증) |
 | llama.cpp | b11789 `llama-server`를 **소스에서 빌드**해 `tools/llama/`에 둡니다. 공식 `ubuntu-x64` 빌드는 Ubuntu 22.04(glibc 2.35)용이라 Rocky에서 실행을 보장하지 않습니다 |
 | 모델 | Windows와 같은 파일입니다. 준비된 PC의 `models/` 폴더를 그대로 복사해도 됩니다. 음성 인식은 `models/cohere`(Cohere Transcribe, 약 4.3GB)와 `models/turbo`(OpenAI Whisper, 약 1.6GB)입니다 |
-| 메모리 | RAM 16GB 이상을 권장합니다. Cohere Transcribe를 CPU로 열 때 최대 커밋 메모리가 약 14GB까지 오릅니다(개발 PC 실측). 12GB 이하 VM에서는 OpenAI Whisper를 고르거나 메모리를 늘리세요 |
+| 메모리 | RAM 16GB 이상을 권장합니다. Cohere Transcribe를 CPU로 열 때 최대 커밋 메모리가 약 14GB까지 오르고, Windows에서는 인식이 끝나도 서버를 다시 시작할 때까지 그만큼을 들고 있습니다(개발 PC 실측). 12GB 이하 VM에서는 OpenAI Whisper를 고르거나 메모리를 늘리세요 |
 | Chrome | `google-chrome`, `google-chrome-stable`, `chromium-browser`, `chromium` 순서로 PATH에서 찾습니다. `BANGUL_CHROME_BIN`으로 직접 지정할 수 있습니다. 그래픽 세션에서 일반 사용자로 실행하세요(root는 Chrome 샌드박스 때문에 열리지 않음) |
 | FFmpeg·한국어 글꼴 (자막 삽입 MP4) | `prepare_ffmpeg.py --platform linux`가 FFmpeg 6.0.1 정적 빌드(libass 포함, 동적 링크 없음)와 Noto Sans CJK KR 글꼴을 `tools/ffmpeg`에 받습니다. 인터넷이 되면 `start_linux.sh`가 자동으로 받고, 폐쇄망은 아래 '폐쇄망 설치'처럼 반입합니다. 다른 FFmpeg는 `SUBTITLE_FFMPEG=/절대/경로/ffmpeg`로 지정합니다. 음성 인식·파형은 PyAV에 포함된 라이브러리를 쓰므로 FFmpeg가 필요 없습니다 |
 
