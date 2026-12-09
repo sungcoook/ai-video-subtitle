@@ -19,7 +19,7 @@ REM -- 1. Python 정하기. start_windows.bat 이 정한 BANGUL_PYTHON 을 먼�
 set "BANGUL_ANALYSIS_PYTHON=%BANGUL_PYTHON%"
 if not defined BANGUL_ANALYSIS_PYTHON if exist ".venv\Scripts\python.exe" set "BANGUL_ANALYSIS_PYTHON=%CD%\.venv\Scripts\python.exe"
 if not defined BANGUL_ANALYSIS_PYTHON (
-  call setup_windows.bat /auto
+  call "%~dp0setup_windows.bat" /auto
   if errorlevel 1 exit /b 1
   set "BANGUL_ANALYSIS_PYTHON=%CD%\.venv\Scripts\python.exe"
 )

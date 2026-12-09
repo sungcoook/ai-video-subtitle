@@ -37,7 +37,7 @@ if exist ".venv\Scripts\python.exe" call :use_ready_python ".venv\Scripts\python
 
 if not defined BANGUL_PYTHON (
   echo 방울자막 실행 환경을 준비합니다. 처음 실행할 때는 인터넷 연결이 필요합니다.
-  call setup_windows.bat /auto
+  call "%~dp0setup_windows.bat" /auto
   if errorlevel 1 goto :failed
   set "BANGUL_PYTHON=%CD%\.venv\Scripts\python.exe"
 )
@@ -59,7 +59,7 @@ set "BANGUL_PREPARE_ANALYSIS="
 "%BANGUL_PYTHON%" -B prepare_analysis.py --check
 if errorlevel 2 goto :failed
 if errorlevel 1 set "BANGUL_PREPARE_ANALYSIS=1"
-if defined BANGUL_PREPARE_ANALYSIS call prepare_analysis.bat /auto
+if defined BANGUL_PREPARE_ANALYSIS call "%~dp0prepare_analysis.bat" /auto
 REM 받지 않았으면 errorlevel 은 위 --check 의 0 그대로라 통과하고, 받았으면 prepare_analysis.bat 의 결과를 본다.
 if errorlevel 1 goto :failed
 REM -- 5. GPU 가속. NVIDIA GPU 가 있을 때만 받는다. 받지 못해도 앱은 CPU 로 시작한다(다음 실행 때 다시 시도) --
