@@ -6,6 +6,8 @@
 
 # Rocky Linux 배포 (x86_64, Chrome 94, 폐쇄망)
 
+**도커로 옮기려면 [DOCKER_ROCKY.md](DOCKER_ROCKY.md)를 따르세요.** Windows에서 모델 없는 앱 이미지를 만들고 모델 폴더는 따로 반입해 읽기 전용으로 연결하는 방법입니다. 아래는 도커 없이 `start_linux.sh`로 직접 설치하는 방법입니다.
+
 **상태: 실제 Rocky Linux 실행은 아직 검증하지 않았습니다.** 아래 절차는 소스 정적 검토, 패키지 휠 메타데이터 확인, Windows에서의 단위 테스트로 만든 것입니다. 앱 코드는 같은 소스(`run_windows.py`, `backend/`, `frontend/`)를 그대로 사용합니다.
 
 ## 준비물

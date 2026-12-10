@@ -1,0 +1,11 @@
+.venv
+.state
+workspace
+tools
+mylab
+test_runs
+tests
+**/__pycache__
+models
+Dockerfile
+.dockerignore
