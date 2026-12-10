@@ -7,7 +7,8 @@
 > - ✅ Windows 노트북의 Docker Desktop에서 이미지 빌드와 실행, 자막·목차·요약·문제 생성까지 확인(2026-12-07, 당시 모델 구성 OpenAI Whisper).
 > - ✅ Cohere Transcribe용 새 패키지(torchaudio·kernels·transformers 5.27.0)를 넣은 이미지 빌드 성공(2026-12-10).
 > - ⬜ 새 모델 구성(Cohere Transcribe)으로 컨테이너 안에서 자막 만들기: 아직 확인 기록 없음.
-> - ⬜ Rocky Linux 가상머신·실제 서버에서 실행, nginx(HTTPS) 앞단, 서버 재부팅 뒤 자동 시작: **아직 시험하지 않음.**
+> - ✅ VirtualBox Rocky 가상머신(podman 6.1.4)에서 이미지 불러오기, nginx(HTTPS)·임시 인증서·비밀번호·SELinux 허용을 거쳐 `https://localhost`로 앱 화면 열림(2026-12-10).
+> - ⬜ 가상머신에서 영상 처리(자막~문제), 폐쇄망 상태, 실제 서버, 서버 재부팅 뒤 자동 시작: **아직 시험하지 않음.**
 
 ---
 
@@ -216,18 +217,18 @@ sudo dnf upgrade -y netavark aardvark-dns containers-common conmon crun
 ```
 
 ### 4.3 파일 옮기기 (Windows → 가상머신)
-**① Windows PowerShell — 잠깐 파일 서버를 엽니다.** (이 창은 켜 둡니다)
+**① Windows PowerShell — 잠깐 파일 서버를 엽니다.** (이 창은 켜 둡니다. 9000번은 다른 프로그램이 쓰고 있을 수 있어 9100번을 씁니다)
 ```powershell
-cd C:\bangul-tar; & "C:\윈도우방울자막\bangul-subtitle-windows\.venv\Scripts\python.exe" -m http.server 9000
+cd C:\bangul-tar; & "C:\윈도우방울자막\bangul-subtitle-windows\.venv\Scripts\python.exe" -m http.server 9100
 ```
 방화벽 허용 창이 뜨면 **허용**을 누릅니다.
 
 **② Rocky 터미널 — 내려받습니다.** `10.0.2.2`는 VirtualBox 가상머신에서 본 Windows PC 주소입니다.
 ```bash
 mkdir -p ~/bangul && cd ~/bangul
-curl -O http://10.0.2.2:9000/bangul-app.tar
-curl -O http://10.0.2.2:9000/bangul-models.tar
-curl -O http://10.0.2.2:9000/시험영상파일이름.mp4
+curl -O http://10.0.2.2:9100/bangul-app.tar
+curl -O http://10.0.2.2:9100/bangul-models.tar
+curl -O http://10.0.2.2:9100/시험영상파일이름.mp4
 ls -lh
 ```
 크기가 Windows에서 본 것과 같으면 됩니다.
@@ -365,12 +366,14 @@ sudo vi /etc/nginx/conf.d/bangul.conf
 ```nginx
 server {
     listen 80;
+    listen [::]:80;                # Rocky 는 localhost 를 IPv6(::1)로 먼저 연결한다
     server_name bangul.회사도메인;
     return 301 https://$host$request_uri;          # http 로 오면 https 로 보냄
 }
 
 server {
     listen 443 ssl;
+    listen [::]:443 ssl;
     server_name bangul.회사도메인;
 
     ssl_certificate     /etc/nginx/ssl/bangul.crt;
@@ -481,9 +484,10 @@ Windows에서 3.3의 `tar` 명령으로 다시 묶어 보내고, 서버에서 5.
 | 모델을 뺀 이미지 크기 | 관측 | 2026-12-07 빌드: CONTENT SIZE 1.22GB(모델을 넣었던 이전 7.71GB) |
 | Cohere용 새 패키지를 넣은 빌드 | ✅ 빌드 성공 | 2026-12-10. Rocky 9 바탕(glibc 2.34)에서 설치됨. Rocky 8(glibc 2.28)은 확인 안 함 |
 | 컨테이너 안에서 Cohere Transcribe 자막 | ⬜ 미확인 | 메모리 약 14GB 필요(개발 PC 실측)로 12GB 도커 한도에서는 실패 가능 |
-| Rocky 가상머신·실제 서버 실행 | ⬜ 미시험 | 연습용 `practice` 이미지로 Windows→Rocky 10.2 가상머신 이동·실행만 확인(2026-12-02) |
+| Rocky 가상머신에서 실행 | ✅ 화면 열림 | 2026-12-10 VirtualBox Rocky, podman 6.1.4. 영상 처리(자막~문제)는 아직 확인 안 함. 실제 서버는 미시험 |
 | 인터넷 없이(폐쇄망) 실행 | ⬜ 미시험 | 앱은 실행 중 `HF_HUB_OFFLINE=1`로 외부 접속을 하지 않게 되어 있음 |
-| nginx(HTTPS)·SELinux 허용·podman 재부팅 자동 시작 | ⬜ 미시험 | nginx 설정은 Windows nginx 리허설(2026-11-19, ENGINEERING 8.2)을 Rocky용으로 옮긴 것 |
+| nginx(HTTPS)·SELinux 허용 | ✅ 가상머신에서 확인 | 2026-12-10: http→https 301, 비밀번호 없이 401, 비밀번호로 앱 화면. 처음엔 80번을 IPv4로만 열어 `localhost`(::1) 요청을 nginx 기본 페이지가 받아 200이 나왔고 `listen [::]:80` 추가로 고침 |
+| podman 재부팅 자동 시작 | ⬜ 미시험 | |
 | NVIDIA GPU | 해당 없음 | 이미지는 CPU 전용(torch `+cpu`, llama-server CPU 빌드) |
 
 알려진 한계
