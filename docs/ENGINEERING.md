@@ -136,11 +136,11 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - Chrome은 `google-chrome`·`google-chrome-stable`·`chromium-browser`·`chromium` 순으로 찾는다. 서버와 Chrome은 별도 세션으로 띄워 Ctrl+C·SIGTERM·SIGHUP이 같은 정상 종료 경로를 탄다.
 - 내장 FFmpeg는 OS별 실행 파일(`ffmpeg.exe`/`ffmpeg`)만 찾는다. 폐쇄망 Rocky는 인터넷이 되는 PC(Windows도 됨)에서 `python prepare_ffmpeg.py --platform linux`로 받은 `tools/ffmpeg`를 반입한다. `start_linux.sh`는 없으면 받기를 시도하고, `PIP_NO_INDEX`가 있으면(폐쇄망 설치) 시도하지 않는다. MP4 자막 입히기 글꼴은 Windows `Malgun Gothic`, Linux `Noto Sans CJK KR`(함께 받은 글꼴 또는 시스템 글꼴)이다. Linux의 llama 최대 메모리는 `/proc/<pid>/status`의 VmHWM으로 기록한다.
 
-도커 이미지(구현, Windows Docker Desktop에서 확인, Rocky 미시험): 절차는 [DOCKER_ROCKY](../bangul-subtitle-windows/DOCKER_ROCKY.md)에 있다.
+도커 이미지(구현, Windows Docker Desktop·Rocky 가상머신에서 확인, 실제 서버 미시험): 절차는 [DOCKER_ROCKY](../bangul-subtitle-windows/DOCKER_ROCKY.md)에 있다.
 - 구성: `bangul-subtitle-windows/Dockerfile`이 모델 가중치 없는 앱 이미지 `bangul-app` 하나를 만든다(Rocky 9 바탕, 전용 Python 3.12, CPU torch, 소스 빌드 llama-server b11789 `GGML_CPU_ALL_VARIANTS`, FFmpeg). `.dockerignore`가 `models`·`workspace`·`.venv`·`tools`를 뺀다.
 - 왜 모델을 빼나: 모델을 넣은 이미지는 압축 7.71GB였고 코드만 고쳐도 통째로 다시 보내야 했다. 사용자 상사 요청(이미지를 나누라)에 따라 모델은 서버 폴더에 한 번 두고 `-v <폴더>:/app/models:ro,z`로 연결한다. 앱은 `<ROOT>/models/<이름>`을 찾으므로 코드 변경이 없다. 모델 이미지를 따로 만드는 안(볼륨에 복사)은 디스크를 두 배로 쓰고 단계가 늘어 고르지 않았다.
 - 실행: `CMD`가 `run_windows.configure_environment()` 뒤 `serve(8000)`을 부르고 `HOST`를 `BANGUL_BIND`(기본 `0.0.0.0`, 시험용 `-p` 연결)로 바꾼다. 운영은 `--network host -e BANGUL_BIND=127.0.0.1`로 아래 nginx 구성과 같은 loopback 조건을 만든다.
-- 관측: Docker Desktop 기본 메모리(16GB PC의 절반, 8GB)에서는 요약 단계가 스왑으로 15분 한도를 넘겨 실패했다(2026-12-02, 앱 최대 5.1GB + llama-server 3.2GB). WSL 메모리 12GB에서 자막~문제 생성 완료(2026-12-07, Whisper). 모델을 뺀 이미지 CONTENT SIZE 1.22GB. Cohere 모델 구성으로 컨테이너 안 인식, Rocky 실기, 폐쇄망, nginx·SELinux는 미시험.
+- 관측: Docker Desktop 기본 메모리(16GB PC의 절반, 8GB)에서는 요약 단계가 스왑으로 15분 한도를 넘겨 실패했다(2026-12-02, 앱 최대 5.1GB + llama-server 3.2GB). WSL 메모리 12GB에서 자막~문제 생성 완료(2026-12-07, Whisper). 모델을 뺀 이미지 CONTENT SIZE 1.22GB. 2026-12-10 VirtualBox Rocky 가상머신(podman 6.1.4)에서 nginx HTTPS(SELinux 허용) 뒤 자막~문제 생성, 랜선을 뺀 폐쇄망 상태 처리, Cohere Transcribe 처리까지 사용자가 확인했다. 실제 서버와 재부팅 뒤 자동 시작(`podman-restart.service`)은 미시험.
 
 역방향 프록시(nginx) 뒤에 두기(내부망 공개 준비, 2026-11-19 리허설):
 - 구성: `외부 → nginx(HTTPS) → 앱(127.0.0.1:포트)`. 앱은 계속 127.0.0.1에만 열고, 외부에는 nginx 포트만 연다. 앱 코드는 바꾸지 않는다.
