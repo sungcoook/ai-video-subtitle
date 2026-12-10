@@ -151,7 +151,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
   - `location = /api/server/shutdown { return 403; }` — 앱의 loopback 검사와 이중으로 막는다.
   - `client_max_body_size`를 `SUBTITLE_UPLOAD_MAX_MB`(기본 8192MB)에 맞추고 `proxy_request_buffering off`. nginx 기본 1MB면 영상 업로드가 모두 413이다.
   - `/api/batches/{id}/events`(SSE)는 `proxy_buffering off`. 긴 다운로드·렌더를 위해 `proxy_read_timeout`을 넉넉히(리허설 1시간).
-  - 로그인을 만들기 전까지 `auth_basic`으로 임시 잠금. 사용자 구분은 없다(로그인·소유자 검사 설계는 [MULTI_USER_READINESS](MULTI_USER_READINESS.md) 2.1).
+  - 접속 잠금은 두지 않는다(2026-12-10 사용자 결정: 동시 사용자가 거의 없어 내부망 누구나 쓰게 함. 대안은 nginx `auth_basic` 공용 비밀번호나 `allow`/`deny` IP 제한이었다). 사용자 구분이 없어 접속한 사람은 모두 같은 작업 목록을 보고 지울 수 있다(로그인·소유자 검사 설계는 [MULTI_USER_READINESS](MULTI_USER_READINESS.md) 2.1). 11-19 Windows 리허설은 `auth_basic`을 넣고 시험했다.
 - 리허설 파일(저장소 밖, 이 PC 전용): `C:\bangul-nginx\nginx-1.30.7\conf\bangul.conf`, 자체 서명 인증서(30일), 임시 비밀번호 `C:\bangul-nginx\basic-auth.txt`. 결과는 8.2.
 
 ### 3.2 서버 종료

@@ -7,7 +7,7 @@
 > - ✅ Windows 노트북의 Docker Desktop에서 이미지 빌드와 실행, 자막·목차·요약·문제 생성까지 확인(2026-12-07, 당시 모델 구성 OpenAI Whisper).
 > - ✅ Cohere Transcribe용 새 패키지(torchaudio·kernels·transformers 5.27.0)를 넣은 이미지 빌드 성공(2026-12-10).
 > - ⬜ 새 모델 구성(Cohere Transcribe)으로 컨테이너 안에서 자막 만들기: 아직 확인 기록 없음.
-> - ✅ VirtualBox Rocky 가상머신(podman 6.1.4)에서 이미지 불러오기, nginx(HTTPS)·임시 인증서·비밀번호·SELinux 허용을 거쳐 `https://localhost`로 앱 화면 열림(2026-12-10).
+> - ✅ VirtualBox Rocky 가상머신(podman 6.1.4)에서 이미지 불러오기, nginx(HTTPS)·임시 인증서·SELinux 허용을 거쳐 `https://localhost`로 앱 화면 열림(2026-12-10).
 > - ⬜ 가상머신에서 영상 처리(자막~문제), 폐쇄망 상태, 실제 서버, 서버 재부팅 뒤 자동 시작: **아직 시험하지 않음.**
 
 ---
@@ -306,7 +306,7 @@ sudo docker run --rm -p 8000:8000 \
 "역방향 프록시(nginx) 뒤에 두기"와 같습니다.
 
 ```
-사용자 PC의 Chrome ──https──▶ [서버] nginx (443, 인증서, 비밀번호) ──▶ [서버] 방울자막 컨테이너 (127.0.0.1:8000)
+사용자 PC의 Chrome ──https──▶ [서버] nginx (443, 인증서) ──▶ [서버] 방울자막 컨테이너 (127.0.0.1:8000)
 ```
 
 **미리 받아 둘 것 (전산팀·서버 관리자)**
@@ -352,13 +352,7 @@ sudo openssl req -x509 -nodes -newkey rsa:2048 -days 30 \
   -keyout /etc/nginx/ssl/bangul.key -out /etc/nginx/ssl/bangul.crt
 ```
 
-**③ 임시 비밀번호 만들기** (로그인 기능이 생기기 전까지 사이트 전체를 잠금)
-```bash
-echo "bangul:$(openssl passwd -apr1)" | sudo tee /etc/nginx/bangul.htpasswd
-```
-비밀번호를 두 번 묻습니다. 사용자 이름은 `bangul`입니다.
-
-**④ nginx 설정 파일 만들기** — `/etc/nginx/conf.d/bangul.conf`
+**③ nginx 설정 파일 만들기** — `/etc/nginx/conf.d/bangul.conf`
 ```bash
 sudo vi /etc/nginx/conf.d/bangul.conf
 ```
@@ -379,9 +373,6 @@ server {
     ssl_certificate     /etc/nginx/ssl/bangul.crt;
     ssl_certificate_key /etc/nginx/ssl/bangul.key;
 
-    auth_basic           "Bangul Studio";
-    auth_basic_user_file /etc/nginx/bangul.htpasswd;
-
     client_max_body_size    8192m;    # 영상 업로드 한도(앱 기본 8192MB). 없으면 1MB 넘는 업로드가 모두 413
     proxy_request_buffering off;      # 큰 업로드를 nginx 가 디스크에 모았다 보내지 않게
     proxy_buffering         off;      # 진행 상황 실시간 표시(SSE)가 바로 도착하게
@@ -401,13 +392,13 @@ server {
 ```
 각 줄을 넣는 이유는 [ENGINEERING 3.1](../docs/ENGINEERING.md)에 있습니다.
 
-**⑤ SELinux에서 nginx가 앱(127.0.0.1:8000)에 연결하도록 허용** (처음 한 번)
+**④ SELinux에서 nginx가 앱(127.0.0.1:8000)에 연결하도록 허용** (처음 한 번)
 ```bash
 sudo setsebool -P httpd_can_network_connect 1
 ```
 이게 없으면 nginx 로그에 `Permission denied`가 남고 화면은 `502 Bad Gateway`가 됩니다.
 
-**⑥ 설정 검사 → nginx 켜기 → 방화벽 열기**
+**⑤ 설정 검사 → nginx 켜기 → 방화벽 열기**
 ```bash
 sudo nginx -t
 sudo systemctl enable --now nginx
@@ -416,7 +407,7 @@ sudo firewall-cmd --permanent --add-service=http
 sudo firewall-cmd --reload
 ```
 
-**⑦ 확인:** 사용자 PC의 Chrome에서 `https://bangul.회사도메인` 을 열고, 비밀번호를 넣은 뒤 짧은 영상으로 2.4처럼 확인합니다.
+**⑥ 확인:** 사용자 PC의 Chrome에서 `https://bangul.회사도메인` 을 열고 짧은 영상으로 2.4처럼 확인합니다.
 
 ### 5.7 운영 중 자주 쓰는 명령
 | 하고 싶은 것 | 명령 |
@@ -470,7 +461,7 @@ Windows에서 3.3의 `tar` 명령으로 다시 묶어 보내고, 서버에서 5.
 | Rocky `netavark: ... invalid type` | podman과 네트워크 부품 버전 불일치 | 4.2의 `dnf upgrade` 명령 |
 | 모델을 못 찾음, 모델 폴더 `Permission denied` | SELinux가 막음 | `-v` 끝에 `:ro,z` (z 빠뜨리지 않기) |
 | `400 Invalid host` | 접속한 주소가 허용 목록에 없음 | `-e SUBTITLE_ALLOWED_HOSTS=...`에 그 도메인·IP 추가 |
-| nginx `502 Bad Gateway` | SELinux가 nginx의 연결을 막음, 또는 앱이 꺼짐 | 5.6 ⑤ 실행, `sudo docker ps`로 앱 확인 |
+| nginx `502 Bad Gateway` | SELinux가 nginx의 연결을 막음, 또는 앱이 꺼짐 | 5.6 ④ 실행, `sudo docker ps`로 앱 확인 |
 | 영상 업로드가 `413` | nginx 업로드 한도 | `client_max_body_size 8192m;` 확인 |
 
 ---
@@ -486,11 +477,11 @@ Windows에서 3.3의 `tar` 명령으로 다시 묶어 보내고, 서버에서 5.
 | 컨테이너 안에서 Cohere Transcribe 자막 | ⬜ 미확인 | 메모리 약 14GB 필요(개발 PC 실측)로 12GB 도커 한도에서는 실패 가능 |
 | Rocky 가상머신에서 실행 | ✅ 화면 열림 | 2026-12-10 VirtualBox Rocky, podman 6.1.4. 영상 처리(자막~문제)는 아직 확인 안 함. 실제 서버는 미시험 |
 | 인터넷 없이(폐쇄망) 실행 | ⬜ 미시험 | 앱은 실행 중 `HF_HUB_OFFLINE=1`로 외부 접속을 하지 않게 되어 있음 |
-| nginx(HTTPS)·SELinux 허용 | ✅ 가상머신에서 확인 | 2026-12-10: http→https 301, 비밀번호 없이 401, 비밀번호로 앱 화면. 처음엔 80번을 IPv4로만 열어 `localhost`(::1) 요청을 nginx 기본 페이지가 받아 200이 나왔고 `listen [::]:80` 추가로 고침 |
+| nginx(HTTPS)·SELinux 허용 | ✅ 가상머신에서 확인 | 2026-12-10: http→https 301, 앱 화면(당시 시험용 `auth_basic` 401 확인 뒤 같은 날 사용자 결정으로 뺌). 처음엔 80번을 IPv4로만 열어 `localhost`(::1) 요청을 nginx 기본 페이지가 받아 200이 나왔고 `listen [::]:80` 추가로 고침 |
 | podman 재부팅 자동 시작 | ⬜ 미시험 | |
 | NVIDIA GPU | 해당 없음 | 이미지는 CPU 전용(torch `+cpu`, llama-server CPU 빌드) |
 
 알려진 한계
-- 앱에 로그인이 없어 nginx `auth_basic` 비밀번호 하나를 모두가 같이 씁니다. 여러 사람이 쓰면 작업 목록을 모두가 함께 보고, 처리는 한 번에 하나씩 순서대로 진행됩니다([MULTI_USER_READINESS](../docs/MULTI_USER_READINESS.md)).
+- 접속 잠금이 없습니다(2026-12-10 사용자 결정: 동시 사용자가 거의 없어 내부망에서 누구나 쓰게 한다). 앱에 로그인도 없어서 접속한 사람은 모두 같은 작업 목록을 보고 지울 수 있으며, 처리는 한 번에 하나씩 순서대로 진행됩니다([MULTI_USER_READINESS](../docs/MULTI_USER_READINESS.md)).
 - llama-server는 여러 CPU 세대용 코드를 함께 넣어 빌드했습니다(`GGML_CPU_ALL_VARIANTS`). 서버 CPU에 맞는 것을 실행 시 고릅니다.
 - 이미지를 만들 때 인터넷에서 Rocky 바탕 이미지, llama.cpp 소스, Python, 패키지, FFmpeg를 받습니다. 만든 뒤 실행에는 인터넷이 필요 없습니다.
