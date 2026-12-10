@@ -193,9 +193,6 @@ const SCENARIOS = {
       }
     }
     await click('#close-compare');
-    await page.locator('#model-hint').focus();
-    await shot('model-help');
-    await page.locator('#model-hint').blur();
     await click('#edit');
     await shot('edit');
     const boxes = page.locator('#subtitle-rows .segment textarea');

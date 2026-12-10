@@ -519,7 +519,7 @@ class Worker:
         from .config import ACTIVE_MODELS, MODEL_REPOS
         # 1) 이름 검사. ACTIVE_MODELS 밖의 이름(새 추론에 쓰지 않는 원래 Large-v3 등)이 작업에 저장돼 있으면 여기서 막는다.
         if name not in ACTIVE_MODELS:
-            raise DomainError('Cohere Transcribe·OpenAI Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409)
+            raise DomainError('Transcribe·Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409)
         repo_id = repo_id or MODEL_REPOS[name]
         engine = SPEECH_ENGINES[name]
         # 2) 로컬 모델 폴더(없으면 None)와 가중치 파일 지문. 파일을 바꿔 넣으면 지문이 달라져 다시 올린다.

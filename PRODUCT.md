@@ -15,6 +15,7 @@ web — 로컬 Python 서버를 브라우저에서 조작한다.
 ## Confirmed capabilities and constraints
 
 - 로컬 추론(NVIDIA GPU가 있으면 GPU, 없거나 실패하면 CPU), Cohere Transcribe(기본)·OpenAI Whisper(Faster Whisper Large-v3 Turbo, `turbo`) 선택.
+- 업로드 자료는 영상(MP4·MOV·MKV·AVI·WEBM·WMV)·음성(MP3·M4A·WAV·FLAC·OGG)·자막 파일(SRT·SMI·VTT) 모두 가능하다. 자막 파일은 음성 인식 없이 목차부터 처리한다.
 - 영상 등록 → 영상별 자막·목차·제목·전체 요약의 순차 처리 → 검토·편집·다운로드.
 - 폴더는 여러 영상을 등록하는 수단이며 결과의 소유 단위는 영상 한 개다.
 - 저장본·미저장 수정·갱신 필요 상태, 자막 시간 탐색과 기본 펼친 영상 재생(업로드 직후부터, 2026-11-01)을 유지한다.

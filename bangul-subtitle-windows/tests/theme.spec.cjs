@@ -393,7 +393,7 @@ test('themes preserve workspace state and restore explicit preferences', async (
       check(theme + ': open side panel and transcript scroll survive theme click', await page.evaluate(b => document.querySelector('#subtitle-body').scrollTop === b.scroll && document.querySelector('#analysis-panel').innerHTML === b.html && !document.querySelector('#overview').hidden, panel));
       await page.locator('#theme-toggle').click();
       // 화면 상태를 차례로 바꾸며(앞 상태를 닫고 다음을 연다) 상태마다 글자 대비를 재고 스크린샷을 남긴다.
-      for (const stateName of ['overview', 'edit', 'menu', 'compare', 'tooltip', 'toast', 'error-toast']) {
+      for (const stateName of ['overview', 'edit', 'menu', 'compare', 'toast', 'error-toast']) {
         if (stateName === 'edit') {
           await page.locator('#edit').click();   // 목차/요약 패널은 열린 채로 둔다
         }
@@ -410,12 +410,8 @@ test('themes preserve workspace state and restore explicit preferences', async (
           await page.locator('#compare').click();
           check(theme + ': diff includes actual deletion and insertion marks', (await page.locator('#diff-body del').count()) > 0 && (await page.locator('#diff-body ins').count()) > 0);
         }
-        if (stateName === 'tooltip') {
-          await page.locator('#close-compare').click();
-          await page.locator('#model-hint').focus();
-        }
         if (stateName === 'toast') {
-          await page.keyboard.press('Escape');
+          await page.locator('#close-compare').click();
           await page.evaluate(() => toast('설정이 적용되었습니다.'));
         }
         if (stateName === 'error-toast') await page.evaluate(() => toast('요청을 확인하고 다시 시도해주세요.', true));

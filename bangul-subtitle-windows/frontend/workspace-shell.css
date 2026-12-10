@@ -245,7 +245,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 라이트 테마 스위치: TDS 스위치처럼 회색 트랙 위 흰 손잡이(그림자로 띄움), 해 아이콘은 회색 */
 :root[data-theme=light] .theme-toggle .theme-thumb { box-shadow: 0 1px 3px rgb(1 10 37 / 24%); }
 /* 라이트 도움말 말풍선: TDS 툴팁(grey-900 면, 흰 글자, shadow-2) */
-:root[data-theme=light] .model-tooltip { color: var(--color-surface); background: var(--color-ink); border-color: var(--color-ink); box-shadow: var(--shadow-menu); }
 :root[data-theme=light] .overview-close { box-shadow: inset 0 0 0 1px var(--color-chip-border); }
 /* Unavailable export rows read as muted text, not stacked gray tiles. */
 .download-menu button:disabled { background: transparent; }
@@ -258,7 +257,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 모서리 사다리: 조작 12, 작은 조작 10, 카드 16~20, 칩·배지 999 */
 .setup select, .setup .drop-zone, .upload-choice-menu, .segment textarea, .review-media, #review-video { border-radius: var(--radius-control); }
 .setup .section-heading button, #subtitle-body .cue-jump, .chapter-jump, .transcript-chapter .chapter-jump,
-.download-menu button, .setup .processing-stage, .model-tooltip { border-radius: var(--radius-small); }
+.download-menu button, .setup .processing-stage { border-radius: var(--radius-small); }
 .view-controls button, .overview-close { border-radius: var(--radius-pill); }
 .review-overview, .setup .queue, .download-menu { border-radius: 16px; } /* 메뉴·요약·목차·영상 목록 웰은 16px(토큰 없이 직접 값) */
 .setup .queue .queue-row, .setup .queue .queue-row.selected, .setup .queue .queue-row.selected:hover { border-radius: 12px; }
@@ -316,8 +315,6 @@ dialog { border-radius: 20px; }
 .setup .batch-row .icon-button { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 10px; }
 .setup .batch-row .icon-button svg { width: 18px; height: 18px; stroke-width: 1.75; }
 /* 모델 안내는 필수 표시(빨간 *)로 오해되지 않게 회색 원 안의 '?' 도움말 아이콘으로 둔다. */
-.setup .model-hint { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; background: var(--color-count-bg); color: var(--color-count-ink); font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; }
-.setup .model-hint:hover, .setup .model-hint:focus-visible { background: var(--color-selected); color: var(--color-ink); }
 /* 오른쪽 조작 열의 높이를 하나로: 기록·분할 선택칸과 모델 칩 모두 36px(낮은 화면 34px). */
 .setup .batch-row select, .setup .interval-controls select { height: 36px; }
 .setup .model-grid button { min-height: 36px; }

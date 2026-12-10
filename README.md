@@ -1,6 +1,8 @@
 # 방울자막
 
-영상을 올리면 한국어 자막을 만들고(Faster Whisper), 자막을 검토·편집한 뒤 영상별 목차·전체 요약·키워드와 목차별 객관식 문제를 로컬 모델(Qwen3.5-4B, llama.cpp)로 만들어 TXT·SRT·VTT·SMI·MP4·JSON(km101)으로 내려받는 Windows 데스크톱 웹앱이다. 이미 자막이 있는 강의는 자막 파일(SRT·SMI·VTT)만 올려 음성 인식 없이 목차부터 만들 수 있다. 모든 처리는 로컬에서 돌고, 인터넷은 첫 실행 때 Python·패키지·모델을 준비할 때만 쓴다. NVIDIA GPU가 있으면 GPU로, 없거나 실패하면 CPU로 실행한다(GPU 실행은 Linux RTX 4080에서 한 번 관측, Windows·RTX 50 계열은 미검증).
+영상·음성·자막 파일을 올리면 한국어 자막을 만들거나 읽고(음성 인식 Cohere Transcribe 또는 OpenAI Whisper), 자막을 검토·편집한 뒤 영상별 목차·전체 요약·키워드와 목차별 객관식 문제를 로컬 모델(Qwen3.5-4B, llama.cpp)로 만들어 TXT·SRT·VTT·SMI·MP4·JSON(km101)으로 내려받는 Windows 데스크톱 웹앱이다. 이미 자막이 있는 강의는 자막 파일(SRT·SMI·VTT)만 올려 음성 인식 없이 목차부터 만들 수 있다. 모든 처리는 로컬에서 돌고, 인터넷은 첫 실행 때 Python·패키지·모델을 준비할 때만 쓴다. NVIDIA GPU가 있으면 GPU로, 없거나 실패하면 CPU로 실행한다(GPU 실행은 Linux RTX 4080에서 한 번 관측, Windows·RTX 50 계열은 미검증).
+
+**올릴 수 있는 파일:** 영상(MP4·MOV·MKV·AVI·WEBM·WMV), 음성(MP3·M4A·WAV·FLAC·OGG), 자막(SRT·SMI·VTT) 모두 올릴 수 있다. 파일 하나·여러 개·폴더째 올릴 수 있고, 형식별 차이는 [README_WINDOWS](bangul-subtitle-windows/README_WINDOWS.md)에 있다.
 
 공식 앱 폴더는 [`bangul-subtitle-windows/`](bangul-subtitle-windows/)다. 저장소 루트의 나머지는 문서와 실행 진입점, 문제 생성 LoRA 실험(`finetuning/`)이다.
 

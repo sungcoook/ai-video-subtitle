@@ -1,7 +1,7 @@
 /*
  * workspace-controls.css - 왼쪽 작업 설정 영역(.setup): 업로드·모델 선택·시작/일시중지 버튼·처리 현황 목록 모양(라이트/다크).
  *   사이드바 뼈대(aside.panel.setup > .setup-scroll > .settings-section·.queue-section·.progress-section, .settings-action)는
- *   index.html 정적 마크업이다. 상태는 JS가 붙인다: 모델 칩 aria-checked·도움말 말풍선 .model-tooltip.is-visible·
+ *   index.html 정적 마크업이다. 상태는 JS가 붙인다: 모델 칩 aria-checked·
  *   등록 칸 aria-disabled는 generation-controls.js, 등록 칸 끌어 놓기 .over·거부 목록은 upload.js, 영상 행(.queue-row·.selected·
  *   .status.completed|processing|waiting)은 queue-view.js, 단계 목록(data-state)·오류 띠(data-error)는 progress-status.js,
  *   기록 선택칸의 항목은 app.js가 만든다.
@@ -81,37 +81,11 @@
 .upload-choice-menu { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: 6px; }
 .upload-choice-menu button { width: 100%; padding: 0 10px; font-size: 13px; }
 .setup .model-field { min-width: 0; }
-.setup .model-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; } /* Cohere Transcribe·OpenAI Whisper 두 칩을 같은 폭으로 */
-/* 좌우 여백 3px: 굵게(700) 선택된 'Cohere Transcribe'(12px 약 105px)가 1440px 창의 칩(114px)에 한 줄로 들어간다.
-   더 좁은 사이드바에서 두 줄이 되면 낱말 사이에서만 줄을 바꾸고(keep-all) grid 가 두 칩 높이를 같게 늘린다. */
+.setup .model-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; } /* Transcribe·Whisper 두 칩을 같은 폭으로 */
+/* 좁은 사이드바에서 이름이 넘치면 낱말 사이에서만 줄을 바꾸고(keep-all) grid 가 두 칩 높이를 같게 늘린다. */
 .setup .model-grid button { height: auto; padding: 5px 3px; white-space: normal; word-break: keep-all; overflow-wrap: normal; font-size: 12px; line-height: 1.3; }
 .setup .model-grid button[aria-checked=true] { background: var(--color-selected); border-color: var(--color-sidebar-selected-border); color: var(--color-primary); }
 .setup .model-grid button[aria-checked=true]:hover:not(:disabled) { background: var(--color-sidebar-selected-hover); color: var(--color-ink); }
-.model-hint { cursor: help; }
-/* 모델 도움말 말풍선: 화면 기준(fixed)으로 '?' 아이콘 근처에 generation-controls.js가 위치를 정한다. z-index 40은 화면에서 가장 높다
-   (알림 #toast 30·다운로드 메뉴 5 위). 숨김은 opacity·visibility로 하고, 사라질 때 visibility만 120ms 늦춰 흐려지는 동안 보이게 한다. */
-.model-tooltip {
-  position: fixed;
-  z-index: 40;
-  width: 300px;
-  max-width: calc(100vw - 24px);
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-label);
-  box-shadow: 0 4px 12px rgb(31 41 55 / 8%);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.65;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateY(2px);
-  transition: opacity 120ms ease-out,transform 120ms ease-out,visibility 0s linear 120ms;
-}
-.model-tooltip.is-visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); transition-delay: 0s; }
 .setup .interval-field { border: 0; padding: 0; margin: 12px 0 0; display: grid; align-items: center; gap: 0 8px; }
 .setup .interval-field legend { float: left; padding: 0; margin: 0; }
 .setup .interval-controls { display: flex; min-width: 0; margin: 0; }

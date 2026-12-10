@@ -410,9 +410,9 @@ for (const theme of ['light', 'dark']) {
     }
   });
   // generation-controls.js: 모델 라디오(setModelChoice·updateModelControls, MODEL_KEYS 키보드 이동), 분할 방식(setIntervalChoice·
-  // updateIntervalHelp·startReason, 과거 값 data-legacy 항목), 모델 도움말 툴팁(#model-help)의 열기·닫기 조건과 화면 안 배치.
+  // updateIntervalHelp·startReason, 과거 값 data-legacy 항목).
   // upload.js: 등록 잠금(chooseUpload), 업로드 선택 메뉴(setUploadChooser, MENU_KEYS)의 키보드·바깥 클릭 분기와 폴더 입력.
-  test(`model radios, upload chooser, interval help and tooltip by keyboard (${theme})`, async () => {
+  test(`model radios, upload chooser, interval help by keyboard (${theme})`, async () => {
     const {
       page,
       errors,
@@ -555,40 +555,6 @@ for (const theme of ['light', 'dark']) {
       await page.evaluate(() => setIntervalChoice(null, 'auto'));
       expect(await page.locator('#interval-select option[data-legacy]').count()).toBe(0);
       await expect(page.locator('#interval-help')).toContainText('원문과 시각');
-      // 모델 툴팁: 초점·마우스 올림에 보이고, 올린 동안은 늦은 떠남에도 유지, Escape·스크롤·크기 변경·초점 잃음에 닫힌다.
-      const tip = page.locator('#model-help');
-      await page.locator('#model-hint').focus();
-      await expect(tip).toHaveClass(/is-visible/);
-      await page.keyboard.press('Escape');
-      await expect(tip).not.toHaveClass(/is-visible/);
-      await page.locator('#model-hint').blur();
-      await page.locator('#model-hint').hover();
-      await expect(tip).toHaveClass(/is-visible/);
-      await tip.hover();
-      await page.waitForTimeout(150);
-      await expect(tip).toHaveClass(/is-visible/);
-      await page.mouse.move(5, 5);
-      await expect(tip).not.toHaveClass(/is-visible/);
-      await page.locator('#model-hint').hover();
-      await page.evaluate(() => document.querySelector('.setup-scroll').dispatchEvent(new Event('scroll')));
-      await expect(tip).not.toHaveClass(/is-visible/);
-      await page.locator('#model-hint').hover();
-      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
-      await expect(tip).not.toHaveClass(/is-visible/);
-      await page.locator('#model-hint').hover();
-      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-      await expect(tip).not.toHaveClass(/is-visible/);
-      // 화면 아래 가장자리 근처에서는 카드가 위로 뒤집혀 화면 안에 머문다.
-      await page.setViewportSize({
-        width: 1440,
-        height: 420
-      });
-      await page.locator('#model-hint').scrollIntoViewIfNeeded();
-      await page.locator('#model-hint').hover();
-      expect(await page.evaluate(() => {
-        const r = document.querySelector('#model-help').getBoundingClientRect();
-        return r.top >= 0 && r.bottom <= innerHeight;
-      })).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

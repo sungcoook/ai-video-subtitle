@@ -45,7 +45,7 @@
 | ID | 요구사항 | 상태 |
 |---|---|---|
 | R-01 | NVIDIA GPU를 쓸 수 있으면 모든 AI 모델을 GPU로 실행하고, 없거나 실패하면 자동으로 CPU로 실행한다(2026-11-13 개정). 배포한 뒤에는 로컬에서만 처리한다. | CPU 실행 구현·확인. GPU 실행은 Linux RTX 4080에서 첫 관측(2026-11-17, 8.2). Windows·RTX 50 실행 전(5.5) |
-| R-02 | 음성 인식 모델은 왼쪽 **Cohere Transcribe**(`cohere`, `CohereLabs/cohere-transcribe-2.0`, 기본)와 오른쪽 **OpenAI Whisper**(`turbo`, Faster Whisper Large-v3 Turbo) 중에서 고른다(2026-12-09 개정). Small·Medium은 삭제했고, 원래 Large-v3는 새 추론에 쓰지 않는다. | 구현(5.2). Cohere의 앱 안 품질(CER) 비교는 미실행 |
+| R-02 | 음성 인식 모델은 왼쪽 **Cohere Transcribe**(`cohere`, `CohereLabs/cohere-transcribe-2.0`, 기본)와 오른쪽 **OpenAI Whisper**(`turbo`, Faster Whisper Large-v3 Turbo) 중에서 고른다(2026-12-09 개정). 화면 버튼 이름은 `Transcribe`·`Whisper`이고 모델 설명 도움말은 두지 않는다(2026-12-10 사용자 지시). Small·Medium은 삭제했고, 원래 Large-v3는 새 추론에 쓰지 않는다. | 구현(5.2). Cohere의 앱 안 품질(CER) 비교는 미실행 |
 | R-03 | 영상별 자막 텍스트로 전체 요약을 만든다. | 구현. 요약은 독립된 상태·실패·재시도·저장 버전을 가진다 |
 | R-04 | 영상별 원문을 시간순 주제 구간으로 나눠 목차를 만든다. | 구현 |
 | R-05 | 각 목차에 구체적이고 간단한 제목을 붙인다. | 구현 |
@@ -318,7 +318,7 @@ Rocky Linux(구현, 실기 미검증): 절차는 [README_DEPLOYMENT](../bangul-s
 - 세부 규칙: [WORKFLOW_STATUS](WORKFLOW_STATUS_20261029.md)
 
 ### 5.2 음성 인식 (구현)
-- **두 엔진 (2026-12-09, 사용자 확정):** 화면 왼쪽 **Cohere Transcribe**(`cohere`, 기본)와 오른쪽 **OpenAI Whisper**(`turbo`) 중 고른다. 엔진은 작업에 저장된 모델 id로 고른다(`checkpoints.checkpoint_manager`, `worker.load_model`). 두 엔진 모두 같은 원본 결과 형식(`{start, end, text, words}`)을 내므로 저장·세 분할 방식·편집·실시간 미리보기는 같은 경로다.
+- **두 엔진 (2026-12-09, 사용자 확정):** 화면 왼쪽 **Cohere Transcribe**(`cohere`, 기본, 버튼 `Transcribe`)와 오른쪽 **OpenAI Whisper**(`turbo`, 버튼 `Whisper`) 중 고른다. `/api/config`의 모델 `label`과 지원하지 않는 모델 오류 문구도 버튼 이름을 쓴다. 엔진은 작업에 저장된 모델 id로 고른다(`checkpoints.checkpoint_manager`, `worker.load_model`). 두 엔진 모두 같은 원본 결과 형식(`{start, end, text, words}`)을 내므로 저장·세 분할 방식·편집·실시간 미리보기는 같은 경로다.
   - turbo 작업의 모델 id·저장소·추론 옵션·체크포인트 identity는 Cohere 도입 전과 같다(`tests/test_turbo_frozen.py`가 도입 전 값을 고정). 멈춰 둔 turbo 작업은 그대로 이어 한다. 바뀐 것은 화면 이름(Large → OpenAI Whisper)뿐이다.
   - Small·Medium으로 만들다 멈춘 작업은 모델이 `unsupported`로 보이고 결과 보기·수정·다운로드만 된다. 재시작·재시도는 409다(DB는 고치지 않는다).
 - **OpenAI Whisper(`turbo`) 설정:** faster-whisper/CTranslate2, 한국어, beam 5, VAD, 단어 시각. CPU는 int8, NVIDIA GPU는 float16이다(5.5). VAD는 장치와 무관하게 CPU로 돈다(faster-whisper가 onnxruntime CPU로 고정). 아래 '어댑터'·'창 경계' 항목은 turbo에만 해당한다.

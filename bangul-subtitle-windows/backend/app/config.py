@@ -66,7 +66,7 @@ MODEL_REPOS = {
 DEFAULT_MODEL = 'cohere'
 ACTIVE_MODELS = ('cohere', 'turbo')   # 화면 선택지 순서(왼쪽부터)
 # 화면에 보이는 이름과 한 줄 설명. /api/config 의 models[].label·description 으로 나간다.
-MODEL_LABELS = {'cohere': 'Cohere Transcribe', 'turbo': 'OpenAI Whisper'}
+MODEL_LABELS = {'cohere': 'Transcribe', 'turbo': 'Whisper'}
 MODEL_DESCRIPTIONS = {
     'cohere': 'Cohere Transcribe 2.0 · 인식 정확도를 우선하는 기본 모델',
     'turbo':  'Whisper Large-v3 Turbo · 기존 방식',

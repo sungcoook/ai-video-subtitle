@@ -135,7 +135,7 @@ class RetiredModelTests(unittest.TestCase):
             with self.assertRaises(DomainError) as caught:
                 Worker(store, Settings(root=root)).load_model(store.job('history')['model'])
             self.assertEqual((str(caught.exception), caught.exception.status),
-                             ('Cohere Transcribe·OpenAI Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409))
+                             ('Transcribe·Whisper만 지원합니다. 새 작업으로 시작해주세요.', 409))
 
 
 if __name__ == '__main__':

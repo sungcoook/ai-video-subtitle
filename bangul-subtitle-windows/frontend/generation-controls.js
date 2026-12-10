@@ -1,6 +1,6 @@
 // generation-controls.js - 자막 생성 설정(모델·분할 방식)과 시작·일시중지·재시작·초기화 버튼, 화면 버튼 상태 갱신.
 //
-// 화면에서 맡는 부분: #models(모델 라디오 버튼)와 #model-help 도움말 카드, #interval-select·#interval-help, #output-stage(생성 범위 슬라이더),
+// 화면에서 맡는 부분: #models(모델 라디오 버튼), #interval-select·#interval-help, #output-stage(생성 범위 슬라이더),
 //   #start·#start-label·#start-reason, #generation-control(일시중지/작업 중단. 중단은 서버의 작업 초기화를 부른다).
 //   updateControls는 화면 전체 버튼(업로드·이전/다음·편집·다운로드 등)의 사용 가능 여부를 한곳에서 정한다.
 // 부르는 API(모두 backend/app/upload_routes.py): POST /api/batches/{id}/start, /restart, /stop, /output-stage,
@@ -573,65 +573,3 @@ $('models').onkeydown = event => {
   next.click();
   next.focus();
 };
-
-// ─── 모델 도움말 카드 ───
-
-/**
- * 모델 안내(#model-hint)에 마우스·포커스를 올리면 도움말 카드(#model-help)를 화면 안쪽에 띄운다.
- * 카드는 설정 영역의 스크롤 상자 밖에 고정 위치로 그려 잘리지 않게 한다.
- *
- * 위치 지정 방식: CSP(style-src)는 서버가 준 nonce가 붙은 <style>만 허용한다.
- *   그래서 index.html의 meta[name=wave-style-nonce] 값을 붙인 <style>을 하나 만들고,
- *   그 첫 규칙(#model-help)의 left·top만 바꿔 카드를 옮긴다. 시트를 얻지 못하면 위치 조정을 하지 않는다.
- * 배치: 안내 아래(간격 8px)에 두고, 아래 공간이 모자라면 위로 올린다. 화면 가장자리에서 12px 안쪽으로 맞춘다.
- * 닫기: 안내와 카드 밖으로 나가고 80ms 뒤, Esc, 스크롤, 창 크기 변경, 창 포커스 잃음.
- */
-(() => {
-  const trigger = $('model-hint');
-  const tooltip = $('model-help');
-  const positionStyle = node('style');
-  positionStyle.nonce = document.querySelector('meta[name=wave-style-nonce]')?.content || '';
-  positionStyle.textContent = '#model-help { left: 12px; top: 12px; }';
-  document.head.append(positionStyle);
-  const position = positionStyle.sheet?.cssRules[0]?.style;
-  if (!position) return;
-  const MARGIN = 12;       // 화면 가장자리와의 최소 거리(px)
-  const GAP = 8;           // 안내와 카드 사이 간격(px)
-  const HIDE_DELAY_MS = 80;  // 안내에서 카드로 마우스를 옮기는 동안 닫히지 않게 기다리는 시간
-  let hideTimer;
-  function close() {
-    clearTimeout(hideTimer);
-    tooltip.classList.remove('is-visible');
-  }
-  function show() {
-    clearTimeout(hideTimer);
-    const rect = trigger.getBoundingClientRect();
-    const width = tooltip.offsetWidth;
-    const height = tooltip.offsetHeight;
-    const viewport = document.documentElement;
-    const left = Math.max(MARGIN, Math.min(rect.left - 8, viewport.clientWidth - width - MARGIN));
-    const below = rect.bottom + GAP;
-    const top = below + height <= viewport.clientHeight - MARGIN ? below : rect.top - height - GAP;
-    position.left = `${Math.round(left)}px`;
-    position.top = `${Math.round(Math.max(MARGIN,Math.min(top,viewport.clientHeight-height-MARGIN)))}px`;
-    tooltip.classList.add('is-visible');
-  }
-  function leave() {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      if (!trigger.matches(':hover, :focus') && !tooltip.matches(':hover')) close();
-    }, HIDE_DELAY_MS);
-  }
-  trigger.addEventListener('mouseenter', show);
-  trigger.addEventListener('focus', show);
-  trigger.addEventListener('mouseleave', leave);
-  trigger.addEventListener('blur', leave);
-  tooltip.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-  tooltip.addEventListener('mouseleave', leave);
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') close();
-  });
-  document.addEventListener('scroll', close, true);
-  window.addEventListener('resize', close);
-  window.addEventListener('blur', close);
-})();

@@ -37,7 +37,7 @@ class TurboOnlyTests(unittest.TestCase):
             with TestClient(create_app(settings, model_factory=lambda _: None)) as client:
                 config = client.get('/api/config').json()
                 self.assertEqual([model['id'] for model in config['models']], ['cohere', 'turbo'])
-                self.assertEqual([model['label'] for model in config['models']], ['Cohere Transcribe', 'OpenAI Whisper'])
+                self.assertEqual([model['label'] for model in config['models']], ['Transcribe', 'Whisper'])
                 self.assertEqual(config['default_model'], 'cohere')
                 headers = {'X-Workspace-Token': config['token']}
                 for model in RETIRED_MODELS:

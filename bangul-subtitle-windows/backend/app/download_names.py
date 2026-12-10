@@ -51,7 +51,7 @@ NAME_MAX_BYTES = 240          # 전체 이름 UTF-8 바이트 상한
 # 이름 줄기가 비었거나 다 잘려 나갔을 때 쓰는 이름
 FALLBACK_STEM = '영상'
 
-# 파일명에 쓰는 모델 이름. turbo 는 'Turbo' 로 쓴다. config.MODEL_LABELS('OpenAI Whisper')와 일부러 다르다.
+# 파일명에 쓰는 모델 이름. turbo 는 'Turbo' 로 쓴다. config.MODEL_LABELS('Whisper')와 일부러 다르다.
 # 이미 배포된 파일명 규칙(behavior_baseline.json)이 Turbo 로 고정되어 있다. small·medium 은 지원을 끝냈지만
 # 예전 작업의 다운로드 이름을 그대로 두려고 남긴다. cohere-transcribe-2.0 은 저장소 이름의 마지막 조각이다.
 MODEL_LABELS = {'small': 'Small', 'medium': 'Medium', 'turbo': 'Turbo', 'large-v3-turbo': 'Turbo',

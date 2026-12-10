@@ -4,7 +4,7 @@
 
 ## 음성 인식
 
-사용자가 작업을 시작할 때 **Cohere Transcribe**(왼쪽, 기본)와 **OpenAI Whisper**(오른쪽) 중 하나를 고른다(사용자 확정 R-02, 2026-12-09). 내부 ID는 `cohere`·`turbo`다(`config.py` `ACTIVE_MODELS`, `DEFAULT_MODEL`).
+사용자가 작업을 시작할 때 **Cohere Transcribe**(왼쪽, 기본)와 **OpenAI Whisper**(오른쪽) 중 하나를 고른다(사용자 확정 R-02, 2026-12-09). 화면 버튼 이름은 `Transcribe`·`Whisper`다(2026-12-10 사용자 지시). 내부 ID는 `cohere`·`turbo`다(`config.py` `ACTIVE_MODELS`, `DEFAULT_MODEL`).
 
 | 화면 이름 | 앱 ID | 저장소 | 고정 revision | 가중치 |
 |---|---|---|---|---|
